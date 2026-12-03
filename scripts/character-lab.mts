@@ -1,0 +1,911 @@
+#!/usr/bin/env tsx
+// Character lab: turns a player's photo into an animated sprite on a posed
+// body from the player body library, through one of several pipelines.
+//
+//   npx tsx scripts/character-lab.mts --body ninja-01 --player sam=photos/sam.jpg
+//   npx tsx scripts/character-lab.mts --body ninja-01 --player sam=photos/sam.jpg \
+//     --pipeline full-edit --character "a pirate captain in a long red coat"
+//
+// Every pipeline takes the same inputs (a built body, a photo, a character
+// description) and writes the same outputs, so they can be compared side by
+// side here and later offered by id from server settings. See PIPELINES below.
+//
+// Both pipelines so far work the same way up to the last step. The body's
+// chosen source frames (magenta ball heads and all) are laid out eight to a
+// board, one animation per board where it fits, with the photo in the corner,
+// and the image-edit model redraws the board. The run cycle goes first; a
+// crop of its result is added to the other boards as a second reference so
+// every board draws the same character. Each result is checked (head present,
+// facing forward, sized like the others, pose intact) and tried again when it
+// fails. What is kept is carried onto the sprite canvas through the frame
+// mapping in body.json.
+//
+// Writes <out>/<body>/characters/<pipeline>/<name>/{sheet.png,sheet@2x.png,
+// character.json} in the layout of the body's own sheets, and rebuilds the
+// review page, where the result appears under Head as "made: ...".
+//
+// Options: --inbox DIR, --out DIR (as scripts/body-library-lab.mts), --redo
+// (ignore stored model results), --colors N (palette size). Each board is one
+// paid image call plus one SAM call; results are stored under the character's
+// work/ folder and reused while the board sent is unchanged.
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import sharp, { type OverlayOptions } from 'sharp';
+import { decodeSamMask, SamResponseCache } from '../packages/server/src/assets/platformer-sam-rig';
+import { MetaImageAdapter } from '../packages/server/src/providers/meta-image';
+import { MetaSamAdapter } from '../packages/server/src/providers/meta-sam';
+import { ConfigStore } from '../packages/server/src/storage/config';
+
+const root = resolve(import.meta.dirname, '..');
+const arg = (name: string): string | undefined => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i < 0 ? undefined : process.argv[i + 1];
+};
+const base = join(root, 'data', 'experiments', 'body-library');
+const inbox = resolve(arg('inbox') ?? join(base, 'inbox'));
+const out = resolve(arg('out') ?? join(base, 'bodies'));
+const bodyId = arg('body');
+const [headName, photoPath] = (arg('player') ?? arg('head') ?? '').split('=');
+
+/** A character animation pipeline: how a posed body and a photo become the
+ * player's animated sprite. */
+interface Pipeline {
+  id: string;
+  summary: string;
+  /** What is kept from the model's result. 'head': only the head, drawn over
+   * the untouched library body. 'figure': everything; the result is the
+   * whole sprite and the body is only a pose template. */
+  keeps: 'head' | 'figure';
+  colors: number;
+  prompt(count: number, withReference: boolean, character: string): string;
+}
+const STYLE =
+  'clean 2D game sprite, flat cel shading with two or three tones per colour, a bold dark outline';
+const FACING =
+  'The character faces the right side of the image in every frame, so every face looks toward the right, also when a fist is raised in front of it; only a body that is turned toward the camera has its face turned toward the camera too.';
+const PIPELINES: Pipeline[] = [
+  {
+    id: 'head-edit',
+    summary:
+      'Library body kept as it is (recolored at runtime); the model draws only the head, which is cut out and layered over the body.',
+    keeps: 'head',
+    colors: 32,
+    prompt: (count, withReference) =>
+      [
+        `This image is a sprite sheet for a 2D video game. TOP LEFT is a reference photo of the player.${withReference ? ' BELOW THE PHOTO is the same person already drawn as this character, in the art style of the game.' : ''} The rest shows ${count} frames of one animated character on a flat green background. In every frame the character's head is a plain magenta ball: a placeholder.`,
+        `Replace each magenta ball with the head of the person in the photo, drawn in the same art style as the body: ${STYLE}. Keep their likeness: hair colour, hairstyle and hair length, skin tone, facial hair, face shape and apparent age.${withReference ? ' Every head matches the drawn reference below the photo exactly: the same hair colour, hairstyle, skin tone and face.' : ''} Each head is the same size as the ball it replaces and joins the neck naturally. ${FACING} Long hair falls naturally over the shoulders and back. The head and hair look the same in every frame: same face, same hairstyle, same size, nothing added.`,
+        'Change nothing else. Every body keeps exactly its pose, position, size, outfit, gloves, colours and outline. A hand or arm that passes in front of the ball stays in front of the head. The background stays the same flat pure green. No magenta remains. The photo stays where it is. No text.',
+      ].join('\n\n'),
+  },
+  {
+    id: 'full-edit',
+    summary:
+      "Body used only as a pose template; the model redraws every frame as the described character with the player's head. Any outfit, no recoloring.",
+    keeps: 'figure',
+    colors: 48,
+    prompt: (count, withReference, character) =>
+      [
+        `This image is a sprite sheet for a 2D video game. TOP LEFT is a reference photo of the player.${withReference ? ' BELOW THE PHOTO is the finished hero, already drawn in the art style of the game.' : ''} The rest shows ${count} frames of one animated character on a flat green background. The character is a pose template: its head is a plain magenta ball and its outfit is a placeholder.`,
+        `Redraw the character in every frame as this hero: ${character}. Replace the magenta ball with the head of the person in the photo, keeping their likeness: hair colour, hairstyle and hair length, skin tone, facial hair, face shape and apparent age. Replace the whole placeholder outfit, gloves and footwear included, with the hero's outfit.${withReference ? ' Every frame shows exactly the hero drawn below the photo: the same head, the same outfit, the same colours and the same accessories, with nothing added and nothing left off.' : ''} The hero looks identical in every frame: same outfit, same colours, same accessories, same head, same proportions. Nothing is added or removed between frames, and nothing new appears: no effects, flames, trails or props.`,
+        `Each frame keeps exactly its pose: every limb, hand and foot stays where it is, at the same angle and the same size. Do not move, resize, rotate or re-pose any figure, and keep each figure in the same place in the image. Each head is the same size as the ball it replaces. ${FACING}`,
+        `Art style: ${STYLE}. The background stays the same flat pure green. No magenta remains. The photo stays where it is. No text.`,
+      ].join('\n\n'),
+  },
+];
+const pipeline = PIPELINES.find((entry) => entry.id === (arg('pipeline') ?? 'head-edit'));
+const character = (arg('character') ?? '').trim();
+if (
+  !bodyId ||
+  !headName ||
+  !photoPath ||
+  !pipeline ||
+  (pipeline.keeps === 'figure' && !character)
+) {
+  console.log(
+    'Usage: npx tsx scripts/character-lab.mts --body <id> --player <name>=<photo> [--pipeline <id>] [--character "<description>"]',
+  );
+  for (const entry of PIPELINES) console.log(`  ${entry.id}: ${entry.summary}`);
+  if (pipeline?.keeps === 'figure' && !character) console.log('This pipeline needs --character.');
+  process.exit(1);
+}
+const WHOLE = pipeline.keeps === 'figure';
+const COLORS = Number(arg('colors') ?? pipeline.colors);
+const REDO = process.argv.includes('--redo');
+const FPS = 24;
+
+const W = 1536;
+const H = 1024;
+const PANEL = 256;
+const COLUMNS = 4;
+const ROWS = 2;
+const PER_BOARD = COLUMNS * ROWS;
+const CELL_W = (W - PANEL) / COLUMNS;
+const CELL_H = H / ROWS;
+
+interface BodyFrame {
+  column: number;
+  sourceFrame: number;
+  native: { x: number; y: number; scale: number };
+  head: { x: number; y: number; r: number } | null;
+}
+interface BodyJson {
+  canvas: { width: number; height: number; anchorX: number; baseline: number };
+  animations: Record<string, { row: number; file: string; frames: BodyFrame[] }>;
+}
+const bodyDir = join(out, bodyId);
+const body = JSON.parse(readFileSync(join(bodyDir, 'body.json'), 'utf8')) as BodyJson;
+const headDir = join(bodyDir, 'characters', pipeline.id, headName);
+const work = join(headDir, 'work');
+mkdirSync(join(work, 'frames'), { recursive: true });
+
+interface Raw {
+  data: Buffer;
+  width: number;
+  height: number;
+}
+const load = async (input: string | Buffer, size?: [number, number]): Promise<Raw> => {
+  let image = sharp(input).removeAlpha();
+  if (size) image = image.resize(size[0], size[1], { fit: 'fill', kernel: 'lanczos3' });
+  const { data, info } = await image.raw().toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
+};
+const isGreen = (d: Buffer, p: number) => d[p + 1]! - Math.max(d[p]!, d[p + 2]!) > 40;
+const isBall = (d: Buffer, p: number) => Math.min(d[p]!, d[p + 2]!) - d[p + 1]! > 50;
+const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
+/** A face's area as a share of the head ball's area: the size every head is
+ * brought to, whatever size the model drew it on that board. */
+const FACE_SHARE = 0.6;
+const difference = (a: Buffer, p: number, b: Buffer, q: number) =>
+  Math.abs(a[p]! - b[q]!) + Math.abs(a[p + 1]! - b[q + 1]!) + Math.abs(a[p + 2]! - b[q + 2]!);
+
+// ---------------------------------------------------------------------------
+// Source frames
+
+interface Frame {
+  animation: string;
+  source: number;
+  native: BodyFrame['native'];
+  /** Head ball in source-frame pixels. */
+  ball: { x: number; y: number; r: number };
+  path: string;
+  /** Figure bounds in source-frame pixels. */
+  box: { left: number; top: number; right: number; bottom: number };
+}
+const frames: Frame[] = [];
+for (const [animation, entry] of Object.entries(body.animations)) {
+  const wanted = [...new Set(entry.frames.map((frame) => frame.sourceFrame))].sort((a, b) => a - b);
+  const missing = wanted.filter(
+    (source) => !existsSync(join(work, 'frames', `${animation}-${source}.png`)),
+  );
+  if (missing.length) {
+    const pattern = join(work, 'frames', `${animation}-tmp-%03d.png`);
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-i',
+      join(inbox, bodyId, entry.file),
+      '-vf',
+      `fps=${FPS},select='${missing.map((source) => `eq(n\\,${source})`).join('+')}'`,
+      '-fps_mode',
+      'passthrough',
+      '-start_number',
+      '0',
+      pattern,
+    ]);
+    missing.forEach((source, i) =>
+      execFileSync('mv', [
+        pattern.replace('%03d', String(i).padStart(3, '0')),
+        join(work, 'frames', `${animation}-${source}.png`),
+      ]),
+    );
+  }
+  for (const source of wanted) {
+    const frame = entry.frames.find((candidate) => candidate.sourceFrame === source)!;
+    if (!frame.head) continue;
+    const path = join(work, 'frames', `${animation}-${source}.png`);
+    const { data, width, height } = await load(path);
+    const box = { left: width, top: height, right: -1, bottom: -1 };
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        if (isGreen(data, (y * width + x) * 3)) continue;
+        if (x < box.left) box.left = x;
+        if (x > box.right) box.right = x;
+        if (y < box.top) box.top = y;
+        if (y > box.bottom) box.bottom = y;
+      }
+    const { native } = frame;
+    frames.push({
+      animation,
+      source,
+      native,
+      ball: {
+        x: native.x + (frame.head.x - body.canvas.anchorX) / native.scale,
+        y: native.y + (frame.head.y - body.canvas.baseline) / native.scale,
+        r: frame.head.r / native.scale,
+      },
+      path,
+      box,
+    });
+  }
+}
+if (!frames.length) throw new Error(`${bodyId} has no frames with a head anchor`);
+
+// ---------------------------------------------------------------------------
+// Boards
+
+interface Cell {
+  frame: Frame;
+  /** Where the frame's crop sits on the board, and its source-frame origin. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  left: number;
+  top: number;
+  scale: number;
+  ball: { x: number; y: number; r: number };
+}
+interface Board {
+  index: number;
+  cells: Cell[];
+  layers: OverlayOptions[];
+}
+const background = await (async () => {
+  const { data } = await load(frames[0]!.path);
+  return { r: data[0]!, g: data[1]!, b: data[2]! };
+})();
+// The run cycle goes first: its heads are in clean profile, and one of them
+// becomes the reference the other boards are told to match.
+const ordered = [
+  ...frames.filter((frame) => frame.animation === 'run'),
+  ...frames.filter((frame) => frame.animation !== 'run'),
+];
+// An animation stays on one board where it fits, so its frames are drawn
+// together and its head cannot change part-way through. Short ones share a
+// board; the run cycle keeps the first to itself.
+const groups: Frame[][] = [];
+for (const animation of [...new Set(ordered.map((frame) => frame.animation))]) {
+  const mine = ordered.filter((frame) => frame.animation === animation);
+  const room = groups.find(
+    (group) => group[0]!.animation !== 'run' && group.length + mine.length <= PER_BOARD,
+  );
+  if (room) room.push(...mine);
+  else for (let i = 0; i < mine.length; i += PER_BOARD) groups.push(mine.slice(i, i + PER_BOARD));
+}
+const boards: Board[] = [];
+for (const group of groups) {
+  const margin = 6;
+  const pad = 14;
+  const scale = Math.min(
+    ...group.map((f) => (CELL_W - pad * 2) / (f.box.right - f.box.left + 1 + margin * 2)),
+    ...group.map((f) => (CELL_H - pad * 2) / (f.box.bottom - f.box.top + 1 + margin * 2)),
+  );
+  const board: Board = { index: boards.length, cells: [], layers: [] };
+  for (const [i, frame] of group.entries()) {
+    const meta = await sharp(frame.path).metadata();
+    const left = Math.max(0, frame.box.left - margin);
+    const top = Math.max(0, frame.box.top - margin);
+    const width = Math.min(meta.width!, frame.box.right + margin + 1) - left;
+    const height = Math.min(meta.height!, frame.box.bottom + margin + 1) - top;
+    const w = Math.round(width * scale);
+    const h = Math.round(height * scale);
+    const x = Math.round(PANEL + (i % COLUMNS) * CELL_W + (CELL_W - w) / 2);
+    const y = Math.round(Math.floor(i / COLUMNS) * CELL_H + CELL_H - pad - h);
+    // The clip's green is not quite the board's. Left as it is, each frame
+    // sits in a faint rectangle, and the model cuts long hair off at its edge.
+    const piece = await sharp(frame.path)
+      .extract({ left, top, width, height })
+      .resize(w, h, { fit: 'fill', kernel: 'lanczos3' })
+      .removeAlpha()
+      .raw()
+      .toBuffer();
+    for (let p = 0; p < piece.length; p += 3)
+      if (isGreen(piece, p)) {
+        piece[p] = background.r;
+        piece[p + 1] = background.g;
+        piece[p + 2] = background.b;
+      }
+    board.layers.push({
+      input: await sharp(piece, { raw: { width: w, height: h, channels: 3 } })
+        .png()
+        .toBuffer(),
+      left: x,
+      top: y,
+    });
+    board.cells.push({
+      frame,
+      x,
+      y,
+      w,
+      h,
+      left,
+      top,
+      scale: w / width,
+      ball: {
+        x: x + (frame.ball.x - left) * (w / width),
+        y: y + (frame.ball.y - top) * (h / height),
+        r: frame.ball.r * (w / width),
+      },
+    });
+  }
+  boards.push(board);
+}
+
+const photo = await sharp(readFileSync(resolve(photoPath)))
+  .rotate()
+  .resize(PANEL - 16, 340, { fit: 'cover', position: 'attention' })
+  .png()
+  .toBuffer();
+const boardPng = (board: Board, reference?: Buffer) =>
+  sharp({ create: { width: W, height: H, channels: 3, background } })
+    .composite([
+      ...board.layers,
+      { input: photo, left: 8, top: 8 },
+      ...(reference ? [{ input: reference, left: 8, top: 364 }] : []),
+    ])
+    .png()
+    .toBuffer();
+
+process.loadEnvFile(join(root, '.env'));
+const config = new ConfigStore(resolve(process.env.SPARKADE_DATA ?? join(root, 'data'))).get()
+  .imageGeneration;
+const adapter = new MetaImageAdapter(config);
+let calls = 0;
+/** The model's result for a board, stored by what was sent. */
+async function edit(input: Buffer, prompt: string, attempt = 0): Promise<Buffer> {
+  const key = createHash('sha256')
+    .update(input)
+    .update(prompt)
+    .update(String(attempt))
+    .digest('hex');
+  const stored = join(work, `edit-${key.slice(0, 16)}.png`);
+  if (existsSync(stored) && !REDO) return readFileSync(stored);
+  calls++;
+  const result = await adapter.edit({ image: input, prompt, size: `${W}x${H}` });
+  writeFileSync(stored, result.image);
+  return result.image;
+}
+
+// ---------------------------------------------------------------------------
+// Keeping only the head
+
+interface Harvest {
+  cell: Cell;
+  /** RGBA at board size, opaque only where the head is. */
+  rgba: Buffer;
+  bounds: { left: number; top: number; right: number; bottom: number } | null;
+  shift: [number, number];
+  /** Mean color error of the body after lining the result up (0 to 765). */
+  fit: number;
+  /** Silhouette overlap with the template below the head, after lining up (0 to 1). */
+  overlap: number;
+  /** Share of body pixels away from the head that the model repainted. */
+  bodyChanged: number;
+  /** Head pixels as a share of the ball's area. */
+  size: number;
+  ballLeft: number;
+  /** How far the face sits ahead of the middle of the head, in ball radii;
+   * negative when the head was drawn facing backwards. Null with no face found. */
+  facing: number | null;
+  /** Face area as a share of the ball's area: the head's drawn scale. */
+  face: number | null;
+  /** Resize applied to the head, about the base of the neck, to even out its board. */
+  rescale: number;
+  /** Where the figure's color sits below the head: shares by gray level and hue. */
+  colors: Float32Array;
+  /** Share of the figure in colors the first board does not have. */
+  outfit: number;
+}
+
+/** A redressed character has no untouched body to fall back on, so its outfit
+ * has to be checked instead. How much of each color shows changes with the
+ * pose (a crouch hides the trousers), so shares are not compared. What a pose
+ * cannot do is add a color: the measure is how much of a frame is in colors
+ * the first board does not have at all, which is what trim leaking in from
+ * the template or an added accessory looks like. */
+const COLOR_BINS = 16;
+function colorBin(r: number, g: number, b: number): number {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  if (max < 40 || delta / Math.max(1, max) < 0.2) return Math.min(3, Math.floor(max / 64));
+  const hue =
+    max === r ? ((g - b) / delta + 6) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+  return 4 + (Math.floor(hue * 2) % 12);
+}
+let outfitReference: Float32Array | null = null;
+const outfitGap = (colors: Float32Array): number =>
+  outfitReference
+    ? colors.reduce((sum, value, i) => sum + (outfitReference![i]! < 0.01 ? value : 0), 0)
+    : 0;
+/** Above this a frame is wearing something else. */
+const OUTFIT_LIMIT = Number(arg('outfit-limit') ?? 0.1);
+
+function harvest(input: Raw, output: Raw, cell: Cell): Harvest {
+  const { x: hx, y: hy, r } = cell.ball;
+  // Long hair streams well clear of the figure, so the window is generous.
+  const x0 = Math.max(PANEL, Math.floor(Math.min(cell.x, hx - r * 6)));
+  const y0 = Math.max(0, Math.floor(Math.min(cell.y, hy - r * 3)));
+  const x1 = Math.min(W, Math.ceil(Math.max(cell.x + cell.w, hx + r * 6)));
+  const y1 = Math.min(H, cell.y + cell.h + 6);
+  const nearHead = (x: number, y: number) => (x - hx) ** 2 + (y - hy) ** 2 < (r * 1.7) ** 2;
+  // How well the figure's outline below the head matches the one sent.
+  const neck = Math.round(hy + r * 1.6);
+  const outline = (dx: number, dy: number) => {
+    let both = 0;
+    let either = 0;
+    for (let y = Math.max(cell.y, neck); y < Math.min(H, cell.y + cell.h + 12); y += 2)
+      for (let x = Math.max(0, cell.x - 24); x < Math.min(W, cell.x + cell.w + 24); x += 2) {
+        const mine = !isGreen(input.data, (y * W + x) * 3);
+        const ox = Math.min(W - 1, Math.max(0, x + dx));
+        const oy = Math.min(H - 1, Math.max(0, y + dy));
+        const theirs = !isGreen(output.data, (oy * W + ox) * 3);
+        if (mine && theirs) both++;
+        if (mine || theirs) either++;
+      }
+    return either ? both / either : 0;
+  };
+  // The model redraws the whole board, a few pixels off. Line its body up with
+  // the one sent, judged away from the head: by color when the body is meant
+  // to stay as it is, by outline when it is being redressed.
+  const score = (dx: number, dy: number) => {
+    if (WHOLE) return (1 - outline(dx, dy)) * 100;
+    let sum = 0;
+    let n = 0;
+    for (let y = cell.y; y < cell.y + cell.h; y += 2)
+      for (let x = cell.x; x < cell.x + cell.w; x += 2) {
+        const p = (y * W + x) * 3;
+        if (isGreen(input.data, p) || isBall(input.data, p) || nearHead(x, y)) continue;
+        const ox = x + dx;
+        const oy = y + dy;
+        if (ox < 0 || oy < 0 || ox >= W || oy >= H) continue;
+        sum += difference(input.data, p, output.data, (oy * W + ox) * 3);
+        n++;
+      }
+    return n ? sum / n : Infinity;
+  };
+  let best = { dx: 0, dy: 0, value: Infinity };
+  const search = (cx: number, cy: number, reach: number, step: number) => {
+    for (let dy = cy - reach; dy <= cy + reach; dy += step)
+      for (let dx = cx - reach; dx <= cx + reach; dx += step) {
+        const value = score(dx, dy);
+        if (value < best.value) best = { dx, dy, value };
+      }
+  };
+  search(0, 0, 18, 3);
+  search(best.dx, best.dy, 2, 1);
+  const at = (x: number, y: number) =>
+    (Math.min(H - 1, Math.max(0, y + best.dy)) * W + Math.min(W - 1, Math.max(0, x + best.dx))) * 3;
+
+  const cw = x1 - x0;
+  const ch = y1 - y0;
+  // New pixels: drawn where the board had background or ball, or clearly
+  // unlike the body underneath (hair over a shoulder).
+  const open = new Uint8Array(cw * ch);
+  const repainted = new Uint8Array(cw * ch);
+  let bodyPixels = 0;
+  let bodyChanged = 0;
+  let ballLeft = 0;
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const p = (y * W + x) * 3;
+      const q = at(x, y);
+      const k = (y - y0) * cw + (x - x0);
+      if (isBall(output.data, q) && nearHead(x, y)) ballLeft++;
+      if (isGreen(output.data, q)) continue;
+      // Redressed: the whole figure is new.
+      if (WHOLE || isGreen(input.data, p) || isBall(input.data, p)) open[k] = 1;
+      else if (x >= cell.x && x < cell.x + cell.w && y >= cell.y && y < cell.y + cell.h) {
+        // Only this frame's own body: the window reaches into its neighbours,
+        // which the model moved by a different amount.
+        bodyPixels++;
+        if (difference(input.data, p, output.data, q) > 110) {
+          repainted[k] = 1;
+        }
+      }
+    }
+  // A body redrawn a pixel off shows up as thin lines along its outlines.
+  // Only repainted areas at least a few pixels thick count as new.
+  const solid = new Uint8Array(cw * ch);
+  for (let y = 2; y < ch - 2; y++)
+    for (let x = 2; x < cw - 2; x++) {
+      let all = true;
+      for (let dy = -2; all && dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++)
+          if (!repainted[(y + dy) * cw + x + dx] && !open[(y + dy) * cw + x + dx]) {
+            all = false;
+            break;
+          }
+      if (all) solid[y * cw + x] = 1;
+    }
+  const fresh = new Uint8Array(cw * ch);
+  for (let y = 0; y < ch; y++)
+    for (let x = 0; x < cw; x++) {
+      const k = y * cw + x;
+      if (open[k]) fresh[k] = 1;
+      else if (repainted[k]) {
+        for (let dy = -2; !fresh[k] && dy <= 2; dy++)
+          for (let dx = -2; dx <= 2; dx++) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx >= 0 && ny >= 0 && nx < cw && ny < ch && solid[ny * cw + nx]) {
+              fresh[k] = 1;
+              break;
+            }
+          }
+      }
+    }
+  // The head is the patch that grows from where the ball was.
+  const keep = new Uint8Array(cw * ch);
+  const queue: number[] = [];
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const k = (y - y0) * cw + (x - x0);
+      if (fresh[k] && (x - hx) ** 2 + (y - hy) ** 2 < (r * 0.8) ** 2) {
+        keep[k] = 1;
+        queue.push(k);
+      }
+    }
+  for (let i = 0; i < queue.length; i++) {
+    const k = queue[i]!;
+    const x = k % cw;
+    const y = (k - x) / cw;
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= cw || ny >= ch) continue;
+      const n = ny * cw + nx;
+      if (!fresh[n] || keep[n]) continue;
+      keep[n] = 1;
+      queue.push(n);
+    }
+  }
+  // What the model repainted and the head does not account for: hair lying
+  // over the body is kept above, anything else is a change to the body.
+  for (let k = 0; k < repainted.length; k++) if (repainted[k] && !keep[k]) bodyChanged++;
+  const rgba = Buffer.alloc(W * H * 4);
+  const bounds = { left: W, top: H, right: -1, bottom: -1 };
+  let count = 0;
+  let atHead = 0;
+  const colors = new Float32Array(COLOR_BINS);
+  let clothed = 0;
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      if (!keep[(y - y0) * cw + (x - x0)]) continue;
+      const q = at(x, y);
+      const p = (y * W + x) * 4;
+      rgba[p] = output.data[q]!;
+      rgba[p + 1] = output.data[q + 1]!;
+      rgba[p + 2] = output.data[q + 2]!;
+      rgba[p + 3] = 255;
+      count++;
+      if ((x - hx) ** 2 + (y - hy) ** 2 < (r * 1.3) ** 2) atHead++;
+      if (y > neck) {
+        colors[colorBin(output.data[q]!, output.data[q + 1]!, output.data[q + 2]!)]!++;
+        clothed++;
+      }
+      if (x < bounds.left) bounds.left = x;
+      if (x > bounds.right) bounds.right = x;
+      if (y < bounds.top) bounds.top = y;
+      if (y > bounds.bottom) bounds.bottom = y;
+    }
+  return {
+    cell,
+    rgba,
+    bounds: count ? bounds : null,
+    shift: [best.dx, best.dy],
+    fit: WHOLE ? 0 : best.value,
+    overlap: outline(best.dx, best.dy),
+    bodyChanged: !WHOLE && bodyPixels ? bodyChanged / bodyPixels : 0,
+    size: (WHOLE ? atHead : count) / (Math.PI * r * r),
+    ballLeft,
+    facing: null,
+    face: null,
+    rescale: 1,
+    colors: colors.map((value) => value / Math.max(1, clothed)),
+    outfit: 0,
+  };
+}
+
+const faults = (h: Harvest): string[] => [
+  ...(h.size < 0.6 ? ['no head drawn'] : []),
+  ...(h.ballLeft > 40 ? ['magenta left'] : []),
+  ...(h.fit > 70 ? ['body does not line up'] : []),
+  ...(WHOLE && h.overlap < 0.75 ? ['pose does not match the template'] : []),
+  ...(WHOLE && h.outfit > OUTFIT_LIMIT ? ['colors the first board does not have'] : []),
+  ...(h.facing !== null && h.facing < -0.12 ? ['head faces backwards'] : []),
+];
+
+// The model sometimes turns a head to face backwards, mostly when a fist is
+// raised beside it. SAM finds the face in each result; the face of a
+// right-facing head sits ahead of where the ball's middle was.
+const sam = new SamResponseCache({
+  cacheDir: join(work, 'sam'),
+  live: true,
+  segment: (png, concept) => new MetaSamAdapter(config).segmentImage(png, concept),
+  maxLiveCalls: 40,
+  concurrency: 4,
+  retryErrors: true,
+});
+async function markFacing(output: Raw, kept: Harvest[], name: string): Promise<void> {
+  const png = await sharp(output.data, { raw: { width: W, height: H, channels: 3 } })
+    .png()
+    .toBuffer();
+  const answer = await sam.get({
+    game: `${bodyId}-${headName}`,
+    frame: name,
+    concept: 'face',
+    // The board is sent as it is; these only name the stored response.
+    input: { scale: 1, pad: 0, background: 'gray' },
+    png,
+  });
+  const faces = (answer?.masks ?? []).map((record) => {
+    const mask = decodeSamMask(record);
+    const { left, top, right, bottom } = mask.bounds;
+    let sx = 0;
+    let sy = 0;
+    let n = 0;
+    for (let y = 0; y < mask.height; y++)
+      for (let x = 0; x < mask.width; x++)
+        if (mask.raster[y * mask.width + x]) {
+          sx += x;
+          sy += y;
+          n++;
+        }
+    return {
+      x: left + ((sx / Math.max(1, n) + 0.5) * (right - left)) / mask.width,
+      y: top + ((sy / Math.max(1, n) + 0.5) * (bottom - top)) / mask.height,
+      area: (n * (right - left) * (bottom - top)) / (mask.width * mask.height),
+    };
+  });
+  for (const h of kept) {
+    const { x, y, r } = h.cell.ball;
+    const cx = x + h.shift[0];
+    const cy = y + h.shift[1];
+    const near = faces
+      .map((face) => ({ face, gap: Math.hypot(face.x - cx, face.y - cy) }))
+      .filter((entry) => entry.gap < r * 1.8)
+      .sort((a, b) => a.gap - b.gap)[0];
+    h.facing = near ? (near.face.x - cx) / r : null;
+    h.face = near ? near.face.area / (Math.PI * r * r) : null;
+  }
+}
+
+async function run(board: Board, reference?: Buffer): Promise<{ output: Raw; kept: Harvest[] }> {
+  const input = await boardPng(board, reference);
+  writeFileSync(join(work, `board-${board.index}-in.png`), input);
+  const sent = await load(input);
+  const prompt = pipeline!.prompt(board.cells.length, !!reference, character);
+  let chosen: { output: Raw; kept: Harvest[]; bad: number; png: Buffer } | undefined;
+  // Up to two more tries when a frame came back without a usable head.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const png = await edit(input, prompt, attempt);
+    const output = await load(png, [W, H]);
+    const kept = board.cells.map((cell) => harvest(sent, output, cell));
+    await markFacing(output, kept, `board-${board.index}-try-${attempt}`);
+    for (const h of kept) h.outfit = outfitGap(h.colors);
+    // Each board comes back with its own idea of how big a head is. One far
+    // from the target is tried again; what is left is evened out when the
+    // head is carried to the sheet.
+    const drawn = median(kept.flatMap((h) => (h.face === null ? [] : [h.face])));
+    const off = drawn ? Math.max(drawn / FACE_SHARE, FACE_SHARE / drawn) : 1;
+    // (A head that is part of a whole redrawn figure cannot be resized alone.)
+    for (const h of kept)
+      h.rescale = drawn && !WHOLE ? Math.min(1.4, Math.max(0.7, Math.sqrt(FACE_SHARE / drawn))) : 1;
+    const bad = kept.filter((h) => faults(h).length).length + (off > 1.7 ? kept.length : 0);
+    if (!chosen || bad < chosen.bad) chosen = { output, kept, bad, png };
+    if (!bad) break;
+  }
+  writeFileSync(join(work, `board-${board.index}-out.png`), chosen!.png);
+  return chosen!;
+}
+
+const started = Date.now();
+const first = await run(boards[0]!);
+if (WHOLE) {
+  outfitReference = new Float32Array(COLOR_BINS).map((_, i) =>
+    median(first.kept.map((h) => h.colors[i]!)),
+  );
+  const total = outfitReference.reduce((sum, value) => sum + value, 0) || 1;
+  outfitReference = outfitReference.map((value) => value / total);
+  for (const h of first.kept) h.outfit = outfitGap(h.colors);
+}
+// The reference: head and shoulders from the first board, taken from the
+// frame whose face is most clearly turned the right way.
+const lead =
+  [...first.kept]
+    .filter((h) => !faults(h).length)
+    .sort((a, b) => (b.facing ?? 0) - (a.facing ?? 0))[0] ?? first.kept[0]!;
+const { x: lx, y: ly, r: lr } = lead.cell.ball;
+// For a redressed character the whole figure is the reference.
+const crop = WHOLE
+  ? {
+      left: Math.max(0, lead.cell.x + lead.shift[0] - 20),
+      top: Math.max(0, Math.round(Math.min(lead.cell.y, ly - lr * 2) + lead.shift[1])),
+      width: lead.cell.w + 40,
+      height: Math.round(lead.cell.y + lead.cell.h + 8 - Math.min(lead.cell.y, ly - lr * 2)),
+    }
+  : {
+      left: Math.max(0, Math.round(lx + lead.shift[0] - lr * 2.4)),
+      top: Math.max(0, Math.round(ly + lead.shift[1] - lr * 1.9)),
+      width: Math.round(lr * 4.8),
+      height: Math.round(lr * 5),
+    };
+crop.width = Math.min(crop.width, W - crop.left);
+crop.height = Math.min(crop.height, H - crop.top);
+const reference = await sharp(first.output.data, { raw: { width: W, height: H, channels: 3 } })
+  .extract(crop)
+  .resize(PANEL - 16, WHOLE ? 420 : 250, { fit: 'contain', background })
+  .png()
+  .toBuffer();
+const rest = await Promise.all(boards.slice(1).map((board) => run(board, reference)));
+const harvests = [first, ...rest].flatMap((result) => result.kept);
+
+// ---------------------------------------------------------------------------
+// Head sheets
+
+const { canvas } = body;
+const columns = Math.max(...Object.values(body.animations).map((entry) => entry.frames.length));
+const rows = Object.keys(body.animations).length;
+async function sheet(density: number): Promise<Buffer> {
+  const cw = canvas.width * density;
+  const ch = canvas.height * density;
+  const data = Buffer.alloc(columns * cw * rows * ch * 4);
+  for (const [animation, entry] of Object.entries(body.animations))
+    for (const frame of entry.frames) {
+      const found = harvests.find(
+        (h) => h.cell.frame.animation === animation && h.cell.frame.source === frame.sourceFrame,
+      );
+      if (!found?.bounds) continue;
+      const { cell, rgba, bounds, rescale } = found;
+      // The head is resized about the base of the neck, so it stays attached.
+      const pivotX = cell.ball.x;
+      const pivotY = cell.ball.y + cell.ball.r * 0.9;
+      const grown = {
+        left: pivotX + (bounds.left - pivotX) * rescale,
+        right: pivotX + (bounds.right + 1 - pivotX) * rescale,
+        top: pivotY + (bounds.top - pivotY) * rescale,
+        bottom: pivotY + (bounds.bottom + 1 - pivotY) * rescale,
+      };
+      // Board pixel -> source-frame pixel -> sprite canvas pixel.
+      const toCanvasX = (bx: number) =>
+        density *
+        (canvas.anchorX +
+          (cell.left + (bx - cell.x) / cell.scale - frame.native.x) * frame.native.scale);
+      const toCanvasY = (by: number) =>
+        density *
+        (canvas.baseline +
+          (cell.top + (by - cell.y) / cell.scale - frame.native.y) * frame.native.scale);
+      const perPixel = (density * frame.native.scale) / cell.scale;
+      const fromX = Math.max(0, Math.floor(toCanvasX(grown.left)));
+      const toX = Math.min(cw - 1, Math.ceil(toCanvasX(grown.right)));
+      const fromY = Math.max(0, Math.floor(toCanvasY(grown.top)));
+      const toY = Math.min(ch - 1, Math.ceil(toCanvasY(grown.bottom)));
+      for (let cy = fromY; cy <= toY; cy++)
+        for (let cx = fromX; cx <= toX; cx++) {
+          // Box filter over the board pixels this sprite pixel covers.
+          const ux =
+            cell.x +
+            ((cx / density - canvas.anchorX) / frame.native.scale + frame.native.x - cell.left) *
+              cell.scale;
+          const uy =
+            cell.y +
+            ((cy / density - canvas.baseline) / frame.native.scale + frame.native.y - cell.top) *
+              cell.scale;
+          const bx0 = pivotX + (ux - pivotX) / rescale;
+          const by0 = pivotY + (uy - pivotY) / rescale;
+          const span = 1 / perPixel / rescale;
+          let red = 0;
+          let green = 0;
+          let blue = 0;
+          let covered = 0;
+          let total = 0;
+          for (let by = Math.floor(by0); by < by0 + span; by++)
+            for (let bx = Math.floor(bx0); bx < bx0 + span; bx++) {
+              total++;
+              if (bx < 0 || by < 0 || bx >= W || by >= H) continue;
+              const p = (by * W + bx) * 4;
+              if (!rgba[p + 3]) continue;
+              red += rgba[p]!;
+              green += rgba[p + 1]!;
+              blue += rgba[p + 2]!;
+              covered++;
+            }
+          if (!total || covered / total < 0.5) continue;
+          const q = ((entry.row * ch + cy) * columns * cw + frame.column * cw + cx) * 4;
+          data[q] = Math.round(red / covered);
+          data[q + 1] = Math.round(green / covered);
+          data[q + 2] = Math.round(blue / covered);
+          data[q + 3] = 255;
+        }
+    }
+  return sharp(data, { raw: { width: columns * cw, height: rows * ch, channels: 4 } })
+    .png({ palette: true, colours: COLORS, dither: 0 })
+    .toBuffer();
+}
+writeFileSync(join(headDir, 'sheet.png'), await sheet(1));
+writeFileSync(join(headDir, 'sheet@2x.png'), await sheet(2));
+
+// Frame-to-frame drift to look for: a face drawn larger or smaller than its
+// neighbours in the same animation, or hair that changes length (the head
+// patch grows or shrinks while the face does not).
+const warnings: string[] = [];
+for (const animation of Object.keys(body.animations)) {
+  const mine = harvests.filter((h) => h.cell.frame.animation === animation);
+  const typicalFace = median(mine.flatMap((h) => (h.face === null ? [] : [h.face])));
+  const typicalSize = median(mine.map((h) => h.size));
+  for (const h of mine) {
+    const notes = faults(h);
+    if (h.face !== null && typicalFace && Math.abs(h.face - typicalFace) / typicalFace > 0.35)
+      notes.push(`face is ${(h.face / typicalFace).toFixed(1)}x the size of its neighbours`);
+    if (!WHOLE && typicalSize && (h.size / typicalSize > 1.8 || h.size / typicalSize < 0.55))
+      notes.push(`hair is ${(h.size / typicalSize).toFixed(1)}x the size of its neighbours`);
+    if (h.bodyChanged > 0.12) notes.push('the model repainted the body (discarded)');
+    if (h.rescale <= 0.7 || h.rescale >= 1.4)
+      notes.push('head drawn far from the target size; only partly evened out');
+    for (const note of notes) warnings.push(`${animation} frame ${h.cell.frame.source}: ${note}`);
+  }
+}
+const round = (value: number) => Math.round(value * 1000) / 1000;
+writeFileSync(
+  join(headDir, 'character.json'),
+  JSON.stringify(
+    {
+      version: 'character-lab-v1',
+      body: bodyId,
+      name: headName,
+      pipeline: pipeline.id,
+      // 'body': drawn over the body's own sheet. 'none': this is the whole sprite.
+      over: WHOLE ? 'none' : 'body',
+      character: character || null,
+      model: config.model,
+      boards: boards.length,
+      calls,
+      samCalls: sam.usage.liveCalls,
+      costUsd: round(calls * config.pricePerImageUsd + sam.usage.estimatedCostUsd),
+      seconds: round((Date.now() - started) / 1000),
+      scales: { 'sheet.png': 1, 'sheet@2x.png': 2 },
+      warnings,
+      frames: harvests.map((h) => ({
+        animation: h.cell.frame.animation,
+        sourceFrame: h.cell.frame.source,
+        shift: h.shift,
+        fit: round(h.fit),
+        overlap: round(h.overlap),
+        outfit: round(h.outfit),
+        bodyChanged: round(h.bodyChanged),
+        size: round(h.size),
+        facing: h.facing === null ? null : round(h.facing),
+        face: h.face === null ? null : round(h.face),
+        rescale: round(h.rescale),
+      })),
+    },
+    null,
+    2,
+  ),
+);
+console.log(
+  `${bodyId} + ${headName} (${pipeline.id}): ${harvests.length} frames on ${boards.length} boards, ${calls} image calls and ${sam.usage.liveCalls} SAM calls (about $${(calls * config.pricePerImageUsd + sam.usage.estimatedCostUsd).toFixed(2)}), ${((Date.now() - started) / 1000).toFixed(0)} s`,
+);
+for (const warning of warnings) console.log(`  ! ${warning}`);
+execFileSync(
+  'npx',
+  [
+    'tsx',
+    join(root, 'scripts', 'body-library-lab.mts'),
+    '--review-only',
+    '--inbox',
+    inbox,
+    '--out',
+    out,
+  ],
+  { stdio: 'inherit' },
+);

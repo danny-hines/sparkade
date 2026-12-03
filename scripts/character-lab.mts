@@ -25,7 +25,8 @@
 // review page, where the result appears under Head as "made: ...".
 //
 // Options: --inbox DIR, --out DIR (as scripts/body-library-lab.mts), --redo
-// (ignore stored model results), --colors N (palette size). Each board is one
+// (ignore stored model results), --tries N (attempts per board, 3 unless
+// given), --colors N (palette size). Each board is one
 // paid image call plus one SAM call; results are stored under the character's
 // work/ folder and reused while the board sent is unchanged.
 import { execFileSync } from 'node:child_process';
@@ -87,8 +88,8 @@ const PIPELINES: Pipeline[] = [
     colors: 48,
     prompt: (count, withReference, character) =>
       [
-        `This image is a sprite sheet for a 2D video game. TOP LEFT is a reference photo of the player.${withReference ? ' BELOW THE PHOTO is the finished hero, already drawn in the art style of the game.' : ''} The rest shows ${count} frames of one animated character on a flat green background. The character is a pose template: its head is a plain magenta ball and its outfit is a placeholder.`,
-        `Redraw the character in every frame as this hero: ${character}. Replace the magenta ball with the head of the person in the photo, keeping their likeness: hair colour, hairstyle and hair length, skin tone, facial hair, face shape and apparent age. Replace the whole placeholder outfit, gloves and footwear included, with the hero's outfit.${withReference ? ' Every frame shows exactly the hero drawn below the photo: the same head, the same outfit, the same colours and the same accessories, with nothing added and nothing left off.' : ''} The hero looks identical in every frame: same outfit, same colours, same accessories, same head, same proportions. Nothing is added or removed between frames, and nothing new appears: no effects, flames, trails or props.`,
+        `This image is a sprite sheet for a 2D video game. TOP LEFT is a reference photo of the player.${withReference ? ' BELOW THE PHOTO is the finished hero, already drawn in the art style of the game.' : ''} The rest shows ${count} frames of one animated character on a flat green background. The character is a pose template: its head is a plain magenta ball and its body is a placeholder, a blank mannequin or a stand-in outfit. Its arm and leg farther from the viewer are drawn darker only so that the two sides can be told apart.`,
+        `Redraw the character in every frame as this hero: ${character}. Replace the magenta ball with the head of the person in the photo, keeping their likeness: hair colour, hairstyle and hair length, skin tone, facial hair, face shape and apparent age. Replace the whole placeholder body, hands, feet, the darker far arm and the darker far leg included, with the hero in their outfit: both arms are dressed alike and both legs are dressed alike, and none of the placeholder's own surface is left in any frame.${withReference ? ' Every frame shows exactly the hero drawn below the photo: the same head, the same outfit, the same colours and the same accessories, with nothing added and nothing left off.' : ''} The hero looks identical in every frame: same outfit, same colours, same accessories, same head, same proportions. Nothing is added or removed between frames, and nothing new appears: no effects, flames, trails or props.`,
         `Each frame keeps exactly its pose: every limb, hand and foot stays where it is, at the same angle and the same size. Do not move, resize, rotate or re-pose any figure, and keep each figure in the same place in the image. Each head is the same size as the ball it replaces. ${FACING}`,
         `Art style: ${STYLE}. The background stays the same flat pure green. No magenta remains. The photo stays where it is. No text.`,
       ].join('\n\n'),
@@ -398,6 +399,8 @@ interface Harvest {
   colors: Float32Array;
   /** Share of the figure in colors the first board does not have. */
   outfit: number;
+  /** Share of the template's body that came back as it was sent. */
+  undressed: number;
 }
 
 /** A redressed character has no untouched body to fall back on, so its outfit
@@ -423,6 +426,15 @@ const outfitGap = (colors: Float32Array): number =>
     : 0;
 /** Above this a frame is wearing something else. */
 const OUTFIT_LIMIT = Number(arg('outfit-limit') ?? 0.1);
+/** The other way to fail: the model adds the head and leaves the template's
+ * body as it was, all of it or only the darker far arm and leg. Its colors
+ * are often ones the outfit has too (gray, white), so this is measured against
+ * what was sent, pixel by pixel. On the mannequin a dressed frame measures up
+ * to 0.2 in a white and gray outfit and under 0.1 in a colored one; far limbs
+ * left bare measure 0.27 and up. */
+const UNDRESSED_LIMIT = 0.25;
+/** Tries per board before the best one is kept. */
+const TRIES = Math.max(1, Number(arg('tries') ?? 3));
 
 function harvest(input: Raw, output: Raw, cell: Cell): Harvest {
   const { x: hx, y: hy, r } = cell.ball;
@@ -479,6 +491,17 @@ function harvest(input: Raw, output: Raw, cell: Cell): Harvest {
   search(best.dx, best.dy, 2, 1);
   const at = (x: number, y: number) =>
     (Math.min(H - 1, Math.max(0, y + best.dy)) * W + Math.min(W - 1, Math.max(0, x + best.dx))) * 3;
+
+  let template = 0;
+  let untouched = 0;
+  if (WHOLE)
+    for (let y = Math.max(cell.y, neck); y < cell.y + cell.h; y += 2)
+      for (let x = cell.x; x < cell.x + cell.w; x += 2) {
+        const p = (y * W + x) * 3;
+        if (isGreen(input.data, p) || isBall(input.data, p)) continue;
+        template++;
+        if (difference(input.data, p, output.data, at(x, y)) < 60) untouched++;
+      }
 
   const cw = x1 - x0;
   const ch = y1 - y0;
@@ -612,6 +635,7 @@ function harvest(input: Raw, output: Raw, cell: Cell): Harvest {
     rescale: 1,
     colors: colors.map((value) => value / Math.max(1, clothed)),
     outfit: 0,
+    undressed: template ? untouched / template : 0,
   };
 }
 
@@ -621,6 +645,7 @@ const faults = (h: Harvest): string[] => [
   ...(h.fit > 70 ? ['body does not line up'] : []),
   ...(WHOLE && h.overlap < 0.75 ? ['pose does not match the template'] : []),
   ...(WHOLE && h.outfit > OUTFIT_LIMIT ? ['colors the first board does not have'] : []),
+  ...(WHOLE && h.undressed > UNDRESSED_LIMIT ? ['template left undressed'] : []),
   ...(h.facing !== null && h.facing < -0.12 ? ['head faces backwards'] : []),
 ];
 
@@ -685,8 +710,8 @@ async function run(board: Board, reference?: Buffer): Promise<{ output: Raw; kep
   const sent = await load(input);
   const prompt = pipeline!.prompt(board.cells.length, !!reference, character);
   let chosen: { output: Raw; kept: Harvest[]; bad: number; png: Buffer } | undefined;
-  // Up to two more tries when a frame came back without a usable head.
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // More tries when a frame came back with a fault.
+  for (let attempt = 0; attempt < TRIES; attempt++) {
     const png = await edit(input, prompt, attempt);
     const output = await load(png, [W, H]);
     const kept = board.cells.map((cell) => harvest(sent, output, cell));
@@ -700,9 +725,14 @@ async function run(board: Board, reference?: Buffer): Promise<{ output: Raw; kep
     // (A head that is part of a whole redrawn figure cannot be resized alone.)
     for (const h of kept)
       h.rescale = drawn && !WHOLE ? Math.min(1.4, Math.max(0.7, Math.sqrt(FACE_SHARE / drawn))) : 1;
-    const bad = kept.filter((h) => faults(h).length).length + (off > 1.7 ? kept.length : 0);
+    // Frames at fault, then how bare they are: of two tries that fail every
+    // frame, the half-dressed one is the better.
+    const bad =
+      kept.filter((h) => faults(h).length).length +
+      (off > 1.7 ? kept.length : 0) +
+      kept.reduce((sum, h) => sum + h.undressed, 0) / Math.max(1, kept.length);
     if (!chosen || bad < chosen.bad) chosen = { output, kept, bad, png };
-    if (!bad) break;
+    if (bad < 1) break;
   }
   writeFileSync(join(work, `board-${board.index}-out.png`), chosen!.png);
   return chosen!;
@@ -881,6 +911,7 @@ writeFileSync(
         fit: round(h.fit),
         overlap: round(h.overlap),
         outfit: round(h.outfit),
+        undressed: round(h.undressed),
         bodyChanged: round(h.bodyChanged),
         size: round(h.size),
         facing: h.facing === null ? null : round(h.facing),

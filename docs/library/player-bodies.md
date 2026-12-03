@@ -309,8 +309,9 @@ Both work the same way up to the last step:
 3. Each result is checked and the board is tried again, up to three times, when a frame has no
    head, has magenta left, has a head facing backwards, or draws its heads far too large or
    small. SAM's "face" mask gives the facing and the size. `full-edit` also checks that the
-   outline below the head still matches the template and that no colours appear that the first
-   board does not have.
+   outline below the head still matches the template, that no colours appear that the first
+   board does not have, and that the template's own body was not left showing (all of it, or
+   only the darker far arm and leg). `--tries N` changes the number of attempts.
 4. What is kept is carried onto the sprite canvas through the frame mapping in `body.json` and
    written to `bodies/<id>/characters/<pipeline>/<name>/sheet.png` (and `@2x`), with
    `character.json` holding per-frame measurements and warnings.
@@ -329,7 +330,11 @@ Known limits:
 
 - A pose that shows the body's back can get the back of the head.
 - `full-edit` on a costumed body picks up that costume: the ninja's wraps and sash leak into
-  some boards. It needs a plain mannequin body as its template.
-- `full-edit` can re-pose a figure or drop a frame. The checks flag it; retries do not always
-  fix it.
-- Nothing checks for a part of the outfit going missing, only for colours being added.
+  some boards. On `mannequin-01` nothing leaks.
+- `full-edit` can re-pose a figure or drop a frame, most often on the run-and-shoot board,
+  where it lowers the aiming arm. The checks flag it; retries do not always fix it.
+- An outfit close to the mannequin's own grays (a white suit with gray boots) is the hard case
+  for `full-edit`: the model leaves some boards bare or half dressed. A coloured outfit on the
+  same body came out clean.
+- Nothing checks for a part of the outfit going missing or for an accessory changing shape,
+  only for colours being added and for the template showing through.

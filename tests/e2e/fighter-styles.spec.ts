@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { checkFighterLadder } from '../helpers/fighter-combat.js';
-import { tap, trackErrors } from './helpers';
+import { DEV_SHELL, tap, trackErrors } from './helpers';
 
 for (const style of ['rushdown', 'counter', 'rangedControl']) {
   test(`Fighter ${style} controls and complete mixed-profile ladder`, async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto(`http://127.0.0.1:5198/?dev=playtest&fighterStyle=${style}`);
+    await page.goto(`${DEV_SHELL}/?dev=playtest&fighterStyle=${style}`);
     await page.waitForFunction(() => !!(window as any).sparkadePlaytest?.instance);
     await expect(page.getByRole('navigation', { name: 'Fighter play styles' })).toBeVisible();
     await page.waitForTimeout(3200);
@@ -50,7 +50,7 @@ test('Fighter projectile themes have distinct animated bodies, real impacts and 
   const errors = trackErrors(page);
   const appearances = new Set<number>();
   for (const kind of ['energyBlast', 'fireball', 'frostShard', 'arcBolt', 'spiritOrb']) {
-    await page.goto(`http://127.0.0.1:5198/?dev=playtest&fighterProjectile=${kind}`);
+    await page.goto(`${DEV_SHELL}/?dev=playtest&fighterProjectile=${kind}`);
     await page.waitForFunction(() => !!(window as any).sparkadePlaytest?.instance);
     await expect(page.getByRole('navigation', { name: 'Fighter projectiles' })).toBeVisible();
     await page.evaluate(() => {

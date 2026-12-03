@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { tap, hold, trackErrors } from './helpers';
+import { DEV_SHELL, tap, hold, trackErrors } from './helpers';
 
-const base = 'http://127.0.0.1:5198/?dev=presentation&game=golden-platformer';
+const base = `${DEV_SHELL}/?dev=presentation&game=golden-platformer`;
 
 async function state(page: Page) {
   return page.evaluate(() => {

@@ -3,6 +3,11 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = dirname(fileURLToPath(import.meta.url));
+// Two checkouts (git worktrees) can run the suite at once when each is given
+// its own pair of ports.
+const apiPort = process.env.SPARKADE_E2E_PORT ?? '8098';
+const shellPort = process.env.SPARKADE_E2E_SHELL_PORT ?? '5198';
+const api = `http://127.0.0.1:${apiPort}`;
 
 // e2e runs against demo mode (mock provider) with an isolated data dir so the
 // library always starts as exactly the six golden games. Dev/CI only — never on the Pi.
@@ -15,7 +20,7 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: {
-    baseURL: 'http://127.0.0.1:8098',
+    baseURL: api,
     viewport: { width: 1024, height: 600 },
     trace: 'retain-on-failure',
     launchOptions: { args: ['--mute-audio'] },
@@ -24,13 +29,13 @@ export default defineConfig({
     {
       // Wipes .e2e-data first (fresh library = exactly the five golden games).
       command: 'node tests/e2e/e2e-server.mjs --fresh',
-      url: 'http://127.0.0.1:8098/api/system/info',
+      url: `${api}/api/system/info`,
       timeout: 300_000,
       reuseExistingServer: false,
       cwd: root,
       env: {
         SPARKADE_DATA: join(root, '.e2e-data'),
-        SPARKADE_PORT: '8098',
+        SPARKADE_PORT: apiPort,
         SPARKADE_PROVIDER: 'mock',
         SPARKADE_FORCE_PI: '1',
         // E2E is strictly local and must never publish mock games to the live site.
@@ -43,11 +48,11 @@ export default defineConfig({
     {
       // The controlled combat harness is deliberately unavailable in production.
       // Give it a separate dev shell backed by the same isolated mock API.
-      command: 'npx vite --host 127.0.0.1 --port 5198 --strictPort',
-      url: 'http://127.0.0.1:5198',
+      command: `npx vite --host 127.0.0.1 --port ${shellPort} --strictPort`,
+      url: `http://127.0.0.1:${shellPort}`,
       cwd: join(root, 'packages', 'web'),
       reuseExistingServer: false,
-      env: { SPARKADE_API_TARGET: 'http://127.0.0.1:8098' },
+      env: { SPARKADE_API_TARGET: api },
     },
   ],
 });

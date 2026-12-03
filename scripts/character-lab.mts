@@ -26,6 +26,7 @@
 //
 // Options: --inbox DIR, --out DIR (as scripts/body-library-lab.mts), --redo
 // (ignore stored model results), --tries N (attempts per board, 3 unless
+// given), --max-image-calls N (paid image calls allowed in one run, 40 unless
 // given), --colors N (palette size). Each board is one
 // paid image call plus one SAM call; results are stored under the character's
 // work/ folder and reused while the board sent is unchanged.
@@ -355,6 +356,8 @@ const config = new ConfigStore(resolve(process.env.SPARKADE_DATA ?? join(root, '
   .imageGeneration;
 const adapter = new MetaImageAdapter(config);
 let calls = 0;
+/** Paid image calls this run may make; stored results do not count. */
+const MAX_IMAGE_CALLS = Math.max(0, Number(arg('max-image-calls') ?? 40));
 /** The model's result for a board, stored by what was sent. */
 async function edit(input: Buffer, prompt: string, attempt = 0): Promise<Buffer> {
   const key = createHash('sha256')
@@ -364,6 +367,10 @@ async function edit(input: Buffer, prompt: string, attempt = 0): Promise<Buffer>
     .digest('hex');
   const stored = join(work, `edit-${key.slice(0, 16)}.png`);
   if (existsSync(stored) && !REDO) return readFileSync(stored);
+  if (calls >= MAX_IMAGE_CALLS)
+    throw new Error(
+      `Stopped at ${calls} image calls (--max-image-calls ${MAX_IMAGE_CALLS}); results so far are stored and will be reused.`,
+    );
   calls++;
   const result = await adapter.edit({ image: input, prompt, size: `${W}x${H}` });
   writeFileSync(stored, result.image);

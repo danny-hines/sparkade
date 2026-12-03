@@ -1,7 +1,7 @@
 // End-to-end suite at 1024×600 against demo mode (mock provider, fast delays).
 // Keyboard-only, like the cabinet with a keyboard-mode encoder.
 import { expect, test, type Page } from '@playwright/test';
-import { hold, tap, toMenu, trackErrors } from './helpers';
+import { DEV_SHELL, hold, tap, toMenu, trackErrors } from './helpers';
 import { checkPlatformerCombat } from '../helpers/platformer-combat.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -458,7 +458,7 @@ test('generates and plays an armed climber with the complete action sprite set',
   await page.keyboard.up('ArrowRight');
   await expect(canvas).toBeVisible();
   expect(errors).toEqual([]);
-  await page.goto(`http://127.0.0.1:5198/?dev=playtest&game=${gameId}`);
+  await page.goto(`${DEV_SHELL}/?dev=playtest&game=${gameId}`);
   await page.waitForFunction(() => !!(window as any).sparkadePlaytest?.instance);
   const combat = await page.evaluate(checkPlatformerCombat);
   expect(
@@ -466,14 +466,12 @@ test('generates and plays an armed climber with the complete action sprite set',
     JSON.stringify(combat),
   ).toEqual([]);
 });
-test('golden racing cup: fast deterministic full cup under GameHost', async ({
-  page,
-}) => {
+test('golden racing cup: fast deterministic full cup under GameHost', async ({ page }) => {
   // Fast-forwarded: the rAF loop stops and the test steps host.update
   // directly in batches, so a full cup takes ~1 minute, not ~9.
   test.setTimeout(300_000);
   const errors = trackErrors(page);
-  await page.goto('http://127.0.0.1:5198/?dev=playtest&game=golden-racing');
+  await page.goto(`${DEV_SHELL}/?dev=playtest&game=golden-racing`);
   await page.waitForFunction(() => !!(window as any).sparkadePlaytest?.instance);
   await page.evaluate(() => (window as any).sparkadePlaytest.loop.stop());
   // Test-local press: the key stays physically down across real updates
@@ -574,11 +572,8 @@ test('golden racing cup: fast deterministic full cup under GameHost', async ({
         for (let i = 0; i < 60; i++) h.update(1 / 60);
       });
       expect(
-        (
-          await page.evaluate(
-            () => (window as any).sparkadePlaytest.instance.racingDev.snapshot(),
-          )
-        ).t,
+        (await page.evaluate(() => (window as any).sparkadePlaytest.instance.racingDev.snapshot()))
+          .t,
       ).toBe(t1);
       await press('Enter', 5, 5);
       expect(await page.evaluate(() => (window as any).sparkadePlaytest.state)).toBe('game');
@@ -607,8 +602,8 @@ test('golden racing cup: fast deterministic full cup under GameHost', async ({
   // Actual physics laps on all three — a timeout DNF banks points too, but
   // only real driving banks laps.
   expect(laps).toEqual({ ember: 3, coral: 3, ratchet: 3 });
-  const end = await page.evaluate(
-    () => (window as any).sparkadePlaytest.instance.racingDev.snapshot(),
+  const end = await page.evaluate(() =>
+    (window as any).sparkadePlaytest.instance.racingDev.snapshot(),
   );
   expect(end.cup.complete).toBe(true);
   expect((end.cup.points as number[]).reduce((a, b) => a + b, 0)).toBe(66);

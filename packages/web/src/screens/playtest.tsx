@@ -3,7 +3,8 @@
 // InputBroker — no pipeline, no menu. Pass `&game=<id>` to load a saved game,
 // or `&auto=1` to skip cards and run the attract AI for a hands-free visual
 // check. Audio is on by default (engine defaults); pass `&mute=1` for silent
-// automated runs. DEV-gated in app.tsx (stripped from prod).
+// automated runs, and `&track=flat` to swap a platformer's first level for an
+// empty test floor. DEV-gated in app.tsx (stripped from prod).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { GameHost, InputBroker } from '@sparkade/engine';
@@ -38,6 +39,37 @@ import { loadLikenessAssets } from '../likeness-assets';
 import goldenHshooter from '../../../generation/golden/golden-hshooter.json';
 
 const GOLDENS: Record<string, unknown> = { hshooter: goldenHshooter };
+
+/** `&track=flat`: the first level becomes an empty floor with one two-tile
+ * step, so a run cycle, a jump and an attack can be judged with nothing in
+ * the way. */
+function flatPlatformerTrack(spec: GameSpec): GameSpec {
+  if (spec.archetype !== 'platformer') return spec;
+  const [first, ...rest] = spec.levels;
+  if (!first) return spec;
+  const cols = 100;
+  const tiles = Array.from({ length: 15 }, (_, row) =>
+    row >= 12
+      ? '#'.repeat(cols)
+      : row >= 10
+        ? '.'.repeat(60) + '#'.repeat(5) + '.'.repeat(cols - 65)
+        : '.'.repeat(cols),
+  );
+  return {
+    ...spec,
+    levels: [
+      {
+        ...first,
+        name: 'Test track',
+        tiles,
+        entities: [],
+        playerSpawn: { x: 4, y: 11 },
+        exit: { x: 96, y: 11 },
+      },
+      ...rest,
+    ],
+  };
+}
 
 export function PlaytestScreen(): ComponentChildren {
   const fighterComparison =
@@ -121,6 +153,8 @@ export function PlaytestScreen(): ComponentChildren {
         }
         if (style && spec.archetype === 'platformer')
           spec = platformerStyleExample(spec, style as PlatformerPlayStyle);
+        if (params.get('track') === 'flat' && spec.archetype === 'platformer')
+          spec = flatPlatformerTrack(spec);
         if (shooterStyle) {
           if (spec.archetype !== 'shooter')
             throw new Error('Shooter comparison requires a vertical shooter');

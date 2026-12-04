@@ -75,7 +75,16 @@ export function platformer2Archetype(character?: HeroCharacter): Archetype {
 export const platformer2: Archetype = /* @__PURE__ */ platformer2Archetype();
 
 export { createSheetHeroRenderer } from './renderer';
-export { compositeHeroLayers, loadHeroImage, loadHeroSheet } from './load';
+export {
+  checkHeroSheetSize,
+  compositeHeroLayers,
+  heroSheetSizeNeeded,
+  loadBuiltinHero,
+  loadHeroImage,
+  loadHeroOrBuiltin,
+  loadHeroSheet,
+  type HeroLoadResult,
+} from './load';
 export {
   HERO_ANIMATIONS,
   chooseHeroSheetScale,

@@ -103,6 +103,7 @@ export {
   createPlatformer2Game,
   heroLayerPaths,
   heroManifestFromBody,
+  loadHeroOrBuiltin,
   loadHeroSheet,
   platformer2Archetype,
   platformer2HeroTargetPixels,

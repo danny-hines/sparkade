@@ -13,6 +13,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import sharp from 'sharp';
 import { heroManifestFromBody } from '../packages/archetypes/src/platformer2/manifest.ts';
+import { runCycleFromPixels } from '../packages/archetypes/src/platformer2/stride.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const i = process.argv.indexOf('--body');
@@ -30,7 +31,10 @@ const body = JSON.parse(readFileSync(join(bodyDir, 'body.json'), 'utf8')) as {
   canvas: { width: number; height: number };
   animations: Record<string, { row: number; frames: Frame[] }>;
 };
-const manifest = { ...heroManifestFromBody(body), scales: [1] };
+const manifest: Record<string, unknown> & ReturnType<typeof heroManifestFromBody> = {
+  ...heroManifestFromBody(body),
+  scales: [1],
+};
 const { width, height } = body.canvas;
 
 const balls = Object.values(body.animations).flatMap((anim) =>
@@ -51,6 +55,16 @@ const png = await sheet
   .composite([{ input: svg }, { input: join(bodyDir, 'sheet-front.png') }])
   .png({ palette: true, colours: 64, effort: 10, compressionLevel: 9 })
   .toBuffer();
+
+// Ground per run cycle, measured from the run row of the finished sheet.
+const run = manifest.animations.run!;
+const { data, info } = await sharp(png)
+  .extract({ left: 0, top: run.row * height, width: run.frames * width, height })
+  .ensureAlpha()
+  .raw()
+  .toBuffer({ resolveWithObject: true });
+const runCycle = runCycleFromPixels({ width: info.width, height: info.height, data }, manifest, 1);
+if (runCycle) manifest.runCycle = Math.round(runCycle * 100) / 100;
 
 writeFileSync(
   out,

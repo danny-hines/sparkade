@@ -21,6 +21,7 @@ import {
   chooseHeroSheetScale,
   heroLayerPaths,
   heroManifestFromBody,
+  loadHeroOrBuiltin,
   loadHeroSheet,
   platformer2Archetype,
   platformer2HeroTargetPixels,
@@ -87,7 +88,9 @@ function flatPlatformerTrack(spec: GameSpec): GameSpec {
 }
 
 /** platformer2's hero: the built-in mannequin, or a library body (and a
- * character made from it) served by the dev API, composited into one sheet. */
+ * character made from it) served by the dev API, composited into one sheet
+ * and checked against its manifest. Any failure names the file; the caller
+ * falls back to the built-in hero. */
 async function loadPlaytestHero(
   spec: PlatformerSpec,
   body: string | null,
@@ -95,8 +98,7 @@ async function loadPlaytestHero(
 ): Promise<HeroCharacter> {
   if (!body) {
     if (character) throw new Error('`character` needs a `body`');
-    const builtin = builtinHeroCharacter();
-    return { ...builtin, sheet: await builtin.sheet };
+    return builtinHeroCharacter();
   }
   const segment = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
   const characterPath = character?.split('/') ?? [];
@@ -108,8 +110,11 @@ async function loadPlaytestHero(
   const base = `/api/dev/body-library/${body}`;
   const json = async (path: string): Promise<unknown> => {
     const response = await fetch(`${base}/${path}`);
-    if (!response.ok) throw new Error(`Body library: ${body}/${path} could not be loaded`);
-    return response.json();
+    if (!response.ok)
+      throw new Error(`Body library: ${body}/${path} could not be loaded (${response.status})`);
+    return response.json().catch(() => {
+      throw new Error(`Body library: ${body}/${path} is not valid JSON`);
+    });
   };
   const bodyJson = await json('body.json');
   const characterJson = character
@@ -122,7 +127,11 @@ async function loadPlaytestHero(
     scale,
     character ? { path: character, json: characterJson } : undefined,
   );
-  return { manifest, sheet: await loadHeroSheet(layers.map((path) => `${base}/${path}`)), scale };
+  const sheet = await loadHeroSheet(
+    layers.map((path) => `${base}/${path}`),
+    { manifest, scale },
+  );
+  return { manifest, sheet, scale };
 }
 
 /** Keep a platformer2 boot (and its hero and track) across style links. */
@@ -228,9 +237,18 @@ export function PlaytestScreen(): ComponentChildren {
         if (platformer2) {
           if (spec.archetype !== 'platformer')
             throw new Error('platformer2 needs a platformer game');
-          hero = await loadPlaytestHero(spec, params.get('body'), params.get('character'));
+          const platformerSpec = spec;
+          // A hero that fails to load is reported (console and page error)
+          // and replaced by the built-in hero, never drawn blank.
+          const loaded = await loadHeroOrBuiltin(() =>
+            loadPlaytestHero(platformerSpec, params.get('body'), params.get('character')),
+          );
+          hero = loaded.hero;
           spec = toPlatformer2Spec(spec);
-          setArtNote(`platformer2 · hero ${hero.manifest.id} · sheet scale ${hero.scale}`);
+          setArtNote(
+            `platformer2 · hero ${hero.manifest.id} · sheet scale ${hero.scale}` +
+              (loaded.error ? ` · built-in fallback: ${loaded.error.message}` : ''),
+          );
         }
         if (shooterStyle) {
           if (spec.archetype !== 'shooter')

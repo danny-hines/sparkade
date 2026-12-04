@@ -58,6 +58,7 @@ export const BUILTIN_HERO_MANIFEST: HeroManifest = {
       loop: true,
     },
   },
+  runCycle: 264,
 };
 
 export const BUILTIN_HERO_SHEET =

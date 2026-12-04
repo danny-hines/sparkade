@@ -51,6 +51,10 @@ export interface HeroManifest {
   /** Sheet scales available (1 = sheet.png, 2 = sheet@2x.png). */
   scales: number[];
   animations: Partial<Record<HeroAnimation, HeroAnimationSpec>>;
+  /** Ground one run cycle (two strides) covers, in sheet pixels at scale 1,
+   * measured from the sheet (see stride.ts). Omitted: measured from the sheet
+   * at load when it can be, else a default from `standingHeight`. */
+  runCycle?: number;
 }
 
 /** A manifest with the sheet that goes with it, composited and ready to draw. */
@@ -106,6 +110,12 @@ export function parseHeroManifest(value: unknown): HeroManifest {
     };
   }
   for (const name of REQUIRED) if (!out[name]) fail(`animation "${name}" is missing`);
+  const runCycle = value.runCycle;
+  if (
+    runCycle !== undefined &&
+    !(typeof runCycle === 'number' && runCycle > 0 && isFinite(runCycle))
+  )
+    fail('runCycle must be a number > 0');
   return {
     version: 1,
     id: value.id as string,
@@ -113,6 +123,7 @@ export function parseHeroManifest(value: unknown): HeroManifest {
     standingHeight,
     scales: [...(scales as number[])].sort((a, b) => a - b),
     animations: out,
+    ...(runCycle === undefined ? {} : { runCycle: runCycle as number }),
   };
 }
 

@@ -1,13 +1,23 @@
 // Draws the platformer hero from one composited character sheet: one
 // drawImage per frame (plus a mirror transform when facing left), no pixel
-// reads. Frames advance only from the fixed game step.
+// reads during play. Frames advance only from the fixed game step: the run by
+// the ground the hero covers, everything else by game time.
 import type { PlatformerHeroRenderer, PlatformerHeroState } from '../platformer/game';
-import { advanceHeroClock, heroFrameIndex, pickHeroAnimation, type HeroClock } from './animation';
+import {
+  advanceHeroClock,
+  heroClockFrame,
+  HERO_CLOCK_START,
+  pickHeroAnimation,
+  type HeroClock,
+} from './animation';
 import { heroAnimationSpec, type HeroCharacter } from './manifest';
+import { heroRunCycle, measureHeroRunCycle } from './stride';
 
 export interface SheetHeroRenderer extends PlatformerHeroRenderer {
   /** The animation and frame the next draw shows (for tests and captures). */
   readonly current: { animation: string; frame: number };
+  /** Ground one run cycle covers, in sheet pixels at scale 1. */
+  readonly runCycle: number;
 }
 
 export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRenderer {
@@ -16,18 +26,29 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
   if (character.sheet instanceof Promise)
     void character.sheet.then((image) => (sheet = image)).catch(() => undefined);
   else sheet = character.sheet;
-  let clock: HeroClock = { animation: 'idle', elapsed: 0 };
+  // Fixed before the first step, so the run is the same however late a
+  // pending sheet arrives: the manifest's value, a one-off measurement of a
+  // sheet that is already loaded, or the default for the body's height.
+  const runCycle = heroRunCycle(
+    manifest,
+    manifest.runCycle === undefined && sheet ? measureHeroRunCycle(sheet, manifest, scale) : null,
+  );
+  let clock: HeroClock = HERO_CLOCK_START;
   const current = () => {
     const { name, spec } = heroAnimationSpec(manifest, clock.animation);
-    return { animation: name, spec, frame: heroFrameIndex(clock.elapsed, spec) };
+    return { animation: name, spec, frame: heroClockFrame(clock, spec) };
   };
   return {
     get current() {
       const { animation, frame } = current();
       return { animation, frame };
     },
+    runCycle,
     step(state: PlatformerHeroState, dt: number) {
-      clock = advanceHeroClock(clock, pickHeroAnimation(state), dt);
+      // One sheet pixel at scale 1 is `scale` canvas pixels, 1 / ppw world each.
+      const cycleWorld = (runCycle * scale) / state.pixelsPerWorld;
+      const cycles = (Math.abs(state.vx) * dt) / cycleWorld;
+      clock = advanceHeroClock(clock, pickHeroAnimation(state), dt, cycles);
     },
     draw(ctx: CanvasRenderingContext2D, state: PlatformerHeroState, camX: number, camY: number) {
       if (!sheet) return;

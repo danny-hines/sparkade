@@ -3,10 +3,14 @@ import { ARCHETYPE_IDS, DEV_ARCHETYPE_IDS } from '@sparkade/shared';
 import { archetypes, runtimeArchetypes } from '../src/index';
 import type { PlatformerHeroState } from '../src/platformer/game';
 import {
+  HERO_CLOCK_START,
   advanceHeroClock,
+  heroClockFrame,
   heroFrameIndex,
+  heroRunFrame,
   pickHeroAnimation,
   type HeroAnimationInput,
+  type HeroClock,
 } from '../src/platformer2/animation';
 import {
   BUILTIN_HERO_MANIFEST,
@@ -23,6 +27,11 @@ import {
   type HeroManifest,
 } from '../src/platformer2/manifest';
 import { createSheetHeroRenderer } from '../src/platformer2/renderer';
+import {
+  DEFAULT_RUN_CYCLE_HEIGHTS,
+  heroRunCycle,
+  runCycleFromPixels,
+} from '../src/platformer2/stride';
 import { platformer2HeroTargetPixels, toPlatformer2Spec } from '../src/platformer2/index';
 
 const anim = (row: number, frames: number, frameMs = 100, loop = true) => ({
@@ -78,6 +87,8 @@ describe('hero manifest', () => {
     const builtin = parseHeroManifest(BUILTIN_HERO_MANIFEST);
     expect(builtin.id).toBe('mannequin-01');
     expect(builtin.scales).toEqual([1]);
+    // Measured from its sheet by the generator: about 2.3 standing heights.
+    expect(builtin.runCycle).toBe(264);
     for (const name of HERO_ANIMATIONS) expect(builtin.animations[name]).toBeDefined();
     expect(BUILTIN_HERO_SHEET.startsWith('data:image/png;base64,iVBORw0KGgo')).toBe(true);
     // Kept small: it ships inside every web bundle.
@@ -93,6 +104,9 @@ describe('hero manifest', () => {
     expect(broken({ frame: { ...MANIFEST.frame, anchorX: 41 } })).toThrow(/anchorX/);
     expect(broken({ scales: [] })).toThrow(/scales/);
     expect(broken({ scales: [1.5] })).toThrow(/scales/);
+    expect(broken({ runCycle: 0 })).toThrow(/runCycle/);
+    expect(broken({ runCycle: '80' })).toThrow(/runCycle/);
+    expect(parseHeroManifest({ ...MANIFEST, runCycle: 80 }).runCycle).toBe(80);
     expect(broken({ animations: { idle: anim(0, 1), run: anim(1, 8) } })).toThrow(/jump/);
     expect(
       broken({ animations: { ...MANIFEST.animations, run: { ...anim(1, 8), loop: 'yes' } } }),
@@ -189,15 +203,92 @@ describe('hero animation picker', () => {
   });
 
   it('restarts on a change, advances by the fixed step, loops or holds', () => {
-    let clock = { animation: 'idle' as const, elapsed: 0.5 } as ReturnType<typeof advanceHeroClock>;
-    clock = advanceHeroClock(clock, 'run', 1 / 60);
-    expect(clock).toEqual({ animation: 'run', elapsed: 0 });
-    for (let i = 0; i < 5; i++) clock = advanceHeroClock(clock, 'run', 1 / 60);
-    // 5 steps = 83.3 ms: the second frame of an 83 ms cycle.
-    expect(heroFrameIndex(clock.elapsed, anim(1, 8, 83))).toBe(1);
+    let clock: HeroClock = { animation: 'idle', elapsed: 0.5, runPhase: 0 };
+    clock = advanceHeroClock(clock, 'attack', 1 / 60);
+    expect(clock).toEqual({ animation: 'attack', elapsed: 0, runPhase: 0 });
+    for (let i = 0; i < 6; i++) clock = advanceHeroClock(clock, 'attack', 1 / 60);
+    // 6 steps = 100 ms: the second frame of a 100 ms one-shot.
+    expect(heroClockFrame(clock, anim(3, 5, 100, false))).toBe(1);
     expect(heroFrameIndex(0.1, anim(0, 5, 100))).toBe(1);
     expect(heroFrameIndex(8 * 0.083, anim(1, 8, 83))).toBe(0);
     expect(heroFrameIndex(10, anim(2, 6, 150, false))).toBe(5);
+  });
+
+  it('runs by distance: each frame an equal share of the ground, in order, wrapping', () => {
+    const run = anim(1, 8, 83);
+    let clock = advanceHeroClock(HERO_CLOCK_START, 'run', 1 / 60, 0.5);
+    // Starting to run starts the cycle; that step's ground is not counted.
+    expect(clock.runPhase).toBe(0);
+    const frames: number[] = [];
+    // 1/48 of a cycle per step: six steps a frame.
+    for (let i = 0; i < 96; i++) {
+      frames.push(heroClockFrame(clock, run));
+      clock = advanceHeroClock(clock, 'run', 1 / 60, 1 / 48);
+    }
+    const expected = Array.from({ length: 96 }, (_, i) => Math.floor(i / 6) % 8);
+    expect(frames).toEqual(expected);
+    // Time alone does not move it: no ground, no stride.
+    const held = advanceHeroClock(clock, 'run', 1 / 60, 0);
+    expect(heroClockFrame(held, run)).toBe(heroClockFrame(clock, run));
+    expect(heroRunFrame(0.999_999_9, run)).toBe(0);
+    expect(heroRunFrame(0.5, run)).toBe(4);
+  });
+
+  it('keeps the stride phase between run and run-shoot, and restarts it after a stop', () => {
+    let clock = advanceHeroClock(HERO_CLOCK_START, 'run', 1 / 60);
+    for (let i = 0; i < 3; i++) clock = advanceHeroClock(clock, 'run', 1 / 60, 0.125);
+    expect(heroClockFrame(clock, anim(1, 8, 83))).toBe(3);
+    clock = advanceHeroClock(clock, 'run-shoot', 1 / 60, 0.125);
+    expect(heroClockFrame(clock, anim(5, 8, 83))).toBe(4);
+    clock = advanceHeroClock(clock, 'run', 1 / 60, 0.125);
+    expect(heroClockFrame(clock, anim(1, 8, 83))).toBe(5);
+    clock = advanceHeroClock(clock, 'idle', 1 / 60);
+    clock = advanceHeroClock(clock, 'run', 1 / 60, 0.125);
+    expect(heroClockFrame(clock, anim(1, 8, 83))).toBe(0);
+  });
+});
+
+describe('run cycle ground', () => {
+  /** A run row of 8 cells, 40x50, baseline row 49: one 6 px foot per frame.
+   * Frames 1, 2, 5 and 6 are planted and the foot moves back 10 px between
+   * them; the others are in flight, 6 px up. */
+  function runRow(feetX: number[], lifted: number[]) {
+    const width = 8 * 40;
+    const height = 50;
+    const data = new Uint8ClampedArray(width * height * 4);
+    feetX.forEach((footX, f) => {
+      const low = 49 - (lifted.includes(f) ? 6 : 0);
+      for (let y = low - 4; y <= low; y++)
+        for (let x = footX; x < footX + 6; x++) data[(y * width + f * 40 + x) * 4 + 3] = 255;
+    });
+    return { width, height, data };
+  }
+
+  it('is eight times the backward move of a planted foot between frames', () => {
+    const pixels = runRow([30, 25, 15, 8, 30, 25, 15, 8], [0, 3, 4, 7]);
+    expect(runCycleFromPixels(pixels, MANIFEST, 1)).toBe(80);
+  });
+
+  it('reads a 2x sheet in scale-1 pixels and gives up with no planted pairs', () => {
+    const one = runRow([30, 25, 15, 8, 30, 25, 15, 8], [0, 3, 4, 7]);
+    const two = {
+      width: one.width * 2,
+      height: one.height * 2,
+      data: new Uint8ClampedArray(one.data.length * 4),
+    };
+    for (let y = 0; y < two.height; y++)
+      for (let x = 0; x < two.width; x++)
+        two.data[(y * two.width + x) * 4 + 3] =
+          one.data[((y >> 1) * one.width + (x >> 1)) * 4 + 3]!;
+    expect(runCycleFromPixels(two, MANIFEST, 2)).toBe(80);
+    const allFlight = runRow([30, 25, 15, 8, 30, 25, 15, 8], [0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(runCycleFromPixels(allFlight, MANIFEST, 1)).toBeNull();
+  });
+
+  it('falls back to the manifest, then a measurement, then the body height', () => {
+    expect(heroRunCycle({ ...MANIFEST, runCycle: 70 }, 90)).toBe(70);
+    expect(heroRunCycle(MANIFEST, 90)).toBe(90);
+    expect(heroRunCycle(MANIFEST, null)).toBe(DEFAULT_RUN_CYCLE_HEIGHTS * 30);
   });
 });
 
@@ -238,8 +329,10 @@ describe('sheet hero renderer', () => {
   it('draws one sheet cell with its anchor on the feet', () => {
     const renderer = createSheetHeroRenderer({ manifest: MANIFEST, sheet, scale: 1 });
     const { ctx, calls } = recordingContext();
-    renderer.step(hero({ moving: true }), 1 / 60);
-    for (let i = 0; i < 5; i++) renderer.step(hero({ moving: true }), 1 / 60);
+    // Default cycle: 2.25 x 30 sheet px = 67.5 canvas px = 16.875 world; a
+    // frame per 2.109 world, so 1.5 world a step shows frame 1 after two.
+    for (let i = 0; i < 3; i++) renderer.step(hero({ moving: true, vx: 90 }), 1 / 60);
+    expect(renderer.runCycle).toBe(67.5);
     expect(renderer.current).toEqual({ animation: 'run', frame: 1 });
     renderer.draw(ctx, hero({ moving: true }), 6, 4);
     expect(calls.map((c) => c.name)).toEqual(['drawImage']);
@@ -249,6 +342,34 @@ describe('sheet hero renderer', () => {
     // Anchor column on the feet, bottom of the baseline row on the ground.
     expect(dx! + 20 / 4).toBe(100);
     expect(dy! + 50 / 4).toBe(190);
+  });
+
+  it('advances the run with the ground covered at the drawn size, either way, and stops with the hero', () => {
+    const steps = (scale: number, vx: number, n: number) => {
+      const manifest = { ...MANIFEST, runCycle: 80 };
+      const renderer = createSheetHeroRenderer({ manifest, sheet, scale });
+      const frames: number[] = [];
+      for (let i = 0; i < n; i++) {
+        renderer.step(hero({ moving: true, vx }), 1 / 60);
+        frames.push(renderer.current.frame);
+      }
+      return { renderer, frames };
+    };
+    // 80 sheet px at scale 1 and 4 px per world: 20 world a cycle, 2.5 a frame.
+    // At 75 world/s (1.25 a step) every frame shows for exactly two steps.
+    const { renderer, frames } = steps(1, 75, 33);
+    // (The first step starts the run, so its ground is not counted.)
+    expect(frames).toEqual(Array.from({ length: 33 }, (_, i) => Math.floor(i / 2) % 8));
+    // Running left covers ground just the same.
+    expect(steps(1, -75, 33).frames).toEqual(frames);
+    // At scale 2 the figure is twice as big, so each frame needs twice the ground.
+    expect(steps(2, 75, 9).frames).toEqual([0, 0, 0, 0, 1, 1, 1, 1, 2]);
+    // Slowing down slows the legs; standing still with the run held stops them.
+    const frame = renderer.current.frame;
+    for (let i = 0; i < 10; i++) renderer.step(hero({ moving: true, vx: 0 }), 1 / 60);
+    expect(renderer.current).toEqual({ animation: 'run', frame });
+    renderer.step(hero({ moving: false, vx: 0 }), 1 / 60);
+    expect(renderer.current).toEqual({ animation: 'idle', frame: 0 });
   });
 
   it('mirrors about the feet when facing left and never reads pixels', () => {

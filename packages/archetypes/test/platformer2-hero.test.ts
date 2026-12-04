@@ -473,19 +473,34 @@ describe('jump arc', () => {
     );
   });
 
-  it('lands shorter when running through it, each pose still three steps', () => {
+  it('running through a landing holds the crouch alone, never standing up, then the run', () => {
     const run = onGround(fly({ vy: -302, ground: () => ({ moving: true }) }));
-    expect(run).toEqual({
-      ...JUMP_LANDING_STEPS.moving,
+    expect(run).toEqual({ landing: 6, recover: 0, order: ['landing', null] });
+    expect(JUMP_LANDING_STEPS.moving).toEqual({ landing: 6, recover: 0 });
+    // At least two samples of a capture taken every third step, whatever the
+    // alignment.
+    expect(JUMP_LANDING_STEPS.moving.landing).toBeGreaterThanOrEqual(6);
+    // A short hop landed running: still scaled down, still no standing up.
+    const hop = onGround(fly({ vy: -302, release: 3, ground: () => ({ moving: true }) }));
+    expect(hop).toEqual({ landing: 1, recover: 0, order: ['landing', null] });
+    expect(jumpLandingSteps(0, true)).toEqual({ landing: 1, recover: 0 });
+  });
+
+  it('starting or stopping part way through a landing follows the new movement', () => {
+    // Starting to run in the crouch: the crouch ends at the running length
+    // and the run follows, with no standing up.
+    const inCrouch = onGround(fly({ vy: -302, ground: (i) => ({ moving: i >= 3 }) }));
+    expect(inCrouch).toEqual({ landing: 6, recover: 0, order: ['landing', null] });
+    // Starting to run while standing up: standing up ends at once.
+    const standing = onGround(fly({ vy: -302, ground: (i) => ({ moving: i >= 7 }) }));
+    expect(standing).toEqual({ landing: 6, recover: 1, order: ['landing', 'recover', null] });
+    // Stopping in a running landing's crouch: it becomes a standing landing,
+    // the crouch to its standing length, then standing up.
+    const stops = onGround(fly({ vy: -302, ground: (i) => ({ moving: i < 3 }) }));
+    expect(stops).toEqual({
+      ...JUMP_LANDING_STEPS.still,
       order: ['landing', 'recover', null],
     });
-    expect(JUMP_LANDING_STEPS.moving.landing).toBeGreaterThanOrEqual(3);
-    expect(JUMP_LANDING_STEPS.moving.recover).toBeGreaterThanOrEqual(3);
-    // Starting to run part way through a still landing ends it at the
-    // running length, or at once if that is already past.
-    const late = onGround(fly({ vy: -302, ground: (i) => ({ moving: i >= 7 }) }));
-    expect(late.order).toEqual(['landing', 'recover', null]);
-    expect(late.landing + late.recover).toBe(7);
   });
 
   it('an attack, a new shot or a charge cuts the landing at once; a shot already out does not', () => {
@@ -694,7 +709,7 @@ describe('sheet hero renderer', () => {
     expect(firing.at(-1)).toMatchObject({ animation: 'shoot', frame: 0 });
   });
 
-  it('runs on from a landing at the passing pose, and a shot in the landing shows run-shoot at once', () => {
+  it('runs on from a landing crouch at the contact pose, and a shot in the landing shows run-shoot at once', () => {
     const renderer = createSheetHeroRenderer({
       manifest: { ...MANIFEST, runCycle: 80 },
       sheet,
@@ -712,18 +727,40 @@ describe('sheet hero renderer', () => {
       return renderer.current;
     };
     const shown = Array.from({ length: 7 }, () => run());
-    const { landing, recover } = JUMP_LANDING_STEPS.moving;
-    expect(shown.map((s) => s.frame)).toEqual([
-      ...Array<number>(landing).fill(4),
-      ...Array<number>(recover).fill(5),
-      Math.floor(RUN_FROM_LANDING_PHASE * 8),
-    ]);
-    expect(shown.at(-1)!.animation).toBe('run');
-    // Land again and fire during the landing: run-shoot straight away.
+    // The crouch alone (no standing up), then the run's contact pose, frame 1.
+    expect(RUN_FROM_LANDING_PHASE).toBe(0.125);
+    expect(shown.map((s) => s.frame)).toEqual([4, 4, 4, 4, 4, 4, 1]);
+    expect(shown.map((s) => s.animation)).toEqual([...Array<string>(6).fill('jump'), 'run']);
+    // Land again and fire during the landing: run-shoot straight away, on
+    // the same phase as the run.
     for (let i = 0; i < 8; i++) air(194 - 30 + i * 3, 280);
     expect(run().animation).toBe('jump');
-    expect(run({ shotPoseT: 0.18 }).animation).toBe('run-shoot');
+    expect(run({ shotPoseT: 0.18 })).toEqual({ animation: 'run-shoot', frame: 1 });
     expect(run({ shotPoseT: 0.16 }).animation).toBe('run-shoot');
+  });
+
+  it('jump-shoot lands running like jump: the crouch alone, then run-shoot at the contact pose', () => {
+    const renderer = createSheetHeroRenderer({
+      manifest: { ...MANIFEST, runCycle: 80 },
+      sheet,
+      scale: 1,
+    });
+    // A shot fired in the air winds down through the landing.
+    let shotPoseT = 0.3;
+    const step = (patch: Partial<PlatformerHeroState>) => {
+      shotPoseT -= 1 / 60;
+      renderer.step(hero({ vx: 90, gravity: 860, shotPoseT, ...patch }), 1 / 60);
+      return renderer.current;
+    };
+    step({});
+    for (let i = 0; i < 8; i++)
+      step({ onGround: false, vy: 280, feetY: 164 + i * 3, groundBelow: 30 - i * 3 });
+    const shown = Array.from({ length: 7 }, () => step({ moving: true }));
+    expect(shown.map((s) => s.frame)).toEqual([4, 4, 4, 4, 4, 4, 1]);
+    expect(shown.map((s) => s.animation)).toEqual([
+      ...Array<string>(6).fill('jump-shoot'),
+      'run-shoot',
+    ]);
   });
 
   it('draws nothing until a pending sheet arrives', async () => {

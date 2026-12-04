@@ -66,14 +66,15 @@ export const JUMP_LANDING_MIN_AIR_STEPS = 4;
 /**
  * Steps on the ground after touchdown for the landing crouch (library frame
  * 4) and then standing up (frame 5), after the hardest landing. Standing
- * still the hero sinks into the crouch and rises from it; running through the
- * landing it is shorter so the legs do not slide along in a crouch, yet each
- * pose still lasts three steps, so a capture sampled every third step always
- * catches both.
+ * still the hero sinks into the crouch and rises from it. Running through the
+ * landing there is no standing up: frame 5 is an upright, legs-together pose
+ * that slides along the ground at running speed, so the crouch holds alone
+ * (long enough for two samples of a capture taken every third step) and the
+ * run picks up straight from it (RUN_FROM_LANDING_PHASE).
  */
 export const JUMP_LANDING_STEPS = {
   still: { landing: 6, recover: 5 },
-  moving: { landing: 3, recover: 3 },
+  moving: { landing: 6, recover: 0 },
 } as const;
 /** How hard a touchdown is, as the height (in hero heights) a fall at the
  * last speed in the air would come from: at or below SOFT no landing beyond a
@@ -146,13 +147,14 @@ export function jumpLandingImpact(vy: number, gravity: number, standingHeight: n
 }
 
 /** Steps of the landing crouch and of standing up for a touchdown of this
- * impact: each scaled down with a softer touchdown, but at least one step. */
+ * impact: each scaled down with a softer touchdown, but at least one step
+ * (none for a pose the full landing leaves out: standing up while running). */
 export function jumpLandingSteps(
   impact: number,
   moving: boolean,
 ): { landing: number; recover: number } {
   const full = moving ? JUMP_LANDING_STEPS.moving : JUMP_LANDING_STEPS.still;
-  const steps = (n: number) => Math.max(1, Math.round(n * impact));
+  const steps = (n: number) => (n > 0 ? Math.max(1, Math.round(n * impact)) : 0);
   return { landing: steps(full.landing), recover: steps(full.recover) };
 }
 
@@ -167,10 +169,14 @@ export function jumpLandingSteps(
  *   never went up, so it shows the fall pose from the start);
  * - fall: everything else coming down.
  * After a touchdown the landing crouch holds on the ground, then standing up,
- * each for jumpLandingSteps (longer the harder the touchdown, shorter when
- * running), then the ground animation takes over. An attack, a new shot or a
- * charge cuts it at once; a jump does too, by leaving the ground. Movement is
- * untouched.
+ * each for jumpLandingSteps (longer the harder the touchdown), then the ground
+ * animation takes over. Running, the crouch holds alone and the run follows
+ * it. The length follows `moving` on every step: stopping part way through a
+ * running landing finishes the crouch to its standing length and stands up;
+ * starting to run part way through a standing landing ends the crouch at its
+ * running length, or ends standing up at once, and the run takes over. An
+ * attack, a new shot or a charge cuts it at once; a jump does too, by leaving
+ * the ground. Movement is untouched.
  */
 export function advanceJumpArc(arc: JumpArc, input: JumpArcInput, dt: number): JumpArc {
   const gravity = input.gravity && input.gravity > 0 ? input.gravity : DEFAULT_GRAVITY;
@@ -256,11 +262,16 @@ export interface HeroClock {
 
 export const HERO_CLOCK_START: HeroClock = { animation: 'idle', elapsed: 0, runPhase: 0 };
 
-/** Where the run cycle picks up after a jump's landing: a quarter of the way
- * through, the library run's passing pose (frame 2 of 8: knees bent, feet
- * together under the body), the run pose nearest the standing-up crouch. The
- * first frame, a full stride, would pop the legs apart. */
-export const RUN_FROM_LANDING_PHASE = 0.25;
+/** Where the run cycle (run and run-shoot alike) picks up straight from a
+ * jump's landing crouch: an eighth of the way through, the library run's
+ * contact pose (frame 1 of 8). Its front foot is planted under the hips with
+ * the knee bent, where the crouch's feet were, and it is the lowest of the run
+ * poses, so the hero pushes off from the crouch into the stride; frames 1 and
+ * 2 both have a foot on the ground, so the run starts on two planted poses.
+ * The first frame, a full stride in the air, would pop the legs apart, and
+ * the passing pose (frame 2) plants the back foot behind the crouch's with the
+ * front knee up, a jump in stance and height. */
+export const RUN_FROM_LANDING_PHASE = 0.125;
 
 /**
  * One fixed game step. A new animation starts from its first frame. The run
@@ -311,12 +322,6 @@ export function heroRunFrame(runPhase: number, spec: HeroAnimationSpec): number 
 export const MELEE_S = 0.48;
 export const MELEE_HIT_FROM = 0.36;
 export const MELEE_HIT_UNTIL = 0.2;
-/** After the hit window the strike holds as a follow-through until meleeT is
- * this low, then the arm pulls back (the frame before the strike) ... */
-export const ATTACK_RETRACT_S = 0.12;
-/** ... and for the last of the attack the hero settles in the guard pose
- * (the first frame), ready for idle or run. */
-export const ATTACK_GUARD_S = 0.06;
 
 /**
  * The attack frame for the time left of a melee attack. The library's attack
@@ -324,8 +329,14 @@ export const ATTACK_GUARD_S = 0.06;
  * last frame is the strike:
  * - wind-up (meleeT > MELEE_HIT_FROM): every frame before the strike, in
  *   order, each for an equal share (two steps each for five frames);
- * - the whole hit window, and a follow-through after it: the strike;
- * - recovery: the frame before the strike, then the first frame (guard).
+ * - from the first step that can hit to the end of the attack: the strike.
+ * The library has no recovery frame, and playing the wind-up backwards reads
+ * as a rewind, so the strike holds through the hit window and the recovery
+ * after it; when meleeT reaches 0 the hero goes straight to idle, run or the
+ * jump arc. The game holds the hero still on the ground until then, so the
+ * held strike also shows why it is not moving yet. Frame and timing are the
+ * same on the ground and in the air, and the strike's planted stance is the
+ * pose an air attack that lands before it ends shows on the ground.
  */
 export function attackFrame(meleeT: number, spec: HeroAnimationSpec): number {
   const strike = spec.frames - 1;
@@ -334,9 +345,7 @@ export function attackFrame(meleeT: number, spec: HeroAnimationSpec): number {
     const windUp = (MELEE_S - meleeT) / (MELEE_S - MELEE_HIT_FROM);
     return Math.min(strike - 1, Math.max(0, Math.floor(windUp * strike + 1e-6)));
   }
-  if (meleeT > ATTACK_RETRACT_S) return strike;
-  if (meleeT > ATTACK_GUARD_S) return strike - 1;
-  return 0;
+  return strike;
 }
 
 /** The frame to show: a jump's from where the hero is in the arc, the run's

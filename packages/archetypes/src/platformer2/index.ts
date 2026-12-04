@@ -56,11 +56,15 @@ export function createPlatformer2Game(
 ): GameInstance {
   const hero = createSheetHeroRenderer(character);
   const game = createPlatformerGame(engine, asPlatformerSpec(spec), { hero });
-  // Read-only, for captures (`--trace ...,heroAnim,heroFrame`): the animation
-  // and 0-based frame the hero renderer shows now. Play never reads them.
+  // Read-only, for captures (`--trace ...,heroAnim,heroFrame,heroFootX,heroFootY`):
+  // the animation and 0-based frame the hero renderer shows now, and in world
+  // units the planted foot's x and the lowest drawn row's bottom edge of that
+  // frame (null when unknown; see SheetHeroRenderer.foot). Play never reads them.
   Object.defineProperties(game, {
     heroAnim: { get: () => hero.current.animation },
     heroFrame: { get: () => hero.current.frame },
+    heroFootX: { get: () => hero.foot.x },
+    heroFootY: { get: () => hero.foot.y },
   });
   return game;
 }
@@ -102,6 +106,7 @@ export {
   type HeroAnimation,
   type HeroAnimationSpec,
   type HeroCharacter,
+  type HeroFoot,
   type HeroManifest,
 } from './manifest';
 export {

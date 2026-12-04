@@ -13,7 +13,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import sharp from 'sharp';
 import { heroManifestFromBody } from '../packages/archetypes/src/platformer2/manifest.ts';
-import { runCycleFromPixels } from '../packages/archetypes/src/platformer2/stride.ts';
+import {
+  runCycleFromPixels,
+  runFeetFromPixels,
+} from '../packages/archetypes/src/platformer2/stride.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const i = process.argv.indexOf('--body');
@@ -65,15 +68,25 @@ const png = await sheet
   .png({ palette: true, colours: 64, effort: 10, compressionLevel: 9 })
   .toBuffer();
 
-// Ground per run cycle, measured from the run row of the finished sheet.
+// Ground per run cycle, and each run-cycle frame's feet (planted foot, lowest
+// row), measured from the rows of the finished sheet as the game would at load.
+const rowPixels = async (row: number, frames: number) => {
+  const { data, info } = await sharp(png)
+    .extract({ left: 0, top: row * height, width: frames * width, height })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  return { width: info.width, height: info.height, data };
+};
 const run = manifest.animations.run!;
-const { data, info } = await sharp(png)
-  .extract({ left: 0, top: run.row * height, width: run.frames * width, height })
-  .ensureAlpha()
-  .raw()
-  .toBuffer({ resolveWithObject: true });
-const runCycle = runCycleFromPixels({ width: info.width, height: info.height, data }, manifest, 1);
+const runCycle = runCycleFromPixels(await rowPixels(run.row, run.frames), manifest, 1);
 if (runCycle) manifest.runCycle = Math.round(runCycle * 100) / 100;
+for (const name of ['run', 'run-shoot'] as const) {
+  const anim = manifest.animations[name];
+  if (!anim) continue;
+  const feet = runFeetFromPixels(await rowPixels(anim.row, anim.frames), manifest, 1, name);
+  if (feet) anim.feet = feet;
+}
 
 writeFileSync(
   out,

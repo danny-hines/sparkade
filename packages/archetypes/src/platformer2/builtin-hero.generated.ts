@@ -26,6 +26,40 @@ export const BUILTIN_HERO_MANIFEST: HeroManifest = {
       frames: 8,
       frameMs: 83,
       loop: true,
+      feet: [
+        {
+          x: null,
+          y: 135,
+        },
+        {
+          x: 95,
+          y: 139,
+        },
+        {
+          x: 62,
+          y: 137,
+        },
+        {
+          x: null,
+          y: 131,
+        },
+        {
+          x: null,
+          y: 136,
+        },
+        {
+          x: 93.5,
+          y: 140,
+        },
+        {
+          x: 62,
+          y: 139,
+        },
+        {
+          x: null,
+          y: 129,
+        },
+      ],
     },
     jump: {
       row: 2,
@@ -130,6 +164,40 @@ export const BUILTIN_HERO_MANIFEST: HeroManifest = {
         {
           x: 146.49,
           y: 62.21,
+        },
+      ],
+      feet: [
+        {
+          x: null,
+          y: 134,
+        },
+        {
+          x: 98,
+          y: 139,
+        },
+        {
+          x: 55.5,
+          y: 138,
+        },
+        {
+          x: null,
+          y: 130,
+        },
+        {
+          x: null,
+          y: 136,
+        },
+        {
+          x: 97,
+          y: 140,
+        },
+        {
+          x: 59.5,
+          y: 139,
+        },
+        {
+          x: null,
+          y: 129,
         },
       ],
     },

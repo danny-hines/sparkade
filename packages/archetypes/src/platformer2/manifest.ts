@@ -43,6 +43,20 @@ export interface HeroAnimationSpec {
    * where a shot leaves from; null for a frame without one. Omitted when no
    * frame has one. */
   fist?: (HeroPoint | null)[];
+  /** Run cycles only (run, run-shoot): per frame, where the feet meet the
+   * ground, measured from the sheet (see stride.ts). Omitted: measured from
+   * the sheet at load when it can be, else unknown. Only captures read it. */
+  feet?: HeroFoot[];
+}
+
+/** One run frame's feet, in sheet pixels at scale 1 from the cell's top-left. */
+export interface HeroFoot {
+  /** Middle of the planted (ground-contact) foot's contact patch, as a
+   * position like `frame.anchorX`; null when no foot is on the ground. */
+  x: number | null;
+  /** Row of the lowest opaque pixel, like `frame.baseline` (equal to it when
+   * a foot touches the baseline); null for an empty cell. */
+  y: number | null;
 }
 
 export interface HeroManifest {
@@ -115,12 +129,14 @@ export function parseHeroManifest(value: unknown): HeroManifest {
     if (!Number.isInteger(row) || (row as number) < 0) fail(`animations.${name}.row is invalid`);
     const frames = positiveInt(anim.frames, `animations.${name}.frames`);
     const fist = parseFist(anim.fist, frames, width, height, `animations.${name}.fist`);
+    const feet = parseFeet(anim.feet, frames, width, height, `animations.${name}.feet`);
     out[name as HeroAnimation] = {
       row: row as number,
       frames,
       frameMs: positiveInt(anim.frameMs, `animations.${name}.frameMs`),
       loop: typeof anim.loop === 'boolean' ? anim.loop : fail(`animations.${name}.loop`),
       ...(fist ? { fist } : {}),
+      ...(feet ? { feet } : {}),
     };
   }
   for (const name of REQUIRED) if (!out[name]) fail(`animation "${name}" is missing`);
@@ -164,6 +180,33 @@ function parseFist(
     return { x: x as number, y: y as number };
   });
   return points.some((point) => point !== null) ? points : undefined;
+}
+
+/** Check an animation's optional per-frame feet: one entry per frame, each
+ * coordinate null or inside the cell. */
+function parseFeet(
+  value: unknown,
+  frames: number,
+  width: number,
+  height: number,
+  name: string,
+): HeroFoot[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return fail(`${name} must be an array`);
+  if (value.length !== frames) fail(`${name} must have one entry per frame (${frames})`);
+  const inside = (v: unknown, max: number, field: string): number | null =>
+    v === null
+      ? null
+      : typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max
+        ? v
+        : fail(`${field} must be null or inside the frame`);
+  return value.map((foot, i) => {
+    if (!isRecord(foot)) return fail(`${name}[${i}] must be an object`);
+    return {
+      x: inside(foot.x, width, `${name}[${i}].x`),
+      y: inside(foot.y, height - 1, `${name}[${i}].y`),
+    };
+  });
 }
 
 /** Build a manifest from a library body's `body.json`, and optionally the

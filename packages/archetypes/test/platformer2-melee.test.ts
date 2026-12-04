@@ -72,10 +72,10 @@ describe('platformer2 melee attack frames', () => {
     const times = attackTimes();
     const frames = times.map((t) => attackFrame(t, ATTACK));
     expect(frames).toHaveLength(29);
-    // Wind-up two steps a frame, strike through the hit window and a short
-    // follow-through, then the arm pulls back and the hero settles in guard.
+    // Wind-up two steps a frame, then the strike through the hit window and
+    // held to the end of the attack.
     expect(frames).toEqual([
-      0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 0, 0, 0,
+      0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
     ]);
     const firstStrike = frames.indexOf(4);
     expect(frames.slice(0, firstStrike + 1)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4]);
@@ -85,6 +85,36 @@ describe('platformer2 melee attack frames', () => {
     // Every wind-up frame is over before the attack can hit.
     expect(canHit(times[firstStrike]!)).toBe(true);
     expect(canHit(times[firstStrike - 1]!)).toBe(false);
+  });
+
+  it('never plays backwards: no frame goes before the one shown the step before', () => {
+    for (const frames of [5, 3, 2]) {
+      const shown = attackTimes().map((t) => attackFrame(t, anim(3, frames, 100, false)));
+      for (let i = 1; i < shown.length; i++) expect(shown[i]).toBeGreaterThanOrEqual(shown[i - 1]!);
+      // From the first step that can hit to the last step of the attack: the strike.
+      const times = attackTimes();
+      const from = times.findIndex(canHit);
+      expect(shown.slice(from)).toEqual(times.slice(from).map(() => frames - 1));
+    }
+  });
+
+  it('an air attack that lands before it ends holds the strike on the ground, then hands off', () => {
+    const renderer = createSheetHeroRenderer({ manifest: MANIFEST, sheet, scale: 1 });
+    const times = attackTimes();
+    // Lands six steps before the end, as the melee script's air attack does,
+    // and skids to a stop while the attack runs out.
+    const landAt = times.length - 6;
+    times.forEach((t, i) => {
+      const patch =
+        i < landAt
+          ? { onGround: false, vy: 120, vx: 91, groundBelow: Infinity }
+          : { vx: Math.max(0, 91 - 28 * (i - landAt)) };
+      renderer.step(hero({ meleeT: t, ...patch }), DT);
+      expect(renderer.current).toEqual({ animation: 'attack', frame: attackFrame(t, ATTACK) });
+      if (i >= landAt) expect(renderer.current.frame).toBe(4);
+    });
+    renderer.step(hero({ moving: true, vx: 23 }), DT);
+    expect(renderer.current).toEqual({ animation: 'run', frame: 0 });
   });
 
   it('spreads other frame counts the same way', () => {

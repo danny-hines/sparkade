@@ -14,17 +14,31 @@ import {
   advanceJumpArc,
   heroFrame,
   HERO_CLOCK_START,
+  isRunCycle,
   JUMP_ARC_START,
   pickHeroAnimation,
   type HeroClock,
   type JumpArc,
 } from './animation';
-import { heroAnimationSpec, type HeroCharacter } from './manifest';
-import { heroRunCycle, measureHeroRunCycle } from './stride';
+import {
+  heroAnimationSpec,
+  type HeroAnimation,
+  type HeroAnimationSpec,
+  type HeroCharacter,
+} from './manifest';
+import { heroRunCycle, measureHeroRun } from './stride';
 
 export interface SheetHeroRenderer extends PlatformerHeroRenderer {
   /** The animation and frame the next draw shows (for tests and captures). */
   readonly current: { animation: string; frame: number };
+  /** For captures only, in world units, for the frame the next draw shows at
+   * the hero's last stepped position (without the draw's pixel snap): `x` is
+   * where the planted foot's contact patch is, null when the frame has no
+   * foot on the ground or is not a run-cycle frame; `y` is the bottom edge of
+   * the frame's lowest drawn row (the hero's feet when it touches the
+   * baseline), null when not known. Both come from the sheet as measured at
+   * load or from the manifest's `feet`; nothing is read during play. */
+  readonly foot: { x: number | null; y: number | null };
   /** Ground one run cycle covers, in sheet pixels at scale 1. */
   readonly runCycle: number;
   /** The fist of the frame `step(state, dt)` would show next, in world
@@ -41,10 +55,19 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
   // Fixed before the first step, so the run is the same however late a
   // pending sheet arrives: the manifest's value, a one-off measurement of a
   // sheet that is already loaded, or the default for the body's height.
-  const runCycle = heroRunCycle(
-    manifest,
-    manifest.runCycle === undefined && sheet ? measureHeroRunCycle(sheet, manifest, scale) : null,
+  // The run-cycle frames' feet, for captures, come from the same one read.
+  const needsFeet = Object.entries(manifest.animations).some(
+    ([name, spec]) => spec && isRunCycle(name as HeroAnimation) && !spec.feet,
   );
+  const measured =
+    (manifest.runCycle === undefined || needsFeet) && sheet
+      ? measureHeroRun(sheet, manifest, scale)
+      : null;
+  const runCycle = heroRunCycle(manifest, measured?.runCycle);
+  const feetOf = (animation: HeroAnimation, spec: HeroAnimationSpec) =>
+    isRunCycle(animation) ? (spec.feet ?? measured?.feet[animation] ?? null) : null;
+  // The hero's last stepped position, for `foot`.
+  let last: PlatformerHeroState | null = null;
   let clock: HeroClock = HERO_CLOCK_START;
   let arc: JumpArc = JUMP_ARC_START;
   // The attack's frame comes from the game's own attack timer.
@@ -77,9 +100,23 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
       const { animation, frame } = current();
       return { animation, frame };
     },
+    get foot() {
+      const { animation, spec, frame } = current();
+      const foot = feetOf(animation, spec)?.[frame];
+      if (!last || !foot) return { x: null, y: null };
+      // As the draw places the cell: the anchor column on the feet, mirrored
+      // about them when facing left; the baseline row's bottom on the ground.
+      const unit = scale / last.pixelsPerWorld;
+      const dx = foot.x === null ? null : (foot.x - manifest.frame.anchorX) * unit;
+      return {
+        x: dx === null ? null : last.feetX + (last.facing >= 0 ? dx : -dx),
+        y: foot.y === null ? null : last.feetY - (manifest.frame.baseline - foot.y) * unit,
+      };
+    },
     runCycle,
     step(state: PlatformerHeroState, dt: number) {
       ({ clock, arc, meleeT } = advance(state, dt));
+      last = state;
     },
     muzzle(state: PlatformerHeroState, dt: number) {
       // The frame this step will draw, not the one on screen from the last.

@@ -1,6 +1,7 @@
 // platformer2: today's platformer, unchanged in play, with its hero drawn from
-// a player-library character sheet. Not offered or generated (see
-// DEV_ARCHETYPE_IDS); a stored platformer2 game plays its own hero sheet
+// a player-library character sheet. Never offered (see DEV_ARCHETYPE_IDS);
+// generated only by a local server with the platformer2 generation setting
+// on. A stored platformer2 game plays its own hero sheet
 // (packages/web/src/platformer2-hero.ts).
 import {
   DISPLAY_SCALE,

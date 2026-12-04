@@ -1,6 +1,7 @@
 // The platformer2 switch: three server settings, each read through ONE
-// function here so every check (POST /api/games, the estimate route, the
-// runner, startup validation) agrees.
+// function here so every check (POST /api/games, the runner, startup
+// validation, scripts/platformer2-hero-lab.mts) agrees. The estimate route
+// reads none of them: it never accepts platformer2.
 //
 // | setting                | config.json path            | environment (wins)                 | default    |
 // | ---------------------- | --------------------------- | ---------------------------------- | ---------- |

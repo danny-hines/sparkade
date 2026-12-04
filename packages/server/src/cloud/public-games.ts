@@ -126,7 +126,9 @@ export class PublicGamePublisher {
     // A platformer2 game (its hero is the game's own sheet) plays only on this
     // cabinet: the website and other kiosks cannot run it.
     if (!isPublicArchetype(spec.archetype))
-      throw new Error(`${spec.archetype} games cannot be published`);
+      throw new Error(
+        `${spec.archetype} games cannot be published: they stay on this cabinet`,
+      );
 
     const current = this.publicationForGame(gameId);
     if (current?.status === 'published') return current;

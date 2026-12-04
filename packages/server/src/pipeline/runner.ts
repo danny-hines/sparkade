@@ -2124,10 +2124,10 @@ export class GenerationRunner {
           recentMoods.push(nearestMood(s.palette).name);
       }
 
-      // SEAM for the platformer2 pipeline: a platformer2 job is designed and
-      // generated as a platformer (the design model never sees `platformer2`);
-      // `wantsLibraryHero(job)` (job.requestedArchetype === 'platformer2') is
-      // the flag that later swaps the generated hero for a body-library hero.
+      // A platformer2 job is designed and generated as a platformer (the
+      // design model never sees `platformer2`); `wantsLibraryHero(job)`
+      // (job.requestedArchetype === 'platformer2') is the flag that later
+      // swaps the generated hero for a body-library hero.
       const designArchetype = designArchetypeFor(job.requestedArchetype);
       const requiredArchetypeNote = designArchetype
         ? `REQUIRED ARCHETYPE: ${designArchetype}. Design every level, character, control implication, and story beat for ${designArchetype}; do not choose a different archetype.`

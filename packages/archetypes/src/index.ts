@@ -18,8 +18,9 @@ export const archetypes: Record<ArchetypeId, Archetype> = {
   racing,
 };
 
-/** Everything the engine can run: the archetypes above plus dev-only ones
- * (DEV_ARCHETYPE_IDS) that only the dev playtest page boots. Kept apart from
+/** Everything the engine can run: the archetypes above plus ones nothing
+ * offers (DEV_ARCHETYPE_IDS), booted by the dev playtest page and by stored
+ * platformer2 games (play screen, library demo). Kept apart from
  * `archetypes`, which the server, the pipeline and the menus read. */
 export const runtimeArchetypes: Record<RuntimeArchetypeId, Archetype> = {
   ...archetypes,

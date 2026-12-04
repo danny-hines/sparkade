@@ -149,9 +149,6 @@ export function formatUsd(v: number | null): string {
   return `$${v.toFixed(3)}`;
 }
 
-/** Happy-path returned image count. Fighter action states use two six-pose
- * sheets per roster member plus one shared two-panel arena sheet; rejected
- * cells and semantic retries cost extra. */
 /** platformer2 drops today's generated player art: the happy path's five-pose
  * base set (3 front-idle candidates, side anchor, 6 run candidates, 3 jumps =
  * 13) plus the average action poses (4) counted in the platformer's total. */
@@ -166,6 +163,9 @@ export function estimatePlatformer2ImageCount(hasPhoto: boolean): number {
   return estimateImageCount(hasPhoto, 'platformer') - PLATFORMER_PLAYER_IMAGES + PLATFORMER2_HEAD_BOARDS;
 }
 
+/** Happy-path returned image count. Fighter action states use two six-pose
+ * sheets per roster member plus one shared two-panel arena sheet; rejected
+ * cells and semantic retries cost extra. */
 export function estimateImageCount(hasPhoto: boolean, archetype?: ArchetypeId): number {
   if (archetype === 'platformer') return hasPhoto ? 40 : 38;
   if (archetype === 'fighter') return hasPhoto ? 33 : 31;

@@ -785,7 +785,8 @@ export type GameSpec =
 
 /** Today's platformer, with its hero drawn from one character sheet. Same
  * fields as a platformer. It is deliberately not part of `GameSpec`: nothing
- * offers or generates one, and code that reads a stored game's spec handles a
+ * offers one, only a local server with the platformer2 generation setting on
+ * generates one (as a platformer, stored as platformer2), and code that reads a stored game's spec handles a
  * stored platformer2 game explicitly (docs/platformer2-hero-manifest.md). */
 export interface Platformer2Spec extends Omit<PlatformerSpec, 'archetype'> {
   archetype: 'platformer2';

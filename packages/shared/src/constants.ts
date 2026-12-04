@@ -351,17 +351,18 @@ export const ARCHETYPE_IDS = [
 ] as const;
 export type ArchetypeId = (typeof ARCHETYPE_IDS)[number];
 
-/** Archetypes the engine can run that nothing offers or generates. They are
- * kept out of `ARCHETYPE_IDS` on purpose: that list is what the pipeline, the
- * kiosk menus and the website offer. A local game stored as platformer2 still
- * plays on its cabinet (docs/platformer2-hero-manifest.md, "Stored platformer2
+/** Archetypes the engine can run that nothing offers. They are kept out of
+ * `ARCHETYPE_IDS` on purpose: that list is what the pipeline, the kiosk menus
+ * and the website offer. A local server generates platformer2 only while its
+ * platformer2 generation setting is on (README, "platformer2 generation"), and
+ * a game stored as platformer2 plays on its cabinet (docs/platformer2-hero-manifest.md, "Stored platformer2
  * games"); the cloud and the Portal refuse it. */
 export const DEV_ARCHETYPE_IDS = ['platformer2'] as const;
 export type DevArchetypeId = (typeof DEV_ARCHETYPE_IDS)[number];
 /** Every archetype id the engine registry holds. */
 export type RuntimeArchetypeId = ArchetypeId | DevArchetypeId;
 
-/** Today's platformer and its dev-only library-hero variant share gameplay,
+/** Today's platformer and its library-hero variant (platformer2) share gameplay,
  * HUD and level format. */
 export function isPlatformerFamily(archetype: string): archetype is 'platformer' | 'platformer2' {
   return archetype === 'platformer' || archetype === 'platformer2';

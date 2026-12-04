@@ -914,8 +914,8 @@ describe('sheet hero renderer', () => {
   });
 });
 
-describe('platformer2 is never generatable', () => {
-  it('stays out of the generation/menu archetype list and registry', () => {
+describe('platformer2 is never offered', () => {
+  it('stays out of ARCHETYPE_IDS and the archetypes registry the menus read', () => {
     expect(ARCHETYPE_IDS as readonly string[]).not.toContain('platformer2');
     expect(Object.keys(archetypes)).not.toContain('platformer2');
     expect(DEV_ARCHETYPE_IDS).toContain('platformer2');

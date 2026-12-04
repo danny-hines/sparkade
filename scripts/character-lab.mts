@@ -8,7 +8,8 @@
 //
 // Every pipeline takes the same inputs (a built body, a photo, a character
 // description) and writes the same outputs, so they can be compared side by
-// side here and later offered by id from server settings. See PIPELINES below.
+// side here; game generation picks one by id (the server's
+// platformer2.headPipeline setting). See PIPELINES below.
 //
 // Both pipelines so far work the same way up to the last step. The body's
 // chosen source frames (magenta ball heads and all) are laid out eight to a
@@ -38,6 +39,7 @@ import { join, resolve } from 'node:path';
 import {
   BOARD_HEIGHT as H,
   BOARD_WIDTH as W,
+  DEFAULT_CHARACTER_PIPELINE,
   characterPipelines,
   faceMasksFromSam,
   sheetFile,
@@ -65,7 +67,9 @@ const [headName, photoPath] = (arg('player') ?? arg('head') ?? '').split('=');
 // This script supplies the frames, the paid calls with their stored results,
 // and writes the files.
 const PIPELINES = characterPipelines();
-const pipeline = PIPELINES.find((entry) => entry.id === (arg('pipeline') ?? 'head-edit'));
+const pipeline = PIPELINES.find(
+  (entry) => entry.id === (arg('pipeline') ?? DEFAULT_CHARACTER_PIPELINE),
+);
 const character = (arg('character') ?? '').trim();
 if (
   !bodyId ||

@@ -14,7 +14,7 @@
 import { randomBytes } from 'node:crypto';
 import { cpSync, existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { BUILTIN_PLAIN_HERO, platformer2, toPlatformer2Spec } from '@sparkade/archetypes';
+import { platformer2, toPlatformer2Spec } from '@sparkade/archetypes';
 import { loadGolden } from '@sparkade/generation';
 import {
   ENGINE_VERSION,
@@ -24,7 +24,10 @@ import {
   type PlatformerSpec,
 } from '@sparkade/shared';
 import { GameAssetWorkspace, writePlatformer2Hero } from '../packages/server/src/assets/manifest';
-import { PLATFORMER_PLAYER_ROLES } from '../packages/server/src/pipeline/platformer2-hero';
+import {
+  PLATFORMER_PLAYER_ROLES,
+  builtinPlainHero,
+} from '../packages/server/src/pipeline/platformer2-hero';
 import { diagnosticsForSpec } from '../packages/server/src/pipeline/repair-analysis';
 import { Db } from '../packages/server/src/storage/db';
 import { GameFiles } from '../packages/server/src/storage/files';
@@ -71,15 +74,10 @@ try {
   // platformer2 game carries only its hero roles plus the non-player art.
   await new GameAssetWorkspace(assetsDir, 'golden').discard(PLATFORMER_PLAYER_ROLES);
   // ...and the hero, as the game's own assets.
-  const [, base64] = BUILTIN_PLAIN_HERO.sheetDataUrl.split(',');
   await writePlatformer2Hero(
     assetsDir,
     spec.archetype,
-    {
-      manifest: BUILTIN_PLAIN_HERO.manifest,
-      sheets: new Map([[1, Buffer.from(base64!, 'base64')]]),
-      promptVersion: 'handmade-builtin-mannequin',
-    },
+    { ...builtinPlainHero(), promptVersion: 'handmade-builtin-mannequin' },
     'builtin-mannequin',
   );
 

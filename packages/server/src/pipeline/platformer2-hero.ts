@@ -41,6 +41,7 @@ import {
   chooseBodyByScore,
   describeBodyForArt,
   loadBodyCatalogue,
+  REQUIRED_BODY_ANIMATIONS,
   type BodyChoice,
   type BodyEntry,
   type HeroBrief,
@@ -158,7 +159,7 @@ export function neededHeroAnimations(kit: HeroKit): HeroAnimation[] {
     playStyle: kit.playStyle,
     mechanics: kit.mechanics as PlatformerMechanics | undefined,
   });
-  const needs = new Set<HeroAnimation>(['idle', 'run', 'jump']);
+  const needs = new Set<HeroAnimation>(REQUIRED_BODY_ANIMATIONS);
   if (combat === 'melee') needs.add('attack');
   if (combat === 'blaster' || kit.abilityLoadout?.some((a) => a.kind === 'projectile'))
     for (const name of ['shoot', 'run-shoot', 'jump-shoot'] as const) needs.add(name);
@@ -193,7 +194,7 @@ export function withBodyOutfit(heroConcept: string, artDescription: string | nul
 /** The body-choice brief from the player's prompt and the design. The
  * abilities name the animations the kit needs, so bodies lacking them rank lower. */
 export function heroBrief(prompt: string, heroConcept: string, kit: HeroKit): HeroBrief {
-  const needs = neededHeroAnimations(kit).filter((n) => !['idle', 'run', 'jump'].includes(n));
+  const needs = neededHeroAnimations(kit).filter((n) => !REQUIRED_BODY_ANIMATIONS.includes(n));
   return {
     prompt,
     heroConcept,

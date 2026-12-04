@@ -1,0 +1,98 @@
+// platformer2: today's platformer, unchanged in play, with its hero drawn from
+// a player-library character sheet. Dev-only: no generation, menu or saved
+// game can choose it (see DEV_ARCHETYPE_IDS).
+import {
+  DISPLAY_SCALE,
+  type Platformer2Spec,
+  type PlatformerSpec,
+  type RuntimeGameSpec,
+} from '@sparkade/shared';
+import type { EngineContext, GameInstance } from '@sparkade/engine';
+import type { Archetype } from '../types';
+import { platformer } from '../platformer/index';
+import { createPlatformerGame } from '../platformer/game';
+import { platformerPlayerBody, platformerWorldScale } from '../platformer/geometry';
+import { createSheetHeroRenderer } from './renderer';
+import { BUILTIN_HERO_MANIFEST, BUILTIN_HERO_SHEET } from './builtin-hero.generated';
+import type { HeroCharacter } from './manifest';
+import { loadHeroImage } from './load';
+
+/** The two-pixel overlap today's hero art has with the visible ground cap. */
+const GROUND_OVERLAP = 2;
+
+/** A platformer spec as a platformer2 spec, and back: the fields are the same. */
+export function toPlatformer2Spec(spec: PlatformerSpec): Platformer2Spec {
+  return { ...spec, archetype: 'platformer2' };
+}
+function asPlatformerSpec(spec: RuntimeGameSpec): PlatformerSpec {
+  return { ...(spec as Platformer2Spec), archetype: 'platformer' };
+}
+
+/** How tall the standing hero should be on the canvas, in canvas pixels, for
+ * this spec: about today's hero height, at the game's own pixel density. */
+export function platformer2HeroTargetPixels(spec: PlatformerSpec | Platformer2Spec): number {
+  const body = platformerPlayerBody(spec.playerHeightTiles, spec.platformerScale);
+  const pixelsPerWorld =
+    DISPLAY_SCALE * platformerWorldScale(spec.playerHeightTiles, spec.platformerScale);
+  return (body.h + GROUND_OVERLAP) * pixelsPerWorld;
+}
+
+/** The built-in hero: the plain mannequin body with its magenta ball head. */
+export function builtinHeroCharacter(): HeroCharacter {
+  return {
+    manifest: BUILTIN_HERO_MANIFEST,
+    sheet:
+      typeof Image === 'undefined'
+        ? new Promise<CanvasImageSource>(() => undefined)
+        : loadHeroImage(BUILTIN_HERO_SHEET),
+    scale: 1,
+  };
+}
+
+export function createPlatformer2Game(
+  engine: EngineContext,
+  spec: RuntimeGameSpec,
+  character: HeroCharacter = builtinHeroCharacter(),
+): GameInstance {
+  return createPlatformerGame(engine, asPlatformerSpec(spec), {
+    hero: createSheetHeroRenderer(character),
+  });
+}
+
+/** The registry entry, with the built-in hero, or with `character` when given. */
+export function platformer2Archetype(character?: HeroCharacter): Archetype {
+  return {
+    ...platformer,
+    id: 'platformer2',
+    create: (engine, spec) => createPlatformer2Game(engine, spec, character),
+    lint: (spec) => platformer.lint(asPlatformerSpec(spec)),
+    estimateDurationS: (spec) => platformer.estimateDurationS(asPlatformerSpec(spec)),
+    controlHelpFor: (spec) => platformer.controlHelpFor!(asPlatformerSpec(spec)),
+  };
+}
+
+// Pure, so production bundles that never boot platformer2 drop it and its sheet.
+export const platformer2: Archetype = /* @__PURE__ */ platformer2Archetype();
+
+export { createSheetHeroRenderer } from './renderer';
+export { compositeHeroLayers, loadHeroImage, loadHeroSheet } from './load';
+export {
+  HERO_ANIMATIONS,
+  chooseHeroSheetScale,
+  heroAnimationSpec,
+  heroLayerPaths,
+  heroManifestFromBody,
+  heroSheetFile,
+  parseHeroManifest,
+  type HeroAnimation,
+  type HeroAnimationSpec,
+  type HeroCharacter,
+  type HeroManifest,
+} from './manifest';
+export {
+  advanceHeroClock,
+  heroFrameIndex,
+  pickHeroAnimation,
+  type HeroAnimationInput,
+  type HeroClock,
+} from './animation';

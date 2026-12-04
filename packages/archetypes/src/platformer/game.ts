@@ -36,6 +36,7 @@ import {
   type PlatformerActionPose,
   type PlatformerPose,
   type RunInbetweenPose,
+  DISPLAY_SCALE,
   FEEL,
   INTERNAL_HEIGHT,
   INTERNAL_WIDTH,
@@ -570,8 +571,45 @@ function generatedAbilityPropRole(kind: PlatformerAbilityKind): string {
   }
 }
 
-export function createPlatformerGame(engine: EngineContext, spec: PlatformerSpec): GameInstance {
-  return new PlatformerGame(engine, spec);
+/** What an alternative hero renderer is told about the player. World units. */
+export interface PlatformerHeroState {
+  /** Middle of the hitbox, and where the feet meet the visible ground. */
+  feetX: number;
+  feetY: number;
+  /** Hitbox height plus the ground overlap: today's hero is drawn about this tall. */
+  standingHeight: number;
+  vx: number;
+  vy: number;
+  onGround: boolean;
+  /** Today's ground animation would show the run cycle. */
+  moving: boolean;
+  /** Direction the hero is drawn facing, with attack and shot facing applied. */
+  facing: number;
+  meleeT: number;
+  shotPoseT: number;
+  charge: number;
+  /** Canvas pixels per world unit. */
+  pixelsPerWorld: number;
+}
+
+/** The only seam between the platformer and a hero drawn some other way.
+ * `step` runs once per fixed game step; `draw` replaces the hero draw call. */
+export interface PlatformerHeroRenderer {
+  step(state: PlatformerHeroState, dt: number): void;
+  draw(ctx: CanvasRenderingContext2D, state: PlatformerHeroState, camX: number, camY: number): void;
+}
+
+export interface PlatformerGameOptions {
+  /** Omitted: today's generated pose drawing, unchanged. */
+  hero?: PlatformerHeroRenderer;
+}
+
+export function createPlatformerGame(
+  engine: EngineContext,
+  spec: PlatformerSpec,
+  options: PlatformerGameOptions = {},
+): GameInstance {
+  return new PlatformerGame(engine, spec, options.hero ?? null);
 }
 
 class PlatformerGame implements GameInstance {
@@ -701,6 +739,7 @@ class PlatformerGame implements GameInstance {
   constructor(
     private engine: EngineContext,
     private spec: PlatformerSpec,
+    private hero: PlatformerHeroRenderer | null = null,
   ) {
     this.diff = difficultyScale(this.spec.difficulty);
     this.movement = resolvePlatformerMovement(this.spec.movementProfile, this.spec.feel);
@@ -1261,6 +1300,7 @@ class PlatformerGame implements GameInstance {
     this.updateEntities(dt);
     if (this.boss) this.updateBoss(dt);
     this.updateProjectiles(dt);
+    if (this.hero) this.hero.step(this.heroState(), dt);
 
     const bounds = { w: this.grid.cols * TILE_SIZE, h: this.grid.rows * TILE_SIZE };
     this.engine.camera.follow(this.playerCenterX(), this.playerCenterY(), this.facing, bounds, dt, {
@@ -1268,6 +1308,35 @@ class PlatformerGame implements GameInstance {
       h: this.viewH,
       lookahead: 40 / this.worldScale,
     });
+  }
+
+  private heroState(): PlatformerHeroState {
+    return {
+      feetX: this.px + this.playerW / 2,
+      feetY: this.py + this.playerH + GENERATED_PLAYER_GROUND_OVERLAP,
+      standingHeight: this.playerH + GENERATED_PLAYER_GROUND_OVERLAP,
+      vx: this.pvx,
+      vy: this.pvy,
+      onGround: this.onGround,
+      moving:
+        generatedPlatformerGroundAnimation(
+          this.horizontalIntent,
+          this.pvx,
+          this.noHorizontalInputT,
+        ) === 'walk',
+      facing:
+        this.meleeT > 0
+          ? this.meleeFacing
+          : this.charge > 0
+            ? this.blasterFacing
+            : this.shotPoseT > 0
+              ? this.shotFacing
+              : this.facing,
+      meleeT: this.meleeT,
+      shotPoseT: this.shotPoseT,
+      charge: this.charge,
+      pixelsPerWorld: DISPLAY_SCALE * this.worldScale,
+    };
   }
 
   private solidity(tx: number, ty: number): Solidity {
@@ -2835,7 +2904,10 @@ class PlatformerGame implements GameInstance {
     this.drawSignatureEffects();
 
     // player (invulnerability flicker)
-    if (this.invulnT <= 0 || Math.floor(this.animT * 12) % 2 === 0) {
+    if (this.hero) {
+      if (this.invulnT <= 0 || Math.floor(this.animT * 12) % 2 === 0)
+        this.hero.draw(r.ctx, this.heroState(), cam.x, cam.y);
+    } else if (this.invulnT <= 0 || Math.floor(this.animT * 12) % 2 === 0) {
       const hero = this.sprites['hero']!;
       const groundAnim = generatedPlatformerGroundAnimation(
         this.horizontalIntent,

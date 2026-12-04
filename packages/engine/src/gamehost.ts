@@ -11,7 +11,8 @@ import {
   presentationSfx,
   type ButtonLabels,
   type ControlLabel,
-  type GameSpec,
+  isPlatformerFamily,
+  type RuntimeGameSpec,
 } from '@sparkade/shared';
 import { AudioSys } from './audio/audio';
 import { ChiptunePlayer } from './audio/music';
@@ -104,7 +105,7 @@ export interface EngineContext {
   adventureObjectAtlas: CanvasImageSource | null;
   /** Complete ten-file racing art pack, when the loader activated one. */
   racingArt: RacingArtBundle | null;
-  spec: GameSpec;
+  spec: RuntimeGameSpec;
   /** True when the host runs as a self-playing library demo — archetypes can
    *  read this to drive themselves (e.g. the fighter runs both sides on AI). */
   attract?: boolean;
@@ -116,8 +117,8 @@ export interface ArchetypeRuntime {
   id: string;
   version: string;
   controlHelp: ControlLabel[];
-  controlHelpFor?(spec: GameSpec): ControlLabel[];
-  create(engine: EngineContext, spec: GameSpec): GameInstance;
+  controlHelpFor?(spec: RuntimeGameSpec): ControlLabel[];
+  create(engine: EngineContext, spec: RuntimeGameSpec): GameInstance;
 }
 
 export interface GameHostCallbacks {
@@ -163,7 +164,7 @@ export class GameHost {
   constructor(
     private opts: {
       canvas: HTMLCanvasElement;
-      spec: GameSpec;
+      spec: RuntimeGameSpec;
       archetype: ArchetypeRuntime;
       input: InputBroker;
       likeness: LikenessAssets | null;
@@ -524,30 +525,27 @@ export class GameHost {
             showKeys: this.opts.spec.archetype === 'adventure',
             showBombs:
               this.opts.spec.archetype === 'shooter' || this.opts.spec.archetype === 'hshooter',
-            showCollectibles: this.opts.spec.archetype === 'platformer',
-            showAbilities: this.opts.spec.archetype === 'platformer',
-            healthIcon:
-              this.opts.spec.archetype === 'platformer'
-                ? this.engineCtx.platformerProps?.health
-                : null,
-            collectibleIcon:
-              this.opts.spec.archetype === 'platformer'
-                ? this.engineCtx.platformerProps?.collectible
-                : null,
-            abilityIcons:
-              this.opts.spec.archetype === 'platformer'
-                ? {
-                    doubleJump:
-                      this.engineCtx.platformerProps?.powerupDoubleJump ??
-                      this.engineCtx.platformerProps?.powerup,
-                    projectile:
-                      this.engineCtx.platformerProps?.powerupProjectile ??
-                      this.engineCtx.platformerProps?.powerup,
-                    shield:
-                      this.engineCtx.platformerProps?.powerupShield ??
-                      this.engineCtx.platformerProps?.powerup,
-                  }
-                : undefined,
+            showCollectibles: isPlatformerFamily(this.opts.spec.archetype),
+            showAbilities: isPlatformerFamily(this.opts.spec.archetype),
+            healthIcon: isPlatformerFamily(this.opts.spec.archetype)
+              ? this.engineCtx.platformerProps?.health
+              : null,
+            collectibleIcon: isPlatformerFamily(this.opts.spec.archetype)
+              ? this.engineCtx.platformerProps?.collectible
+              : null,
+            abilityIcons: isPlatformerFamily(this.opts.spec.archetype)
+              ? {
+                  doubleJump:
+                    this.engineCtx.platformerProps?.powerupDoubleJump ??
+                    this.engineCtx.platformerProps?.powerup,
+                  projectile:
+                    this.engineCtx.platformerProps?.powerupProjectile ??
+                    this.engineCtx.platformerProps?.powerup,
+                  shield:
+                    this.engineCtx.platformerProps?.powerupShield ??
+                    this.engineCtx.platformerProps?.powerup,
+                }
+              : undefined,
           });
         }
         if (this.engineCtx.cards.active) this.engineCtx.cards.render(r);

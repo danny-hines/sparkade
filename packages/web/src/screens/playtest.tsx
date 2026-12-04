@@ -4,15 +4,28 @@
 // or `&auto=1` to skip cards and run the attract AI for a hands-free visual
 // check. Audio is on by default (engine defaults); pass `&mute=1` for silent
 // automated runs, and `&track=flat` to swap a platformer's first level for an
-// empty test floor. DEV-gated in app.tsx (stripped from prod).
+// empty test floor. `&arch=platformer2` plays the platformer (golden-platformer
+// unless `&game=` names another) with its hero drawn from a player-library
+// sheet: the built-in mannequin, or `&body=ninja-01&character=head-edit/short-hair`
+// (or just `&body=ninja-01`) read from the dev API's body library; `&style=`
+// still picks the play style. DEV-gated in app.tsx (stripped from prod).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { GameHost, InputBroker } from '@sparkade/engine';
 import {
-  archetypes,
+  runtimeArchetypes,
   adventureStyleExample,
   shooterStyleExample,
   platformerStyleExample,
+  builtinHeroCharacter,
+  chooseHeroSheetScale,
+  heroLayerPaths,
+  heroManifestFromBody,
+  loadHeroSheet,
+  platformer2Archetype,
+  platformer2HeroTargetPixels,
+  toPlatformer2Spec,
+  type HeroCharacter,
 } from '@sparkade/archetypes';
 import {
   FIGHTER_COMBAT_PROFILES,
@@ -32,6 +45,8 @@ import {
   PLATFORMER_STYLE_CATALOG,
   type GameSpec,
   type PlatformerPlayStyle,
+  type PlatformerSpec,
+  type RuntimeGameSpec,
 } from '@sparkade/shared';
 import { api } from '../api';
 import { RacingTouch } from '../racing-touch';
@@ -71,6 +86,57 @@ function flatPlatformerTrack(spec: GameSpec): GameSpec {
   };
 }
 
+/** platformer2's hero: the built-in mannequin, or a library body (and a
+ * character made from it) served by the dev API, composited into one sheet. */
+async function loadPlaytestHero(
+  spec: PlatformerSpec,
+  body: string | null,
+  character: string | null,
+): Promise<HeroCharacter> {
+  if (!body) {
+    if (character) throw new Error('`character` needs a `body`');
+    const builtin = builtinHeroCharacter();
+    return { ...builtin, sheet: await builtin.sheet };
+  }
+  const segment = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
+  const characterPath = character?.split('/') ?? [];
+  if (
+    !segment.test(body) ||
+    (character && (characterPath.length !== 2 || !characterPath.every((s) => segment.test(s))))
+  )
+    throw new Error('Use body=<id> and character=<pipeline>/<name>');
+  const base = `/api/dev/body-library/${body}`;
+  const json = async (path: string): Promise<unknown> => {
+    const response = await fetch(`${base}/${path}`);
+    if (!response.ok) throw new Error(`Body library: ${body}/${path} could not be loaded`);
+    return response.json();
+  };
+  const bodyJson = await json('body.json');
+  const characterJson = character
+    ? await json(`characters/${character}/character.json`)
+    : undefined;
+  const manifest = heroManifestFromBody(bodyJson, characterJson);
+  const scale = chooseHeroSheetScale(manifest, platformer2HeroTargetPixels(spec));
+  const layers = heroLayerPaths(
+    bodyJson,
+    scale,
+    character ? { path: character, json: characterJson } : undefined,
+  );
+  return { manifest, sheet: await loadHeroSheet(layers.map((path) => `${base}/${path}`)), scale };
+}
+
+/** Keep a platformer2 boot (and its hero and track) across style links. */
+function platformer2Link(): string {
+  const current = new URLSearchParams(location.search);
+  if (current.get('arch') !== 'platformer2') return '';
+  const keep = new URLSearchParams();
+  for (const key of ['arch', 'body', 'character', 'track']) {
+    const value = current.get(key);
+    if (value) keep.set(key, value);
+  }
+  return `&${keep}`;
+}
+
 export function PlaytestScreen(): ComponentChildren {
   const fighterComparison =
     new URLSearchParams(location.search).has('fighterStyle') ||
@@ -91,7 +157,9 @@ export function PlaytestScreen(): ComponentChildren {
     new URLSearchParams(location.search).has('style');
   const ref = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState('');
-  const [touch, setTouch] = useState<{ input: InputBroker; host: GameHost; spec: GameSpec } | null>(null);
+  const [touch, setTouch] = useState<{ input: InputBroker; host: GameHost; spec: GameSpec } | null>(
+    null,
+  );
   const [artNote, setArtNote] = useState('');
   useEffect(() => {
     const canvas = ref.current;
@@ -115,6 +183,7 @@ export function PlaytestScreen(): ComponentChildren {
         if (fighterStyle && !FIGHTER_COMBAT_PROFILES.includes(fighterStyle as FighterCombatProfile))
           throw new Error('Unknown Fighter style');
         const style = params.get('style');
+        const platformer2 = params.get('arch') === 'platformer2';
         const shooterStyle = params.get('shooterStyle');
         const adventureStyle = params.get('adventureStyle');
         if (adventureStyle && !ADVENTURE_PLAY_STYLES.includes(adventureStyle as AdventurePlayStyle))
@@ -131,13 +200,13 @@ export function PlaytestScreen(): ComponentChildren {
               ? 'golden-adventure'
               : shooterStyle
                 ? 'golden-shooter'
-                : style
+                : style || platformer2
                   ? 'golden-platformer'
                   : null);
         const detail = gameId ? await api.getGame(gameId) : null;
         const arch = params.get('arch') ?? 'hshooter';
         if (gameId && !detail?.spec) throw new Error('This game is not ready to play yet.');
-        let spec = (detail?.spec ?? GOLDENS[arch]) as GameSpec | undefined;
+        let spec = (detail?.spec ?? GOLDENS[arch]) as RuntimeGameSpec | undefined;
         if (!spec) throw new Error(`Unknown playtest game or archetype: ${gameId ?? arch}`);
         if (fighterStyle) {
           if (spec.archetype !== 'fighter') throw new Error('Fighter comparison requires Fighter');
@@ -155,6 +224,14 @@ export function PlaytestScreen(): ComponentChildren {
           spec = platformerStyleExample(spec, style as PlatformerPlayStyle);
         if (params.get('track') === 'flat' && spec.archetype === 'platformer')
           spec = flatPlatformerTrack(spec);
+        let hero: HeroCharacter | null = null;
+        if (platformer2) {
+          if (spec.archetype !== 'platformer')
+            throw new Error('platformer2 needs a platformer game');
+          hero = await loadPlaytestHero(spec, params.get('body'), params.get('character'));
+          spec = toPlatformer2Spec(spec);
+          setArtNote(`platformer2 · hero ${hero.manifest.id} · sheet scale ${hero.scale}`);
+        }
         if (shooterStyle) {
           if (spec.archetype !== 'shooter')
             throw new Error('Shooter comparison requires a vertical shooter');
@@ -197,7 +274,7 @@ export function PlaytestScreen(): ComponentChildren {
               `${experiment.mode === 'live' ? 'Live generated' : 'Mock'} action poses · ${actionRun}`,
             );
           }
-        } else if (comparison)
+        } else if (comparison && !platformer2)
           setArtNote(
             fighterComparison
               ? 'Shared roster artwork. Confirm hits to chain; counter and pulse kits reuse combat poses.'
@@ -211,7 +288,7 @@ export function PlaytestScreen(): ComponentChildren {
         host = new GameHost({
           canvas,
           spec,
-          archetype: archetypes[spec.archetype],
+          archetype: hero ? platformer2Archetype(hero) : runtimeArchetypes[spec.archetype],
           input,
           likeness,
           attract: params.get('auto') === '1',
@@ -243,7 +320,10 @@ export function PlaytestScreen(): ComponentChildren {
     };
   }, []);
   return (
-    <div class="playtest-screen" style="display:flex;flex-direction:column;align-items:center;width:100vw;min-height:100dvh;justify-content:center;background:#000">
+    <div
+      class="playtest-screen"
+      style="display:flex;flex-direction:column;align-items:center;width:100vw;min-height:100dvh;justify-content:center;background:#000"
+    >
       {fighterComparison && (
         <nav
           style="display:flex;gap:20px;padding:12px;font:14px monospace"
@@ -301,7 +381,7 @@ export function PlaytestScreen(): ComponentChildren {
             <a
               key={style}
               style="color:#aee9f1"
-              href={`/?dev=playtest&style=${style}${new URLSearchParams(location.search).has('actionRun') ? `&actionRun=${encodeURIComponent(new URLSearchParams(location.search).get('actionRun')!)}` : ''}`}
+              href={`/?dev=playtest&style=${style}${new URLSearchParams(location.search).has('actionRun') ? `&actionRun=${encodeURIComponent(new URLSearchParams(location.search).get('actionRun')!)}` : ''}${platformer2Link()}`}
             >
               {PLATFORMER_STYLE_CATALOG[style].name}
             </a>
@@ -322,7 +402,13 @@ export function PlaytestScreen(): ComponentChildren {
           tabIndex={0}
         />
       )}
-      {touch?.spec.archetype === 'racing' && <RacingTouch input={touch.input} host={touch.host} traversal={touch.spec.identity?.traversal} />}
+      {touch?.spec.archetype === 'racing' && (
+        <RacingTouch
+          input={touch.input}
+          host={touch.host}
+          traversal={touch.spec.identity?.traversal}
+        />
+      )}
     </div>
   );
 }

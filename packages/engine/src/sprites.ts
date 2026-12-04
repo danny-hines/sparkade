@@ -1,6 +1,6 @@
 // Sprite decoding + the SpriteStore. All pixel work happens at load time
 // (ImageData -> offscreen canvas); runtime drawing is drawImage only.
-import { type GameSpec, type SpriteData } from '@sparkade/shared';
+import { type RuntimeGameSpec, type SpriteData } from '@sparkade/shared';
 import { LIBRARY } from './library/index';
 import type { HeadSlot, HeadView, LibraryEntry } from './types';
 import {
@@ -503,7 +503,7 @@ export class SpriteStore {
   private cache = new Map<string, ResolvedSprite>();
 
   constructor(
-    private spec: GameSpec,
+    private spec: RuntimeGameSpec,
     private likeness: LikenessImages | null = null,
   ) {}
 

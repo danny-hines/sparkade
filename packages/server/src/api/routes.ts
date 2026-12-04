@@ -38,6 +38,7 @@ import { registerDevSpriteRoutes } from './dev-sprite';
 import { registerDevFighterPoseRoutes } from './dev-fighter-poses';
 import { registerDevPlatformerPoseRoutes } from './dev-platformer-poses';
 import { registerDevPlatformerLevelRoutes } from './dev-platformer-levels';
+import { devBodyLibraryDir, registerDevBodyLibraryRoutes } from './dev-body-library';
 import { isSameHttpOrigin } from './origin';
 import type { PublicGamePublisher } from '../cloud/public-games';
 import { CloudGenerationError, type CloudGenerationClient } from '../cloud/generation-client';
@@ -85,6 +86,10 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     registerDevPlatformerPoseRoutes(app, configStore, files.dir);
     registerDevPlatformerLevelRoutes(app, configStore, files.dir);
   }
+  // Library characters for the dev playtest page's platformer2 hero: in dev, or
+  // when a body library is named explicitly (the headless capture's --library).
+  const bodyLibrary = devBodyLibraryDir(files.dir);
+  if (bodyLibrary) registerDevBodyLibraryRoutes(app, bodyLibrary);
 
   // ---- same-origin gate on mutating requests ------------------------------
   const isDev = process.env.SPARKADE_DEV === '1';

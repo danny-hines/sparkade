@@ -351,6 +351,21 @@ export const ARCHETYPE_IDS = [
 ] as const;
 export type ArchetypeId = (typeof ARCHETYPE_IDS)[number];
 
+/** Archetypes the engine can run that no generation, menu or saved game uses.
+ * They are kept out of `ARCHETYPE_IDS` on purpose: that list is what the
+ * pipeline, the kiosk menus and the website offer. Only the dev playtest page
+ * boots these. */
+export const DEV_ARCHETYPE_IDS = ['platformer2'] as const;
+export type DevArchetypeId = (typeof DEV_ARCHETYPE_IDS)[number];
+/** Every archetype id the engine registry holds. */
+export type RuntimeArchetypeId = ArchetypeId | DevArchetypeId;
+
+/** Today's platformer and its dev-only library-hero variant share gameplay,
+ * HUD and level format. */
+export function isPlatformerFamily(archetype: string): archetype is 'platformer' | 'platformer2' {
+  return archetype === 'platformer' || archetype === 'platformer2';
+}
+
 /** Minimum estimated interactive play time (seconds) — the five-minute rule. */
 export const MIN_DURATION_S = 300;
 

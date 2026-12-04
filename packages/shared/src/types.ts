@@ -780,7 +780,18 @@ export interface RacingSpec extends GameSpecBase {
   identity?: RacingIdentity;
 }
 
-export type GameSpec = PlatformerSpec | ShooterSpec | AdventureSpec | HShooterSpec | FighterSpec | RacingSpec;
+export type GameSpec =
+  PlatformerSpec | ShooterSpec | AdventureSpec | HShooterSpec | FighterSpec | RacingSpec;
+
+/** Dev-only: today's platformer, with its hero drawn from a player-library
+ * character sheet. Same fields as a platformer. It is deliberately not part of
+ * `GameSpec`, so nothing that generates, validates or stores games can hold one. */
+export interface Platformer2Spec extends Omit<PlatformerSpec, 'archetype'> {
+  archetype: 'platformer2';
+}
+
+/** What the engine can run: every stored game, plus dev-only archetypes. */
+export type RuntimeGameSpec = GameSpec | Platformer2Spec;
 
 // ---------------------------------------------------------------------------
 // Design doc (output of the design pass; design.schema.json)

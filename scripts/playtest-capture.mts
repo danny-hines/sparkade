@@ -27,6 +27,9 @@
 // --out     Output folder: filmstrip.png, frames/NNN.png, trace.json.
 // --data    Data folder for the API. A fresh temporary one, which holds only
 //           the golden games, unless given.
+// --library Player body library the API may serve to the page (for
+//           platformer2's library heroes, e.g. data/experiments/body-library).
+//           None unless given, so only the built-in hero can load.
 // --keep    Leave the servers running afterwards and print their addresses.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -156,6 +159,7 @@ try {
     SPARKADE_DATA: data,
     SPARKADE_PORT: String(apiPort),
     SPARKADE_MOCK_FAST: '1',
+    SPARKADE_BODY_LIBRARY: arg('library') ? resolve(arg('library')!) : '',
     // Strictly local: never publish to the live site or act as a kiosk.
     SPARKADE_PUBLIC_ORIGIN: '',
     SPARKADE_KIOSK_API_KEY: '',

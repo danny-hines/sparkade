@@ -1,5 +1,5 @@
 // Archetype registry — layer 2 of the three-layer architecture.
-import type { ArchetypeId } from '@sparkade/shared';
+import type { ArchetypeId, RuntimeArchetypeId } from '@sparkade/shared';
 import type { Archetype } from './types';
 import { platformer } from './platformer/index';
 import { shooter } from './shooter/index';
@@ -7,6 +7,7 @@ import { adventure } from './adventure/index';
 import { hshooter } from './hshooter/index';
 import { fighter } from './fighter/index';
 import { racing } from './racing/index';
+import { platformer2 } from './platformer2/index';
 
 export const archetypes: Record<ArchetypeId, Archetype> = {
   platformer,
@@ -15,6 +16,14 @@ export const archetypes: Record<ArchetypeId, Archetype> = {
   hshooter,
   fighter,
   racing,
+};
+
+/** Everything the engine can run: the archetypes above plus dev-only ones
+ * (DEV_ARCHETYPE_IDS) that only the dev playtest page boots. Kept apart from
+ * `archetypes`, which the server, the pipeline and the menus read. */
+export const runtimeArchetypes: Record<RuntimeArchetypeId, Archetype> = {
+  ...archetypes,
+  platformer2,
 };
 
 export type { Archetype } from './types';
@@ -88,3 +97,15 @@ export type {
   RacingDevSnapshot,
   RacingDevHandle,
 } from './racing/index';
+export {
+  builtinHeroCharacter,
+  chooseHeroSheetScale,
+  createPlatformer2Game,
+  heroLayerPaths,
+  heroManifestFromBody,
+  loadHeroSheet,
+  platformer2Archetype,
+  platformer2HeroTargetPixels,
+  toPlatformer2Spec,
+  type HeroCharacter,
+} from './platformer2/index';

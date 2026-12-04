@@ -60,7 +60,6 @@ import {
   makePlatformer2Hero,
   mockHeroCalls,
   pictureDescription,
-  withBodyOutfit,
   PLATFORMER2_HERO_PROMPT_VERSIONS,
   heroUsageTotals,
   type HeroBodyPick,
@@ -79,7 +78,7 @@ import {
   type ImageEditFn,
 } from '../assets/character-pipelines/index';
 import { loadGolden } from '@sparkade/generation';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { nanoid } from 'nanoid';
 import { archetypes, platformer2, toPlatformer2Spec } from '@sparkade/archetypes';
@@ -140,6 +139,11 @@ import {
   stageProvider,
 } from '../providers/index';
 import { MetaImageAdapter, META_IMAGE_DEFAULT_API_KEY_ENV } from '../providers/meta-image';
+import {
+  bodyReferenceFrame,
+  libraryHeroArt,
+  type LibraryHeroArt,
+} from '../assets/platformer2-art';
 import {
   buildKeyArtPrompt,
   buildKeyArtPolicyFallbackPrompt,
@@ -1867,6 +1871,19 @@ export class GenerationRunner {
       return imageAdapter;
     };
     const imagePrice = mockImages ? 0 : imageSnapshot.perImageUsd;
+    // Mock mode only: SPARKADE_MOCK_IMAGE_DUMP=<dir> writes each image call's
+    // prompt and reference there, to check what the art was asked for.
+    let mockImageCalls = 0;
+    const dumpMockImageCall = (opts: { role: string; prompt: string; reference?: Buffer }): string => {
+      const dir = process.env.SPARKADE_MOCK_IMAGE_DUMP;
+      if (dir && mockImages) {
+        const name = `${String(++mockImageCalls).padStart(3, '0')}-${opts.role}`;
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, `${name}.txt`), opts.prompt);
+        if (opts.reference) writeFileSync(join(dir, `${name}-reference.png`), opts.reference);
+      }
+      return opts.prompt;
+    };
     const callImage = async (opts: {
       optional?: boolean;
       role: string;
@@ -1912,7 +1929,7 @@ export class GenerationRunner {
                       { signal: abort.signal },
                     )
                 : Promise.resolve({
-                    image: await mockGeneratedImage(opts.prompt),
+                    image: await mockGeneratedImage(dumpMockImageCall(opts)),
                     imageCount: 1,
                   }),
               opts.lane === 'hero' ? 'hero' : 'shared',
@@ -2633,6 +2650,20 @@ export class GenerationRunner {
         hero: Promise<Platformer2Hero> | null;
       };
       let earlyKeyArtTask: Promise<EarlyKeyArt> | null = null;
+      // platformer2: the hero the art draws is the chosen body (its outfit in
+      // the words, its idle frame in the key art's reference) with a bare
+      // head; composed locally, no paid call. The body frame is made once
+      // (a job's photo, and so the frame's size, never changes).
+      let bodyFrameTask: Promise<Buffer> | null = null;
+      const libraryHeroArtFor = (pick: HeroBodyPick, heroConcept: string): Promise<LibraryHeroArt> =>
+        libraryHeroArt({
+          entry: pick.entry,
+          artDescription: pick.artDescription,
+          heroConcept,
+          ...(photo ? { photo } : {}),
+          ...(design.playStyle ? { playStyle: design.playStyle } : {}),
+          frame: (entry, size) => (bodyFrameTask ??= bodyReferenceFrame(entry, size)),
+        });
       const startEarlyKeyArt = (entities: unknown): void => {
         if (!libraryHero || !heroPickTask || earlyKeyArtTask || archetype !== 'platformer') return;
         const boss = isRecord(entities) && isRecord(entities['boss']) ? entities['boss'] : null;
@@ -2649,10 +2680,19 @@ export class GenerationRunner {
         earlyKeyArtTask = (async (): Promise<EarlyKeyArt> => {
           const pick = await pickTask;
           const canonical = provisional.meta.heroConcept ?? design.heroConcept;
-          const heroConcept = withBodyOutfit(canonical, pick.artDescription);
-          const reference = photo ? await prepareImageReference(photo) : undefined;
-          const prompt = buildKeyArtPrompt(provisional, !!photo, heroConcept);
-          const fallbackPrompt = buildKeyArtPolicyFallbackPrompt(provisional, !!photo, heroConcept);
+          const photoReference = photo ? await prepareImageReference(photo) : undefined;
+          const art = await libraryHeroArtFor(pick, canonical);
+          const heroConcept = art.heroConcept;
+          const reference = art.reference?.image ?? photoReference;
+          const kind = art.reference?.kind;
+          const prompt = buildKeyArtPrompt(provisional, !!photo, heroConcept, undefined, kind);
+          const fallbackPrompt = buildKeyArtPolicyFallbackPrompt(
+            provisional,
+            !!photo,
+            heroConcept,
+            undefined,
+            kind,
+          );
           feed('progress', 'Painting the key art alongside the spec passes', undefined, {
             keyArt: 'early-start',
           });
@@ -3380,11 +3420,15 @@ export class GenerationRunner {
       const photoReference = photo ? await prepareImageReference(photo) : undefined;
       const canonicalHeroConcept = spec.meta.heroConcept ?? design.heroConcept;
       // platformer2: key art, portraits and story scenes draw the chosen body's
-      // costume. Every other game's prompts use the hero concept unchanged.
+      // outfit (in place of the design's costume) with a bare head, and the
+      // key art is shown the body (libraryHeroArt). Every other game's
+      // prompts use the hero concept unchanged and its key art the photo.
       const heroPick = heroPickTask ? await heroPickTask : null;
-      const artHeroConcept = heroPick
-        ? withBodyOutfit(canonicalHeroConcept, heroPick.artDescription)
-        : canonicalHeroConcept;
+      const libraryArt = heroPick ? await libraryHeroArtFor(heroPick, canonicalHeroConcept) : null;
+      const artHeroConcept = libraryArt ? libraryArt.heroConcept : canonicalHeroConcept;
+      const libraryKeyArtKind = libraryArt?.reference?.kind;
+      /** The key art's reference for a game with no craft or racer to show. */
+      const keyArtReference = libraryArt?.reference?.image ?? photoReference;
       const assetArtifacts = new ArtifactCache(join(this.files.checkpointsDir, jobId, 'asset-processing'));
       const playerCraftIdentity =
         spec.archetype === 'shooter' || spec.archetype === 'hshooter'
@@ -3600,8 +3644,14 @@ export class GenerationRunner {
         cachedGeneratedAsset({
           role: 'keyArt',
           promptVersion: KEY_ART_PROMPT_VERSION,
-          prompt: buildKeyArtPrompt(spec, !!photo, artHeroConcept, craftBrief),
-          policyFallbackPrompt: buildKeyArtPolicyFallbackPrompt(spec, !!photo, artHeroConcept, craftBrief),
+          prompt: buildKeyArtPrompt(spec, !!photo, artHeroConcept, craftBrief, libraryKeyArtKind),
+          policyFallbackPrompt: buildKeyArtPolicyFallbackPrompt(
+            spec,
+            !!photo,
+            artHeroConcept,
+            craftBrief,
+            libraryKeyArtKind,
+          ),
           label: 'Key art',
           ...(reference ? { reference } : {}),
           size: KEY_ART_ASPECT_HINT,
@@ -3994,12 +4044,19 @@ export class GenerationRunner {
           ? (earlyKeyArtTask as Promise<EarlyKeyArt>).then(
               (early) => {
                 const kept =
-                  early.prompt === buildKeyArtPrompt(spec, !!photo, artHeroConcept) &&
+                  early.prompt ===
+                    buildKeyArtPrompt(spec, !!photo, artHeroConcept, undefined, libraryKeyArtKind) &&
                   early.fallbackPrompt ===
-                    buildKeyArtPolicyFallbackPrompt(spec, !!photo, artHeroConcept) &&
-                  (early.reference && photoReference
-                    ? early.reference.equals(photoReference)
-                    : !early.reference && !photoReference);
+                    buildKeyArtPolicyFallbackPrompt(
+                      spec,
+                      !!photo,
+                      artHeroConcept,
+                      undefined,
+                      libraryKeyArtKind,
+                    ) &&
+                  (early.reference && keyArtReference
+                    ? early.reference.equals(keyArtReference)
+                    : !early.reference && !keyArtReference);
                 const changed = kept
                   ? []
                   : earlyKeyArtChanges(early.provisional, spec, early.heroConcept, artHeroConcept);
@@ -4024,7 +4081,7 @@ export class GenerationRunner {
               // Let the early picture finish storing first, so the repaint is
               // the one left in the workspace.
               if (check) await check.early.image.catch(() => {});
-              return paintKeyArt(photoReference);
+              return paintKeyArt(keyArtReference);
             })
           : settleAll([playerCraftTask, racingPlayerStripTask]).then(
         async ([craftAssets, racingCraft]) => {
@@ -4043,7 +4100,7 @@ export class GenerationRunner {
                   photoReference,
                   racingCraft.presentationReference,
                 )
-              : photoReference;
+              : keyArtReference;
           return paintKeyArt(reference, craftBrief);
         },
       );

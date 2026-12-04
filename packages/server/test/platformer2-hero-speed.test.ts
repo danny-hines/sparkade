@@ -508,7 +508,10 @@ describe('the hero’s call budget', () => {
           expect(total, what).toBeLessThanOrEqual(callBudget);
           const { retries } = hero.record;
           expect(retries.wanted).toBe(retries.made + retries.skippedForBudget + retries.skippedForTime);
-          if (callBudget < PLATFORMER2_HERO_CALL_BUDGET || asked || name.includes('unusable')) {
+          // (Every board unusable at the full budget: the first board's retries
+          // ride with the next round's segmentation, so 10 calls cover every
+          // try of this two-board body.)
+          if (callBudget < PLATFORMER2_HERO_CALL_BUDGET || asked) {
             expect(retries.skippedForBudget, what).toBeGreaterThan(0);
             expect(hero.record.reasons.join('; ')).toMatch(/call budget: \d+ retr(y|ies) not made/);
           }
@@ -582,6 +585,43 @@ describe('the hero’s call budget', () => {
     expect(calls.edits).toBe(hero.record.boards.length);
     expect(calls.segments).toBe(2);
     expect(hero.record.retries).toEqual({ wanted: 0, made: 0, skippedForBudget: 0, skippedForTime: 0 });
+  }, 60_000);
+
+  it('one frame left magenta borrows a neighbour’s head: no retry, no plain head', async () => {
+    const { options, kit, pick, head } = await setup();
+    const mock = mockHeroCalls(null);
+    // The second board's first cell keeps its magenta ball, on every try.
+    const lone: ImageEditFn = async (request) => {
+      const painted = await mock.edit(request);
+      if (request.board !== 1) return painted;
+      const sent = await sharp(request.image).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const out = await sharp(painted).removeAlpha().raw().toBuffer();
+      const { width, height } = sent.info;
+      for (let y = 0; y < 512; y++)
+        for (let x = 256; x < 576; x++) {
+          const p = (y * width + x) * 3;
+          if (Math.min(sent.data[p]!, sent.data[p + 2]!) - sent.data[p + 1]! > 50)
+            for (let c = 0; c < 3; c++) out[p + c] = sent.data[p + c]!;
+        }
+      return sharp(out, { raw: { width, height, channels: 3 } }).png().toBuffer();
+    };
+    const { calls, deps } = counting(lone, mockFaceSegment);
+    const hero = await makePlatformer2Hero(pick, head, kit, options, deps);
+    expect(hero.record.outcome).toBe('generated');
+    expect(calls.edits).toBe(hero.record.boards.length);
+    expect(hero.record.retries.wanted).toBe(0);
+    expect(hero.record.borrowedHeads).toHaveLength(1);
+    expect(hero.record.borrowedHeads[0]!.why).toBe('magenta left');
+    // The finished hero shows no magenta frame: it is listed as borrowed.
+    expect(hero.record.flaggedFrames).toEqual([]);
+    expect(hero.record.reasons.join('; ')).toMatch(/magenta left \(head borrowed from /);
+    for (const png of hero.sheets.values()) {
+      const { data } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      let magenta = 0;
+      for (let p = 0; p < data.length; p += 4)
+        if (data[p + 3]! && Math.min(data[p]!, data[p + 2]!) - data[p + 1]! > 50) magenta++;
+      expect(magenta).toBe(0);
+    }
   }, 60_000);
 
   it('a retried job repeats none of the head step’s paid calls', async () => {

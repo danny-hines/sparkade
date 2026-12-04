@@ -365,6 +365,7 @@ const result = {
     costUsd,
     triesPerBoard: hero.record.boards.map((b) => b.tries),
     retries: hero.record.retries,
+    borrowedHeads: hero.record.borrowedHeads,
     flaggedFrames: hero.record.flaggedFrames,
   },
   usage,

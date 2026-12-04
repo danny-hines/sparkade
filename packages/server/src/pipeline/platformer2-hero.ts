@@ -14,8 +14,9 @@
 //   - no library folder, an empty catalogue or any error choosing -> the
 //     built-in plain mannequin (`outcome: 'builtin-plain'`);
 //   - the head step throws, times out, or returns a sheet with a missing or
-//     magenta head -> the chosen body with a plain, featureless head painted
-//     locally (`outcome: 'plain-head'`);
+//     magenta head (a few such frames carry a neighbour's head instead, at no
+//     cost, and the hero stays generated: `borrowedHeads`) -> the chosen body
+//     with a plain, featureless head painted locally (`outcome: 'plain-head'`);
 //   - even that fails -> the built-in plain mannequin.
 // A hero is therefore always returned; this module never fails a game.
 import { createHash } from 'node:crypto';
@@ -109,8 +110,21 @@ export interface HeroRetries {
   skippedForBudget: number;
   skippedForTime: number;
 }
-/** The stored hero record with the head step's retries (`meta.platformer2Hero.retries`). */
-export type Platformer2HeroRecordWithRetries = Platformer2HeroRecord & { retries: HeroRetries };
+/** A frame of the hero carrying another frame's head (the model drew none
+ * usable for it); see engine.ts `chooseHeadDonors`. */
+export interface HeroBorrowedHead {
+  animation: string;
+  frame: number;
+  fromAnimation: string;
+  fromFrame: number;
+  why: string;
+}
+/** The stored hero record with the head step's retries and borrowed heads
+ * (`meta.platformer2Hero.retries`, `.borrowedHeads`). */
+export type Platformer2HeroRecordWithRetries = Platformer2HeroRecord & {
+  retries: HeroRetries;
+  borrowedHeads: HeroBorrowedHead[];
+};
 /** Mock-mode test hook: `head` makes the head step fail (plain-head fallback),
  * `all` also makes the plain head fail (built-in mannequin). */
 export type MockHeroFail = 'head' | 'all';
@@ -534,19 +548,25 @@ export async function makePlatformer2Hero(
         tries: b.attempts.filter((a) => !cut.has(a.label)).length || b.tries,
         chosen: b.chosen,
       })),
+      // What the finished hero shows: a generated hero's frame that borrowed
+      // a head no longer shows its own missing or magenta one (it is listed
+      // in borrowedHeads); with a fallback the head step's faults all stand.
       flaggedFrames: (result?.frames ?? [])
-        .filter((f) => f.faults.length || f.noHead || f.magenta)
-        .map((f) => ({
-          animation: f.animation,
-          sourceFrame: f.sourceFrame,
-          faults: [
-            ...new Set([
-              ...f.faults,
-              ...(f.noHead && !f.faults.some((x) => /head/.test(x)) ? ['no head'] : []),
-              ...(f.magenta && !f.faults.some((x) => /magenta/.test(x)) ? ['magenta'] : []),
-            ]),
-          ],
-        })),
+        .map((f) => {
+          const repaired = outcome === 'generated' && !!f.borrowedFrom;
+          const faults = repaired
+            ? f.faults.filter((x) => x !== 'no head drawn' && x !== 'magenta left')
+            : [
+                ...new Set([
+                  ...f.faults,
+                  ...(f.noHead && !f.faults.some((x) => /head/.test(x)) ? ['no head'] : []),
+                  ...(f.magenta && !f.faults.some((x) => /magenta/.test(x)) ? ['magenta'] : []),
+                ]),
+              ];
+          return { animation: f.animation, sourceFrame: f.sourceFrame, faults };
+        })
+        .filter((f) => f.faults.length),
+      borrowedHeads: outcome === 'generated' ? [...(result?.borrowedHeads ?? [])] : [],
       reasons: [
         ...(result ? result.reasons : []),
         ...(cut.size

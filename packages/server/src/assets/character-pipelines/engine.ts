@@ -22,6 +22,7 @@ import type {
   BodyJson,
   BodyLayers,
   BoardReport,
+  BorrowedHead,
   CharacterJson,
   CharacterPipeline,
   CharacterPipelineDeps,
@@ -311,6 +312,8 @@ interface Harvest {
   fit: number;
   /** Above this `fit` the body does not line up (FIT_LIMIT, or relativeFitLimit). */
   fitLimit: number;
+  /** head-edit with `fit` over FIT_LIMIT: neck misalignment in ball radii (neckOffset). */
+  neckOff: number | null;
   /** Silhouette overlap with the template below the head, after lining up (0 to 1). */
   overlap: number;
   /** Share of body pixels away from the head that the model repainted. */
@@ -360,6 +363,56 @@ function colorBin(r: number, g: number, b: number): number {
  * to 0.2 in a white and gray outfit and under 0.1 in a colored one; far limbs
  * left bare measure 0.27 and up. */
 const UNDRESSED_LIMIT = 0.25;
+
+/** "Body does not line up" is a fault of a head-edit frame only when its head
+ * would land this far (in ball radii) off the neck it was drawn on: about one
+ * sprite pixel at 1x on the library bodies (ball radius 8.4-8.8 px there).
+ * Measured on 16 stored live runs (2026-12-04, about 560 frames): frames the
+ * whole-body measure flagged on pirate-01 lined up at the neck within 0.45 px
+ * (unflagged frames up to 1.2 px); two ninja-02 frames 1.0-1.3 px off had a
+ * body moved past the edge of the shift search, which now follows it. */
+export const NECK_LIMIT = 0.12;
+
+/** How far the neck and shoulders under a frame's head line up from the
+ * body's shift `best`, in ball radii (searched within 0.4 radii of it; at the
+ * edge of that, it is at least that far). Null when there is too little body
+ * under the head to tell. */
+function neckOffset(
+  input: Raw,
+  output: Raw,
+  cell: Cell,
+  best: { dx: number; dy: number },
+): number | null {
+  const { x: hx, y: hy, r } = cell.ball;
+  const pixels: number[] = [];
+  for (let y = Math.round(hy + 1.2 * r); y < Math.min(H, hy + 3.2 * r); y += 2)
+    for (let x = Math.max(0, Math.round(hx - 2.2 * r)); x < Math.min(W, hx + 2.2 * r); x += 2) {
+      const p = (y * W + x) * 3;
+      if (isGreen(input.data, p) || isBall(input.data, p)) continue;
+      if ((x - hx) ** 2 + (y - hy) ** 2 < (1.15 * r) ** 2) continue;
+      pixels.push(x, y);
+    }
+  if (pixels.length < 2 * 40) return null;
+  const score = (dx: number, dy: number) => {
+    let sum = 0;
+    for (let i = 0; i < pixels.length; i += 2) {
+      const x = pixels[i]!;
+      const y = pixels[i + 1]!;
+      const q = (Math.min(H - 1, Math.max(0, y + dy)) * W + Math.min(W - 1, Math.max(0, x + dx))) * 3;
+      // Capped, so hair lying over a shoulder does not decide it.
+      sum += Math.min(200, difference(input.data, (y * W + x) * 3, output.data, q));
+    }
+    return sum;
+  };
+  const reach = Math.max(2, Math.ceil(r * 0.4));
+  let found = { dx: best.dx, dy: best.dy, value: score(best.dx, best.dy) };
+  for (let dy = best.dy - reach; dy <= best.dy + reach; dy++)
+    for (let dx = best.dx - reach; dx <= best.dx + reach; dx++) {
+      const value = score(dx, dy);
+      if (value < found.value) found = { dx, dy, value };
+    }
+  return Math.hypot(found.dx - best.dx, found.dy - best.dy) / r;
+}
 
 function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
   const { x: hx, y: hy, r } = cell.ball;
@@ -413,9 +466,19 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
       }
   };
   search(0, 0, 18, 3);
+  // A figure the model moved further than that (ninja-02's boards come back
+  // up to 24 pixels off) is followed out past the edge of the first search,
+  // rather than lined up at the edge and its head carried a pixel off the neck.
+  for (let more = 0; more < 3 && Math.max(Math.abs(best.dx), Math.abs(best.dy)) >= 18 + more * 12; more++)
+    search(best.dx, best.dy, 12, 3);
   search(best.dx, best.dy, 2, 1);
   const at = (x: number, y: number) =>
     (Math.min(H - 1, Math.max(0, y + best.dy)) * W + Math.min(W - 1, Math.max(0, x + best.dx))) * 3;
+  // A body that does not line up as a whole (the model redrew a boot or an
+  // arm) may still have its neck where the head is carried to: the neck and
+  // shoulders just under the head are lined up on their own, near the body's
+  // shift. How far apart the two are is how far the head lands off its neck.
+  const neckOff = !whole && best.value > FIT_LIMIT ? neckOffset(input, output, cell, best) : null;
 
   let template = 0;
   let untouched = 0;
@@ -577,6 +640,7 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
     shift: [best.dx, best.dy],
     fit: whole ? 0 : best.value,
     fitLimit: FIT_LIMIT,
+    neckOff,
     overlap: outline(best.dx, best.dy),
     bodyChanged: !whole && bodyPixels ? bodyChanged / bodyPixels : 0,
     size: (whole ? atHead : count) / (Math.PI * r * r),
@@ -972,6 +1036,103 @@ function applyFaces(kept: readonly Harvest[], masks: readonly FaceMask[] | null)
 }
 
 // ---------------------------------------------------------------------------
+// Borrowed heads
+
+/** At most this share of a hero's frames may carry a borrowed head; past it
+ * the sheet is not usable. A quarter: on today's bodies (34-35 frames with a
+ * head) up to 8 frames, e.g. one whole 6-frame animation borrowed from a
+ * sibling on its board, or a stray frame in each of several animations. */
+export const BORROW_SHARE = 0.25;
+
+/** A frame of the finished hero, for choosing heads to borrow. */
+export interface RepairFrame {
+  animation: string;
+  /** Source frame number (frame order within the animation). */
+  frame: number;
+  board: number;
+  /** Why its own head cannot be used (empty: it can). */
+  hard: readonly string[];
+  /** Its head was drawn facing backwards: never lent. */
+  backwards?: boolean;
+}
+
+/** Which frame lends its head to each frame with no usable head of its own:
+ * the nearest usable frame of the same animation (in frame order, the earlier
+ * of two as near), else the nearest on the same board, else the nearest on
+ * the run board (board 0). An animation with no usable head at all borrows
+ * only from its own board. Returns the donor's index for each frame that
+ * needs one, or why the frames cannot all be given a head (too many, or no
+ * donor), in which case none is borrowed. */
+export function chooseHeadDonors(
+  frames: readonly RepairFrame[],
+  share = BORROW_SHARE,
+): { donors: Map<number, number>; refused: string | null } {
+  const donors = new Map<number, number>();
+  const needy = frames.flatMap((f, i) => (f.hard.length ? [i] : []));
+  if (!needy.length) return { donors, refused: null };
+  const limit = Math.floor(frames.length * share);
+  if (needy.length > limit)
+    return {
+      donors,
+      refused: `${needy.length} of ${frames.length} frames have no usable head, more than the ${limit} that may borrow one`,
+    };
+  const lenders = frames.flatMap((f, i) => (!f.hard.length && !f.backwards ? [i] : []));
+  for (const i of needy) {
+    const f = frames[i]!;
+    const nearest = (pool: number[], by: (j: number) => number) =>
+      pool.sort((a, b) => by(a) - by(b) || frames[a]!.frame - frames[b]!.frame || a - b)[0];
+    const wholeAnimation = frames.every((g) => g.animation !== f.animation || g.hard.length);
+    const donor =
+      nearest(
+        lenders.filter((j) => frames[j]!.animation === f.animation),
+        (j) => Math.abs(frames[j]!.frame - f.frame),
+      ) ??
+      nearest(
+        lenders.filter((j) => frames[j]!.board === f.board),
+        (j) => Math.abs(j - i),
+      ) ??
+      (wholeAnimation
+        ? undefined
+        : nearest(
+            lenders.filter((j) => frames[j]!.board === 0),
+            (j) => Math.abs(frames[j]!.frame - f.frame),
+          ));
+    if (donor === undefined)
+      return {
+        donors: new Map(),
+        refused: `${f.animation} frame ${f.frame} has no usable head and no frame to borrow one from`,
+      };
+    donors.set(i, donor);
+  }
+  return { donors, refused: null };
+}
+
+/** Takes the ball's magenta out of a cut-out head (alpha 0): a sliver the
+ * model left at the neck is no part of the head, and nothing under it on the
+ * body sheet is magenta. Only near-pure ball colour, inside the ball (`ball`,
+ * board pixels, as sent), so a pink fringe or hair band is left alone.
+ * Returns how many pixels were taken out. */
+export function clearBallPixels(
+  rgba: Buffer,
+  ball: { x: number; y: number; r: number },
+  width = W,
+): number {
+  let cleared = 0;
+  const reach = ball.r * 1.1;
+  const height = rgba.length / 4 / width;
+  for (let y = Math.max(0, Math.floor(ball.y - reach)); y < Math.min(height, ball.y + reach); y++)
+    for (let x = Math.max(0, Math.floor(ball.x - reach)); x < Math.min(width, ball.x + reach); x++) {
+      if ((x - ball.x) ** 2 + (y - ball.y) ** 2 > reach ** 2) continue;
+      const p = (y * width + x) * 4;
+      if (rgba[p + 3] && rgba[p]! > 170 && rgba[p + 2]! > 170 && rgba[p + 1]! < 90) {
+        rgba[p + 3] = 0;
+        cleared++;
+      }
+    }
+  return cleared;
+}
+
+// ---------------------------------------------------------------------------
 // The step
 
 export async function runCharacterPipeline(
@@ -1142,18 +1303,26 @@ export async function runCharacterPipeline(
   const faults = (h: Harvest): string[] => [
     ...(h.size < 0.6 ? [NO_HEAD] : []),
     ...(h.ballLeft > 40 ? [MAGENTA_LEFT] : []),
-    ...(h.fit > h.fitLimit ? ['body does not line up'] : []),
+    // For a head drawn over the library body, the body's own pixels are never
+    // used: a redrawn boot or arm matters only when the head lands off the neck.
+    ...(h.fit > h.fitLimit && (h.neckOff === null || h.neckOff > NECK_LIMIT)
+      ? ['body does not line up']
+      : []),
     ...(whole && h.overlap < 0.75 ? ['pose does not match the template'] : []),
     ...(whole && h.outfit > outfitLimit ? ['colors the first board does not have'] : []),
     ...(whole && h.undressed > UNDRESSED_LIMIT ? ['template left undressed'] : []),
     ...(h.facing !== null && h.facing < -0.12 ? ['head faces backwards'] : []),
   ];
-  /** A missing head or magenta left: the board cannot be used as it is. */
+  /** A missing head or magenta left: the frame's own head cannot be used. */
+  const hardFaults = (h: Harvest): string[] => [
+    ...(h.size < 0.6 ? [NO_HEAD] : []),
+    ...(h.ballLeft > 40 ? [MAGENTA_LEFT] : []),
+  ];
+  /** Most of a board's frames without a usable head: the board cannot be used
+   * and is retried before anything else. Fewer are given a head borrowed from
+   * another frame (no call; see `borrowHeads`), so they ask for no retry. */
   const unusable = (kept: readonly Harvest[]) =>
-    kept.some((h) => {
-      const found = faults(h);
-      return found.includes(NO_HEAD) || found.includes(MAGENTA_LEFT);
-    });
+    kept.filter((h) => hardFaults(h).length).length * 2 > kept.length;
 
   // ---- Paid calls and how they are spent
   /** Most paid calls (edits and segmentations) the step makes; see `scheduled`. */
@@ -1173,6 +1342,10 @@ export async function runCharacterPipeline(
     output: Raw;
     kept: Harvest[];
     bad: number;
+    /** `bad` without the frames whose only fault is a missing or magenta head
+     * on a board that is not unusable: they are repaired, not retried. A
+     * board is retried for this at 1 and over. */
+    wants: number;
     /** The tone check (input.photoLikeness), else null. */
     tone: ToneCheck | null;
     off: number;
@@ -1354,8 +1527,10 @@ export async function runCharacterPipeline(
     }
   }
 
-  /** Scores a try and keeps it when it is the board's best so far. */
-  function settle(item: Pending): number {
+  /** Scores a try and keeps it when it is the board's best so far (`choose`:
+   * 'best'), always ('pin': it was already chosen without its faces), or never
+   * ('never': it lost before its faces were found and is only reported). */
+  function settle(item: Pending, choose: 'best' | 'pin' | 'never' = 'best'): number {
     const { state, kept } = item;
     applyFaces(kept, item.masks);
     for (const h of kept) {
@@ -1424,11 +1599,21 @@ export async function runCharacterPipeline(
         masks: item.masks,
         ...(item.segmentError ? { error: item.segmentError } : {}),
       });
-    if (!state.chosen || badness < state.chosen.bad)
+    const repairable = unusable(kept)
+      ? 0
+      : kept.filter((h) => {
+          const found = faults(h);
+          return found.length && found.length === hardFaults(h).length;
+        }).length;
+    if (
+      choose === 'pin' ||
+      (choose === 'best' && (!state.chosen || badness < state.chosen.bad))
+    )
       state.chosen = {
         output: item.output,
         kept,
         bad: badness,
+        wants: badness - repairable,
         tone,
         off,
         png: item.png,
@@ -1451,7 +1636,8 @@ export async function runCharacterPipeline(
       })),
       tries: state.attempts.length,
       chosen: chosen.attempt,
-      attempts: state.attempts,
+      // A retry whose faces were found a round later is settled out of order.
+      attempts: [...state.attempts].sort((x, y) => x.attempt - y.attempt),
       input: state.image,
       output: chosen.png,
     };
@@ -1484,29 +1670,79 @@ export async function runCharacterPipeline(
   /** Paid calls a round of k retries takes: k edits and their segmentation. */
   const roundCost = (k: number) => k + (tileFaces ? 1 : k);
 
+  /** The first board's hard faults and tone miss, measured without its faces
+   * (the faces of a retry riding with the next round are not found yet): the
+   * same measure for every try compared. */
+  const withoutFaces = (kept: readonly Harvest[]): { score: number; toneMiss: boolean } => {
+    const hard = kept.filter((h) => hardFaults(h).length).length;
+    if (!likeness) return { score: hard, toneMiss: false };
+    const plain = kept.map((h) => ({ ...h, faceMask: null }));
+    for (const h of plain) h.tones = rawTones(h);
+    const tone = toneCheck(plain, photoMeasured, null);
+    const toneMiss = tone.score > 1;
+    return { score: hard + (toneMiss ? 1 + Math.min(0.9, tone.score - 1) : 0), toneMiss };
+  };
   const firstState = await prepare(boards[0]!);
+  /** A retry of the first board chosen before its faces were found: they are
+   * found with the next round's (no call of its own). */
+  let riding: Pending | null = null;
+  const others = boards.length - 1;
   if (scheduled) {
     // The first tries of the other boards are always made; a retry of the
     // first board is made now only when it cannot be used or (with the photo
     // measured) its heads' tones are far from the photo's, since its heads
     // become the reference every other board copies, and only while the
-    // budget still covers those first tries after it.
-    const others = boards.length - 1;
+    // budget still covers those first tries after it. A tone retry must also
+    // leave one retry round for a later board that comes back unusable.
+    // With tiled faces the retry costs its edit alone: it is chosen or not on
+    // what needs no faces (missing heads, magenta, tones measured without the
+    // face), and its faces are found in the next round's segmentation.
     const reserve = others ? roundCost(others) : 0;
+    const laterRound = others ? roundCost(1) : 0;
+    const ride = tileFaces && !whole && others > 0;
     await tryRound([firstState]);
-    while (
-      (unusable(firstState.chosen!.kept) || (firstState.chosen!.tone?.score ?? 0) > 1) &&
-      !firstState.done &&
-      firstState.tried < tries &&
-      spent + roundCost(1) + reserve <= budget
-    ) {
+    const lost: Pending[] = [];
+    let best = withoutFaces(firstState.chosen!.kept);
+    for (;;) {
+      const hard = unusable(firstState.chosen!.kept);
+      const soft = riding ? best.toneMiss : (firstState.chosen!.tone?.score ?? 0) > 1;
+      if (!(hard || soft) || firstState.done || firstState.tried >= tries) break;
+      if (spent + (ride ? 1 : roundCost(1)) + reserve + (hard ? 0 : laterRound) > budget) break;
       retries.wanted++;
       retries.made++;
-      await tryRound([firstState]);
+      if (!ride) {
+        await tryRound([firstState]);
+        continue;
+      }
+      const item = await editTry(firstState, firstState.tried++);
+      if (item.repeat) {
+        // An answer the board had before (the time limit's): nothing new.
+        firstState.done = true;
+        break;
+      }
+      const score = withoutFaces(item.kept);
+      if (score.score < best.score) {
+        if (riding) lost.push(riding);
+        riding = item;
+        best = score;
+        firstState.chosen = {
+          output: item.output,
+          kept: item.kept,
+          bad: score.score,
+          wants: score.score,
+          tone: null,
+          off: 1,
+          png: item.png,
+          attempt: item.attempt,
+        };
+      } else lost.push(item);
+      if (firstState.done) break;
     }
+    // Tries that lost before their faces were found are reported, never kept.
+    for (const item of lost) settle(item, 'never');
   } else await runAlone(firstState);
   const first = firstState.chosen!;
-  if (likeness) toneReference = boardTones(first.kept);
+  if (likeness && !riding) toneReference = boardTones(first.kept);
   if (whole) {
     let reference: Float32Array = new Float32Array(COLOR_BINS).map((_, i) =>
       median(first.kept.map((h) => h.colors[i]!)),
@@ -1547,7 +1783,19 @@ export async function runCharacterPipeline(
   const restStates = await Promise.all(boards.slice(1).map((board) => prepare(board, reference)));
   const states = [firstState, ...restStates];
   if (scheduled) {
-    if (restStates.length) await tryRound(restStates);
+    if (restStates.length) {
+      // As tryRound, with the first board's riding retry segmented in the
+      // same call, and settled (kept as chosen) before the others are scored
+      // against its tones.
+      const items = await Promise.all(restStates.map((state) => editTry(state, state.tried++)));
+      const fresh = [...(riding ? [riding] : []), ...items.filter((item) => !item.repeat)];
+      if (fresh.length) await segmentItems(fresh);
+      if (riding) {
+        settle(riding, 'pin');
+        if (likeness) toneReference = boardTones(firstState.chosen!.kept);
+      }
+      for (const item of items) settle(item);
+    }
     // Retries, worst board first (one that cannot be used, then the most
     // frames at fault), as many in a round as the budget still covers with
     // their segmentation. A board the budget cannot retry keeps its best try;
@@ -1557,12 +1805,12 @@ export async function runCharacterPipeline(
       const wanted = states
         .filter(
           (state) =>
-            !passed.has(state) && !state.done && state.tried < tries && state.chosen!.bad >= 1,
+            !passed.has(state) && !state.done && state.tried < tries && state.chosen!.wants >= 1,
         )
         .sort(
           (a, b) =>
             Number(unusable(b.chosen!.kept)) - Number(unusable(a.chosen!.kept)) ||
-            b.chosen!.bad - a.chosen!.bad ||
+            b.chosen!.wants - a.chosen!.wants ||
             a.board.index - b.board.index,
         );
       if (!wanted.length) break;
@@ -1634,6 +1882,56 @@ export async function runCharacterPipeline(
     });
   }
 
+  // ---- Frames with no usable head borrow one (no call)
+  // The boards are settled: a frame whose kept head is missing or still shows
+  // the ball takes the head of the nearest usable frame (chooseHeadDonors),
+  // within BORROW_SHARE of the frames; past that, or with no donor, nothing
+  // is borrowed and the sheet is not usable. Every head loses any magenta
+  // the model left (the library sheet under it has none), so a sliver below
+  // the limit never reaches the sheet either.
+  if (!whole) for (const h of harvests) clearBallPixels(h.rgba, h.cell.ball);
+  const borrowedFrom = new Map<Harvest, Harvest>();
+  const borrowedHeads: BorrowedHead[] = [];
+  let borrowRefused: string | null = null;
+  if (!whole) {
+    const repair = chooseHeadDonors(
+      chosenBoards.flatMap((result, board) =>
+        result.kept.map((h) => ({
+          animation: h.cell.frame.animation,
+          frame: h.cell.frame.source,
+          board,
+          hard: hardFaults(h),
+          backwards: h.facing !== null && h.facing < -0.12,
+        })),
+      ),
+    );
+    borrowRefused = repair.refused;
+    for (const [i, j] of repair.donors) {
+      const h = harvests[i]!;
+      const d = harvests[j]!;
+      borrowedFrom.set(h, d);
+      borrowedHeads.push({
+        animation: h.cell.frame.animation,
+        frame: h.cell.frame.source,
+        fromAnimation: d.cell.frame.animation,
+        fromFrame: d.cell.frame.source,
+        why: hardFaults(h).join(', '),
+      });
+    }
+  }
+  /** Which way an animation's frames face: its own `facing` in body.json,
+   * else the body's (every library body today faces right in every one). */
+  const facingOf = (animation: string): string => {
+    const own = (body.animations[animation] as { facing?: unknown } | undefined)?.facing;
+    const all = (body as { facing?: unknown }).facing;
+    return typeof own === 'string' ? own : typeof all === 'string' ? all : 'right';
+  };
+  /** The sheet column a harvested head was drawn for (its own frame). */
+  const sheetFrameOf = (h: Harvest): BodyFrame =>
+    body.animations[h.cell.frame.animation]!.frames.find(
+      (f) => f.sourceFrame === h.cell.frame.source,
+    )!;
+
   // ---- Character sheets
   const { canvas } = body;
   const columns = Math.max(...Object.values(body.animations).map((entry) => entry.frames.length));
@@ -1664,14 +1962,37 @@ export async function runCharacterPipeline(
     const faceAt = new Uint8Array(columns * cw * rows * ch);
     for (const [animation, entry] of Object.entries(body.animations))
       for (const frame of entry.frames) {
-        const found = harvests.find(
+        const own = harvests.find(
           (h) => h.cell.frame.animation === animation && h.cell.frame.source === frame.sourceFrame,
         );
+        // A frame with no usable head of its own carries its donor's
+        // (borrowHeads): drawn as on the donor's own frame, then moved onto
+        // this frame's neck, scaled to this frame's head size and mirrored
+        // when the two animations face different ways.
+        const donor = own ? borrowedFrom.get(own) : undefined;
+        const found = donor ?? own;
         if (!found?.bounds) continue;
         const { cell, rgba, bounds, faceMask } = found;
-        const evened = sizeFor(frame);
+        const drawnOn = donor ? sheetFrameOf(donor) : frame;
+        const evened = sizeFor(drawnOn);
         const rescale = found.rescale * evened;
-        const native = cell.frame.nativeFor(frame);
+        const native = cell.frame.nativeFor(drawnOn);
+        // This frame's canvas (scale 1) -> the canvas of the frame the head was drawn on.
+        const neckOf = (f: BodyFrame) => ({ x: f.head!.x, y: f.head!.y + f.head!.r * 0.9 });
+        const to = neckOf(frame);
+        const from = donor ? neckOf(drawnOn) : to;
+        const k = donor
+          ? (frame.head!.r * sizeFor(frame)) / (drawnOn.head!.r * sizeFor(drawnOn))
+          : 1;
+        const mirror = donor && facingOf(animation) !== facingOf(donor.cell.frame.animation) ? -1 : 1;
+        const back = (x: number, y: number) => ({
+          x: from.x + (mirror * (x - to.x)) / k,
+          y: from.y + (y - to.y) / k,
+        });
+        const forth = (x: number, y: number) => ({
+          x: to.x + mirror * k * (x - from.x),
+          y: to.y + k * (y - from.y),
+        });
         // The head is resized about the base of the neck, so it stays attached;
         // brought to the body's typical size, about the bottom of the neck as
         // drawn, which is where it meets the body.
@@ -1683,27 +2004,30 @@ export async function runCharacterPipeline(
           top: pivotY + (bounds.top - pivotY) * rescale,
           bottom: pivotY + (bounds.bottom + 1 - pivotY) * rescale,
         };
-        // Board pixel -> source-frame pixel -> sprite canvas pixel.
+        // Board pixel -> source-frame pixel -> sprite canvas pixel (of the
+        // frame drawn on, at scale 1).
         const toCanvasX = (bx: number) =>
-          density *
-          (canvas.anchorX + (cell.left + (bx - cell.x) / cell.scale - native.x) * native.scale);
+          canvas.anchorX + (cell.left + (bx - cell.x) / cell.scale - native.x) * native.scale;
         const toCanvasY = (by: number) =>
-          density *
-          (canvas.baseline + (cell.top + (by - cell.y) / cell.scale - native.y) * native.scale);
-        const perPixel = (density * native.scale) / cell.scale;
-        const fromX = Math.max(0, Math.floor(toCanvasX(grown.left)));
-        const toX = Math.min(cw - 1, Math.ceil(toCanvasX(grown.right)));
-        const fromY = Math.max(0, Math.floor(toCanvasY(grown.top)));
-        const toY = Math.min(ch - 1, Math.ceil(toCanvasY(grown.bottom)));
+          canvas.baseline + (cell.top + (by - cell.y) / cell.scale - native.y) * native.scale;
+        const perPixel = (density * native.scale * k) / cell.scale;
+        const corners = [
+          forth(toCanvasX(grown.left), toCanvasY(grown.top)),
+          forth(toCanvasX(grown.right), toCanvasY(grown.bottom)),
+        ];
+        const fromX = Math.max(0, Math.floor(density * Math.min(corners[0]!.x, corners[1]!.x)));
+        const toX = Math.min(cw - 1, Math.ceil(density * Math.max(corners[0]!.x, corners[1]!.x)));
+        const fromY = Math.max(0, Math.floor(density * Math.min(corners[0]!.y, corners[1]!.y)));
+        const toY = Math.min(ch - 1, Math.ceil(density * Math.max(corners[0]!.y, corners[1]!.y)));
         for (let cy = fromY; cy <= toY; cy++)
           for (let cx = fromX; cx <= toX; cx++) {
-            // Box filter over the board pixels this sprite pixel covers.
+            // Box filter over the board pixels this sprite pixel covers (its
+            // left edge is its right edge when mirrored).
+            const u = back((cx + (mirror < 0 ? 1 : 0)) / density, cy / density);
             const ux =
-              cell.x +
-              ((cx / density - canvas.anchorX) / native.scale + native.x - cell.left) * cell.scale;
+              cell.x + ((u.x - canvas.anchorX) / native.scale + native.x - cell.left) * cell.scale;
             const uy =
-              cell.y +
-              ((cy / density - canvas.baseline) / native.scale + native.y - cell.top) * cell.scale;
+              cell.y + ((u.y - canvas.baseline) / native.scale + native.y - cell.top) * cell.scale;
             const bx0 = pivotX + (ux - pivotX) / rescale;
             const by0 = pivotY + (uy - pivotY) / rescale;
             const span = 1 / perPixel / rescale;
@@ -1849,6 +2173,14 @@ export async function runCharacterPipeline(
         faults: found,
         noHead: found.includes(NO_HEAD),
         magenta: found.includes(MAGENTA_LEFT),
+        ...(borrowedFrom.has(h)
+          ? {
+              borrowedFrom: {
+                animation: borrowedFrom.get(h)!.cell.frame.animation,
+                sourceFrame: borrowedFrom.get(h)!.cell.frame.source,
+              },
+            }
+          : {}),
       };
     }),
   );
@@ -1863,10 +2195,14 @@ export async function runCharacterPipeline(
       );
     for (const h of result.kept) {
       const found = faults(h);
+      const donor = borrowedFrom.get(h);
       if (found.length)
-        reasons.push(`${h.cell.frame.animation} frame ${h.cell.frame.source}: ${found.join(', ')}`);
+        reasons.push(
+          `${h.cell.frame.animation} frame ${h.cell.frame.source}: ${found.join(', ')}${donor ? ` (head borrowed from ${donor.cell.frame.animation} frame ${donor.cell.frame.source})` : ''}`,
+        );
     }
   });
+  if (borrowRefused) reasons.push(`no heads borrowed: ${borrowRefused}`);
 
   const usage = deps.usage?.() ?? {
     imageCalls: editCalls,
@@ -1892,6 +2228,7 @@ export async function runCharacterPipeline(
     ...(likeness
       ? { likeness: { words: likenessWords ?? {}, hairPull: round(hairPull), toneShifts } }
       : {}),
+    ...(borrowedHeads.length ? { borrowedHeads } : {}),
     frames: harvests.map((h) => ({
       animation: h.cell.frame.animation,
       sourceFrame: h.cell.frame.source,
@@ -1906,6 +2243,7 @@ export async function runCharacterPipeline(
       face: h.face === null ? null : round(h.face),
       rescale: round(h.rescale),
       ...(input.relativeFit ? { fitLimit: round(h.fitLimit) } : {}),
+      ...(h.neckOff !== null ? { neckOff: round(h.neckOff) } : {}),
       ...(h.tones ? { tones: toneRecord(h.tones) } : {}),
       ...(finishedTones.has(`${h.cell.frame.animation}/${h.cell.frame.source}`)
         ? {
@@ -1928,7 +2266,8 @@ export async function runCharacterPipeline(
 
   return {
     ok: reasons.length === 0,
-    usable: !frameReports.some((frame) => frame.noHead || frame.magenta),
+    // A frame with no usable head of its own counts when it borrowed one.
+    usable: !frameReports.some((frame) => (frame.noHead || frame.magenta) && !frame.borrowedFrom),
     reasons,
     pipeline: pipeline.id,
     sheets,
@@ -1938,6 +2277,7 @@ export async function runCharacterPipeline(
     paidCalls: { edits: editCalls, segmentations: segmentCalls, counted: spent },
     retries: { ...retries },
     ...(hero ? { hero } : {}),
+    borrowedHeads,
   };
 }
 

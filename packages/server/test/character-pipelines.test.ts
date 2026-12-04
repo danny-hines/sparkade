@@ -17,9 +17,12 @@ import {
   MOCK_SKIN,
 } from '../src/assets/character-pipelines/index';
 import {
+  BORROW_SHARE,
+  chooseHeadDonors,
   faceMosaic,
   headColor,
   masksForSources,
+  NECK_LIMIT,
   relativeFitLimit,
 } from '../src/assets/character-pipelines/engine';
 import {
@@ -801,7 +804,11 @@ describe('head-edit call budget and tiled faces (four boards, mock stand-ins)', 
       'hero-head:idle/try-0',
     ]);
     expect(result.usable).toBe(true);
-    expect(calls.edits.length + calls.segments.length).toBe(8);
+    // The retry's faces are found with the other boards' (one mosaic): 7 calls.
+    expect(calls.segments).toEqual(['hero-head:run/try-0/face', 'hero-head:faces/0.1+1.0+2.0+3.0/face']);
+    expect(calls.edits.length + calls.segments.length).toBe(7);
+    expect(result.boards[0]!.chosen).toBe(1);
+    expect(result.boards[0]!.attempts.map((attempt) => attempt.attempt)).toEqual([0, 1]);
   }, 60_000);
 
   it('segments every board of a round in one call and finds the same faces as one call per board', async () => {
@@ -879,10 +886,28 @@ describe('head-edit body fit, relative to the body', () => {
     expect(relativeFitLimit(72)).toBeCloseTo(168, 5); // astronaut-01
   });
 
-  it('does not flag a redrawn busy body that a fixed limit flags, and still flags a repainted plain one', async () => {
-    // The model redraws the whole board a little soft.
+  it('flags a body that does not line up only when the head would land off its neck', async () => {
+    // The model redraws the whole board a little soft: every frame of a busy
+    // body measures far off as a whole, but its neck is where it was sent.
     const soft: ImageEditFn = async (request) =>
       sharp(await mockHeadEdit(request)).blur(3).png().toBuffer();
+    // The model moves the body below the shoulders 16 pixels to the right and
+    // leaves the head and neck where they were: the body lines up 16 pixels
+    // off, and a head carried with it would sit off its neck.
+    const moved: ImageEditFn = async (request) => {
+      const { data, info } = await sharp(await mockHeadEdit(request))
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const out = Buffer.from(data);
+      for (let row = 0; row < 2; row++)
+        for (let y = row * CELL_H + 285; y < (row + 1) * CELL_H; y++)
+          for (let x = PANEL_W; x < info.width; x++) {
+            const from = Math.max(PANEL_W, x - 16);
+            for (let c = 0; c < 3; c++) out[(y * info.width + x) * 3 + c] = data[(y * info.width + from) * 3 + c]!;
+          }
+      return sharp(out, { raw: { width: info.width, height: info.height, channels: 3 } }).png().toBuffer();
+    };
     const run = (relativeFit: boolean, pattern: boolean, edit: ImageEditFn) =>
       syntheticInput({ tries: 1, relativeFit }, ANIMATIONS, pattern).then((input) =>
         characterPipeline('head-edit').run(input, { edit, segment: mockFaceSegment }),
@@ -891,15 +916,22 @@ describe('head-edit body fit, relative to the body', () => {
       result.frames.filter((frame) => frame.faults.includes('body does not line up')).length;
     const fixed = await run(false, true, soft);
     const relative = await run(true, true, soft);
-    const fits = relative.characterJson.frames.map((frame) => [frame.fit, frame.fitLimit]);
-    expect(lined(fixed), JSON.stringify(fits)).toBe(fixed.frames.length);
-    expect(lined(relative), JSON.stringify(fits)).toBe(0);
+    const fits = fixed.characterJson.frames.map((frame) => [frame.fit, frame.neckOff]);
+    // Over the fixed limit of 70 as a whole, yet lined up at the neck: no fault.
+    expect(fixed.characterJson.frames.every((frame) => frame.fit > 70), JSON.stringify(fits)).toBe(true);
+    expect(fixed.characterJson.frames.every((frame) => frame.neckOff! <= NECK_LIMIT), JSON.stringify(fits)).toBe(true);
+    expect(lined(fixed)).toBe(0);
+    expect(lined(relative)).toBe(0);
     expect(relative.characterJson.frames.every((frame) => frame.fitLimit! > 70)).toBe(true);
     expect(fixed.characterJson.frames.every((frame) => frame.fitLimit === undefined)).toBe(true);
-    // A plain body keeps the limit of 70, and a repainted body is flagged.
-    const repainted = await run(true, false, plannedEdit(() => [0, 1]));
-    expect(repainted.characterJson.frames.every((frame) => frame.fitLimit === 70)).toBe(true);
-    expect(lined(repainted)).toBeGreaterThan(0);
+    // A plain body keeps the limit of 70.
+    const plain = await run(true, false, plannedEdit(() => [0, 1]));
+    expect(plain.characterJson.frames.every((frame) => frame.fitLimit === 70)).toBe(true);
+    // The head would land off its neck: flagged.
+    const off = await run(false, true, moved);
+    const offs = off.characterJson.frames.map((frame) => [frame.shift, frame.fit, frame.neckOff]);
+    expect(lined(off), JSON.stringify(offs)).toBe(off.frames.length);
+    expect(off.characterJson.frames.every((frame) => frame.neckOff! > NECK_LIMIT)).toBe(true);
   }, 120_000);
 });
 
@@ -1098,9 +1130,11 @@ describe('head-edit tone check within the call budget (four boards, mock stand-i
       expect(result.boards[0]!.attempts[0]!.tone!.faults.join()).toMatch(/far from the photo's/);
       expect(result.boards[1]!.attempts[0]!.tone!.faults.join()).toMatch(/unlike the first board's/);
       expect(result.reasons.join('; ')).toMatch(/hero-head:run: skin tone far from the photo's/);
-      // The first board is retried before the others when the budget leaves
-      // their first tries (2 + 2 + 4 calls), and never otherwise.
-      expect(calls.edits[1] === 'hero-head:run/try-1', `budget ${budget}`).toBe(budget >= 8);
+      // The first board is retried for its tones before the others only when
+      // the budget leaves their first tries and one retry round for a later
+      // board that comes back unusable: 2 + 1 (the retry's faces ride with the
+      // next round's) + 4 + 2 calls, and never otherwise.
+      expect(calls.edits[1] === 'hero-head:run/try-1', `budget ${budget}`).toBe(budget >= 9);
     }
   }, 240_000);
 
@@ -1128,5 +1162,223 @@ describe('head-edit tone check within the call budget (four boards, mock stand-i
     );
     expect(lab.characterJson.likeness).toBeUndefined();
     expect(lab.boards[0]!.attempts.every((attempt) => attempt.tone === undefined)).toBe(true);
+  }, 120_000);
+});
+
+// ---------------------------------------------------------------------------
+// Frames with no usable head borrow one (engine.ts chooseHeadDonors).
+
+describe('borrowing a head for a frame the model left without one', () => {
+  const frame = (animation: string, n: number, board: number, hard = false, backwards = false) => ({
+    animation,
+    frame: n,
+    board,
+    hard: hard ? ['magenta left'] : [],
+    backwards,
+  });
+  /** A run board of 8, then idle (1) + jump (6) on one board, attack (5) alone. */
+  const hero = (bad: (animation: string, n: number) => boolean, backwards = () => false) => [
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map((n) => frame('run', n, 0, bad('run', n))),
+    frame('idle', 0, 1, bad('idle', 0)),
+    ...[0, 1, 2, 3, 4, 5].map((n) => frame('jump', n, 1, bad('jump', n), backwards())),
+    ...[0, 1, 2, 3, 4].map((n) => frame('attack', n, 2, bad('attack', n))),
+  ];
+  const named = (frames: ReturnType<typeof hero>, donors: Map<number, number>) =>
+    [...donors].map(([i, j]) => `${frames[i]!.animation}/${frames[i]!.frame}<-${frames[j]!.animation}/${frames[j]!.frame}`);
+
+  it('takes the nearest usable frame of the same animation, then the same board, then the run board', () => {
+    let frames = hero((a, n) => a === 'jump' && n === 3);
+    expect(named(frames, chooseHeadDonors(frames).donors)).toEqual(['jump/3<-jump/2']); // the earlier of two as near
+    frames = hero((a, n) => a === 'jump' && (n === 2 || n === 3));
+    expect(named(frames, chooseHeadDonors(frames).donors)).toEqual(['jump/2<-jump/1', 'jump/3<-jump/4']);
+    // idle has one frame: its board's nearest frame (jump 0).
+    frames = hero((a) => a === 'idle');
+    expect(named(frames, chooseHeadDonors(frames).donors)).toEqual(['idle/0<-jump/0']);
+    // A head drawn facing backwards is never lent.
+    frames = hero((a) => a === 'idle', () => true);
+    expect(chooseHeadDonors(frames).donors.size).toBe(0);
+    expect(chooseHeadDonors(frames).refused).toMatch(/idle frame 0 has no usable head and no frame to borrow one from/);
+  });
+
+  it('borrows for a whole animation only from its own board, and at most a quarter of the frames', () => {
+    // Every jump frame (with a share that allows six): idle on the same board lends.
+    let frames = hero((a) => a === 'jump');
+    expect(new Set([...chooseHeadDonors(frames, 0.5).donors.values()].map((j) => frames[j]!.animation))).toEqual(
+      new Set(['idle']),
+    );
+    // Every attack frame: alone on its board, so nothing is borrowed (not the run board's).
+    frames = hero((a) => a === 'attack');
+    const attack = chooseHeadDonors(frames, 0.5);
+    expect(attack.donors.size).toBe(0);
+    expect(attack.refused).toMatch(/attack frame 0/);
+    // With one attack frame usable, the others borrow it.
+    frames = hero((a, n) => a === 'attack' && n > 0);
+    expect(named(frames, chooseHeadDonors(frames, 0.5).donors)).toEqual([
+      'attack/1<-attack/0',
+      'attack/2<-attack/0',
+      'attack/3<-attack/0',
+      'attack/4<-attack/0',
+    ]);
+    // 20 frames: 5 may borrow, 6 may not.
+    frames = hero((a, n) => (a === 'run' && n < 5) || (a === 'attack' && n === 4));
+    expect(chooseHeadDonors(frames).donors.size).toBe(0);
+    expect(chooseHeadDonors(frames).refused).toMatch(/6 of 20 frames have no usable head, more than the 5/);
+    frames = hero((a, n) => a === 'run' && n < 5);
+    expect(chooseHeadDonors(frames).donors.size).toBe(5);
+    expect(BORROW_SHARE).toBe(0.25);
+  });
+
+  /** The mock edit with the ball left showing (magenta) on the given cells of
+   * a board's first try, and a dark mark on the front (right) of every head,
+   * so a mirrored head can be told apart. */
+  const brokenEdit =
+    (broken: (board: number, attempt: number) => number[]): ImageEditFn =>
+    async (request) => {
+      const sent = await sharp(request.image).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const painted = await sharp(await mockHeadEdit(request)).removeAlpha().raw().toBuffer();
+      const { width, height } = sent.info;
+      const cells = broken(request.board, request.attempt);
+      for (let i = 0; i < 8; i++) {
+        const x0 = PANEL_W + (i % 4) * CELL_W;
+        const y0 = Math.floor(i / 4) * CELL_H;
+        let sx = 0;
+        let sy = 0;
+        let n = 0;
+        for (let y = y0; y < Math.min(height, y0 + CELL_H); y++)
+          for (let x = x0; x < Math.min(width, x0 + CELL_W); x++) {
+            const p = (y * width + x) * 3;
+            if (Math.min(sent.data[p]!, sent.data[p + 2]!) - sent.data[p + 1]! <= 50) continue;
+            sx += x;
+            sy += y;
+            n++;
+            if (cells.includes(i)) for (let c = 0; c < 3; c++) painted[p + c] = sent.data[p + c]!;
+          }
+        if (!n || cells.includes(i)) continue;
+        const r = Math.sqrt(n / Math.PI);
+        const [cx, cy] = [sx / n, sy / n];
+        for (let y = Math.round(cy - r * 0.5); y < cy - r * 0.1; y++)
+          for (let x = Math.round(cx + r * 0.35); x < cx + r * 0.75; x++)
+            painted.fill(20, (y * width + x) * 3, (y * width + x) * 3 + 3);
+      }
+      return sharp(painted, { raw: { width, height, channels: 3 } }).png().toBuffer();
+    };
+  /** Opaque pixels of a sheet cell, their bounds and how many are dark. */
+  const cellOf = async (png: Buffer, scale: number, row: number, column: number) => {
+    const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const w = CANVAS.width * scale;
+    const h = CANVAS.height * scale;
+    const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity, count: 0, darkX: 0, dark: 0 };
+    for (let y = row * h; y < (row + 1) * h; y++)
+      for (let x = column * w; x < (column + 1) * w; x++) {
+        const p = (y * info.width + x) * 4;
+        if (!data[p + 3]) continue;
+        box.count++;
+        box.left = Math.min(box.left, x - column * w);
+        box.right = Math.max(box.right, x - column * w);
+        box.top = Math.min(box.top, y - row * h);
+        box.bottom = Math.max(box.bottom, y - row * h);
+        if (data[p]! < 60 && data[p + 1]! < 60 && data[p + 2]! < 60) {
+          box.dark++;
+          box.darkX += x - column * w;
+        }
+      }
+    return box;
+  };
+
+  it('gives a frame left magenta the nearest head, at its own anchor and size, with no magenta and no retry', async () => {
+    // jump's frames have their head anchors one pixel apart (y 10, 9);
+    // jump frame 1 (cell 2 of the idle+jump board) is left magenta.
+    const json = syntheticBodyJson();
+    json.animations.jump!.frames[1]!.head.r = 7; // a larger anchor than its donor's
+    const input = await syntheticInput({ budget: 10, tileFaces: true, finish: NO_HEAD_FINISH });
+    const calls = counted(brokenEdit((board) => (board === 1 ? [2] : [])));
+    const result = await characterPipeline('head-edit').run(
+      { ...input, body: { ...input.body, json } },
+      calls.deps,
+    );
+    expect(retried(calls.edits)).toEqual([]);
+    expect(result.usable).toBe(true);
+    expect(result.borrowedHeads).toEqual([
+      { animation: 'jump', frame: 3, fromAnimation: 'jump', fromFrame: 0, why: 'magenta left' },
+    ]);
+    expect(result.frames.find((f) => f.animation === 'jump' && f.sourceFrame === 3)).toMatchObject({
+      magenta: true,
+      borrowedFrom: { animation: 'jump', sourceFrame: 0 },
+    });
+    expect(result.characterJson.borrowedHeads).toHaveLength(1);
+    expect(result.reasons).toContain('jump frame 3: magenta left (head borrowed from jump frame 0)');
+    for (const sheet of [...result.sheets, ...result.hero!.sheets]) expect(await magentaPixels(sheet.png)).toBe(0);
+    // Placed at its own anchor (one pixel higher than the donor's), at its
+    // own size (7/6 of the donor's) with sameSize off.
+    const donor = await cellOf(result.sheets[1]!.png, 2, 2, 0);
+    const borrowed = await cellOf(result.sheets[1]!.png, 2, 2, 1);
+    expect(borrowed.count / donor.count).toBeGreaterThan((7 / 6) ** 2 * 0.85);
+    expect(borrowed.count / donor.count).toBeLessThan((7 / 6) ** 2 * 1.15);
+    // The bottom of the neck is at each frame's own anchor: y + 0.9 r (at 2x).
+    expect(Math.abs((borrowed.bottom + donor.bottom) / 2 - 2 * (9 + 0.9 * 7 + 10 + 0.9 * 6) / 2)).toBeLessThan(3);
+    expect(Math.abs(borrowed.bottom - donor.bottom - 2 * (9 + 6.3 - 10 - 5.4))).toBeLessThanOrEqual(2);
+    // Facing the same way as its donor: the mark on the right.
+    expect(borrowed.darkX / borrowed.dark).toBeGreaterThan(2 * 20);
+  }, 60_000);
+
+  it('mirrors the head when the frame faces the other way, and keeps a lone bad frame from the plain head', async () => {
+    const json = syntheticBodyJson() as ReturnType<typeof syntheticBodyJson> & {
+      animations: Record<string, { facing?: string }>;
+    };
+    json.animations.idle!.facing = 'left';
+    const input = await syntheticInput({ budget: 10, tileFaces: true, finish: NO_HEAD_FINISH });
+    const result = await characterPipeline('head-edit').run(
+      { ...input, body: { ...input.body, json } },
+      { edit: brokenEdit((board) => (board === 1 ? [0] : [])), segment: mockFaceSegment },
+    );
+    expect(result.usable).toBe(true);
+    expect(result.borrowedHeads).toEqual([
+      { animation: 'idle', frame: 0, fromAnimation: 'jump', fromFrame: 0, why: 'magenta left' },
+    ]);
+    const idle = await cellOf(result.sheets[1]!.png, 2, 0, 0);
+    const jump = await cellOf(result.sheets[1]!.png, 2, 2, 0);
+    // Anchor x is 20 (40 at 2x): the mark is left of it on idle, right on jump.
+    expect(jump.darkX / jump.dark).toBeGreaterThan(40);
+    expect(idle.darkX / idle.dark).toBeLessThan(40);
+    expect(idle.count).toBeGreaterThan(jump.count * 0.85);
+  }, 60_000);
+
+  it('retries an unusable board, not a lone bad frame, after the first board’s tone retry, within 10 calls', async () => {
+    const photo = await portrait('#8a5a2e', '#e0b090');
+    // First try of the run board: every head far from the photo's tones (a
+    // soft fault, retried early); idle's board: one frame left magenta; jump's
+    // board: every frame left magenta (unusable); attack: clean.
+    const offTone = async (request: ImageEditRequest) => {
+      const { data, info } = await sharp(await mockHeadEdit(request)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      for (let p = 0; p < data.length; p += 3)
+        if (data[p] === MOCK_SKIN[0] && data[p + 1] === MOCK_SKIN[1] && data[p + 2] === MOCK_SKIN[2])
+          data.set([40, 170, 200], p);
+      return sharp(data, { raw: { width: info.width, height: info.height, channels: 3 } }).png().toBuffer();
+    };
+    const lone = brokenEdit((board, attempt) => (board === 1 && attempt === 0 ? [3] : []));
+    const edit: ImageEditFn = (request) =>
+      request.board === 0 && request.attempt === 0
+        ? offTone(request)
+        : request.board === 2 && request.attempt === 0
+          ? plannedEdit(() => 'magenta')(request)
+          : lone(request);
+    const calls = counted(edit);
+    const result = await characterPipeline('head-edit').run(
+      await syntheticInput(
+        { budget: 10, tileFaces: true, photoLikeness: true, head: { image: photo, kind: 'photo' } },
+        FOUR_BOARDS,
+      ),
+      calls.deps,
+    );
+    expect(calls.edits.length + calls.segments.length).toBeLessThanOrEqual(10);
+    // Four boards leave room for two tone retries of the run board (each an
+    // edit alone, 2 + 1 + 1 calls) and still the reserved round (an edit and
+    // its faces) for the board that came back unusable; the lone magenta
+    // frame is never retried.
+    expect(retried(calls.edits)).toEqual(['run/try-1', 'run/try-2', 'jump/try-1']);
+    expect(calls.segments).toHaveLength(3);
+    expect(result.boards[2]!.chosen).toBe(1);
+    expect(result.usable).toBe(true);
+    expect(result.borrowedHeads.map((b) => `${b.animation}/${b.frame}`)).toEqual(['idle/9']);
   }, 120_000);
 });

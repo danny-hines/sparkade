@@ -161,6 +161,20 @@ export interface FrameReport {
   noHead: boolean;
   /** Magenta ball still shows. */
   magenta: boolean;
+  /** head-edit: the model's head for this frame could not be used (no head,
+   * or magenta left) and the finished sheet carries this frame's head instead. */
+  borrowedFrom?: { animation: string; sourceFrame: number };
+}
+
+/** A frame whose head was taken from another frame of the same run (no call):
+ * the model drew no usable head for it. */
+export interface BorrowedHead {
+  animation: string;
+  frame: number;
+  fromAnimation: string;
+  fromFrame: number;
+  /** The faults that made the frame's own head unusable ("magenta left", "no head drawn"). */
+  why: string;
 }
 
 export interface AttemptReport {
@@ -231,6 +245,8 @@ export interface CharacterJson {
     hairPull: number;
     toneShifts: { board: string; hair: number | null; skin: number | null }[];
   };
+  /** head-edit: frames carrying another frame's head (CharacterResult.borrowedHeads). */
+  borrowedHeads?: BorrowedHead[];
   frames: {
     animation: string;
     sourceFrame: number;
@@ -246,6 +262,11 @@ export interface CharacterJson {
     rescale: number;
     /** With `relativeFit`: the board's body-fit limit. */
     fitLimit?: number;
+    /** head-edit, measured only when `fit` is over FIT_LIMIT: how far (in
+     * ball radii) the neck and shoulders under the head line up from where
+     * the whole body does, i.e. how far the head lands off the neck it was
+     * drawn on; null when the neck could not be measured. */
+    neckOff?: number | null;
     /** head-edit: the head's hair and skin as the model drew it (board
      * pixels), and as finished on the sheet the game draws (head-tones.ts). */
     tones?: ToneRecord;
@@ -291,6 +312,10 @@ export interface CharacterResult {
   /** One flattened sheet per scale plus its manifest; present when the body
    * layers for those scales were given. */
   hero?: { manifest: HeroManifest; sheets: ScaledSheet[] };
+  /** head-edit: frames that carry another frame's head (see BorrowedHead);
+   * empty when none was needed or the repair was over its limit (then
+   * `usable` is false). */
+  borrowedHeads: BorrowedHead[];
 }
 
 export interface CharacterPipeline {

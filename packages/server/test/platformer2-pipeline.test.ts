@@ -1,7 +1,7 @@
 // A platformer2 job end to end in mock mode: designed, validated and painted
 // as a platformer; stored as platformer2 with a library body and the player's
 // head; every fallback defined; never published; retries never pay twice.
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -42,8 +42,9 @@ import {
   makePlatformer2Hero,
   mockHeroCalls,
   neededHeroAnimations,
-  withBodyOutfit,
 } from '../src/pipeline/platformer2-hero';
+import { loadBodyCatalogue } from '../src/assets/body-library';
+import { libraryHeroArt, type LibraryHeroReferenceKind } from '../src/assets/platformer2-art';
 import { estimateImageCount, estimatePlatformer2ImageCount } from '../src/pipeline/cost';
 import {
   generationEstimate,
@@ -363,6 +364,23 @@ describe('platformer2 retry and timing (mock)', () => {
   }, 150_000);
 });
 
+/** What the platformer2 art is told and shown for a body of the test library. */
+async function libraryArtFor(
+  bodyId: string,
+  spec: PlatformerSpec,
+  artDescription: string | null,
+  withPhoto = false,
+) {
+  const catalogue = await loadBodyCatalogue(process.env.SPARKADE_BODY_LIBRARY!);
+  return libraryHeroArt({
+    entry: catalogue.entries.find((e) => e.id === bodyId) ?? null,
+    artDescription,
+    heroConcept: spec.meta.heroConcept!,
+    ...(spec.playStyle ? { playStyle: spec.playStyle } : {}),
+    ...(withPhoto ? { photo: await photo() } : {}),
+  });
+}
+
 describe('platformer2 critical path (mock)', () => {
   /** Hold the music pass back, so "before the spec passes finish" is observable. */
   const slowMusic = (ms = 2500) => {
@@ -492,9 +510,11 @@ describe('platformer2 critical path (mock)', () => {
     const keyArtEntry = readGameAssetManifest(join(h.files.gameDir(gameId), 'assets'))!.assets.find(
       (a) => a.role === 'keyArt',
     )!;
+    const art = await libraryArtFor(record.body!.id!, spec, record.artDescription);
     expect(keyArtEntry.promptSha256).toBe(
       imagePromptHash(
-        buildKeyArtPrompt(spec, false, withBodyOutfit(spec.meta.heroConcept!, record.artDescription)),
+        buildKeyArtPrompt(spec, false, art.heroConcept, undefined, art.reference!.kind),
+        art.reference!.image,
       ),
     );
     const keyArtRows = h.db.usageForGame(gameId).filter((r) => r.stage === 'image:keyArt');
@@ -517,6 +537,8 @@ describe('platformer2 critical path (mock)', () => {
 
 describe('ordinary platformer jobs are unchanged', () => {
   const platformerJob = async (key: string) => {
+    const dump = tempDir('sparkade-p2-image-dump-');
+    vi.stubEnv('SPARKADE_MOCK_IMAGE_DUMP', dump);
     const h = harness();
     const { jobId, gameId } = h.runner.createJob({
       promptText:
@@ -536,21 +558,34 @@ describe('ordinary platformer jobs are unchanged', () => {
         .filter((a) => /^(keyArt|story|generatedPortrait)/.test(a.role))
         .map((a) => [a.role, a.promptSha256]),
     );
-    return { h, gameId, counts, prompts };
+    // The portrait prompts as sent (mock mode writes every image call's prompt).
+    // Neutral first, then defeat, whichever was asked first.
+    const portraitPrompts = ['portrait', 'portrait-defeat'].flatMap((role) =>
+      readdirSync(dump)
+        .filter((f) => f.endsWith(`-${role}.txt`))
+        .map((f) => readFileSync(join(dump, f), 'utf8')),
+    );
+    return { h, gameId, counts, prompts, portraitPrompts };
   };
 
   /** The prompt hashes key art and story scenes were stored under, recomputed
    * from the stored spec with the given hero concept (the stored hash covers
    * the exact prompt text and its reference image). */
-  const expectedArtHashes = async (files: GameFiles, gameId: string, heroConcept: string) => {
+  const expectedArtHashes = async (
+    files: GameFiles,
+    gameId: string,
+    heroConcept: string,
+    /** platformer2: the key art's lead and reference (libraryHeroArt). */
+    library?: { kind: LibraryHeroReferenceKind; image: Buffer },
+  ) => {
     const spec = files.readSpec(gameId)! as PlatformerSpec;
     const asPlatformer = { ...spec, archetype: 'platformer' } as PlatformerSpec;
     const assets = join(files.gameDir(gameId), 'assets');
     const keyArt = readFileSync(join(assets, 'key-art.png'));
     const out: Record<string, string> = {
       keyArt: imagePromptHash(
-        buildKeyArtPrompt(asPlatformer, true, heroConcept),
-        await prepareImageReference(await photo()),
+        buildKeyArtPrompt(asPlatformer, true, heroConcept, undefined, library?.kind),
+        library?.image ?? (await prepareImageReference(await photo())),
       ),
     };
     for (const [role, assetRole] of [
@@ -579,6 +614,16 @@ describe('ordinary platformer jobs are unchanged', () => {
     vi.stubEnv('SPARKADE_BODY_LIBRARY', await library());
     const on = await platformerJob('plain-on');
     expect(on.counts).toEqual(off.counts);
+    // Both portraits are dressed in the design's hero concept unchanged; the
+    // neutral one, which reads nothing else of the game, is asked identically
+    // (the defeat one also carries each run's own defeat story).
+    expect(on.portraitPrompts).toHaveLength(2);
+    expect(on.portraitPrompts[0]).toEqual(off.portraitPrompts[0]);
+    for (const run of [off, on])
+      for (const prompt of run.portraitPrompts)
+        expect(prompt).toContain(
+          `canonical game-world outfit: ${run.h.files.readSpec(run.gameId)!.meta.heroConcept}.`,
+        );
     for (const run of [off, on]) {
       const spec = run.h.files.readSpec(run.gameId)!;
       // The prompts are exactly what the unchanged hero concept gives.
@@ -611,14 +656,18 @@ describe('ordinary platformer jobs are unchanged', () => {
     const spec = h.files.readSpec(gameId)!;
     const record = h.files.readMeta(gameId)!.platformer2Hero!;
     expect(record.artDescription).toMatch(/courier jacket/);
-    expect(storedArtHashes(h.files, gameId)).toEqual(
-      await expectedArtHashes(
-        h.files,
-        gameId,
-        withBodyOutfit(spec.meta.heroConcept!, record.artDescription),
-      ),
+    const art = await libraryArtFor(
+      record.body!.id!,
+      { ...spec, archetype: 'platformer' } as PlatformerSpec,
+      record.artDescription,
+      true,
     );
-    expect(withBodyOutfit('A hero.', null)).toBe('A hero.');
+    // The body's outfit replaces the design's costume (platformer2-art.test.ts).
+    expect(art.heroConcept).toContain(record.artDescription!.replace(/\.$/, ''));
+    expect(art.heroConcept).not.toContain(spec.meta.heroConcept!);
+    expect(storedArtHashes(h.files, gameId)).toEqual(
+      await expectedArtHashes(h.files, gameId, art.heroConcept, art.reference!),
+    );
   }, 200_000);
 
   it('a platformer job after a stored platformer2 game reads it as platformer history', async () => {

@@ -18,6 +18,10 @@ export interface HeroAnimationInput {
    * hero in, though it has no speed yet: the step an attack that held it
    * still ends (see runsFromAttack). Shows the run, not idle. */
   pushing?: boolean;
+  /** On the ground and still moving, or passing through zero speed on a
+   * reversal, where today's rule would already stand (see keepsRunning).
+   * Shows the run, not idle. */
+  running?: boolean;
 }
 
 export function pickHeroAnimation(state: HeroAnimationInput): HeroAnimation {
@@ -26,7 +30,34 @@ export function pickHeroAnimation(state: HeroAnimationInput): HeroAnimation {
   if (state.shotPoseT > 0 || state.charge > 0)
     return air ? 'jump-shoot' : state.moving ? 'run-shoot' : 'shoot';
   if (air) return 'jump';
-  return state.moving || state.pushing === true ? 'run' : 'idle';
+  return state.moving || state.pushing === true || state.running === true ? 'run' : 'idle';
+}
+
+/**
+ * Whether the hero keeps running on the ground on a step today's rule (`moving`:
+ * a direction held and more than a crawl of speed) would show it standing, so
+ * idle shows only once the hero has stopped with nothing held:
+ * - a direction held and any horizontal speed: running, or slowing through a
+ *   reversal before it picks up the other way;
+ * - a direction held and no speed, straight after a step that had speed while
+ *   running: a reversal passing through zero. Against a wall the speed stays
+ *   at zero, so this shows at most one step of run before idle;
+ * - nothing held, still running and slowing down: coasting to a stop, the run
+ *   cycle slowing with the ground covered until the step the speed reaches 0.
+ *   Only a run (or a jump touching down) already under way coasts, and only
+ *   while the speed falls, so standing still stays idle and something that
+ *   carries the hero at a steady speed with nothing held does not run it.
+ */
+export function keepsRunning(
+  previous: HeroAnimation,
+  previousVx: number,
+  state: { onGround: boolean; vx: number; heldDirection?: number },
+): boolean {
+  if (!state.onGround) return false;
+  const speed = Math.abs(state.vx);
+  const held = state.heldDirection !== undefined && state.heldDirection !== 0;
+  if (held) return speed > 0 || (isRunCycle(previous) && previousVx !== 0);
+  return speed > 0 && speed < Math.abs(previousVx) && (isRunCycle(previous) || isJumpArc(previous));
 }
 
 /**

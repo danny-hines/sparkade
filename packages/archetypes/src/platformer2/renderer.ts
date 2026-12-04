@@ -16,6 +16,7 @@ import {
   HERO_CLOCK_START,
   isRunCycle,
   JUMP_ARC_START,
+  keepsRunning,
   pickHeroAnimation,
   runsFromAttack,
   type HeroClock,
@@ -96,9 +97,10 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
     const nextArc = advanceJumpArc(arc, state, dt);
     const landing = state.onGround && nextArc.phase !== null;
     const pushing = !landing && runsFromAttack(clock.animation, state);
+    const running = keepsRunning(clock.animation, last?.vx ?? 0, state);
     const next = advanceHeroClock(
       clock,
-      pickHeroAnimation({ ...state, landing, pushing }),
+      pickHeroAnimation({ ...state, landing, pushing, running }),
       dt,
       cycles,
     );

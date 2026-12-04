@@ -16,6 +16,7 @@ import {
   jumpLandingImpact,
   jumpLandingSteps,
   jumpPhaseFrame,
+  keepsRunning,
   pickHeroAnimation,
   type HeroAnimationInput,
   type HeroClock,
@@ -568,6 +569,7 @@ describe('run cycle ground', () => {
 });
 
 describe('sheet hero renderer', () => {
+  const DT = 1 / 60;
   function recordingContext() {
     const calls: { name: string; args: unknown[] }[] = [];
     const record =
@@ -645,6 +647,77 @@ describe('sheet hero renderer', () => {
     expect(renderer.current).toEqual({ animation: 'run', frame });
     renderer.step(hero({ moving: false, vx: 0 }), 1 / 60);
     expect(renderer.current).toEqual({ animation: 'idle', frame: 0 });
+  });
+
+  it('keeps the run through a reversal and a stop, and idles only once stopped with nothing held', () => {
+    const manifest = { ...MANIFEST, runCycle: 80 };
+    const renderer = createSheetHeroRenderer({ manifest, sheet, scale: 1 });
+    const shown: { animation: string; frame: number }[] = [];
+    // The game's speeds from the turns capture: run right, reverse with
+    // left held (today's `moving` drops below 8 world/s for one step), run.
+    const right = (vx: number) => hero({ heldDirection: 1, moving: true, vx });
+    for (let i = 0; i < 20; i++) renderer.step(right(90.64), DT);
+    const before = renderer.current.frame;
+    for (const vx of [62.14, 33.64, 5.14, -23.36, -46.32, -69.28, -90.64, -90.64]) {
+      renderer.step(hero({ heldDirection: -1, facing: -1, moving: Math.abs(vx) > 8, vx }), DT);
+      shown.push(renderer.current);
+    }
+    expect(shown.every((s) => s.animation === 'run')).toBe(true);
+    // The stride goes on from where it was, forwards, by the ground covered.
+    const frames = [before, ...shown.map((s) => s.frame)];
+    for (let i = 1; i < frames.length; i++)
+      expect((frames[i]! - frames[i - 1]! + 8) % 8).toBeLessThanOrEqual(1);
+
+    // A reversal passing exactly through zero speed keeps the run that step.
+    renderer.step(hero({ heldDirection: 1, moving: false, vx: 0 }), DT);
+    expect(renderer.current.animation).toBe('run');
+    renderer.step(right(22.96), DT);
+    expect(renderer.current.animation).toBe('run');
+
+    // Release: the run coasts, slowing with the ground, until speed is 0.
+    for (let i = 0; i < 10; i++) renderer.step(right(90.64), DT);
+    const stop: { animation: string; frame: number }[] = [];
+    for (const vx of [62.14, 33.64, 5.14, 0, 0, 0, 0, 0, 0]) {
+      renderer.step(hero({ heldDirection: 0, vx }), DT);
+      stop.push(renderer.current);
+    }
+    expect(stop.map((s) => s.animation)).toEqual([
+      'run',
+      'run',
+      'run',
+      'idle',
+      'idle',
+      'idle',
+      'idle',
+      'idle',
+      'idle',
+    ]);
+  });
+
+  it('does not run in place against a wall, from standing, or when carried at a steady speed', () => {
+    const renderer = createSheetHeroRenderer({ manifest: MANIFEST, sheet, scale: 1 });
+    for (let i = 0; i < 10; i++) {
+      renderer.step(hero({ heldDirection: 0 }), DT);
+      expect(renderer.current).toEqual({ animation: 'idle', frame: 0 });
+    }
+    // Running into a wall: one step of run at zero speed, then idle.
+    for (let i = 0; i < 10; i++)
+      renderer.step(hero({ heldDirection: 1, moving: true, vx: 90 }), DT);
+    renderer.step(hero({ heldDirection: 1, vx: 0 }), DT);
+    expect(renderer.current.animation).toBe('run');
+    for (let i = 0; i < 30; i++) {
+      renderer.step(hero({ heldDirection: 1, vx: 0 }), DT);
+      expect(renderer.current).toEqual({ animation: 'idle', frame: 0 });
+    }
+    // Held from standing against the wall: idle throughout.
+    expect(keepsRunning('idle', 0, { onGround: true, vx: 0, heldDirection: 1 })).toBe(false);
+    // Nothing held: a run coasts only while it slows; nothing starts a run.
+    expect(keepsRunning('run', 30, { onGround: true, vx: 30, heldDirection: 0 })).toBe(false);
+    expect(keepsRunning('run', 30, { onGround: true, vx: 20, heldDirection: 0 })).toBe(true);
+    expect(keepsRunning('jump', 30, { onGround: true, vx: -20 })).toBe(true);
+    expect(keepsRunning('idle', 30, { onGround: true, vx: 20, heldDirection: 0 })).toBe(false);
+    expect(keepsRunning('shoot', 30, { onGround: true, vx: 20, heldDirection: 0 })).toBe(false);
+    expect(keepsRunning('run', 30, { onGround: false, vx: 20, heldDirection: 1 })).toBe(false);
   });
 
   it('mirrors about the feet when facing left and never reads pixels', () => {

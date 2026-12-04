@@ -275,6 +275,33 @@ describe('the head step’s time limit', () => {
     closed.stop();
   });
 
+  it('the first board is retried before the others only when their first tries would still fit before the limit', async () => {
+    const first = await png('#ff0000');
+    const second = await png('#00ff00');
+    let edits = 0;
+    const edit: ImageEditFn = async (r) => {
+      edits++;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return r.attempt === 0 ? first : second;
+    };
+    const board = await png('#808080');
+    // ~60 ms per edit, limit 150 ms: a retry at ~60 ms would answer at ~120
+    // ms, but the other boards' first tries after it not before ~180 ms.
+    const tight = headDeadline({ edit, segment: async () => [] }, 150);
+    await tight.edit(request(0, 0, board));
+    expect(await tight.edit(request(0, 1, board))).toBe(first);
+    expect(edits).toBe(1);
+    expect([...tight.cut]).toEqual(['hero-head:b0/try-1']);
+    tight.stop();
+    // Once another board has begun, the same retry needs only its own time.
+    edits = 0;
+    const late = headDeadline({ edit, segment: async () => [] }, 150);
+    await Promise.all([late.edit(request(0, 0, board)), late.edit(request(1, 0, board))]);
+    expect(await late.edit(request(0, 1, board))).toBe(second);
+    expect(edits).toBe(3);
+    late.stop();
+  });
+
   it('a retry still out when the limit passes is not waited for', async () => {
     const first = await png('#ff0000');
     const edit: ImageEditFn = async (r) => (r.attempt === 0 ? first : new Promise<Buffer>(() => {}));
@@ -491,6 +518,60 @@ describe('the hero’s call budget', () => {
             expect(hero.record.fallback.reason).toMatch(/not usable/);
           } else expect(hero.record.outcome).toBe('generated');
         }
+  }, 120_000);
+
+  it('never makes more than 10 paid calls when every board misses the photo’s tones on every try', async () => {
+    const { options, kit, pick } = await setup();
+    // A drawn stand-in for a portrait photo (never a real one): the tone
+    // check can read its hair and skin.
+    const photo = await sharp(
+      Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="680">
+<rect width="480" height="680" fill="#d8dadf"/>
+<ellipse cx="240" cy="170" rx="120" ry="95" fill="#8a5a2e"/>
+<rect x="200" y="330" width="80" height="120" fill="#e0b090"/>
+<rect x="60" y="440" width="360" height="240" rx="40" fill="#3a5a9a"/>
+<ellipse cx="240" cy="250" rx="95" ry="125" fill="#e0b090"/>
+<ellipse cx="205" cy="235" rx="11" ry="7" fill="#2a2020"/><ellipse cx="275" cy="235" rx="11" ry="7" fill="#2a2020"/>
+<ellipse cx="240" cy="315" rx="26" ry="7" fill="#b05a5a"/>
+</svg>`),
+    )
+      .png()
+      .toBuffer();
+    const mock = mockHeroCalls(null);
+    // Every head a colour far from the photo's skin, different on every
+    // board and try: the first board misses the photo, every other board the
+    // first board, on every try.
+    const offTone: ImageEditFn = async (r) => {
+      const { data, info } = await sharp(await mock.edit(r))
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const skin = [224, 172, 135];
+      const colour = [30 + r.board * 90, 170, 200 - r.attempt * 40];
+      for (let p = 0; p < data.length; p += 3)
+        if (data[p] === skin[0] && data[p + 1] === skin[1] && data[p + 2] === skin[2])
+          for (let c = 0; c < 3; c++) data[p + c] = colour[c]!;
+      return sharp(data, { raw: { width: info.width, height: info.height, channels: 3 } })
+        .png()
+        .toBuffer();
+    };
+    for (const asked of [false, true]) {
+      const chosen = asked ? { ...pick, ask: { asked: true, reason: 'test' } } : pick;
+      const { calls, deps } = counting(offTone, mockFaceSegment);
+      const hero = await makePlatformer2Hero(chosen, { image: photo, kind: 'photo' }, kit, options, deps);
+      const total = calls.edits + calls.segments + (asked ? 1 : 0);
+      expect(total, `asked ${asked}`).toBeLessThanOrEqual(PLATFORMER2_HERO_CALL_BUDGET);
+      expect(hero.record.outcome).toBe('generated');
+      expect(hero.record.reasons.join('; ')).toMatch(/far from the photo's/);
+      const { retries } = hero.record;
+      expect(retries.wanted).toBe(retries.made + retries.skippedForBudget + retries.skippedForTime);
+      // The first board is retried before the others (the synthetic body
+      // has two boards: its first tries take 4 calls, so the budget covers
+      // two retries of the first board), and the second board misses it.
+      expect(hero.record.boards[0]!.tries).toBe(3);
+      expect(retries.made).toBeGreaterThanOrEqual(2);
+      expect(hero.record.reasons.join('; ')).toMatch(/unlike the first board's/);
+    }
   }, 120_000);
 
   it('makes the first tries in 5 edits and 2 tiled segmentations when nothing is flagged', async () => {

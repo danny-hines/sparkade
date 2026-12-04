@@ -31,6 +31,15 @@ import {
   type RgbaImage,
 } from '../src/assets/character-pipelines/head-finish';
 import { SMALL_HEAD_PIXELS } from '../src/assets/character-pipelines/prompts';
+import {
+  drawnHeadTones,
+  labDistance,
+  photoTones,
+  photoWords,
+  shiftHeadTones,
+  type HeadParts,
+} from '../src/assets/character-pipelines/head-tones';
+import { oklab } from '../src/assets/character-pipelines/head-finish';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const libraryBodies = join(here, '..', '..', '..', 'data', 'experiments', 'body-library', 'bodies');
@@ -939,4 +948,185 @@ describe.skipIf(!realBody)('head-edit on a library body with the mock stand-ins'
     for (const sheet of result.hero!.sheets) expect(await magentaPixels(sheet.png)).toBe(0);
     expect(result.hero!.manifest.id).toBe(`${realBody}/head-edit/mock-test`);
   }, 180_000);
+});
+
+// ---------------------------------------------------------------------------
+// Likeness tones (head-tones.ts, `photoLikeness`)
+
+/** A drawn stand-in for a portrait photo (never a real photo): a face with
+ * eyes, brows and a mouth under a cap of hair, shoulders below. */
+const portrait = (hair: string, skin: string) =>
+  sharp(
+    Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="680">
+<rect width="480" height="680" fill="#d8dadf"/>
+<ellipse cx="240" cy="170" rx="120" ry="95" fill="${hair}"/>
+<rect x="200" y="330" width="80" height="120" fill="${skin}"/>
+<rect x="60" y="440" width="360" height="240" rx="40" fill="#3a5a9a"/>
+<ellipse cx="240" cy="250" rx="95" ry="125" fill="${skin}"/>
+<ellipse cx="205" cy="235" rx="11" ry="7" fill="#2a2020"/><ellipse cx="275" cy="235" rx="11" ry="7" fill="#2a2020"/>
+<rect x="190" y="212" width="32" height="6" fill="#5a4030"/><rect x="258" y="212" width="32" height="6" fill="#5a4030"/>
+<ellipse cx="240" cy="315" rx="26" ry="7" fill="#b05a5a"/>
+</svg>`),
+  )
+    .png()
+    .toBuffer();
+const labOf = (hex: string) =>
+  oklab(parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16));
+
+describe('likeness tones measured from the photo and the drawn heads', () => {
+  it("finds a portrait's hair and skin and names the hair, with no call", async () => {
+    for (const [hair, skin, name] of [
+      ['#8a5a2e', '#e0b090', 'medium brown'],
+      ['#2a1a10', '#8a5a40', 'black'],
+    ] as const) {
+      const tones = await photoTones(await portrait(hair, skin));
+      expect(labDistance(tones.hairLight!, labOf(hair))).toBeLessThan(0.02);
+      expect(labDistance(tones.skin!, labOf(skin))).toBeLessThan(0.02);
+      expect(photoWords(tones)).toEqual({ hairColour: name });
+    }
+    // No face to find: nothing measured, nothing said.
+    const flat = await sharp({ create: { width: 200, height: 240, channels: 3, background: '#7b4d34' } })
+      .png()
+      .toBuffer();
+    const none = await photoTones(flat);
+    expect([none.hair, none.skin]).toEqual([null, null]);
+    expect(photoWords(none)).toEqual({});
+  });
+
+  it('names only what was measured in the small-head words, and the lab prompt is unchanged', async () => {
+    const pipeline = characterPipeline('head-edit');
+    const head = { image: await reference(), kind: 'photo' as const };
+    const plain = pipeline.prompt(8, true, '', head, 17.1);
+    expect(pipeline.prompt(8, true, '', head, 17.1, {})).toBe(plain);
+    const said = pipeline.prompt(8, true, '', head, 17.1, {
+      hairColour: 'golden blond',
+      stubble: true,
+      longHair: true,
+    });
+    expect(said).toContain('the hair golden blond as in the reference, the same hue and lightness');
+    expect(said).toContain('one soft, even shade, clearly darker than the skin but far lighter than the outline');
+    expect(said).toContain('not a dark band or line along the jaw');
+    expect(said).toContain('in locks in front of the shoulder that frame the face');
+    expect(said).not.toContain('lies close to the head instead of puffing out');
+    // Large heads (the lab's ninja-01) never get the small-head words.
+    expect(pipeline.prompt(8, true, '', head, 23.5, { hairColour: 'black' })).not.toContain('black');
+  });
+
+  it("measures a drawn head's hair and skin, and moves one ramp onto another without touching the rest", () => {
+    // A 40x40 head: hair cap (two tones) over a skin disc with a dark eye,
+    // a dark outline around it.
+    const width = 40;
+    const height = 40;
+    const data = Buffer.alloc(width * height * 4);
+    const paint = (x: number, y: number, rgb: readonly number[]) => {
+      const p = (y * width + x) * 4;
+      data[p] = rgb[0]!;
+      data[p + 1] = rgb[1]!;
+      data[p + 2] = rgb[2]!;
+      data[p + 3] = 255;
+    };
+    const hairLit = [170, 110, 50];
+    const hairShade = [120, 75, 35];
+    const skin = [235, 190, 160];
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const d = Math.hypot(x - 20, y - 20);
+        if (d > 18) continue;
+        if (d > 16.5) paint(x, y, [15, 12, 20]);
+        else if (y < 15) paint(x, y, y === 8 && x % 3 === 0 ? hairShade : hairLit);
+        else if (x < 9) paint(x, y, hairShade);
+        else paint(x, y, (x === 26 || x === 27) && y === 20 ? [30, 25, 25] : skin);
+      }
+    const image = { data, width, height };
+    const region = { left: 0, top: 0, right: 39, bottom: 39 };
+    const ball = { x: 20, y: 20, r: 18 };
+    const parts: HeadParts = { hair: [], skin: [] };
+    const tones = drawnHeadTones(image, region, { x: 22, y: 26 }, ball, 1, parts);
+    expect(labDistance(tones.skin!, oklab(skin[0]!, skin[1]!, skin[2]!))).toBeLessThan(0.01);
+    expect(labDistance(tones.hairLight!, oklab(hairLit[0]!, hairLit[1]!, hairLit[2]!))).toBeLessThan(0.03);
+    expect(parts.hair.length).toBeGreaterThan(50);
+    const eye = (20 * width + 26) * 4;
+    const rim = (20 * width + 2) * 4;
+    const before = { eye: [...data.subarray(eye, eye + 3)], rim: [...data.subarray(rim, rim + 3)] };
+    shiftHeadTones(image, parts, { hair: [0.05, 0, 0], skin: null });
+    const after = drawnHeadTones(image, region, { x: 22, y: 26 }, ball, 1);
+    expect(after.hairLight![0] - tones.hairLight![0]).toBeCloseTo(0.05, 2);
+    expect(labDistance(after.skin!, tones.skin!)).toBeLessThan(0.002);
+    expect([...data.subarray(eye, eye + 3)]).toEqual(before.eye);
+    expect([...data.subarray(rim, rim + 3)]).toEqual(before.rim);
+  });
+});
+
+describe('head-edit tone check within the call budget (four boards, mock stand-ins)', () => {
+  /** Every head painted a colour far from the photo's skin, and different on
+   * every board and try, so the first board misses the photo and every other
+   * board misses the first board on every try. */
+  const offTone: ImageEditFn = async (request) => {
+    const { data, info } = await sharp(await mockHeadEdit(request))
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const colour = [30 + request.board * 70, 170, 200 - request.attempt * 40];
+    for (let p = 0; p < data.length; p += 3)
+      if (data[p] === MOCK_SKIN[0] && data[p + 1] === MOCK_SKIN[1] && data[p + 2] === MOCK_SKIN[2])
+        for (let c = 0; c < 3; c++) data[p + c] = colour[c]!;
+    return sharp(data, { raw: { width: info.width, height: info.height, channels: 3 } })
+      .png()
+      .toBuffer();
+  };
+
+  it('never makes more paid calls than its budget when every board misses the tones on every try', async () => {
+    const photo = await portrait('#8a5a2e', '#e0b090');
+    for (const budget of [7, 8, 9, 10]) {
+      const calls = counted(offTone);
+      const result = await characterPipeline('head-edit').run(
+        await syntheticInput(
+          { budget, tileFaces: true, photoLikeness: true, head: { image: photo, kind: 'photo' } },
+          FOUR_BOARDS,
+        ),
+        calls.deps,
+      );
+      const made = calls.edits.length + calls.segments.length;
+      expect(made, `budget ${budget}`).toBeLessThanOrEqual(budget);
+      expect(result.paidCalls.counted).toBe(made);
+      expect(calls.edits.filter((label) => label.endsWith('/try-0'))).toHaveLength(4);
+      expect(result.retries.made).toBe(retried(calls.edits).length);
+      expect(result.retries.wanted).toBe(result.retries.made + result.retries.skippedForBudget);
+      expect(result.retries.skippedForBudget).toBeGreaterThan(0);
+      // A tone miss is a soft fault: the sheet is still used.
+      expect(result.usable).toBe(true);
+      expect(result.boards[0]!.attempts[0]!.tone!.faults.join()).toMatch(/far from the photo's/);
+      expect(result.boards[1]!.attempts[0]!.tone!.faults.join()).toMatch(/unlike the first board's/);
+      expect(result.reasons.join('; ')).toMatch(/hero-head:run: skin tone far from the photo's/);
+      // The first board is retried before the others when the budget leaves
+      // their first tries (2 + 2 + 4 calls), and never otherwise.
+      expect(calls.edits[1] === 'hero-head:run/try-1', `budget ${budget}`).toBe(budget >= 8);
+    }
+  }, 240_000);
+
+  it('keeps the closer try and records the tones and the words', async () => {
+    const photo = await portrait('#8a5a2e', '#e0b090');
+    // The first board's first try is far off; its retry is the photo's skin.
+    const edit: ImageEditFn = async (request) =>
+      request.board === 0 && request.attempt === 0 ? offTone(request) : mockHeadEdit(request);
+    const calls = counted(edit);
+    const result = await characterPipeline('head-edit').run(
+      await syntheticInput(
+        { budget: 10, tileFaces: true, photoLikeness: true, head: { image: photo, kind: 'photo' } },
+        FOUR_BOARDS,
+      ),
+      calls.deps,
+    );
+    expect(result.boards[0]!.chosen).toBe(1);
+    expect(result.boards[0]!.attempts[1]!.tone!.faults).toEqual([]);
+    expect(result.characterJson.likeness?.words).toEqual({ hairColour: 'medium brown' });
+    expect(result.characterJson.frames.every((frame) => frame.tones && frame.finishedTones)).toBe(true);
+    // Without photoLikeness (the lab) nothing is measured or checked.
+    const lab = await characterPipeline('head-edit').run(
+      await syntheticInput({ budget: 10, tileFaces: true, head: { image: photo, kind: 'photo' } }, FOUR_BOARDS),
+      counted(edit).deps,
+    );
+    expect(lab.characterJson.likeness).toBeUndefined();
+    expect(lab.boards[0]!.attempts.every((attempt) => attempt.tone === undefined)).toBe(true);
+  }, 120_000);
 });

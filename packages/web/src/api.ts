@@ -51,7 +51,13 @@ export type GameAssetAvailability = {
   fighterArenaPresentationBaked?: boolean;
   /** A generated racing game requires its complete artwork pack. */
   racingArtRequired?: boolean;
-} & Record<GeneratedGameAssetRole, boolean>;
+} & Record<Exclude<GeneratedGameAssetRole, Platformer2HeroAssetRole>, boolean> &
+  Partial<Record<Platformer2HeroAssetRole, boolean>>;
+
+/** The platformer2 hero's roles: listed only in a stored platformer2 game's
+ * detail (absent for every other game). */
+export type Platformer2HeroAssetRole =
+  'platformer2HeroManifest' | 'platformer2HeroSheet1x' | 'platformer2HeroSheet2x';
 
 export interface GameDetail {
   item: GameListItem;

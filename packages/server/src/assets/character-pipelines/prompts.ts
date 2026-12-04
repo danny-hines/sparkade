@@ -12,6 +12,16 @@
 // hair included, is the size of the ball and no larger" left some heads
 // without a neck, floating above the body; "no darker" hair came back paler
 // than the photo (now: the same hue and lightness).
+//
+// 2026-12-04, likeness words: with a photo measured locally (head-tones.ts
+// `photoWords`; the platformer2 hero asks for it, the lab does not), the
+// small-head words name the hair colour, ask for measured stubble as one soft
+// shade between the skin and the outline (a judge read a dark jaw band as a
+// gaunt face, and a lighter one as clean-shaven),
+// and for long hair keep its volume and waves in front of the shoulder as well
+// as down the back (it came back as a flat sheet swept back like a tail).
+// Nothing is said that was not measured; without words the text is unchanged.
+import type { PhotoWords } from './head-tones';
 import type { HeadReference } from './types';
 
 export const STYLE =
@@ -24,8 +34,17 @@ export const FACING =
 export const SMALL_HEAD_PIXELS = 20;
 /** For a head shown only a few pixels across in the game: what survives
  * the reduction is shape and contrast, not fine lines. */
-export function smallHeadWords(headPixels: number): string {
-  return `In the game each head is shown only about ${Math.round(headPixels)} pixels across, so draw every face to stay recognisable at that size: strong contrast between skin and features; a clearly shaped jaw and chin; eyes and eyebrows as distinct dark marks; any facial hair as a solid, even shaded area (not dots or lines) exactly as light and as full as in the reference, no heavier; the hair the same hue and lightness as in the reference, shaded in two or three tones that follow its strands, with its highlights; and a dark outline around the head and hair like the body's. Draw the face at a natural size for the head, with the neck joining the body below it: the hair frames the face without covering it and lies close to the head instead of puffing out around it.`;
+export function smallHeadWords(headPixels: number, words: PhotoWords = {}): string {
+  const facialHair = words.stubble
+    ? 'the short stubble on the jaw, chin and upper lip as one soft, even shade, clearly darker than the skin but far lighter than the outline (not dots, and not a dark band or line along the jaw)'
+    : 'any facial hair as a solid, even shaded area (not dots or lines) exactly as light and as full as in the reference, no heavier';
+  const hair = words.hairColour
+    ? `the hair ${words.hairColour} as in the reference, the same hue and lightness`
+    : 'the hair the same hue and lightness as in the reference';
+  const shape = words.longHair
+    ? 'the hair frames the face without covering it and keeps its length, volume and loose waves: it falls past the shoulders, in locks in front of the shoulder that frame the face as well as down the back, and hangs and sways with the body when running or jumping instead of streaming out behind or lying flat like a swept-back sheet.'
+    : 'the hair frames the face without covering it and lies close to the head instead of puffing out around it.';
+  return `In the game each head is shown only about ${Math.round(headPixels)} pixels across, so draw every face to stay recognisable at that size: strong contrast between skin and features; a clearly shaped jaw and chin; eyes and eyebrows as distinct dark marks; ${facialHair}; ${hair}, shaded in two or three tones that follow its strands, with its highlights; and a dark outline around the head and hair like the body's. Draw the face at a natural size for the head, with the neck joining the body below it: ${shape}`;
 }
 
 /** How the prompt names the reference in the top-left corner. */
@@ -51,11 +70,12 @@ export function headEditPrompt(
   withReference: boolean,
   head: HeadReference,
   headPixels?: number,
+  likeness?: PhotoWords,
 ): string {
   const w = words(head);
   const small =
     headPixels !== undefined && headPixels < SMALL_HEAD_PIXELS
-      ? ` ${smallHeadWords(headPixels)}`
+      ? ` ${smallHeadWords(headPixels, likeness)}`
       : '';
   return [
     `This image is a sprite sheet for a 2D video game. ${w.intro}${withReference ? ` BELOW THE ${w.upper} is the same person already drawn as this character, in the art style of the game.` : ''} The rest shows ${count} frames of one animated character on a flat green background. In every frame the character's head is a plain magenta ball: a placeholder.`,

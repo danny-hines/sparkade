@@ -3263,6 +3263,54 @@ export class GenerationRunner {
         );
       }
 
+      // platformer2 (libraryHero) only: every paid candidate image of a
+      // candidate-then-judge batch (enemy C1/C2 candidates, boss B1-B3, the
+      // prop sheet and single props) and those batches' judge answers are kept
+      // per job as soon as they answer, so a stopped and retried job reuses
+      // them. Keyed on the call's stage plus a hash of its prompt, reference
+      // and size: a changed prompt is never served a stale picture. They live
+      // under checkpoints/<job>/platformer2-candidates (an ArtifactCache, like
+      // the hero's calls), never in the asset workspace, so a candidate is
+      // never a served asset nor in the manifest. Every other job calls
+      // through unchanged.
+      const candidateCache = libraryHero
+        ? new ArtifactCache(join(this.files.checkpointsDir, jobId, 'platformer2-candidates'))
+        : null;
+      const candidateImage = async (opts: Parameters<typeof callImage>[0]): Promise<Buffer> => {
+        if (!candidateCache) return callImage(opts);
+        const key = JSON.stringify([
+          'platformer2-candidate-v1',
+          'image',
+          opts.role,
+          sha256(opts.prompt),
+          opts.reference ? sha256(opts.reference) : '',
+          opts.size ?? '',
+        ]);
+        const saved = candidateCache.read<Uint8Array>(key);
+        if (saved) return Buffer.from(saved);
+        const png = await callImage(opts);
+        candidateCache.write(key, png);
+        return png;
+      };
+      const candidateJudge = async (
+        prompt: Parameters<PipelineLlmCall>[1],
+        opts: Parameters<PipelineLlmCall>[2],
+      ): Promise<unknown> => {
+        if (!candidateCache) return callLlm('review', prompt, opts);
+        const key = JSON.stringify([
+          'platformer2-candidate-v1',
+          'judge',
+          opts.label,
+          sha256(JSON.stringify(prompt)),
+          opts.image ? sha256(opts.image) : '',
+        ]);
+        const saved = candidateCache.read<{ answer: unknown }>(key);
+        if (saved) return saved.answer;
+        const answer = await callLlm('review', prompt, opts);
+        candidateCache.write(key, { answer });
+        return answer;
+      };
+
       /**
        * Repaint board roles whose every cell failed local validation: a few
        * independent full-canvas candidates per role, all in parallel, each
@@ -7937,7 +7985,7 @@ export class GenerationRunner {
                       const id = `B${index}`;
                       let raw: Buffer;
                       try {
-                        raw = await callImage({
+                        raw = await candidateImage({
                           role: `platformer-boss-${id}`,
                           label: `Boss candidate ${id}`,
                           prompt: buildPlatformerBossCandidatePrompt({
@@ -8015,8 +8063,7 @@ export class GenerationRunner {
                 let rawDecision: unknown = mockDecision;
                 if (!mockImages) {
                   try {
-                    rawDecision = await callLlm(
-                      'review',
+                    rawDecision = await candidateJudge(
                       {
                         ...judgePrompt,
                         jsonSchema: buildPlatformerBossJudgeSchema(descriptors),
@@ -8175,7 +8222,7 @@ export class GenerationRunner {
                         const id = `${role[0]!.toUpperCase()}${index}`;
                         let raw: Buffer;
                         try {
-                          raw = await callImage({
+                          raw = await candidateImage({
                             role: `platformer-enemy-${role}-${id}`,
                             label: `${role} candidate ${id}`,
                             prompt: buildPlatformerEnemyCandidatePrompt({
@@ -8276,8 +8323,7 @@ export class GenerationRunner {
                   let rawDecision: unknown = localDecision;
                   if (!mockImages) {
                     try {
-                      rawDecision = await callLlm(
-                        'review',
+                      rawDecision = await candidateJudge(
                         {
                           ...judgePrompt,
                           jsonSchema: buildPlatformerEnemyJudgeSchema(descriptors),
@@ -8472,7 +8518,7 @@ export class GenerationRunner {
                 );
                 try {
                   const layout = platformerPropBoardLayout(propRoles.length);
-                  const raw = await callImage({
+                  const raw = await candidateImage({
                     role: 'platformer-prop-board',
                     label: 'Gameplay prop sheet',
                     prompt: buildPlatformerPropBoardPrompt(
@@ -8522,7 +8568,7 @@ export class GenerationRunner {
               await settleAll(
                 individual.map(async (role) => {
                   try {
-                    const raw = await callImage({
+                    const raw = await candidateImage({
                       role: `platformer-prop-${role}`,
                       label: `${role} gameplay prop`,
                       prompt: buildPlatformerPropPrompt({

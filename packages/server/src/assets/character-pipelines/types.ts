@@ -4,6 +4,7 @@
 import type { heroManifestFromBody } from '@sparkade/archetypes';
 import type { DecodedMask } from '../platformer-run-rig';
 import type { HeadFinish } from './head-finish';
+import type { PhotoWords } from './head-tones';
 
 export type { HeadFinish };
 
@@ -136,6 +137,14 @@ export interface CharacterPipelineInput {
   outfitLimit?: number;
   /** Sheet scales to write (1 and 2). */
   scales?: number[];
+  /** head-edit with a photo: measure the photo locally (head-tones.ts, no
+   * call) and use it: the hair colour, long hair and stubble it shows are
+   * named in the prompt, and a board whose heads' hair or skin tone is far
+   * from the photo's (or, after the first board, from the first board's) is
+   * at fault, so a budgeted retry can redo it and the closer try is kept. The
+   * first board is retried before the others when its tones miss, as they
+   * copy it. Absent: neither (the lab's behaviour). */
+  photoLikeness?: boolean;
   /** head-edit: how the heads are finished to match the body's pixel art
    * (DEFAULT_HEAD_FINISH; each part can be turned off). Not used by
    * pipelines that redraw the whole figure. */
@@ -163,6 +172,18 @@ export interface AttemptReport {
   flagged: { animation: string; sourceFrame: number; faults: string[] }[];
   /** Set when the segmentation call failed; facing and size went unchecked. */
   segmentError?: string;
+  /** The tone check (`photoLikeness`): the board's lit hair tone and skin
+   * (OKLab), their distances to the photo's and to the first board's, and
+   * the faults found. */
+  tone?: {
+    hair: number[] | null;
+    skin: number[] | null;
+    hairToPhoto: number | null;
+    skinToPhoto: number | null;
+    hairToFirst: number | null;
+    skinToFirst: number | null;
+    faults: string[];
+  };
 }
 
 export interface BoardReport {
@@ -201,6 +222,15 @@ export interface CharacterJson {
   seconds: number;
   scales: Record<string, number>;
   warnings: string[];
+  /** head-edit with `photoLikeness`: the words measured from the photo for
+   * the prompt, how far the first board's hair tone was moved toward the
+   * photo's, and the boards whose hair or skin ramp was moved (OKLab
+   * distance moved). */
+  likeness?: {
+    words: PhotoWords;
+    hairPull: number;
+    toneShifts: { board: string; hair: number | null; skin: number | null }[];
+  };
   frames: {
     animation: string;
     sourceFrame: number;
@@ -216,7 +246,24 @@ export interface CharacterJson {
     rescale: number;
     /** With `relativeFit`: the board's body-fit limit. */
     fitLimit?: number;
+    /** head-edit: the head's hair and skin as the model drew it (board
+     * pixels), and as finished on the sheet the game draws (head-tones.ts). */
+    tones?: ToneRecord;
+    finishedTones?: ToneRecord;
   }[];
+}
+
+/** A head's measured tones (head-tones.ts `HeadTones`), OKLab, rounded. */
+export interface ToneRecord {
+  hair: number[] | null;
+  hairLight: number[] | null;
+  skin: number[] | null;
+  jaw: number | null;
+  hairArea: number;
+  hairFront: number;
+  hairDown: number;
+  hairBack: number;
+  hairUp: number;
 }
 
 export interface CharacterResult {
@@ -263,6 +310,8 @@ export interface CharacterPipeline {
     character: string,
     head: HeadReference,
     headPixels?: number,
+    /** Likeness words measured from a photo (`photoLikeness`). */
+    likeness?: PhotoWords,
   ): string;
   run(input: CharacterPipelineInput, deps: CharacterPipelineDeps): Promise<CharacterResult>;
 }

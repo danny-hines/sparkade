@@ -89,9 +89,10 @@ export const HERO_IMAGE_SLOTS = 4;
 /** promptVersion recorded on the stored hero entries, by outcome. v2: the
  * head step's prompt wording, head finishing (head-finish.ts), relative body
  * fit, call budget and tiled face segmentation; the plain head is finished
- * the same way. */
+ * the same way. v3 (generated): with a photo, likeness words measured from it
+ * in the prompt and the tone check (`photoLikeness`). */
 export const PLATFORMER2_HERO_PROMPT_VERSIONS = {
-  generated: 'platformer2-hero-generated-v2',
+  generated: 'platformer2-hero-generated-v3',
   'plain-head': 'platformer2-hero-plain-head-v2',
   'builtin-plain': 'platformer2-hero-builtin-plain-v1',
 } as const;
@@ -407,7 +408,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
  * repeated answer scores exactly what it scored before, so the step keeps the
  * best attempt it already had. Its face segmentation is the same image's
  * earlier answer (no call); any image already segmented is answered from
- * memory. First tries are always made. */
+ * memory. First tries are always made. A retry asked for before any other
+ * board's first try (the first board's, which the others wait for) is made
+ * only when one more edit as slow as the slowest would still answer before
+ * the limit after it. */
 export function headDeadline(
   deps: Pick<Platformer2HeroDeps, 'edit' | 'segment'>,
   ms: number,
@@ -431,11 +435,18 @@ export function headDeadline(
     slowest = Math.max(slowest, Date.now() - started);
     return png;
   };
+  /** Boards whose first try has been asked for. */
+  const begun = new Set<number>();
   const edit: ImageEditFn = async (request) => {
     const previous = last.get(request.board);
+    if (request.attempt === 0) begun.add(request.board);
     if (request.attempt > 0 && previous) {
       let answer: { png: Buffer } | null = null;
-      if (Date.now() + slowest < until) {
+      // A retry made before any other board's first try (the first board's,
+      // whose heads the others copy) holds those first tries back: it is
+      // made only when they could still answer before the limit after it.
+      const early = begun.size === 1 && begun.has(request.board);
+      if (Date.now() + slowest * (early ? 2 : 1) < until) {
         const call = timed(request).then((png) => ({ png }));
         void call.catch(() => {}); // a retry left behind may still fail
         answer = await Promise.race([call, reached]);
@@ -613,6 +624,11 @@ export async function makePlatformer2Hero(
             ),
             tileFaces: true,
             relativeFit: true,
+            // A photo is measured (no call): its hair colour, length and
+            // stubble go in the prompt, and a board whose hair or skin tone
+            // misses the photo's (or the first board's) is retried within
+            // the budget, the first board before the others.
+            photoLikeness: true,
           },
           {
             edit: limit.edit,

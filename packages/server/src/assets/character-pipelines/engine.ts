@@ -31,6 +31,7 @@ import type {
   FrameReport,
   HeroManifest,
   ScaledSheet,
+  ToneRecord,
 } from './types';
 import {
   DEFAULT_HEAD_FINISH,
@@ -40,6 +41,18 @@ import {
   headPalette,
   type HeadFinish,
 } from './head-finish';
+import {
+  drawnHeadTones,
+  labDistance,
+  labMedian,
+  photoTones,
+  photoWords,
+  shiftHeadTones,
+  type HeadParts,
+  type HeadTones,
+  type Lab,
+  type PhotoTones,
+} from './head-tones';
 
 export type PipelineDefinition = Omit<CharacterPipeline, 'run'>;
 
@@ -59,6 +72,33 @@ const FACE_SHARE = 0.6;
 /** How far a frame's head anchor may be from the body's typical head size
  * before its head is carried at the typical size instead (HeadFinish.sameSize). */
 const SAME_SIZE_SLACK = 0.15;
+/** Tone check (input.photoLikeness): the first board is at fault when its
+ * heads' lit hair tone is this far (OKLab) from the photo's lit hair tone.
+ * Set on six stored live runs of 2026-12-04 (two photos, three bodies): the
+ * three heads a blind judge called too dark, too pale and yellow, or too
+ * yellow measured 0.042-0.054 from their photo, two other runs 0.044 and
+ * 0.055; the one closest run 0.011, and the lab's short-hair sheet the judge
+ * preferred 0.032. */
+export const HAIR_TONE_LIMIT = 0.042;
+/** ...or whose skin is this far from the photo's: drawn skin is lighter than
+ * a photo's (0.01-0.07 on those runs, none of it criticised), so only a gross
+ * miss counts. */
+export const SKIN_TONE_LIMIT = 0.09;
+/** ...or whose hair or skin is this far from the first board's: the boards
+ * are edited separately and should draw one head (they differed by at most
+ * 0.01 on those runs). */
+export const BOARD_TONE_LIMIT = 0.04;
+/** Boards' hair and skin are moved onto one tone when this far apart
+ * (OKLab), and no further than TONE_MATCH_MAX. */
+export const TONE_MATCH_MIN = 0.01;
+export const TONE_MATCH_MAX = 0.1;
+/** The hair tone the boards are moved onto is the first board's, brought to
+ * within this distance of the photo's lit hair tone (the lab sheet the judge
+ * preferred measured 0.032 from it, the heads it called off 0.042-0.054)... */
+export const HAIR_PULL_SLACK = 0.02;
+/** ...by at most this much: a photo farther off than that is taken for a
+ * failed measure and the first board's tone is kept. */
+export const HAIR_PULL_MAX = 0.08;
 /** Green behind frames cut from a body sheet. */
 const SHEET_GREEN = { r: 0, g: 255, b: 0 };
 const MAGENTA = '#ff00ff';
@@ -291,6 +331,10 @@ interface Harvest {
   outfit: number;
   /** Share of the template's body that came back as it was sent. */
   undressed: number;
+  /** The face found for this head (output-image pixels), if any. */
+  faceMask: FaceMask | null;
+  /** The head's hair and skin as drawn (head-tones.ts), once measured. */
+  tones: HeadTones | null;
 }
 
 /** A redressed character has no untouched body to fall back on, so its outfit
@@ -543,6 +587,8 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
     colors: colors.map((value) => value / Math.max(1, clothed)),
     outfit: 0,
     undressed: template ? untouched / template : 0,
+    faceMask: null,
+    tones: null,
   };
 }
 
@@ -620,6 +666,55 @@ export function headColor(
       trusted ? Math.min(high[c]!, Math.max(low[c]!, sums[c]! / total)) : mean[c]! / under,
     ),
   ) as [number, number, number];
+}
+
+/** A board's heads against the photo and the first board (see HAIR_TONE_LIMIT). */
+interface ToneCheck {
+  hair: Lab | null;
+  skin: Lab | null;
+  hairToPhoto: number | null;
+  skinToPhoto: number | null;
+  hairToFirst: number | null;
+  skinToFirst: number | null;
+  /** The largest distance over its limit (above 1: at fault). */
+  score: number;
+  faults: string[];
+}
+
+/** The lit hair tone and the skin of a board's heads (medians over its frames). */
+function boardTones(kept: readonly Harvest[]): { hair: Lab | null; skin: Lab | null } {
+  const tones = kept.flatMap((h) => (h.tones ? [h.tones] : []));
+  return {
+    hair: labMedian(tones.flatMap((t) => (t.hairLight ? [t.hairLight] : []))),
+    skin: labMedian(tones.flatMap((t) => (t.skin ? [t.skin] : []))),
+  };
+}
+
+function toneCheck(
+  kept: readonly Harvest[],
+  photo: PhotoTones | null,
+  first: { hair: Lab | null; skin: Lab | null } | null,
+): ToneCheck {
+  const { hair, skin } = boardTones(kept);
+  const gap = (a: Lab | null, b: Lab | null) => (a && b ? labDistance(a, b) : null);
+  const check = {
+    hairToPhoto: gap(hair, photo?.hairLight ?? null),
+    skinToPhoto: gap(skin, photo?.skin ?? null),
+    hairToFirst: gap(hair, first?.hair ?? null),
+    skinToFirst: gap(skin, first?.skin ?? null),
+  };
+  const faults: string[] = [];
+  let score = 0;
+  const limit = (value: number | null, max: number, fault: string) => {
+    if (value === null) return;
+    score = Math.max(score, value / max);
+    if (value > max) faults.push(`${fault} (${value.toFixed(3)})`);
+  };
+  limit(check.hairToPhoto, HAIR_TONE_LIMIT, "hair tone far from the photo's");
+  limit(check.skinToPhoto, SKIN_TONE_LIMIT, "skin tone far from the photo's");
+  limit(check.hairToFirst, BOARD_TONE_LIMIT, "hair tone unlike the first board's");
+  limit(check.skinToFirst, BOARD_TONE_LIMIT, "skin tone unlike the first board's");
+  return { hair, skin, ...check, score, faults };
 }
 
 const NO_HEAD = 'no head drawn';
@@ -809,9 +904,59 @@ export function masksForSources(
   return out;
 }
 
+/** A head's tones for character.json, rounded. */
+function toneRecord(t: HeadTones): ToneRecord {
+  const lab = (v: readonly number[] | null) => (v ? v.map(round) : null);
+  return {
+    hair: lab(t.hair),
+    hairLight: lab(t.hairLight),
+    skin: lab(t.skin),
+    jaw: t.jaw === null ? null : round(t.jaw),
+    hairArea: round(t.hairArea),
+    hairFront: round(t.hairFront),
+    hairDown: round(t.hairDown),
+    hairBack: round(t.hairBack),
+    hairUp: round(t.hairUp),
+  };
+}
+
+/** Whether (x, y), in the mask's image pixels, is inside the mask. */
+export function inMask(mask: FaceMask, x: number, y: number): boolean {
+  const { left, top, right, bottom } = mask.bounds;
+  if (x < left || y < top || x >= right || y >= bottom) return false;
+  const mx = Math.floor(((x - left) * mask.width) / (right - left));
+  const my = Math.floor(((y - top) * mask.height) / (bottom - top));
+  return !!mask.raster[my * mask.width + mx];
+}
+
+/** A harvested head's tones as the model drew them (board pixels); `parts`
+ * collects the pixels counted as hair and skin. */
+function rawTones(h: Harvest, parts?: HeadParts): HeadTones | null {
+  if (!h.bounds) return null;
+  const mask = h.faceMask;
+  const centre = mask ? maskCentre(mask) : null;
+  return drawnHeadTones(
+    { data: h.rgba, width: W, height: H },
+    h.bounds,
+    // The face mask is in the edited image's pixels, the head in the board's.
+    centre ? { x: centre.x - h.shift[0], y: centre.y - h.shift[1] } : null,
+    h.cell.ball,
+    Math.max(1, Math.round(h.cell.ball.r * 0.08)),
+    parts,
+    mask
+      ? {
+          left: mask.bounds.left - h.shift[0],
+          top: mask.bounds.top - h.shift[1],
+          right: mask.bounds.right - h.shift[0],
+          bottom: mask.bounds.bottom - h.shift[1],
+        }
+      : undefined,
+  );
+}
+
 /** Each frame's facing and face size from the faces found on its board. */
 function applyFaces(kept: readonly Harvest[], masks: readonly FaceMask[] | null): void {
-  const faces = (masks ?? []).map(maskCentre);
+  const faces = (masks ?? []).map((mask, index) => ({ ...maskCentre(mask), index }));
   for (const h of kept) {
     const { x, y, r } = h.cell.ball;
     const cx = x + h.shift[0];
@@ -822,6 +967,7 @@ function applyFaces(kept: readonly Harvest[], masks: readonly FaceMask[] | null)
       .sort((a, b) => a.gap - b.gap)[0];
     h.facing = near ? (near.face.x - cx) / r : null;
     h.face = near ? near.face.area / (Math.PI * r * r) : null;
+    h.faceMask = near ? masks![near.face.index]! : null;
   }
 }
 
@@ -862,6 +1008,11 @@ export async function runCharacterPipeline(
   if (!frames.length) bad(`${bodyId} has no frames with a head anchor`);
   /** How many pixels across a head is on the game's sprite at scale 1. */
   const headPixels = 2 * median(wantedFrames(body).map(({ column }) => column.head!.r));
+  // Likeness (input.photoLikeness): the photo measured locally (no call), for
+  // words in the prompt and the tone check.
+  const likeness = !whole && input.photoLikeness === true && input.head.kind === 'photo';
+  const photoMeasured = likeness ? await photoTones(input.head.image) : null;
+  const likenessWords = likeness ? photoWords(photoMeasured) : undefined;
 
   // Paid calls: each label is asked once per run, and every answer is kept.
   let editCalls = 0;
@@ -982,6 +1133,8 @@ export async function runCharacterPipeline(
 
   // ---- Checks
   let outfitReference: Float32Array | null = null;
+  /** The first board's hair and skin, once it is settled (the tone check). */
+  let toneReference: { hair: Lab | null; skin: Lab | null } | null = null;
   const outfitGap = (colors: Float32Array): number =>
     outfitReference
       ? colors.reduce((sum, value, i) => sum + (outfitReference![i]! < 0.01 ? value : 0), 0)
@@ -1020,6 +1173,8 @@ export async function runCharacterPipeline(
     output: Raw;
     kept: Harvest[];
     bad: number;
+    /** The tone check (input.photoLikeness), else null. */
+    tone: ToneCheck | null;
     off: number;
     png: Buffer;
     attempt: number;
@@ -1071,7 +1226,14 @@ export async function runCharacterPipeline(
       board,
       image,
       sent,
-      prompt: pipeline.prompt(board.cells.length, !!reference, character, input.head, headPixels),
+      prompt: pipeline.prompt(
+        board.cells.length,
+        !!reference,
+        character,
+        input.head,
+        headPixels,
+        likenessWords,
+      ),
       fitLimit: fitLimitFor(sent, board),
       attempts: [],
       tried: 0,
@@ -1196,7 +1358,10 @@ export async function runCharacterPipeline(
   function settle(item: Pending): number {
     const { state, kept } = item;
     applyFaces(kept, item.masks);
-    for (const h of kept) h.outfit = outfitGap(h.colors);
+    for (const h of kept) {
+      h.outfit = outfitGap(h.colors);
+      if (!whole) h.tones = rawTones(h);
+    }
     // Each board comes back with its own idea of how big a head is. One far
     // from the target is tried again; what is left is evened out when the
     // head is carried to the sheet.
@@ -1208,10 +1373,20 @@ export async function runCharacterPipeline(
         drawn && !whole ? Math.min(1.4, Math.max(0.7, Math.sqrt(FACE_SHARE / drawn))) : 1;
     // Frames at fault, then how bare they are: of two tries that fail every
     // frame, the half-dressed one is the better.
+    // With the photo measured: the first board's hair and skin against the
+    // photo's; every other board's against the first board's (they copy its
+    // heads, so a retry cannot bring them nearer the photo than it is). A
+    // miss counts like one frame at fault, plus how far over (so of two tries
+    // that miss, the closer is kept).
+    const isFirst = state.board.index === 0;
+    const tone = likeness
+      ? toneCheck(kept, isFirst ? photoMeasured : null, isFirst ? null : toneReference)
+      : null;
     const badness =
       kept.filter((h) => faults(h).length).length +
       (off > 1.7 ? kept.length : 0) +
-      kept.reduce((sum, h) => sum + h.undressed, 0) / Math.max(1, kept.length);
+      kept.reduce((sum, h) => sum + h.undressed, 0) / Math.max(1, kept.length) +
+      (tone && tone.score > 1 ? 1 + Math.min(0.9, tone.score - 1) : 0);
     state.attempts.push({
       attempt: item.attempt,
       label: item.label,
@@ -1230,6 +1405,19 @@ export async function runCharacterPipeline(
           : [];
       }),
       ...(item.segmentError ? { segmentError: item.segmentError } : {}),
+      ...(tone
+        ? {
+            tone: {
+              hair: tone.hair ? tone.hair.map(round) : null,
+              skin: tone.skin ? tone.skin.map(round) : null,
+              hairToPhoto: tone.hairToPhoto === null ? null : round(tone.hairToPhoto),
+              skinToPhoto: tone.skinToPhoto === null ? null : round(tone.skinToPhoto),
+              hairToFirst: tone.hairToFirst === null ? null : round(tone.hairToFirst),
+              skinToFirst: tone.skinToFirst === null ? null : round(tone.skinToFirst),
+              faults: tone.faults,
+            },
+          }
+        : {}),
     });
     if (!item.repeat)
       state.seen.set(item.hash, {
@@ -1237,7 +1425,15 @@ export async function runCharacterPipeline(
         ...(item.segmentError ? { error: item.segmentError } : {}),
       });
     if (!state.chosen || badness < state.chosen.bad)
-      state.chosen = { output: item.output, kept, bad: badness, off, png: item.png, attempt: item.attempt };
+      state.chosen = {
+        output: item.output,
+        kept,
+        bad: badness,
+        tone,
+        off,
+        png: item.png,
+        attempt: item.attempt,
+      };
     return badness;
   }
 
@@ -1291,13 +1487,15 @@ export async function runCharacterPipeline(
   const firstState = await prepare(boards[0]!);
   if (scheduled) {
     // The first tries of the other boards are always made; a retry of the
-    // first board is made now only when it cannot be used (its heads become
-    // the reference) and the budget still covers those first tries after it.
+    // first board is made now only when it cannot be used or (with the photo
+    // measured) its heads' tones are far from the photo's, since its heads
+    // become the reference every other board copies, and only while the
+    // budget still covers those first tries after it.
     const others = boards.length - 1;
     const reserve = others ? roundCost(others) : 0;
     await tryRound([firstState]);
     while (
-      unusable(firstState.chosen!.kept) &&
+      (unusable(firstState.chosen!.kept) || (firstState.chosen!.tone?.score ?? 0) > 1) &&
       !firstState.done &&
       firstState.tried < tries &&
       spent + roundCost(1) + reserve <= budget
@@ -1308,6 +1506,7 @@ export async function runCharacterPipeline(
     }
   } else await runAlone(firstState);
   const first = firstState.chosen!;
+  if (likeness) toneReference = boardTones(first.kept);
   if (whole) {
     let reference: Float32Array = new Float32Array(COLOR_BINS).map((_, i) =>
       median(first.kept.map((h) => h.colors[i]!)),
@@ -1382,6 +1581,59 @@ export async function runCharacterPipeline(
   const chosenBoards = states.map((state) => state.chosen!);
   const harvests = chosenBoards.flatMap((result) => result.kept);
 
+  // ---- One head across the boards, near the photo (input.photoLikeness)
+  // Each board after the first is edited on its own, with a crop of the
+  // first board's result as its reference, and can come back a shade off;
+  // and the first board itself draws the hair a little darker, paler or more
+  // yellow from one run to the next, which a retry can only redraw (when the
+  // budget and the time limit allow one). With no call: every board's hair
+  // ramp is moved onto one hair tone, the first board's brought to within
+  // HAIR_PULL_SLACK of the photo's lit hair tone (by at most HAIR_PULL_MAX),
+  // and every later board's skin ramp onto the first board's skin. A ramp
+  // moves as a whole, so its shading is kept. A gap past TONE_MATCH_MAX is
+  // left alone: not a shade of drift but a different drawing, or a failed
+  // measure.
+  const toneShifts: NonNullable<CharacterJson['likeness']>['toneShifts'] = [];
+  let hairPull = 0;
+  if (likeness && toneReference) {
+    const size = (v: Lab | null) => (v ? Math.hypot(v[0], v[1], v[2]) : 0);
+    const minus = (a: Lab, b: Lab): Lab => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const towards = (to: Lab | null, from: Lab | null): Lab | null => {
+      if (!to || !from) return null;
+      const delta = minus(to, from);
+      return size(delta) >= TONE_MATCH_MIN && size(delta) <= TONE_MATCH_MAX ? delta : null;
+    };
+    // The hair tone every board is brought to.
+    let hairTarget = toneReference.hair;
+    const lit = photoMeasured?.hairLight ?? null;
+    if (hairTarget && lit) {
+      const gap = labDistance(hairTarget, lit);
+      if (gap > HAIR_PULL_SLACK && gap - HAIR_PULL_SLACK <= HAIR_PULL_MAX) {
+        const keep = HAIR_PULL_SLACK / gap;
+        const from = hairTarget;
+        hairTarget = [0, 1, 2].map((k) => lit[k]! + (from[k]! - lit[k]!) * keep) as Lab;
+        hairPull = labDistance(from, hairTarget);
+      }
+    }
+    states.forEach((state, index) => {
+      const own = boardTones(state.chosen!.kept);
+      const shift = {
+        hair: towards(hairTarget, own.hair),
+        skin: index === 0 ? null : towards(toneReference!.skin, own.skin),
+      };
+      if (!shift.hair && !shift.skin) return;
+      for (const h of state.chosen!.kept) {
+        const parts: HeadParts = { hair: [], skin: [] };
+        if (rawTones(h, parts)) shiftHeadTones({ data: h.rgba, width: W, height: H }, parts, shift);
+      }
+      toneShifts.push({
+        board: state.board.label,
+        hair: shift.hair ? round(size(shift.hair)) : null,
+        skin: shift.skin ? round(size(shift.skin)) : null,
+      });
+    });
+  }
+
   // ---- Character sheets
   const { canvas } = body;
   const columns = Math.max(...Object.values(body.animations).map((entry) => entry.frames.length));
@@ -1403,17 +1655,20 @@ export async function runCharacterPipeline(
     const ratio = headPixels / 2 / frame.head.r;
     return Math.abs(ratio - 1) > SAME_SIZE_SLACK ? ratio : 1;
   };
-  function headLayer(density: number): Buffer {
+  /** Also marks which sprite pixels are face (`face`, 1 where the board
+   * pixel a sprite pixel is taken from is inside the head's face mask). */
+  function headLayer(density: number): { data: Buffer; face: Uint8Array } {
     const cw = canvas.width * density;
     const ch = canvas.height * density;
     const data = Buffer.alloc(columns * cw * rows * ch * 4);
+    const faceAt = new Uint8Array(columns * cw * rows * ch);
     for (const [animation, entry] of Object.entries(body.animations))
       for (const frame of entry.frames) {
         const found = harvests.find(
           (h) => h.cell.frame.animation === animation && h.cell.frame.source === frame.sourceFrame,
         );
         if (!found?.bounds) continue;
-        const { cell, rgba, bounds } = found;
+        const { cell, rgba, bounds, faceMask } = found;
         const evened = sizeFor(frame);
         const rescale = found.rescale * evened;
         const native = cell.frame.nativeFor(frame);
@@ -1464,23 +1719,29 @@ export async function runCharacterPipeline(
               }
             if (!total || covered / total < 0.5) continue;
             const color = headColor(rgba, bx0 + span / 2, by0 + span / 2, span);
-            const q = ((entry.row * ch + cy) * columns * cw + frame.column * cw + cx) * 4;
+            const at = (entry.row * ch + cy) * columns * cw + frame.column * cw + cx;
+            const q = at * 4;
             data[q] = color[0];
             data[q + 1] = color[1];
             data[q + 2] = color[2];
             data[q + 3] = 255;
+            if (
+              faceMask &&
+              inMask(faceMask, bx0 + span / 2 + found.shift[0], by0 + span / 2 + found.shift[1])
+            )
+              faceAt[at] = 1;
           }
       }
-    return data;
+    return { data, face: faceAt };
   }
-  const layers = scales.map((scale) => ({
-    scale,
-    image: {
-      data: headLayer(scale),
-      width: columns * canvas.width * scale,
-      height: rows * canvas.height * scale,
-    },
-  }));
+  const layers = scales.map((scale) => {
+    const { data, face } = headLayer(scale);
+    return {
+      scale,
+      face,
+      image: { data, width: columns * canvas.width * scale, height: rows * canvas.height * scale },
+    };
+  });
   if (finish.hardAlpha || finish.palette > 0 || finish.outline) {
     // One palette for every frame and scale, from the scale the game draws.
     const palette = finish.palette > 0 ? headPalette([layers[0]!.image], finish.palette) : [];
@@ -1500,6 +1761,49 @@ export async function runCharacterPipeline(
       const outline = (bodyImage && bodyOutlineColour(bodyImage)) ?? palette[0] ?? null;
       finishHeadLayer(image, finish, palette, outline, bodyImage);
     }
+  }
+  // The finished heads' tones at the scale the game draws, one per frame.
+  const finishedTones = new Map<string, HeadTones>();
+  if (!whole) {
+    const { scale: density, image, face } = layers[0]!;
+    const cw = canvas.width * density;
+    const ch = canvas.height * density;
+    for (const [animation, entry] of Object.entries(body.animations))
+      for (const frame of entry.frames) {
+        const id = `${animation}/${frame.sourceFrame}`;
+        if (finishedTones.has(id) || !frame.head) continue;
+        const left = frame.column * cw;
+        const top = entry.row * ch;
+        let sx = 0;
+        let sy = 0;
+        let count = 0;
+        const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+        for (let y = top; y < top + ch; y++)
+          for (let x = left; x < left + cw; x++)
+            if (face[y * image.width + x]) {
+              sx += x;
+              sy += y;
+              count++;
+              box.left = Math.min(box.left, x);
+              box.top = Math.min(box.top, y);
+              box.right = Math.max(box.right, x);
+              box.bottom = Math.max(box.bottom, y);
+            }
+        const tones = drawnHeadTones(
+          image,
+          { left, top, right: left + cw - 1, bottom: top + ch - 1 },
+          count ? { x: sx / count, y: sy / count } : null,
+          {
+            x: left + frame.head.x * density,
+            y: top + frame.head.y * density,
+            r: frame.head.r * density,
+          },
+          1,
+          undefined,
+          count ? box : undefined,
+        );
+        finishedTones.set(id, tones);
+      }
   }
   const sheets: ScaledSheet[] = [];
   for (const { scale, image } of layers)
@@ -1552,6 +1856,7 @@ export async function runCharacterPipeline(
   chosenBoards.forEach((result, index) => {
     if (result.bad < 1) return;
     const label = boards[index]!.label;
+    if (result.tone?.faults.length) reasons.push(`${label}: ${result.tone.faults.join(', ')}`);
     if (result.off > 1.7)
       reasons.push(
         `${label}: heads drawn far from the target size after ${states[index]!.attempts.length} tr${states[index]!.attempts.length === 1 ? 'y' : 'ies'}`,
@@ -1584,6 +1889,9 @@ export async function runCharacterPipeline(
     seconds: round((Date.now() - started) / 1000),
     scales: Object.fromEntries(scales.map((scale) => [sheetFile(scale), scale])),
     warnings,
+    ...(likeness
+      ? { likeness: { words: likenessWords ?? {}, hairPull: round(hairPull), toneShifts } }
+      : {}),
     frames: harvests.map((h) => ({
       animation: h.cell.frame.animation,
       sourceFrame: h.cell.frame.source,
@@ -1598,6 +1906,14 @@ export async function runCharacterPipeline(
       face: h.face === null ? null : round(h.face),
       rescale: round(h.rescale),
       ...(input.relativeFit ? { fitLimit: round(h.fitLimit) } : {}),
+      ...(h.tones ? { tones: toneRecord(h.tones) } : {}),
+      ...(finishedTones.has(`${h.cell.frame.animation}/${h.cell.frame.source}`)
+        ? {
+            finishedTones: toneRecord(
+              finishedTones.get(`${h.cell.frame.animation}/${h.cell.frame.source}`)!,
+            ),
+          }
+        : {}),
     })),
   };
 

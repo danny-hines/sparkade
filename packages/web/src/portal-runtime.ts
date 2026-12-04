@@ -4,6 +4,7 @@ import {
   ENGINE_VERSION,
   SPEC_VERSION,
   GENERATED_GAME_ASSET_FILES,
+  PLATFORMER2_HERO_ROLES,
   knownGameAssets,
   type CloudGameBundle,
   type CloudGenerationInput,
@@ -122,11 +123,12 @@ export function validatePortalBundle(bundle: CloudGameBundle, gameId: string): C
 }
 
 export function bundleAssets(bundle: CloudGameBundle): GameDetail['assets'] {
+  // As GET /api/games/:id: the platformer2 hero's roles only for a platformer2 game.
+  const platformer2 = (bundle.spec.archetype as string) === 'platformer2';
   const roles = Object.fromEntries(
-    Object.keys(GENERATED_GAME_ASSET_FILES).map((role) => [
-      role,
-      bundle.manifest.assets.some((asset) => asset.role === role),
-    ]),
+    (Object.keys(GENERATED_GAME_ASSET_FILES) as (keyof typeof GENERATED_GAME_ASSET_FILES)[])
+      .filter((role) => platformer2 || !PLATFORMER2_HERO_ROLES.includes(role))
+      .map((role) => [role, bundle.manifest.assets.some((asset) => asset.role === role)]),
   ) as GameDetail['assets'];
   const arena = bundle.manifest.assets.find((a) => a.role === 'fighterArenaAtlas');
   return {

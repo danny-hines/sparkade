@@ -13,7 +13,10 @@ import {
   type FaceSegmentFn,
   type ImageEditFn,
   type ImageEditRequest,
+  MOCK_SKIN,
 } from '../src/assets/character-pipelines/index';
+import { headColor } from '../src/assets/character-pipelines/engine';
+import { SMALL_HEAD_PIXELS } from '../src/assets/character-pipelines/prompts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const libraryBodies = join(here, '..', '..', '..', 'data', 'experiments', 'body-library', 'bodies');
@@ -155,6 +158,74 @@ describe('character pipeline registry', () => {
     expect(picture).toContain('reference picture of the hero: a knight with a red beard.');
     expect(picture).toContain('The picture stays where it is.');
   });
+
+  it('asks for a face that reads at game size only when the heads are small', async () => {
+    const pipeline = characterPipeline('head-edit');
+    const head = { image: await reference(), kind: 'photo' as const };
+    const plain = pipeline.prompt(8, true, '', head);
+    // ninja-01's heads (23.5 px across) keep the lab's prompt.
+    expect(pipeline.prompt(8, true, '', head, 23.5)).toBe(plain);
+    expect(plain).not.toContain('pixels across');
+    const small = pipeline.prompt(8, true, '', head, 17.1);
+    expect(SMALL_HEAD_PIXELS).toBe(20);
+    expect(small).toContain('In the game each head is shown only about 17 pixels across');
+    expect(small).toContain('the hair frames it without covering it');
+    expect(small.replace(/ In the game each head[^]*?puffing out around it\./, '')).toBe(plain);
+  });
+
+  it("turns a standing body's head toward the right, not to the camera", async () => {
+    const image = await reference();
+    for (const id of ['head-edit', 'full-edit']) {
+      const prompt = characterPipeline(id).prompt(8, false, 'a hero', { image, kind: 'photo' });
+      expect(prompt).toContain('also when the body stands turned partly toward the camera');
+      expect(prompt).toContain('no face looks straight out of the image');
+      expect(prompt).not.toContain('has its face turned toward the camera too');
+    }
+  });
+});
+
+describe('carrying a head to the sprite canvas', () => {
+  // A 12x12 RGBA patch: left half dark (40), right half light (200), with the
+  // top row transparent; sampled 3 board pixels to a sprite pixel.
+  const patch = (fill: (x: number, y: number) => [number, number] | null) => {
+    const rgba = Buffer.alloc(12 * 12 * 4);
+    for (let y = 0; y < 12; y++)
+      for (let x = 0; x < 12; x++) {
+        const value = fill(x, y);
+        if (!value) continue;
+        const p = (y * 12 + x) * 4;
+        rgba.fill(value[0], p, p + 3);
+        rgba[p + 3] = value[1];
+      }
+    return rgba;
+  };
+  const edge = patch((x, y) => (y === 0 ? null : [x < 6 ? 40 : 200, 255]));
+
+  it('keeps more of an edge than an average does, and adds no ringing', () => {
+    // Sprite pixels one either side of the edge (board x 6) keep their own
+    // side's tone more than a plain average of the board pixels under them.
+    const at = (x: number, kernel?: 'box') => headColor(edge, x, 6, 3, 12, 12, kernel)[0];
+    expect(at(5)).toBeLessThan(at(5, 'box'));
+    expect(at(7)).toBeGreaterThan(at(7, 'box'));
+    // Within what the board pixels under it hold: never darker than the dark
+    // side, never lighter than the light side.
+    for (let x = 1.5; x <= 10.5; x += 0.5) {
+      const [value] = headColor(edge, x, 6, 3, 12, 12);
+      expect(value).toBeGreaterThanOrEqual(40);
+      expect(value).toBeLessThanOrEqual(200);
+    }
+    // Deep inside one side the colour is that side's.
+    expect(headColor(edge, 1.5, 6, 3, 12, 12)).toEqual([40, 40, 40]);
+    expect(headColor(edge, 10.5, 6, 3, 12, 12)).toEqual([200, 200, 200]);
+  });
+
+  it('is not tinted by what lies beyond the head', () => {
+    // Next to the transparent top row: still the head's own colour.
+    expect(headColor(edge, 10.5, 1.5, 3, 12, 12)).toEqual([200, 200, 200]);
+    // Nothing of the head under the sprite pixel: black, as before.
+    const empty = patch(() => null);
+    expect(headColor(empty, 6, 6, 3, 12, 12)).toEqual([0, 0, 0]);
+  });
 });
 
 describe('head-edit on a synthetic body with the mock stand-ins', () => {
@@ -246,6 +317,51 @@ describe('head-edit on a synthetic body with the mock stand-ins', () => {
     expect(pixel(15, 25)).toEqual([20, 70, 220]); // body
     expect(pixel(25, 22)).toEqual([200, 160, 20]); // near arm on top
     expect(pixel(20, 10)[0]).toBeGreaterThan(150); // head (skin)
+  }, 60_000);
+
+  it("takes the background's green out of the edge of a head", async () => {
+    // The model blends a head's outline into the green: a fringe one pixel
+    // wide, green but not green enough to count as background.
+    const FRINGE = [150, 185, 90];
+    const fringed: ImageEditFn = async (request) => {
+      const painted = await mockHeadEdit(request);
+      const { data, info } = await sharp(painted).raw().toBuffer({ resolveWithObject: true });
+      const { width, height } = info;
+      const skin = (q: number) =>
+        data[q] === MOCK_SKIN[0] && data[q + 1] === MOCK_SKIN[1] && data[q + 2] === MOCK_SKIN[2];
+      const ring: number[] = [];
+      for (let y = 1; y < height - 1; y++)
+        for (let x = 1; x < width - 1; x++) {
+          const q = (y * width + x) * 3;
+          if (skin(q)) continue;
+          if ([q - 3, q + 3, q - width * 3, q + width * 3].some(skin)) ring.push(q);
+        }
+      for (const q of ring)
+        if (data[q + 1]! - Math.max(data[q]!, data[q + 2]!) > 40) data.set(FRINGE, q);
+      return sharp(data, { raw: { width, height, channels: 3 } })
+        .png()
+        .toBuffer();
+    };
+    const result = await characterPipeline('head-edit').run(await syntheticInput(), {
+      edit: fringed,
+      segment: mockFaceSegment,
+    });
+    expect(result.usable).toBe(true);
+    for (const sheet of result.sheets) {
+      const { data } = await sharp(sheet.png)
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      let head = 0;
+      let green = 0;
+      for (let p = 0; p < data.length; p += 4) {
+        if (!data[p + 3]) continue;
+        head++;
+        if (data[p + 1]! > Math.max(data[p]!, data[p + 2]!)) green++;
+      }
+      expect(head).toBeGreaterThan(0);
+      expect(green).toBe(0);
+    }
   }, 60_000);
 
   it('returns ok: false with the best attempt when no try removes the ball', async () => {

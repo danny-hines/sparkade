@@ -218,6 +218,14 @@ export interface CharacterPipeline {
   colors: number;
   /** Label prefix for paid calls. */
   labelPrefix: string;
-  prompt(count: number, withReference: boolean, character: string, head: HeadReference): string;
+  /** `headPixels`: how many pixels across the heads are on the game's
+   * sprite at scale 1 (the median head ball's diameter). */
+  prompt(
+    count: number,
+    withReference: boolean,
+    character: string,
+    head: HeadReference,
+    headPixels?: number,
+  ): string;
   run(input: CharacterPipelineInput, deps: CharacterPipelineDeps): Promise<CharacterResult>;
 }

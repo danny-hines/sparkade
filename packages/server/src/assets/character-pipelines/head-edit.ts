@@ -11,7 +11,8 @@ const definition: PipelineDefinition = {
   keeps: 'head',
   colors: 32,
   labelPrefix: 'hero-head',
-  prompt: (count, withReference, _character, head) => headEditPrompt(count, withReference, head),
+  prompt: (count, withReference, _character, head, headPixels) =>
+    headEditPrompt(count, withReference, head, headPixels),
 };
 
 export const headEditPipeline: CharacterPipeline = {

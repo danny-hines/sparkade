@@ -395,7 +395,7 @@ settings control it; all are read only through
 
 | `config.json` path         | Environment                          | Default     | Meaning |
 | -------------------------- | ------------------------------------ | ----------- | ------- |
-| `platformer2.generation`   | `SPARKADE_PLATFORMER2_GENERATION`    | `false`     | `true` (env `1`/`true`) lets `POST /api/games` accept `requestedArchetype=platformer2`; the estimate route then prices it as a platformer. Off, it is an unknown id like any other (HTTP 400). Local generation only: in cloud generation mode the request is refused with a 400 either way. |
+| `platformer2.generation`   | `SPARKADE_PLATFORMER2_GENERATION`    | `false`     | `true` (env `1`/`true`) lets `POST /api/games` accept `requestedArchetype=platformer2`; off, it is an unknown id like any other (HTTP 400). `GET /api/generation/estimate` never accepts it: on or off, `archetype=platformer2` gets the same response as any unknown id. Local generation only: in cloud generation mode the request is refused with a 400 either way. |
 | `platformer2.headPipeline` | `SPARKADE_PLATFORMER2_HEAD_PIPELINE` | `head-edit` | Character pipeline that makes the hero's head; must be an id from `packages/server/src/assets/character-pipelines/index.ts`. |
 | `platformer2.bodyLibrary`  | `SPARKADE_BODY_LIBRARY`              | none        | Player body library folder. None means the built-in mannequin. (`SPARKADE_BODY_LIBRARY` also serves the dev body-library routes, as before.) |
 

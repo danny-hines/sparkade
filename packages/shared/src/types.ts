@@ -1134,6 +1134,9 @@ export interface Platformer2HeroRecord {
     library: string | null;
     /** Why the model's answer was not used, when one was asked for. */
     modelError?: string;
+    /** Whether the body-choice text call was made, and why (it is skipped
+     * when the keyword scorer's own choice is a good, untied fit). */
+    ask?: { asked: boolean; reason: string };
   };
   /** The outfit sentence added to the key art, portrait and story prompts. */
   artDescription: string | null;
@@ -1156,7 +1159,12 @@ export interface Platformer2HeroRecord {
     needed: string[];
     fallbacks: Record<string, string>;
   };
+  /** When the hero's own work began (the body choice started). */
   startedAt: string;
+  /** When the body was chosen. */
+  bodyChosenAt?: string;
+  /** When the head step was given its reference (photo, or the key art). */
+  headStartedAt?: string;
   finishedAt: string;
   /** Usage rows of the hero's own calls (body choice, head edits, face
    * segmentations), every attempt of the job. */

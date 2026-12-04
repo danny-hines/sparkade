@@ -8,7 +8,7 @@
 //   npx tsx scripts/platformer2-hero-lab.mts --out <dir> --prompt "..." \
 //     [--concept "hero concept text"] [--photo <file> | --picture <file>] \
 //     [--body <id>] [--play-style acrobat|runAndGun|towerClimber|meleeAction|armedClimber] \
-//     [--library <dir>] [--live]
+//     [--library <dir>] [--live] [--store <dir>]
 //
 // Without --live the head step uses the mock painter and segmentation (no paid
 // calls; SPARKADE_MOCK_HERO_FAIL=head|all forces the fallbacks). With --live it
@@ -18,7 +18,12 @@
 //
 // Writes <out>/data/ (the game), <out>/result.json and <out>/hero/ (flat
 // sheets, the manifest, and each board's input and output PNG).
-import { randomBytes } from 'node:crypto';
+//
+// --store <dir> keeps every image edit and face segmentation the run gets
+// (by what was sent) and answers from it when the same board and prompt are
+// sent again, at no cost: a live run can be replayed without --live after a
+// change to how heads are cut out and carried to the sheet.
+import { createHash, randomBytes } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { platformer2, platformerStyleExample, toPlatformer2Spec } from '@sparkade/archetypes';
@@ -82,7 +87,7 @@ const out = arg('out') && resolve(arg('out')!);
 const prompt = arg('prompt');
 if (!out || !prompt) {
   console.error(
-    'Usage: npx tsx scripts/platformer2-hero-lab.mts --out <dir> --prompt "..." [--concept "..."] [--photo <file> | --picture <file>] [--body <id>] [--play-style <style>] [--library <dir>] [--live]',
+    'Usage: npx tsx scripts/platformer2-hero-lab.mts --out <dir> --prompt "..." [--concept "..."] [--photo <file> | --picture <file>] [--body <id>] [--play-style <style>] [--library <dir>] [--live] [--store <dir>]',
   );
   process.exit(2);
 }
@@ -147,8 +152,20 @@ const sam = live
       timeoutMs: imageConfig.timeoutMs,
     })
   : null;
+const store = arg('store') && resolve(arg('store')!);
+if (store) mkdirSync(store, { recursive: true });
+const storedAt = (kind: string, ...parts: (Buffer | string)[]) => {
+  const hash = createHash('sha256');
+  for (const part of parts) hash.update(part);
+  return join(store!, `${kind}-${hash.digest('hex').slice(0, 20)}`);
+};
 const edit: ImageEditFn = async (request) => {
   const stage = `image:${request.label}`;
+  const kept = store && storedAt('edit', request.image, request.prompt, String(request.attempt));
+  if (kept && existsSync(`${kept}.png`)) {
+    usage.push({ stage, costUsd: 0, failed: false });
+    return readFileSync(`${kept}.png`);
+  }
   if (!images) {
     const png = await mock.edit(request);
     usage.push({ stage, costUsd: 0, failed: false });
@@ -164,6 +181,7 @@ const edit: ImageEditFn = async (request) => {
       size: `${request.width}x${request.height}`,
     });
     usage.push({ stage, costUsd: imageConfig.pricePerImageUsd * result.imageCount, failed: false });
+    if (kept) writeFileSync(`${kept}.png`, result.image);
     return result.image;
   } catch (error) {
     usage.push({ stage, costUsd: 0, failed: true });
@@ -172,6 +190,11 @@ const edit: ImageEditFn = async (request) => {
 };
 const segment: FaceSegmentFn = async (request) => {
   const stage = `segment:${request.label}`;
+  const kept = store && storedAt('segment', request.image, request.concept);
+  if (kept && existsSync(`${kept}.json`)) {
+    usage.push({ stage, costUsd: 0, failed: false });
+    return faceMasksFromSam(JSON.parse(readFileSync(`${kept}.json`, 'utf8')));
+  }
   if (!sam) {
     const masks = await mock.segment(request);
     usage.push({ stage, costUsd: 0, failed: false });
@@ -180,6 +203,7 @@ const segment: FaceSegmentFn = async (request) => {
   try {
     const answer = await sam.segmentImage(request.image, request.concept);
     usage.push({ stage, costUsd: META_SAM_PRICE_PER_IMAGE_USD, failed: false });
+    if (kept) writeFileSync(`${kept}.json`, JSON.stringify(answer.masks));
     return faceMasksFromSam(answer.masks);
   } catch (error) {
     usage.push({ stage, costUsd: 0, failed: true });

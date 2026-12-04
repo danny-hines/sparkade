@@ -657,6 +657,29 @@ export function platformerForHistory(spec: GameSpec | Platformer2Spec | null): G
   return spec.archetype === 'platformer2' ? { ...spec, archetype: 'platformer' } : spec;
 }
 
+/** The key-art inputs that differ between the provisional spec a platformer2
+ * key art was painted from early and the validated spec (empty: none do). */
+export function earlyKeyArtChanges(
+  early: GameSpec,
+  final: GameSpec,
+  earlyHeroConcept: string,
+  finalHeroConcept: string,
+): string[] {
+  const fields: [string, (spec: GameSpec) => unknown][] = [
+    ['title', (s) => s.meta.title],
+    ['tagline', (s) => s.meta.tagline],
+    ['story intro', (s) => s.story.intro],
+    ['boss intro', (s) => s.story.bossIntro],
+    ['boss name', (s) => s.boss?.name],
+    ['palette', (s) => s.palette],
+  ];
+  const changed = fields
+    .filter(([, read]) => JSON.stringify(read(early)) !== JSON.stringify(read(final)))
+    .map(([name]) => name);
+  if (earlyHeroConcept !== finalHeroConcept) changed.push('hero concept');
+  return changed;
+}
+
 function abilityLoadoutIsOnlyDesignError(candidate: unknown): boolean {
   const errors = designOutputDiagnostics(candidate);
   return (
@@ -2321,6 +2344,35 @@ export class GenerationRunner {
         levelNames: design.levelPlan.map((level) => level.name),
       });
 
+      // The game's asset workspace (staging). Opened here rather than at the
+      // asset stage so a platformer2 job's early key art can be stored in it;
+      // nothing else is painted before the spec is validated.
+      const staging = this.files.stagingFor(jobId);
+      const assetsDir = ensureDir(join(staging, 'assets'));
+      const assetWorkspace = new GameAssetWorkspace(assetsDir, imageModel, (asset) => {
+        const label = asset.role.replace(/([A-Z])/g, ' $1').toLowerCase();
+        feed('asset', `Finished ${label}`, 'building-assets', {
+          role: asset.role,
+          filename: asset.filename,
+          width: asset.width,
+          height: asset.height,
+        });
+      });
+      const validationFailure = (role: string): void => {
+        this.db.insertUsage({
+          jobId,
+          gameId,
+          stage: `image-validation:${role}`,
+          model: imageModel,
+          provider: mockImages ? 'mock' : 'meta-image',
+          inputTokens: 0,
+          outputTokens: 0,
+          costUsd: 0,
+          failed: true,
+          repair: false,
+        });
+      };
+
       // ---- platformer2 hero (platformer2-hero.ts): body choice now, the head
       // as soon as its reference exists. Everything else stays a platformer
       // until the game is stored. Local generation only.
@@ -2448,6 +2500,8 @@ export class GenerationRunner {
         };
         const labelPrefix = characterPipeline(pipelineId).labelPrefix;
         const usage = () => heroUsageTotals(this.db.usageForGame(gameId), labelPrefix);
+        // The hero's own work begins here (the body choice), whatever the head waits for.
+        feed('progress', 'Choosing the hero’s body', undefined, { hero: 'body-start' });
         heroPickTask = choosePlatformer2Body(
           heroBrief(job.promptText, design.heroConcept, heroKit),
           heroOptions,
@@ -2459,6 +2513,8 @@ export class GenerationRunner {
             method: pick.choice.method,
             fit: pick.choice.fit,
             reason: pick.choice.reason,
+            asked: pick.ask.asked,
+            askReason: pick.ask.reason,
           });
           return pick;
         });
@@ -2486,6 +2542,77 @@ export class GenerationRunner {
         // spec passes. Without one it waits for the key art (assets stage).
         if (photo) heroFromPhotoTask = makeHero({ image: photo, kind: 'photo' });
       }
+
+      // ---- platformer2 early key art. The key art prompt reads the design
+      // (title, tagline, story intro and boss intro, hero concept, palette),
+      // the boss's name (entities pass) and the chosen body's outfit; its
+      // reference is the photo. Today it is painted only after levels,
+      // entities and music are validated; a platformer2 job paints it as soon
+      // as the entities answer, from a provisional spec assembled exactly as
+      // the final one will be. At the asset stage the final spec's prompt is
+      // rebuilt: if it is byte-identical the early picture is the key art; if
+      // validation changed a field it used, it is painted again (recorded in
+      // the feed) and nothing drawn from the early picture is kept.
+      type EarlyKeyArt = {
+        provisional: GameSpec;
+        heroConcept: string;
+        prompt: string;
+        fallbackPrompt: string;
+        reference: Buffer | undefined;
+        image: Promise<Buffer>;
+        /** No photo: the head step started from this key art. */
+        hero: Promise<Platformer2Hero> | null;
+      };
+      let earlyKeyArtTask: Promise<EarlyKeyArt> | null = null;
+      const startEarlyKeyArt = (entities: unknown): void => {
+        if (!libraryHero || !heroPickTask || earlyKeyArtTask || archetype !== 'platformer') return;
+        const boss = isRecord(entities) && isRecord(entities['boss']) ? entities['boss'] : null;
+        if (typeof boss?.['name'] !== 'string') return;
+        const pickTask = heroPickTask;
+        const make = makeHero;
+        const provisional = this.assemble(
+          job.seed,
+          archetype,
+          design,
+          { entities: entities as SpecParts['entities'] },
+          !!photo,
+        );
+        earlyKeyArtTask = (async (): Promise<EarlyKeyArt> => {
+          const pick = await pickTask;
+          const canonical = provisional.meta.heroConcept ?? design.heroConcept;
+          const heroConcept = withBodyOutfit(canonical, pick.artDescription);
+          const reference = photo ? await prepareImageReference(photo) : undefined;
+          const prompt = buildKeyArtPrompt(provisional, !!photo, heroConcept);
+          const fallbackPrompt = buildKeyArtPolicyFallbackPrompt(provisional, !!photo, heroConcept);
+          feed('progress', 'Painting the key art alongside the spec passes', undefined, {
+            keyArt: 'early-start',
+          });
+          const image = cachedGeneratedAsset({
+            role: 'keyArt',
+            promptVersion: KEY_ART_PROMPT_VERSION,
+            prompt,
+            policyFallbackPrompt: fallbackPrompt,
+            label: 'Key art',
+            ...(reference ? { reference } : {}),
+            size: KEY_ART_ASPECT_HINT,
+            normalize: normalizeKeyArt,
+            quiet: true,
+          });
+          void image.catch(() => {});
+          // Without a photo the head's reference is this key art: start it now.
+          const hero =
+            !photo && make
+              ? image.then(
+                  (keyArt) =>
+                    make({ image: keyArt, kind: 'picture', description: pictureDescription(canonical) }),
+                  () => make(null),
+                )
+              : null;
+          void hero?.catch(() => {});
+          return { provisional, heroConcept, prompt, fallbackPrompt, reference, image, hero };
+        })();
+        void earlyKeyArtTask.catch(() => {});
+      };
 
       let resumedValidatedSpec: GameSpec | undefined;
       let resumedValidatedAttempt: number | undefined;
@@ -2693,6 +2820,7 @@ export class GenerationRunner {
                 })
           ).then((r) => {
             parts.entities = r as SpecParts['entities'];
+            startEarlyKeyArt(r); // platformer2 only; a no-op for every other job
             pushPartial({ sprites: parts.entities?.sprites as PartialSpec['sprites'] });
             tick(restoredStages.has('entities') ? 'Entities restored' : 'Entities');
           }),
@@ -2834,18 +2962,9 @@ export class GenerationRunner {
       }
 
       // ---- Build Muse Image assets + atomic publish -----------------------
+      // (The asset workspace itself is opened before the spec passes, so a
+      // platformer2 job can paint its key art early; see startEarlyKeyArt.)
       emit('building-assets', 'Painting the game art…');
-      const staging = this.files.stagingFor(jobId);
-      const assetsDir = ensureDir(join(staging, 'assets'));
-      const assetWorkspace = new GameAssetWorkspace(assetsDir, imageModel, (asset) => {
-        const label = asset.role.replace(/([A-Z])/g, ' $1').toLowerCase();
-        feed('asset', `Finished ${label}`, 'building-assets', {
-          role: asset.role,
-          filename: asset.filename,
-          width: asset.width,
-          height: asset.height,
-        });
-      });
       // Directional head patches existed only to keep library player bodies
       // usable. They are not part of any generated-player contract now; clear
       // them from interrupted pre-migration attempts before a retry publishes.
@@ -2864,20 +2983,6 @@ export class GenerationRunner {
       // platformers also give the design-stage provider labeled review boards.
       const feat = null;
 
-      const validationFailure = (role: string): void => {
-        this.db.insertUsage({
-          jobId,
-          gameId,
-          stage: `image-validation:${role}`,
-          model: imageModel,
-          provider: mockImages ? 'mock' : 'meta-image',
-          inputTokens: 0,
-          outputTokens: 0,
-          costUsd: 0,
-          failed: true,
-          repair: false,
-        });
-      };
       const generatedResult = (image: Buffer) => ({
         image,
         usage: undefined,
@@ -2905,6 +3010,8 @@ export class GenerationRunner {
         reference?: Buffer;
         size?: string;
         normalize(image: Buffer): Promise<Buffer>;
+        /** Do not move the job's visible stage (the platformer2 early key art). */
+        quiet?: boolean;
       };
       type PrivateGeneratedAssetCompanion = {
         role: PrivateGeneratedAssetRole;
@@ -2961,6 +3068,7 @@ export class GenerationRunner {
               prompt: activePrompt,
               ...(opts.reference ? { reference: opts.reference } : {}),
               ...(opts.size ? { size: opts.size } : {}),
+              ...(opts.quiet ? { quiet: true } : {}),
             });
             const normalized = await opts.normalize(raw);
             const companion = opts.privateCompanion
@@ -2993,7 +3101,8 @@ export class GenerationRunner {
                 lastError = error;
                 usedPolicyFallback = true;
                 activePrompt = opts.policyFallbackPrompt;
-                emit('building-assets', `Rephrasing ${opts.label.toLowerCase()} safely…`);
+                if (!opts.quiet)
+                  emit('building-assets', `Rephrasing ${opts.label.toLowerCase()} safely…`);
                 continue;
               }
               throw error;
@@ -3006,7 +3115,7 @@ export class GenerationRunner {
             if (!usedValidationRetry) {
               usedValidationRetry = true;
               activePrompt = correctionPrompt(activePrompt);
-              emit('building-assets', `Repainting ${opts.label.toLowerCase()}…`);
+              if (!opts.quiet) emit('building-assets', `Repainting ${opts.label.toLowerCase()}…`);
               continue;
             }
             break;
@@ -3695,9 +3804,46 @@ export class GenerationRunner {
             };
           })()
         : Promise.resolve(null);
+      // platformer2: keep the early key art only when the validated spec asks
+      // for exactly the picture it is (same prompts, same reference).
+      const earlyKeyArtCheck: Promise<{ early: EarlyKeyArt; kept: boolean } | null> | null =
+        earlyKeyArtTask
+          ? (earlyKeyArtTask as Promise<EarlyKeyArt>).then(
+              (early) => {
+                const kept =
+                  early.prompt === buildKeyArtPrompt(spec, !!photo, artHeroConcept) &&
+                  early.fallbackPrompt ===
+                    buildKeyArtPolicyFallbackPrompt(spec, !!photo, artHeroConcept) &&
+                  (early.reference && photoReference
+                    ? early.reference.equals(photoReference)
+                    : !early.reference && !photoReference);
+                const changed = kept
+                  ? []
+                  : earlyKeyArtChanges(early.provisional, spec, early.heroConcept, artHeroConcept);
+                feed(
+                  'decision',
+                  kept
+                    ? 'The key art painted early is the game’s key art'
+                    : `Validation changed what the key art shows (${changed.join(', ') || 'its reference'}); painting it again`,
+                  'building-assets',
+                  { keyArt: kept ? 'early-kept' : 'early-replaced', changed },
+                );
+                return { early, kept };
+              },
+              () => null,
+            )
+          : null;
       const keyArtTask: Promise<Buffer> = visibleRacingPlayer
         ? racingCharacterArtTask.then((keyArt) => keyArt!)
-        : settleAll([playerCraftTask, racingPlayerStripTask]).then(
+        : earlyKeyArtCheck
+          ? earlyKeyArtCheck.then(async (check) => {
+              if (check?.kept) return check.early.image;
+              // Let the early picture finish storing first, so the repaint is
+              // the one left in the workspace.
+              if (check) await check.early.image.catch(() => {});
+              return paintKeyArt(photoReference);
+            })
+          : settleAll([playerCraftTask, racingPlayerStripTask]).then(
         async ([craftAssets, racingCraft]) => {
           const craftBrief = craftAssets
             ? playerCraftIdentity
@@ -9854,7 +10000,7 @@ export class GenerationRunner {
       const platformer2HeroTask: Promise<void> = makeHero
         ? (async () => {
             const make = makeHero;
-            const hero = await (heroFromPhotoTask ??
+            const fromKeyArt = () =>
               keyArtTask.then(
                 (keyArt) =>
                   make({
@@ -9863,7 +10009,15 @@ export class GenerationRunner {
                     description: pictureDescription(canonicalHeroConcept),
                   }),
                 () => make(null),
-              ));
+              );
+            // No photo: the head started from the early key art is kept only
+            // with that key art; a repainted key art gets its own head.
+            const hero = await (heroFromPhotoTask ??
+              (earlyKeyArtCheck
+                ? earlyKeyArtCheck.then((check) =>
+                    check?.kept && check.early.hero ? check.early.hero : fromKeyArt(),
+                  )
+                : fromKeyArt()));
             let record = hero.record;
             try {
               await assetWorkspace.storePlatformer2Hero(PLATFORMER2_ARCHETYPE, hero);

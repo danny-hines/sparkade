@@ -487,6 +487,31 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
       if (y < bounds.top) bounds.top = y;
       if (y > bounds.bottom) bounds.bottom = y;
     }
+  // The model blends the head's outline into the green background; those
+  // blended pixels are kept with the head and would show as a green fringe.
+  // At the head's edge, green above the other two channels is the
+  // background's: it is taken out (eyes and anything else green inside the
+  // head are left alone).
+  if (!whole)
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const k = (y - y0) * cw + (x - x0);
+        if (!keep[k]) continue;
+        let edge = false;
+        for (let dy = -2; !edge && dy <= 2; dy++)
+          for (let dx = -2; dx <= 2; dx++) {
+            const nx = x - x0 + dx;
+            const ny = y - y0 + dy;
+            if (nx < 0 || ny < 0 || nx >= cw || ny >= ch || !keep[ny * cw + nx]) {
+              edge = true;
+              break;
+            }
+          }
+        if (!edge) continue;
+        const p = (y * W + x) * 4;
+        const most = Math.max(rgba[p]!, rgba[p + 2]!);
+        if (rgba[p + 1]! > most) rgba[p + 1] = most;
+      }
   return {
     cell,
     rgba,
@@ -504,6 +529,82 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
     outfit: 0,
     undressed: template ? untouched / template : 0,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Carrying a head to the sprite canvas
+
+const sinc = (x: number) => (x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x));
+const KERNELS = {
+  box: { reach: 0.5, weight: (x: number) => (Math.abs(x) <= 0.5 ? 1 : 0) },
+  lanczos2: { reach: 2, weight: (x: number) => (Math.abs(x) < 2 ? sinc(x) * sinc(x / 2) : 0) },
+  lanczos3: { reach: 3, weight: (x: number) => (Math.abs(x) < 3 ? sinc(x) * sinc(x / 3) : 0) },
+};
+export type HeadKernel = keyof typeof KERNELS;
+
+/** The color of one sprite pixel of a head: the head's board pixels around
+ * (x, y), `span` board pixels to a sprite pixel. Filtered the way the body's
+ * own sheets were made from its clips (Lanczos, as sharp resizes them) so a
+ * small face keeps the contrast of its eyes, brows and jaw instead of being
+ * averaged flat. Only head pixels count, so an edge of the head is not tinted
+ * by the background beyond it, and each channel stays within what the head
+ * pixels under the sprite pixel hold, so the filter adds no halo or fringe
+ * colour. */
+export function headColor(
+  rgba: Buffer,
+  x: number,
+  y: number,
+  span: number,
+  width = W,
+  height = H,
+  kernel: HeadKernel = 'lanczos3',
+): [number, number, number] {
+  const { reach, weight } = KERNELS[kernel];
+  // Never narrower than a board pixel: an enlarged head is interpolated.
+  const scale = Math.max(1, span);
+  const radius = reach * scale;
+  const sums = [0, 0, 0];
+  let total = 0;
+  let full = 0;
+  // The head pixels under the sprite pixel itself: their mean, and the range
+  // the filtered colour is kept within.
+  const mean = [0, 0, 0];
+  const low = [255, 255, 255];
+  const high = [0, 0, 0];
+  let under = 0;
+  const reachUnder = scale / 2 + 0.5;
+  const y0 = Math.max(0, Math.floor(y - radius));
+  const y1 = Math.min(height, Math.ceil(y + radius));
+  const x0 = Math.max(0, Math.floor(x - radius));
+  const x1 = Math.min(width, Math.ceil(x + radius));
+  for (let by = y0; by < y1; by++) {
+    const wy = weight((by + 0.5 - y) / scale);
+    for (let bx = x0; bx < x1; bx++) {
+      const p = (by * width + bx) * 4;
+      const w = wy * weight((bx + 0.5 - x) / scale);
+      full += w;
+      if (!rgba[p + 3]) continue;
+      for (let c = 0; c < 3; c++) sums[c]! += rgba[p + c]! * w;
+      total += w;
+      if (Math.abs(bx + 0.5 - x) <= reachUnder && Math.abs(by + 0.5 - y) <= reachUnder) {
+        for (let c = 0; c < 3; c++) {
+          const value = rgba[p + c]!;
+          mean[c]! += value;
+          if (value < low[c]!) low[c] = value;
+          if (value > high[c]!) high[c] = value;
+        }
+        under++;
+      }
+    }
+  }
+  if (!under) return [0, 0, 0];
+  // Too little of the kernel's weight on head pixels to trust: plain mean.
+  const trusted = total > 0.35 * full;
+  return [0, 1, 2].map((c) =>
+    Math.round(
+      trusted ? Math.min(high[c]!, Math.max(low[c]!, sums[c]! / total)) : mean[c]! / under,
+    ),
+  ) as [number, number, number];
 }
 
 const NO_HEAD = 'no head drawn';
@@ -544,6 +645,8 @@ export async function runCharacterPipeline(
     ? await framesFromSource(body, input.body.sourceFrame)
     : await framesFromSheet(body, input.body.layers ?? {});
   if (!frames.length) bad(`${bodyId} has no frames with a head anchor`);
+  /** How many pixels across a head is on the game's sprite at scale 1. */
+  const headPixels = 2 * median(wantedFrames(body).map(({ column }) => column.head!.r));
 
   // Paid calls: each label is asked once per run, and every answer is kept.
   let editCalls = 0;
@@ -752,7 +855,13 @@ export async function runCharacterPipeline(
   async function run(board: Board, reference?: Buffer): Promise<Chosen> {
     const image = await boardPng(board, reference);
     const sent = await load(image);
-    const prompt = pipeline.prompt(board.cells.length, !!reference, character, input.head);
+    const prompt = pipeline.prompt(
+      board.cells.length,
+      !!reference,
+      character,
+      input.head,
+      headPixels,
+    );
     let chosen: Chosen | undefined;
     const attempts: AttemptReport[] = [];
     // More tries when a frame came back with a fault.
@@ -925,27 +1034,22 @@ export async function runCharacterPipeline(
             const bx0 = pivotX + (ux - pivotX) / rescale;
             const by0 = pivotY + (uy - pivotY) / rescale;
             const span = 1 / perPixel / rescale;
-            let red = 0;
-            let green = 0;
-            let blue = 0;
+            // Whether the sprite pixel is part of the head: the share of the
+            // board pixels it covers that are head.
             let covered = 0;
             let total = 0;
             for (let by = Math.floor(by0); by < by0 + span; by++)
               for (let bx = Math.floor(bx0); bx < bx0 + span; bx++) {
                 total++;
                 if (bx < 0 || by < 0 || bx >= W || by >= H) continue;
-                const p = (by * W + bx) * 4;
-                if (!rgba[p + 3]) continue;
-                red += rgba[p]!;
-                green += rgba[p + 1]!;
-                blue += rgba[p + 2]!;
-                covered++;
+                if (rgba[(by * W + bx) * 4 + 3]) covered++;
               }
             if (!total || covered / total < 0.5) continue;
+            const color = headColor(rgba, bx0 + span / 2, by0 + span / 2, span);
             const q = ((entry.row * ch + cy) * columns * cw + frame.column * cw + cx) * 4;
-            data[q] = Math.round(red / covered);
-            data[q + 1] = Math.round(green / covered);
-            data[q + 2] = Math.round(blue / covered);
+            data[q] = color[0];
+            data[q + 1] = color[1];
+            data[q + 2] = color[2];
             data[q + 3] = 255;
           }
       }

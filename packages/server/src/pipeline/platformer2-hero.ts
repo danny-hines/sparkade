@@ -38,6 +38,7 @@ import {
 } from '@sparkade/shared';
 import {
   chooseBody,
+  chooseBodyByScore,
   describeBodyForArt,
   loadBodyCatalogue,
   type BodyChoice,
@@ -130,7 +131,11 @@ export interface HeroBodyPick {
   builtinReason: string | null;
   /** The outfit sentence for key art, portraits and story scenes (null: none). */
   artDescription: string | null;
+  /** Whether the body-choice text call was made, and why (see `bodyAskNeed`). */
+  ask: { asked: boolean; reason: string };
   startedAt: string;
+  /** When the choice was made. */
+  chosenAt: string;
 }
 
 export interface Platformer2Hero {
@@ -206,21 +211,40 @@ const builtinChoice = (reason: string): BodyChoice => ({
   scorer: { bodyId: null, method: 'builtin', reason },
 });
 
+/** Why the body-choice text call is worth making for the keyword scorer's
+ * choice, or null when it is not: the scorer found a body the brief names
+ * (fit `good`) and no other named body scores the same. A poor fit, or a tie
+ * between named bodies that only the seed would break, is worth one call. */
+export function bodyAskNeed(scored: Pick<BodyChoice, 'method' | 'fit' | 'candidates'>): string | null {
+  if (scored.method === 'builtin') return null;
+  if (scored.fit !== 'good') return 'the keyword scorer found no body the brief names (poor fit)';
+  const [top, next] = scored.candidates;
+  const named = (c: (typeof scored.candidates)[number]) =>
+    c.matched.some((m) => /\((name|keyword)\)$/.test(m));
+  if (top && next && next.score === top.score && named(next))
+    return `the keyword scorer tied ${top.bodyId} and ${next.bodyId}`;
+  return null;
+}
+
 /** Choose the game's body. Never throws: no folder, an empty catalogue or any
- * error gives the built-in plain mannequin, with the reason. */
+ * error gives the built-in plain mannequin, with the reason. The text call
+ * (`deps.ask`) is made only when `bodyAskNeed` says the scorer needs it. */
 export async function choosePlatformer2Body(
   brief: HeroBrief,
   options: Pick<Platformer2HeroOptions, 'library' | 'seed' | 'forceBodyId'>,
   deps: Pick<Platformer2HeroDeps, 'ask'> = {},
 ): Promise<HeroBodyPick> {
   const startedAt = new Date().toISOString();
-  const builtin = (reason: string): HeroBodyPick => ({
+  const notAsked = (reason: string) => ({ asked: false, reason });
+  const builtin = (reason: string, ask = notAsked('there is no library body to choose')): HeroBodyPick => ({
     library: options.library,
     entry: null,
     choice: builtinChoice(reason),
     builtinReason: reason,
     artDescription: null,
+    ask,
     startedAt,
+    chosenAt: new Date().toISOString(),
   });
   if (!options.library)
     return builtin('No player body library is configured, so the built-in mannequin is used.');
@@ -242,22 +266,35 @@ export async function choosePlatformer2Body(
         },
         builtinReason: null,
         artDescription: describeBodyForArt(entry),
+        ask: notAsked('the body was asked for'),
         startedAt,
+        chosenAt: new Date().toISOString(),
       };
     }
+    const need = bodyAskNeed(chooseBodyByScore(catalogue, brief, { seed: options.seed }));
+    const asked = !!(need && deps.ask);
+    const ask = asked
+      ? { asked: true, reason: need! }
+      : notAsked(
+          need
+            ? `${need}, but no text call is available`
+            : 'the keyword scorer found a body the brief names (good fit)',
+        );
     const choice = await chooseBody(catalogue, brief, {
       seed: options.seed,
-      ...(deps.ask ? { ask: deps.ask } : {}),
+      ...(asked ? { ask: deps.ask! } : {}),
     });
     const entry = catalogue.entries.find((e) => e.id === choice.bodyId) ?? null;
-    if (!entry) return { ...builtin(choice.reason), choice };
+    if (!entry) return { ...builtin(choice.reason, ask), choice };
     return {
       library: options.library,
       entry,
       choice,
       builtinReason: null,
       artDescription: describeBodyForArt(entry),
+      ask,
       startedAt,
+      chosenAt: new Date().toISOString(),
     };
   } catch (error) {
     return builtin(
@@ -342,6 +379,7 @@ export async function makePlatformer2Hero(
   options: Platformer2HeroOptions,
   deps: Platformer2HeroDeps,
 ): Promise<Platformer2Hero> {
+  const headStartedAt = new Date().toISOString();
   const needed = neededHeroAnimations(kit);
   const failMode = options.mock ? (options.mockFail ?? null) : null;
   const record = (
@@ -366,6 +404,7 @@ export async function makePlatformer2Hero(
         })),
         library: pick.library,
         ...(pick.choice.modelError ? { modelError: pick.choice.modelError } : {}),
+        ask: { ...pick.ask },
       },
       artDescription: pick.artDescription,
       headReference: result ? (head?.kind ?? null) : null,
@@ -392,6 +431,8 @@ export async function makePlatformer2Hero(
       fallback: { used: outcome !== 'generated', reason: fallbackReason },
       animations: heroAnimationPlan(needed, available),
       startedAt: pick.startedAt,
+      bodyChosenAt: pick.chosenAt,
+      headStartedAt,
       finishedAt: new Date().toISOString(),
       paidCalls: usage.paidCalls,
       costUsd: usage.costUsd,

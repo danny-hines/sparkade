@@ -21,10 +21,7 @@ import {
 } from '../assets/manifest';
 import { fighterArenaPresentationIsBaked } from '../assets/fighter-arena';
 import { costOf } from '../pipeline/cost';
-import {
-  generationEstimate,
-  platformer2GenerationEstimate,
-} from '../pipeline/generation-estimate';
+import { generationEstimate } from '../pipeline/generation-estimate';
 import {
   PLATFORMER2_ARCHETYPE,
   designArchetypeFor,
@@ -615,10 +612,8 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const c = configStore.get();
     const query = (req.query ?? {}) as { photo?: string; archetype?: string };
     const hasPhoto = query.photo === '1';
-    // platformer2 has its own estimate (no generated player art; the body
-    // choice and head step instead), only while the switch is on.
-    if (query.archetype === PLATFORMER2_ARCHETYPE && isRequestableArchetype(query.archetype, c))
-      return platformer2GenerationEstimate(c, hasPhoto, runner.isBusy());
+    // platformer2 is never offered or accepted here, whatever the setting: it
+    // is priced exactly like any unknown id.
     const archetype =
       query.archetype && isArchetypeId(query.archetype) ? query.archetype : undefined;
     return generationEstimate(c, hasPhoto, archetype, runner.isBusy());

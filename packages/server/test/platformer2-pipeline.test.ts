@@ -33,6 +33,7 @@ import {
   prepareImageReference,
 } from '../src/assets/game-art';
 import {
+  bodyAskNeed,
   heroAnimationPlan,
   PLATFORMER_PLAYER_ROLES,
   choosePlatformer2Body,
@@ -48,7 +49,12 @@ import {
   generationEstimate,
   platformer2GenerationEstimate,
 } from '../src/pipeline/generation-estimate';
-import { GenerationRunner, platformerForHistory } from '../src/pipeline/runner';
+import {
+  GenerationRunner,
+  earlyKeyArtChanges,
+  platformerForHistory,
+} from '../src/pipeline/runner';
+import { MockProvider } from '../src/providers/mock';
 import { SseHub } from '../src/pipeline/sse';
 import { ConfigStore } from '../src/storage/config';
 import { Db } from '../src/storage/db';
@@ -357,6 +363,158 @@ describe('platformer2 retry and timing (mock)', () => {
   }, 150_000);
 });
 
+describe('platformer2 critical path (mock)', () => {
+  /** Hold the music pass back, so "before the spec passes finish" is observable. */
+  const slowMusic = (ms = 2500) => {
+    const original = MockProvider.prototype.complete;
+    vi.spyOn(MockProvider.prototype, 'complete').mockImplementation(async function (
+      this: MockProvider,
+      req,
+    ) {
+      if (/music stage/i.test(req.system.slice(0, 400))) await new Promise((r) => setTimeout(r, ms));
+      return original.call(this, req);
+    });
+  };
+  const at = (db: Db, gameId: string, test: (stage: string) => boolean) => {
+    const row = db.usageForGame(gameId).find((r) => test(r.stage));
+    return row ? Date.parse(row.at) : NaN;
+  };
+  const keyArtEvents = (db: Db, jobId: string) =>
+    db
+      .generationEventsForJob(jobId)
+      .map((e) => e.payload?.keyArt)
+      .filter(Boolean);
+
+  it('a platformer2 job paints its key art before the spec passes finish', async () => {
+    vi.stubEnv('SPARKADE_BODY_LIBRARY', await library());
+    slowMusic();
+    const h = harness();
+    const { jobId, gameId, job } = await runP2(h, { key: 'p2-early-keyart' });
+    expect(job.status).toBe('done');
+    const keyArt = at(h.db, gameId, (s) => s === 'image:keyArt');
+    expect(keyArt).toBeLessThan(at(h.db, gameId, (s) => s === 'music'));
+    expect(keyArt).toBeGreaterThanOrEqual(at(h.db, gameId, (s) => s === 'entities'));
+    expect(stages(h.db, gameId).filter((s) => s === 'image:keyArt')).toHaveLength(1);
+    expect(keyArtEvents(h.db, jobId)).toEqual(['early-start', 'early-kept']);
+  }, 150_000);
+
+  it('an ordinary platformer job still paints its key art after the spec passes', async () => {
+    slowMusic();
+    const h = harness();
+    const { jobId, gameId } = h.runner.createJob({
+      promptText: 'A ninja courier races across moonlit rooftops to deliver a secret letter.',
+      sourceKind: 'typed',
+      requestedArchetype: 'platformer',
+      photo: await photo(),
+      idempotencyKey: 'plain-late-keyart',
+    });
+    expect((await finished(h.db, jobId)).status).toBe('done');
+    expect(at(h.db, gameId, (s) => s === 'image:keyArt')).toBeGreaterThan(
+      at(h.db, gameId, (s) => s === 'music'),
+    );
+    expect(keyArtEvents(h.db, jobId)).toEqual([]);
+  }, 150_000);
+
+  it('without a photo the head starts as soon as the early key art exists', async () => {
+    vi.stubEnv('SPARKADE_BODY_LIBRARY', await library());
+    slowMusic();
+    const h = harness();
+    const { jobId, gameId, job } = await runP2(h, {
+      key: 'p2-nophoto-early',
+      photo: false,
+      prompt: 'An astronaut explores an abandoned moon base, armed with a laser pistol.',
+    });
+    expect(job.status).toBe('done');
+    const keyArt = at(h.db, gameId, (s) => s === 'image:keyArt');
+    const firstHead = at(h.db, gameId, (s) => s.startsWith('image:hero-head:'));
+    expect(firstHead).toBeGreaterThanOrEqual(keyArt);
+    expect(firstHead).toBeLessThan(at(h.db, gameId, (s) => s === 'music'));
+    const record = h.files.readMeta(gameId)!.platformer2Hero!;
+    expect(record).toMatchObject({ headReference: 'picture', outcome: 'generated' });
+    expect(Date.parse(record.headStartedAt!)).toBeGreaterThanOrEqual(Date.parse(record.startedAt));
+    // The hero's own work is timed from the body choice.
+    const events = h.db.generationEventsForJob(jobId);
+    const bodyStart = events.find((e) => e.payload?.hero === 'body-start');
+    const headStart = events.find((e) => e.payload?.hero === 'start');
+    expect(bodyStart!.id).toBeLessThan(headStart!.id);
+    expect(keyArtEvents(h.db, jobId)).toEqual(['early-start', 'early-kept']);
+  }, 150_000);
+
+  it('a retried no-photo job repeats neither the key art nor the head step', async () => {
+    vi.stubEnv('SPARKADE_BODY_LIBRARY', await library());
+    const h = harness((root) => new FailFirstPublishFiles(root));
+    const { jobId, gameId, job } = await runP2(h, {
+      key: 'p2-nophoto-retry',
+      photo: false,
+      prompt: 'An astronaut explores an abandoned moon base, armed with a laser pistol.',
+    });
+    expect(job).toMatchObject({ status: 'failed', attempt: 1 });
+    const paid = () =>
+      stages(h.db, gameId).filter((s) => s === 'image:keyArt' || /^(image|segment):hero-head:/.test(s))
+        .length;
+    const before = paid();
+    expect(before).toBeGreaterThan(1);
+    expect(h.runner.retryJob(gameId)).toEqual({ jobId });
+    expect(await finished(h.db, jobId)).toMatchObject({ status: 'done', attempt: 2 });
+    expect(paid()).toBe(before);
+  }, 200_000);
+
+  it('validation that changes a key-art input repaints the key art and the head', async () => {
+    vi.stubEnv('SPARKADE_BODY_LIBRARY', await library());
+    slowMusic(800);
+    type Validate = (...args: unknown[]) => Promise<PlatformerSpec>;
+    const proto = GenerationRunner.prototype as unknown as { validateAndRepair: Validate };
+    const original = proto.validateAndRepair;
+    vi.spyOn(proto, 'validateAndRepair').mockImplementation(async function (
+      this: unknown,
+      ...args: unknown[]
+    ) {
+      const spec = await original.apply(this, args);
+      return { ...spec, boss: { ...spec.boss, name: `${spec.boss.name} Prime` } };
+    });
+    const h = harness();
+    const { jobId, gameId, job } = await runP2(h, {
+      key: 'p2-early-replaced',
+      photo: false,
+      prompt: 'An astronaut explores an abandoned moon base, armed with a laser pistol.',
+    });
+    expect(job.status).toBe('done');
+    expect(keyArtEvents(h.db, jobId)).toEqual(['early-start', 'early-replaced']);
+    const replaced = h.db
+      .generationEventsForJob(jobId)
+      .find((e) => e.payload?.keyArt === 'early-replaced');
+    expect(replaced?.payload?.changed).toEqual(['boss name']);
+    expect(stages(h.db, gameId).filter((s) => s === 'image:keyArt')).toHaveLength(2);
+    // The stored key art is the validated spec's, and the stored hero's head
+    // was drawn after it (from it), not from the early picture.
+    const spec = { ...h.files.readSpec(gameId)!, archetype: 'platformer' } as PlatformerSpec;
+    const record = h.files.readMeta(gameId)!.platformer2Hero!;
+    const keyArtEntry = readGameAssetManifest(join(h.files.gameDir(gameId), 'assets'))!.assets.find(
+      (a) => a.role === 'keyArt',
+    )!;
+    expect(keyArtEntry.promptSha256).toBe(
+      imagePromptHash(
+        buildKeyArtPrompt(spec, false, withBodyOutfit(spec.meta.heroConcept!, record.artDescription)),
+      ),
+    );
+    const keyArtRows = h.db.usageForGame(gameId).filter((r) => r.stage === 'image:keyArt');
+    expect(Date.parse(record.headStartedAt!)).toBeGreaterThanOrEqual(Date.parse(keyArtRows[1]!.at));
+    expect(record).toMatchObject({ headReference: 'picture', outcome: 'generated' });
+  }, 150_000);
+
+  it('names the key-art inputs validation changed', () => {
+    const base = {
+      meta: { title: 'T', tagline: 'G' },
+      story: { intro: ['i'], bossIntro: 'b' },
+      boss: { name: 'Boss' },
+      palette: ['#000000'],
+    } as unknown as PlatformerSpec;
+    expect(earlyKeyArtChanges(base, structuredClone(base), 'h', 'h')).toEqual([]);
+    const renamed = { ...structuredClone(base), boss: { name: 'Other' } } as unknown as PlatformerSpec;
+    expect(earlyKeyArtChanges(base, renamed, 'h', 'h2')).toEqual(['boss name', 'hero concept']);
+  });
+});
+
 describe('ordinary platformer jobs are unchanged', () => {
   const platformerJob = async (key: string) => {
     const h = harness();
@@ -625,13 +783,13 @@ describe('the hero module on its own', () => {
     expect(hero.record.outcome).toBe('builtin-plain');
   });
 
-  it('asks the model once and records its choice', async () => {
+  it('asks the model once on a poor keyword fit and records its choice', async () => {
     const lib = await library();
     const ask = vi.fn(async () =>
       JSON.stringify({ bodyId: 'astronaut-01', reason: 'Space suit.' }),
     );
     const pick = await choosePlatformer2Body(
-      heroBrief('A courier', 'a courier', kit),
+      heroBrief('A gardener tends a glasshouse', 'a gardener in overalls', kit),
       { library: lib, seed: 's' },
       { ask },
     );
@@ -641,7 +799,56 @@ describe('the hero module on its own', () => {
       method: 'model',
       reason: 'Space suit.',
     });
+    expect(pick.ask).toEqual({ asked: true, reason: expect.stringMatching(/poor fit/) });
     expect(pick.artDescription).toMatch(/white space suit/);
+  });
+
+  it('skips the text call when the keyword scorer’s choice is a good fit', async () => {
+    const lib = await library();
+    const ask = vi.fn(async () =>
+      JSON.stringify({ bodyId: 'astronaut-01', reason: 'Space suit.' }),
+    );
+    const pick = await choosePlatformer2Body(
+      heroBrief('A courier', 'a courier', kit),
+      { library: lib, seed: 's' },
+      { ask },
+    );
+    expect(ask).not.toHaveBeenCalled();
+    expect(pick.choice).toMatchObject({ bodyId: 'courier-01', method: 'keywords', fit: 'good' });
+    expect(pick.ask).toEqual({ asked: false, reason: expect.stringMatching(/good fit/) });
+    expect(Date.parse(pick.chosenAt)).toBeGreaterThanOrEqual(Date.parse(pick.startedAt));
+    // The record carries which happened.
+    const hero = await makePlatformer2Hero(
+      pick,
+      { image: await photo(), kind: 'photo' },
+      kit,
+      { library: lib, pipelineId: 'head-edit', model: 'mock', seed: 's', mock: false },
+      mockHeroCalls(null),
+    );
+    expect(hero.record.body.ask).toEqual(pick.ask);
+    expect(hero.record.bodyChosenAt).toBe(pick.chosenAt);
+    expect(Date.parse(hero.record.headStartedAt!)).toBeGreaterThanOrEqual(
+      Date.parse(pick.chosenAt),
+    );
+  });
+
+  it('asks on a tie between two named bodies, not on a clear winner', () => {
+    const candidate = (bodyId: string, score: number, named: boolean) => ({
+      bodyId,
+      score,
+      matched: [named ? 'courier (name)' : 'jacket (outfit)'],
+      missing: [],
+    });
+    const good = { method: 'keywords' as const, fit: 'good' as const };
+    expect(bodyAskNeed({ ...good, candidates: [candidate('a', 9, true), candidate('b', 4, true)] })).toBeNull();
+    expect(bodyAskNeed({ ...good, candidates: [candidate('a', 9, true), candidate('b', 9, false)] })).toBeNull();
+    expect(
+      bodyAskNeed({ ...good, candidates: [candidate('a', 9, true), candidate('b', 9, true)] }),
+    ).toMatch(/tied a and b/);
+    expect(
+      bodyAskNeed({ method: 'nearest', fit: 'poor', candidates: [candidate('a', 3, false)] }),
+    ).toMatch(/poor fit/);
+    expect(bodyAskNeed({ method: 'builtin', fit: 'poor', candidates: [] })).toBeNull();
   });
 });
 

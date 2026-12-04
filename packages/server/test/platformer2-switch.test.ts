@@ -297,28 +297,35 @@ describe('GET /api/generation/estimate with platformer2', () => {
   const estimate = async (app: Awaited<ReturnType<typeof apiHarness>>['app'], query: string) =>
     (await app.inject({ method: 'GET', url: `/api/generation/estimate?${query}` })).body;
 
-  it('switch off: treated exactly like any unknown id', async () => {
+  const unknownIdOrPlatformer2 = async (app: Awaited<ReturnType<typeof apiHarness>>['app']) => {
+    for (const photo of ['0', '1']) {
+      const p2 = await estimate(app, `archetype=platformer2&photo=${photo}`);
+      expect(p2).toBe(await estimate(app, `archetype=nonsense&photo=${photo}`));
+      expect(p2).toBe(await estimate(app, `archetype=kart-racer&photo=${photo}`));
+      expect(p2).toBe(await estimate(app, `photo=${photo}`));
+      expect(p2).not.toContain('platformer2');
+    }
+  };
+
+  it('switch off: platformer2 is refused exactly like an unknown id', async () => {
     const { app } = await apiHarness({});
-    const p2 = await estimate(app, 'archetype=platformer2&photo=1');
-    expect(p2).toBe(await estimate(app, 'archetype=kart-racer&photo=1'));
-    expect(p2).toBe(await estimate(app, 'photo=1'));
-    expect(p2).not.toContain('platformer2');
+    await unknownIdOrPlatformer2(app);
   });
 
-  // Deliberately changed by the pipeline builder: platformer2 now has its own
-  // estimate (no generated player art; body choice + head step instead).
-  it('switch on: its own estimate, below the platformer’s; the platformer’s is unchanged', async () => {
+  // The public estimate never accepts platformer2, whatever the setting (the
+  // job's own estimate function stays for its tests and cost accounting).
+  it('switch on: platformer2 is still refused exactly like an unknown id', async () => {
     const { app } = await apiHarness({ platformer2: { generation: true } });
+    await unknownIdOrPlatformer2(app);
+  });
+
+  it('switch on: an existing id (platformer) gets the same estimate as with it off', async () => {
+    const on = await apiHarness({ platformer2: { generation: true } });
     const off = await apiHarness({});
     for (const photo of ['0', '1']) {
-      const p2 = JSON.parse(await estimate(app, `archetype=platformer2&photo=${photo}`));
-      const platformer = JSON.parse(await estimate(app, `archetype=platformer&photo=${photo}`));
-      expect(p2.usd).toBeGreaterThan(0);
-      expect(p2.usd).toBeLessThan(platformer.usd);
-      expect(JSON.stringify(p2)).not.toContain('platformer2');
-      expect(await estimate(off.app, `archetype=platformer&photo=${photo}`)).toBe(
-        JSON.stringify(platformer),
-      );
+      const platformer = await estimate(on.app, `archetype=platformer&photo=${photo}`);
+      expect(platformer).toBe(await estimate(off.app, `archetype=platformer&photo=${photo}`));
+      expect(platformer).not.toBe(await estimate(on.app, `archetype=nonsense&photo=${photo}`));
     }
   });
 });

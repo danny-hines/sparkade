@@ -1,12 +1,22 @@
-// Prompts for the character pipelines. With a photo and no description the
-// text is exactly what scripts/character-lab.mts has always sent, so stored
-// lab results stay valid.
+// Prompts for the character pipelines. With a photo, no description and a
+// body whose heads are not small on the game's sprite, the text is what
+// scripts/character-lab.mts has sent since the facing sentence was last
+// changed (2026-12-04: a standing body's head turned right, not to camera).
 import type { HeadReference } from './types';
 
 export const STYLE =
   'clean 2D game sprite, flat cel shading with two or three tones per colour, a bold dark outline';
 export const FACING =
-  'The character faces the right side of the image in every frame, so every face looks toward the right, also when a fist is raised in front of it; only a body that is turned toward the camera has its face turned toward the camera too.';
+  'The character faces the right side of the image in every frame, so every face looks toward the right, also when a fist is raised in front of it and also when the body stands turned partly toward the camera, where the head is turned three-quarters toward the right; no face looks straight out of the image.';
+/** Below this head size on the game's sprite (pixels across at scale 1) the
+ * prompt asks for a face drawn to read at that size. The bodies with heads
+ * this small are the slimmer ones (8.5 px radius); ninja-01's is 11.7. */
+export const SMALL_HEAD_PIXELS = 20;
+/** For a head shown only a few pixels across in the game: what survives
+ * the reduction is shape and contrast, not fine lines. */
+export function smallHeadWords(headPixels: number): string {
+  return `In the game each head is shown only about ${Math.round(headPixels)} pixels across, so draw every face to stay recognisable at that size: strong contrast between hair, skin and features; a clearly shaped jaw and chin; eyes and eyebrows as distinct dark marks; any facial hair as a shaded area exactly as light or as full as in the reference; the hair shaded in two or three tones that follow its strands, with its highlights; and a dark outline around the head and hair like the body's. The face is the largest and clearest part of the head: the hair frames it without covering it and lies close to the head instead of puffing out around it.`;
+}
 
 /** How the prompt names the reference in the top-left corner. */
 function words(head: HeadReference) {
@@ -26,11 +36,20 @@ function words(head: HeadReference) {
   };
 }
 
-export function headEditPrompt(count: number, withReference: boolean, head: HeadReference): string {
+export function headEditPrompt(
+  count: number,
+  withReference: boolean,
+  head: HeadReference,
+  headPixels?: number,
+): string {
   const w = words(head);
+  const small =
+    headPixels !== undefined && headPixels < SMALL_HEAD_PIXELS
+      ? ` ${smallHeadWords(headPixels)}`
+      : '';
   return [
     `This image is a sprite sheet for a 2D video game. ${w.intro}${withReference ? ` BELOW THE ${w.upper} is the same person already drawn as this character, in the art style of the game.` : ''} The rest shows ${count} frames of one animated character on a flat green background. In every frame the character's head is a plain magenta ball: a placeholder.`,
-    `Replace each magenta ball with the head of ${w.who}, drawn in the same art style as the body: ${STYLE}. Keep their likeness: hair colour, hairstyle and hair length, skin tone, facial hair, face shape and apparent age.${withReference ? ` Every head matches the drawn reference below the ${w.lower} exactly: the same hair colour, hairstyle, skin tone and face.` : ''} Each head is the same size as the ball it replaces and joins the neck naturally. ${FACING} Long hair falls naturally over the shoulders and back. The head and hair look the same in every frame: same face, same hairstyle, same size, nothing added.`,
+    `Replace each magenta ball with the head of ${w.who}, drawn in the same art style as the body: ${STYLE}. Keep their likeness: hair colour, hairstyle and hair length, skin tone, facial hair, face shape and apparent age.${withReference ? ` Every head matches the drawn reference below the ${w.lower} exactly: the same hair colour, hairstyle, skin tone and face.` : ''} Each head is the same size as the ball it replaces and joins the neck naturally. ${FACING} Long hair falls naturally over the shoulders and back.${small} The head and hair look the same in every frame: same face, same hairstyle, same size, nothing added.`,
     `Change nothing else. Every body keeps exactly its pose, position, size, outfit, gloves, colours and outline. A hand or arm that passes in front of the ball stays in front of the head. The background stays the same flat pure green. No magenta remains. The ${w.lower} stays where it is. No text.`,
   ].join('\n\n');
 }

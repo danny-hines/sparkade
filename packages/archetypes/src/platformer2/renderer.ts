@@ -1,14 +1,23 @@
 // Draws the platformer hero from one composited character sheet: one
 // drawImage per frame (plus a mirror transform when facing left), no pixel
 // reads during play. Frames advance only from the fixed game step: the run by
-// the ground the hero covers, everything else by game time.
+// the ground the hero covers, the jump by where the hero is in the arc,
+// everything else by game time.
+//
+// The library stores every jump frame feet-on-baseline and records how high
+// the feet were in the clip as `lift` (body.json). The game's own physics
+// moves the hero, so lift is not applied here: every frame's feet sit on the
+// hero's feet, and no frame jumps up or down against them.
 import type { PlatformerHeroRenderer, PlatformerHeroState } from '../platformer/game';
 import {
   advanceHeroClock,
-  heroClockFrame,
+  advanceJumpArc,
+  heroFrame,
   HERO_CLOCK_START,
+  JUMP_ARC_START,
   pickHeroAnimation,
   type HeroClock,
+  type JumpArc,
 } from './animation';
 import { heroAnimationSpec, type HeroCharacter } from './manifest';
 import { heroRunCycle, measureHeroRunCycle } from './stride';
@@ -34,9 +43,10 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
     manifest.runCycle === undefined && sheet ? measureHeroRunCycle(sheet, manifest, scale) : null,
   );
   let clock: HeroClock = HERO_CLOCK_START;
+  let arc: JumpArc = JUMP_ARC_START;
   const current = () => {
     const { name, spec } = heroAnimationSpec(manifest, clock.animation);
-    return { animation: name, spec, frame: heroClockFrame(clock, spec) };
+    return { animation: name, spec, frame: heroFrame(clock, arc, name, spec) };
   };
   return {
     get current() {
@@ -48,7 +58,9 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
       // One sheet pixel at scale 1 is `scale` canvas pixels, 1 / ppw world each.
       const cycleWorld = (runCycle * scale) / state.pixelsPerWorld;
       const cycles = (Math.abs(state.vx) * dt) / cycleWorld;
-      clock = advanceHeroClock(clock, pickHeroAnimation(state), dt, cycles);
+      arc = advanceJumpArc(arc, state, dt);
+      const landing = state.onGround && arc.phase !== null;
+      clock = advanceHeroClock(clock, pickHeroAnimation({ ...state, landing }), dt, cycles);
     },
     draw(ctx: CanvasRenderingContext2D, state: PlatformerHeroState, camX: number, camY: number) {
       if (!sheet) return;

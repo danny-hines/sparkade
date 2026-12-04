@@ -4,13 +4,19 @@ import { archetypes, runtimeArchetypes } from '../src/index';
 import type { PlatformerHeroState } from '../src/platformer/game';
 import {
   HERO_CLOCK_START,
+  JUMP_ARC_START,
+  JUMP_TOP_S,
   advanceHeroClock,
+  advanceJumpArc,
   heroClockFrame,
   heroFrameIndex,
   heroRunFrame,
+  jumpPhaseFrame,
   pickHeroAnimation,
   type HeroAnimationInput,
   type HeroClock,
+  type JumpArc,
+  type JumpPhase,
 } from '../src/platformer2/animation';
 import {
   BUILTIN_HERO_MANIFEST,
@@ -202,6 +208,13 @@ describe('hero animation picker', () => {
     expect(pickHeroAnimation(state({ shotPoseT: 0.1, onGround: false }))).toBe('jump-shoot');
   });
 
+  it('keeps the jump (or jump-shoot) on the ground while a landing shows, but not over an attack', () => {
+    expect(pickHeroAnimation(state({ landing: true }))).toBe('jump');
+    expect(pickHeroAnimation(state({ landing: true, moving: true }))).toBe('jump');
+    expect(pickHeroAnimation(state({ landing: true, shotPoseT: 0.1 }))).toBe('jump-shoot');
+    expect(pickHeroAnimation(state({ landing: true, meleeT: 0.2 }))).toBe('attack');
+  });
+
   it('restarts on a change, advances by the fixed step, loops or holds', () => {
     let clock: HeroClock = { animation: 'idle', elapsed: 0.5, runPhase: 0 };
     clock = advanceHeroClock(clock, 'attack', 1 / 60);
@@ -245,6 +258,168 @@ describe('hero animation picker', () => {
     clock = advanceHeroClock(clock, 'idle', 1 / 60);
     clock = advanceHeroClock(clock, 'run', 1 / 60, 0.125);
     expect(heroClockFrame(clock, anim(1, 8, 83))).toBe(0);
+  });
+});
+
+describe('jump arc', () => {
+  // Today's platformer at its defaults: gravity 860, take-off -302, a released
+  // button cuts the rise to -80, falls cap at 330. Hero 30 world units tall.
+  const G = 860;
+  const DT = 1 / 60;
+  const HEIGHT = 30;
+  interface Step {
+    phase: JumpPhase | null;
+    vy: number;
+    onGround: boolean;
+  }
+  /** Fixed steps the way the game moves the hero, y down, feet starting on
+   * the ground at 0: `ground` steps standing, then into the air with `vy`
+   * (take-off speed, or 0 for walking off a ledge), the button released after
+   * `release` air steps, down to a floor at `floor`, then `after` steps
+   * standing. */
+  function fly(opts: { vy: number; release?: number; floor?: number; after?: number }) {
+    const floor = opts.floor ?? 0;
+    const steps: Step[] = [];
+    let arc: JumpArc = JUMP_ARC_START;
+    const record = (feetY: number, vy: number, onGround: boolean) => {
+      arc = advanceJumpArc(
+        arc,
+        {
+          onGround,
+          feetY,
+          vy,
+          standingHeight: HEIGHT,
+          gravity: G,
+          // A floor higher than the feet is not below them (yet).
+          groundBelow: feetY <= floor ? floor - feetY : Infinity,
+        },
+        DT,
+      );
+      steps.push({ phase: arc.phase, vy, onGround });
+    };
+    record(0, 0, true);
+    let feetY = 0;
+    let vy = opts.vy;
+    for (let i = 0; i < 600; i++) {
+      if (opts.release !== undefined && i >= opts.release && vy < -80) vy = -80;
+      vy = Math.min(330, vy + G * DT);
+      feetY += vy * DT;
+      if (vy > 0 && feetY >= floor) break;
+      record(feetY, vy, false);
+    }
+    for (let i = 0; i < (opts.after ?? 4); i++) record(floor, 0, true);
+    return steps;
+  }
+  /** Phases in order with how many steps each lasted. */
+  const runs = (steps: Step[]) =>
+    steps.reduce<[JumpPhase | null, number][]>((out, { phase }) => {
+      const last = out[out.length - 1];
+      if (last && last[0] === phase) last[1]++;
+      else out.push([phase, 1]);
+      return out;
+    }, []);
+
+  it('maps each phase to the library pose made for it, for jump and jump-shoot alike', () => {
+    const six = anim(2, 6, 156, false);
+    const phases: JumpPhase[] = ['push-off', 'rise', 'top', 'fall', 'landing', 'recover'];
+    expect(phases.map((phase) => jumpPhaseFrame(phase, six))).toEqual([0, 1, 2, 3, 4, 5]);
+    // jump-shoot is the same six poses with the arm out: same mapping.
+    const shoot = MANIFEST.animations['jump-shoot']!;
+    expect(phases.map((phase) => jumpPhaseFrame(phase, shoot))).toEqual([0, 1, 2, 3, 4, 5]);
+    // Fewer frames: the poses spread over what there is, in order.
+    expect(phases.map((phase) => jumpPhaseFrame(phase, anim(1, 4, 100, false)))).toEqual([
+      0, 1, 1, 2, 2, 3,
+    ]);
+    expect(phases.map((phase) => jumpPhaseFrame(phase, anim(1, 1, 100, false)))).toEqual([
+      0, 0, 0, 0, 0, 0,
+    ]);
+  });
+
+  it('a full jump: push-off, rise, top, fall, landing, standing up, then the ground animation', () => {
+    const steps = fly({ vy: -302 });
+    const order = runs(steps);
+    expect(order.map(([phase]) => phase)).toEqual([
+      null,
+      'push-off',
+      'rise',
+      'top',
+      'fall',
+      'landing',
+      'recover',
+      null,
+    ]);
+    const count = (phase: JumpPhase) => order.find(([p]) => p === phase)![1];
+    // Push-off for the first three steps; each of the in-air poses for a good
+    // stretch; the landing on the last step in the air and the first on the
+    // ground, standing up for one more: nothing on the ground waits longer.
+    expect(count('push-off')).toBe(3);
+    expect(count('rise')).toBeGreaterThanOrEqual(8);
+    expect(count('top')).toBeGreaterThanOrEqual(8);
+    expect(count('fall')).toBeGreaterThanOrEqual(8);
+    expect(count('landing')).toBe(2);
+    expect(count('recover')).toBe(1);
+    const landing = steps.filter((s) => s.phase === 'landing');
+    expect(landing.map((s) => s.onGround)).toEqual([false, true]);
+    // The top is the top: vertical speed within JUMP_TOP_S of zero.
+    for (const step of steps.filter((s) => s.phase === 'top'))
+      expect(Math.abs(step.vy / G)).toBeLessThanOrEqual(JUMP_TOP_S);
+    // Going up never shows a coming-down pose, and the other way round.
+    for (const step of steps.filter((s) => !s.onGround)) {
+      if (step.phase === 'rise' || step.phase === 'push-off') expect(step.vy).toBeLessThan(0);
+      if (step.phase === 'fall' || step.phase === 'landing') expect(step.vy).toBeGreaterThan(0);
+    }
+  });
+
+  it('a jump cut short goes from the push-off to the top, then falls and lands', () => {
+    const order = runs(fly({ vy: -302, release: 3 })).map(([phase]) => phase);
+    expect(order).toEqual([null, 'push-off', 'top', 'fall', 'landing', 'recover', null]);
+  });
+
+  it('a fall off a ledge never pushes off or tucks at the top: it falls, then lands', () => {
+    const order = runs(fly({ vy: 0, floor: 32 })).map(([phase]) => phase);
+    expect(order).toEqual([null, 'fall', 'landing', 'recover', null]);
+  });
+
+  it('a long fall holds the fall pose at full speed until the step before the ground', () => {
+    const steps = fly({ vy: 0, floor: 400 });
+    const air = steps.filter((s) => !s.onGround);
+    expect(air.length).toBeGreaterThan(70);
+    expect(air.slice(0, -1).every((s) => s.phase === 'fall')).toBe(true);
+    expect(air.at(-1)!.phase).toBe('landing');
+    expect(air.at(-1)!.vy).toBe(330);
+  });
+
+  it('a jump onto a higher floor lands on that floor', () => {
+    // Take-off from 0, floor 32 up: the landing shows just before it is reached.
+    const steps = fly({ vy: -302, floor: -32 });
+    expect(runs(steps).map(([phase]) => phase)).toEqual([
+      null,
+      'push-off',
+      'rise',
+      'top',
+      'fall',
+      'landing',
+      'recover',
+      null,
+    ]);
+  });
+
+  it('shows no landing after a moment in the air, or when the ground is unknown until touchdown', () => {
+    // Two steps off the ground (a bump): straight back to the ground animation.
+    let arc: JumpArc = JUMP_ARC_START;
+    const at = (onGround: boolean, vy: number) =>
+      (arc = advanceJumpArc(arc, { onGround, feetY: 0, vy, standingHeight: HEIGHT }, DT));
+    at(true, 0);
+    at(false, 10);
+    at(false, 20);
+    expect(at(true, 0).phase).toBeNull();
+    // No ground known below: falling shows the fall right up to touchdown,
+    // then the landing on the ground.
+    at(true, 0);
+    for (let i = 0; i < 10; i++) expect(at(false, 100 + i).phase).toBe('fall');
+    expect(at(true, 0).phase).toBe('landing');
+    expect(at(true, 0).phase).toBe('recover');
+    expect(at(true, 0).phase).toBeNull();
   });
 });
 
@@ -388,6 +563,49 @@ describe('sheet hero renderer', () => {
     expect(calls[2]!.args).toEqual([-1, 1]);
     const [, sx, sy, sw, sh] = calls[3]!.args as number[];
     expect([sx, sy, sw, sh]).toEqual([0, 0, 80, 100]);
+  });
+
+  it('plays jump and jump-shoot from the arc, feet on the feet in every frame, then lands', () => {
+    /** One jump through the renderer, firing or not, at today's defaults. */
+    function jump(firing: boolean) {
+      const renderer = createSheetHeroRenderer({ manifest: MANIFEST, sheet, scale: 1 });
+      const shot = { shotPoseT: firing ? 0.2 : 0 };
+      const shown: { animation: string; frame: number; dy: number }[] = [];
+      const step = (patch: Partial<PlatformerHeroState>) => {
+        const state = hero({ gravity: 860, ...shot, ...patch });
+        renderer.step(state, 1 / 60);
+        const { ctx, calls } = recordingContext();
+        renderer.draw(ctx, state, 0, 0);
+        const dy = (calls[0]!.args as number[])[6]!;
+        // Every frame, the bottom of the baseline row sits on the feet: no
+        // per-frame lift, so nothing pops up or down against the hero (the
+        // feet snap to a canvas pixel, 4 to a world unit here).
+        expect(dy + 50 / 4).toBeCloseTo(Math.round(state.feetY * 4) / 4, 9);
+        shown.push({ ...renderer.current, dy });
+      };
+      step({});
+      let feetY = 194;
+      let vy = -302;
+      for (;;) {
+        vy += 860 / 60;
+        feetY += vy / 60;
+        if (vy > 0 && feetY >= 194) break;
+        step({ onGround: false, vy, feetY, groundBelow: 194 - feetY });
+      }
+      for (let i = 0; i < 3; i++) step({});
+      return shown;
+    }
+    const plain = jump(false);
+    const firing = jump(true);
+    const frames = (list: typeof plain) =>
+      list.map((s) => s.frame).filter((f, i, all) => i === 0 || all[i - 1] !== f);
+    // Every pose once, in the library's order, then back on the ground.
+    expect(frames(plain.slice(1, -1))).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(plain.at(-1)).toMatchObject({ animation: 'idle', frame: 0 });
+    // Firing shows jump-shoot at exactly the same point of the arc.
+    expect(firing.slice(1, -1).every((s) => s.animation === 'jump-shoot')).toBe(true);
+    expect(firing.map((s) => s.frame)).toEqual(plain.map((s) => s.frame));
+    expect(firing.at(-1)).toMatchObject({ animation: 'shoot', frame: 0 });
   });
 
   it('draws nothing until a pending sheet arrives', async () => {

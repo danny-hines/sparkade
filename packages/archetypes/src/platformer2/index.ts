@@ -54,9 +54,15 @@ export function createPlatformer2Game(
   spec: RuntimeGameSpec,
   character: HeroCharacter = builtinHeroCharacter(),
 ): GameInstance {
-  return createPlatformerGame(engine, asPlatformerSpec(spec), {
-    hero: createSheetHeroRenderer(character),
+  const hero = createSheetHeroRenderer(character);
+  const game = createPlatformerGame(engine, asPlatformerSpec(spec), { hero });
+  // Read-only, for captures (`--trace ...,heroAnim,heroFrame`): the animation
+  // and 0-based frame the hero renderer shows now. Play never reads them.
+  Object.defineProperties(game, {
+    heroAnim: { get: () => hero.current.animation },
+    heroFrame: { get: () => hero.current.frame },
   });
+  return game;
 }
 
 /** The registry entry, with the built-in hero, or with `character` when given. */

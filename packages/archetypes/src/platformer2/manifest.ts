@@ -1,7 +1,8 @@
 // The run-time description of a library character: one small manifest plus
 // its sheet image. Built from a library body's `body.json` (and a made
 // character's `character.json`), or shipped ready-made for the built-in hero.
-// See docs/library/player-bodies.md for the on-disk format it is read from.
+// The manifest is documented in docs/platformer2-hero-manifest.md; the
+// on-disk library format it is read from is in docs/library/player-bodies.md.
 
 export const HERO_ANIMATIONS = [
   'idle',

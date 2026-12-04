@@ -590,6 +590,11 @@ export interface PlatformerHeroState {
   charge: number;
   /** Canvas pixels per world unit. */
   pixelsPerWorld: number;
+  /** Gravity on the hero, world units per second squared. */
+  gravity?: number;
+  /** Feet to the nearest tile top below that would stop a fall, world units
+   * (looking a few tiles down; Infinity when none is that close). */
+  groundBelow?: number;
 }
 
 /** The only seam between the platformer and a hero drawn some other way.
@@ -1336,7 +1341,28 @@ class PlatformerGame implements GameInstance {
       shotPoseT: this.shotPoseT,
       charge: this.charge,
       pixelsPerWorld: DISPLAY_SCALE * this.worldScale,
+      gravity: this.grav,
+      groundBelow: this.heroGroundBelow(),
     };
+  }
+
+  /** For a hero renderer only (never read by play): how far the feet are
+   * above the top of the nearest tile below that would stop a fall, looking
+   * a few tiles down; Infinity when there is none that close. */
+  private heroGroundBelow(): number {
+    const eps = 0.001;
+    const bottom = this.playerBottom();
+    const tx0 = Math.max(0, Math.floor((this.px + eps) / TILE_SIZE));
+    const tx1 = Math.min(
+      this.grid.cols - 1,
+      Math.floor((this.px + this.playerW - eps) / TILE_SIZE),
+    );
+    const first = Math.max(0, Math.floor((bottom - eps) / TILE_SIZE) + 1);
+    const last = Math.min(this.grid.rows - 1, first + 2);
+    for (let ty = first; ty <= last; ty++)
+      for (let tx = tx0; tx <= tx1; tx++)
+        if (this.solidity(tx, ty) !== 'empty') return ty * TILE_SIZE - bottom;
+    return Infinity;
   }
 
   private solidity(tx: number, ty: number): Solidity {

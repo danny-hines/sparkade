@@ -1,8 +1,8 @@
 // Draws the platformer hero from one composited character sheet: one
 // drawImage per frame (plus a mirror transform when facing left), no pixel
 // reads during play. Frames advance only from the fixed game step: the run by
-// the ground the hero covers, the jump by where the hero is in the arc,
-// everything else by game time.
+// the ground the hero covers, the jump by where the hero is in the arc, the
+// attack by the game's attack timer, everything else by game time.
 //
 // The library stores every jump frame feet-on-baseline and records how high
 // the feet were in the clip as `lift` (body.json). The game's own physics
@@ -96,11 +96,12 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
     const cycles = (Math.abs(state.vx) * dt) / cycleWorld;
     const nextArc = advanceJumpArc(arc, state, dt);
     const landing = state.onGround && nextArc.phase !== null;
-    const pushing = !landing && runsFromAttack(clock.animation, state);
+    // Two ways the run shows where today's `moving` would stand the hero.
+    const fromAttack = runsFromAttack(clock.animation, state);
     const running = keepsRunning(clock.animation, last?.vx ?? 0, state);
     const next = advanceHeroClock(
       clock,
-      pickHeroAnimation({ ...state, landing, pushing, running }),
+      pickHeroAnimation({ ...state, landing, fromAttack, running }),
       dt,
       cycles,
     );
@@ -109,7 +110,7 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
       meleeT: state.meleeT,
       clock: next,
       facing:
-        pushing && next.animation === 'run' && state.heldDirection !== state.facing
+        fromAttack && next.animation === 'run' && state.heldDirection !== state.facing
           ? (state.heldDirection ?? null)
           : null,
     };

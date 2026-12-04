@@ -4,13 +4,16 @@ The `platformer2` archetype draws its hero from one character sheet described by
 manifest (`HeroManifest`). This page describes the manifest as the code reads and uses it today.
 The code is in `packages/archetypes/src/platformer2/`: `manifest.ts` (shape, checks, conversion
 from the library files, scale choice, layer list), `load.ts` (loading, size check, compositing,
-fallback), `renderer.ts` (drawing) and `animation.ts` (which animation and frame plays).
+fallback), `renderer.ts` (drawing, shot origin), `animation.ts` (which animation and frame plays)
+and `stride.ts` (run cycle length and run-frame feet, measured from the sheet).
 
 A manifest is either built at load time from a library body's `body.json` (and optionally a
 character's `character.json`), or shipped ready-made, as the built-in hero is
 (`builtin-hero.generated.ts`, written by `scripts/platformer2-builtin-hero.mts`). The script builds
 the manifest with `heroManifestFromBody`, so the built-in hero carries the body's fist points, and
-it stops if `shoot`, `run-shoot` or `jump-shoot` lacks a fist on any frame.
+it stops if `shoot`, `run-shoot` or `jump-shoot` lacks a fist on any frame. It then measures
+`runCycle` and the `run` and `run-shoot` `feet` from the finished sheet (`stride.ts`, the same
+measurement the game makes at load) and writes them into the manifest.
 `parseHeroManifest` checks every manifest and throws `Hero manifest: <reason>` on anything off.
 
 ## Fields
@@ -18,30 +21,31 @@ it stops if `shoot`, `run-shoot` or `jump-shoot` lacks a fist on any frame.
 All lengths are in sheet pixels at scale 1 (the pixels of `sheet.png`). At scale `s` the sheet
 is `s` times larger in each direction, and every length is multiplied by `s`.
 
-| Field                  | Type and check                       | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ---------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`              | must be `1`                          | Manifest format version.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `id`                   | non-empty string                     | Names the hero in messages and in the playtest page.                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `frame.width`          | positive integer, px                 | Width of one sheet cell.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `frame.height`         | positive integer, px                 | Height of one sheet cell.                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `frame.anchorX`        | number, `0 <= anchorX <= width`, px  | Column of the body's middle, measured from the cell's left edge. It is placed on the hitbox centre, and the hero is mirrored about it when facing left.                                                                                                                                                                                                                                                                                                                                     |
-| `frame.baseline`       | number, `0 <= baseline < height`, px | Row of the lowest foot pixel, measured from the cell's top edge. The bottom edge of this row is placed on the ground.                                                                                                                                                                                                                                                                                                                                                                       |
-| `standingHeight`       | positive integer, px                 | Head-to-feet height of the standing figure. Used to choose the sheet scale and for the default run cycle.                                                                                                                                                                                                                                                                                                                                                                                   |
-| `scales`               | non-empty array of positive integers | Sheet scales that exist (1 = `sheet.png`, 2 = `sheet@2x.png`, ...). Sorted ascending when parsed.                                                                                                                                                                                                                                                                                                                                                                                           |
-| `animations`           | object of animation name to spec     | One spec per animation the sheet has. Names other than the seven below are ignored without error. `idle`, `run` and `jump` are required.                                                                                                                                                                                                                                                                                                                                                    |
-| `animations.*.row`     | integer `>= 0`                       | Sheet row of the animation. Rows can be in any order.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `animations.*.frames`  | positive integer                     | Number of frames. Frame `i` is the cell in column `i` of the row, starting at column 0.                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `animations.*.frameMs` | positive integer, milliseconds       | How long each frame shows. Not used by `run` and `run-shoot`, which advance by ground covered (see below).                                                                                                                                                                                                                                                                                                                                                                                  |
-| `animations.*.loop`    | boolean                              | `true`: wraps back to frame 0. `false`: holds its last frame.                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `animations.*.fist`    | optional array, one entry per frame  | Where a shot leaves from in each frame: `{ "x", "y" }`, the tip of the aiming fist in the cell's own pixels (from the cell's top-left, `0 <= x <= width`, `0 <= y <= height`), or `null` for a frame without one. See Shots below.                                                                                                                                                                                                                                                          |
-| `animations.*.feet`    | optional array, one entry per frame  | `run` and `run-shoot` only; read by captures, never by play. Per frame `{ "x", "y" }`: `x` the middle of the planted (ground-contact) foot's contact patch, as a position like `anchorX`, or `null` when no foot is within 4 px of the baseline; `y` the row of the frame's lowest opaque pixel, like `baseline`, or `null` for an empty cell. Omitted: measured from the sheet together with `runCycle` when it can be. The game reports them in world units as `heroFootX` / `heroFootY`. |
-| `runCycle`             | optional number `> 0`, px            | Ground one run cycle (two strides) covers. Omitted: measured from the sheet when the renderer is created, if the sheet is already loaded and a canvas is available; otherwise `2.25 * standingHeight`.                                                                                                                                                                                                                                                                                      |
+| Field                  | Type and check                       | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version`              | must be `1`                          | Manifest format version.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `id`                   | non-empty string                     | Names the hero in messages and in the playtest page.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `frame.width`          | positive integer, px                 | Width of one sheet cell.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `frame.height`         | positive integer, px                 | Height of one sheet cell.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `frame.anchorX`        | number, `0 <= anchorX < width`, px   | Column of the body's middle, measured from the cell's left edge. It is placed on the hitbox centre, and the hero is mirrored about it when facing left.                                                                                                                                                                                                                                                                                                                                                                                          |
+| `frame.baseline`       | number, `0 <= baseline < height`, px | Row of the lowest foot pixel, measured from the cell's top edge. The bottom edge of this row is placed on the ground.                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `standingHeight`       | positive integer, px                 | Head-to-feet height of the standing figure. Used to choose the sheet scale and for the default run cycle.                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `scales`               | non-empty array of positive integers | Sheet scales that exist (1 = `sheet.png`, 2 = `sheet@2x.png`, ...). Sorted ascending when parsed.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `animations`           | object of animation name to spec     | One spec per animation the sheet has. Names other than the seven below are ignored without error. `idle`, `run` and `jump` are required.                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `animations.*.row`     | integer `>= 0`                       | Sheet row of the animation. Rows can be in any order.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `animations.*.frames`  | positive integer                     | Number of frames. Frame `i` is the cell in column `i` of the row, starting at column 0.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `animations.*.frameMs` | positive integer, milliseconds       | How long each frame shows, for `idle` and `shoot`. Not used by the run cycle, the jump arc or the attack, which have their own clocks (see Which frame shows).                                                                                                                                                                                                                                                                                                                                                                                   |
+| `animations.*.loop`    | boolean                              | For the animations timed by `frameMs`: `true` wraps back to frame 0, `false` holds the last frame. The run cycle follows the stride only when `loop` is `true`.                                                                                                                                                                                                                                                                                                                                                                                  |
+| `animations.*.fist`    | optional array, one entry per frame  | Where a shot leaves from in each frame: `{ "x", "y" }`, the tip of the aiming fist in the cell's own pixels (from the cell's top-left, `0 <= x <= width`, `0 <= y <= height`), or `null` for a frame without one. See Shots below.                                                                                                                                                                                                                                                                                                               |
+| `animations.*.feet`    | optional array, one entry per frame  | Read for `run` and `run-shoot` only, and only by captures, never by play. Per frame `{ "x", "y" }`: `x` the middle of the planted (ground-contact) foot's contact patch, as a position like `anchorX` (`0 <= x <= width`), or `null` when no foot is within 4 px of the baseline; `y` the row of the frame's lowest opaque pixel, like `baseline` (`0 <= y < height`), or `null` for an empty cell. Omitted: measured from the sheet together with `runCycle` when it can be. The game reports them in world units as `heroFootX` / `heroFootY`. |
+| `runCycle`             | optional number `> 0`, px            | Ground one run cycle (two strides) covers. Omitted: measured from the sheet when the renderer is created, if the sheet is already loaded and a canvas is available; otherwise `2.25 * standingHeight`.                                                                                                                                                                                                                                                                                                                                           |
 
 The parser also throws if `frame`, `scales` or `animations` is missing, if any animation spec is
-not an object, or if a field has the wrong type. For `fist` it throws if it is not an array, if
-its length is not the animation's `frames`, or if an entry is neither `null` nor a point inside
-the cell. A `fist` whose entries are all `null` is dropped, the same as leaving it out; a point's
-other keys are dropped.
+not an object, or if a field has the wrong type. For `fist` and `feet` it throws if the value is
+not an array, if its length is not the animation's `frames`, or if an entry is out of the ranges
+above (a `fist` entry must be `null` or a point; a `feet` entry must be an object whose `x` and
+`y` are each `null` or a number in range). A `fist` whose entries are all `null` is dropped, the
+same as leaving it out; extra keys on a point or foot are dropped.
 
 ## Sheet layout
 
@@ -55,12 +59,7 @@ longest animation has frames, by as many rows as the highest `row + 1`.
 ## Animations and fallbacks
 
 The seven animation names are `idle`, `run`, `jump`, `attack`, `shoot`, `run-shoot` and
-`jump-shoot`. `pickHeroAnimation` (in `animation.ts`) chooses one from the game state each fixed
-step: `attack` while a melee attack is active; while the shot pose shows or a charge is held,
-`jump-shoot` in the air, `run-shoot` when running, else `shoot`; otherwise `jump` in the air,
-`run` when running, else `idle`.
-
-A missing optional animation plays another one in its place (`heroAnimationSpec`):
+`jump-shoot`. A missing optional animation plays another one in its place (`heroAnimationSpec`):
 
 | Animation    | Required | Plays instead when missing |
 | ------------ | -------- | -------------------------- |
@@ -72,18 +71,85 @@ A missing optional animation plays another one in its place (`heroAnimationSpec`
 | `run-shoot`  | no       | `run`                      |
 | `jump-shoot` | no       | `jump`                     |
 
-Switching to a different animation starts it from frame 0. Animations other than the run show
-frame `floor(elapsed / frameMs)`, wrapping when `loop` is true and holding the last frame when it
-is false. `run` and `run-shoot` (when looping) do not use `frameMs`: they advance by distance,
-one full cycle of frames per `runCycle` sheet pixels of ground at the drawn scale, so the legs
-keep pace with the ground and stop when the hero stops. Switching between `run` and `run-shoot`
-keeps the stride phase.
+The animation logic is in `animation.ts`; the sheet renderer runs it once per fixed game step
+(`step`), from the hero state the shared game reports. Nothing in it changes movement.
+
+## Choosing the animation
+
+`pickHeroAnimation` takes the first that applies:
+
+1. `attack` while a melee attack runs (`meleeT > 0`), in the air or on the ground.
+2. While the shot pose shows or a charge is held: `jump-shoot` in the air or while a landing
+   shows, `run-shoot` when `moving` or `running` is true, else `shoot`.
+3. `jump` in the air or while a landing shows.
+4. `run` when any of `moving`, `running` or `fromAttack` is true.
+5. `idle`.
+
+`moving` is today's platformer rule for its own run cycle: a direction held and more than a crawl
+of speed. Two flags extend it, so that `idle` shows only once the hero has stopped with nothing
+held:
+
+- `running` (`keepsRunning`): on the ground, with a direction held and any speed (slowing through
+  a reversal); or with a direction held and no speed straight after a run-cycle step that had
+  speed (a reversal passing through zero; against a wall this is one step); or with nothing held
+  while the speed is above 0 and falling, after a run cycle or the jump arc (coasting to a stop).
+  Standing still, or being carried at a steady speed with nothing held, stays `idle`.
+- `fromAttack` (`runsFromAttack`): the step a ground attack ends with a direction held. The game
+  holds the hero still until the attack is over and applies the direction only from the next
+  step, so this shows the run instead of one step of `idle`. If the held direction is the other
+  way, the hero is drawn facing it on this step already. Against a wall this is one step.
+
+The shot branch uses the same `moving` or `running`, so firing while the hero slows to a stop or
+turns round shows `run-shoot` in step with the run (`running` counts a `run-shoot` step as a run
+cycle, so a hero coasting or reversing in it keeps running), and the standing `shoot` shows only
+once the speed is 0 with nothing held. It leaves out `fromAttack`: a shot on the step a ground
+attack ends shows `shoot`.
+
+## Which frame shows
+
+Switching to a different animation starts it from frame 0, except where noted.
+
+- **Run cycle** (`run`, `run-shoot`, when `loop` is true): advanced by distance, not time. Each
+  step adds the ground covered over the ground of one cycle (`runCycle` sheet pixels at the drawn
+  scale), and the frame is `floor(phase * frames)`, so every frame covers an equal share of the
+  ground, the legs slow with the hero and stop when it stops. Switching between `run` and
+  `run-shoot` keeps the phase. A run cycle that follows `jump` or `jump-shoot` starts at phase
+  0.125 (`RUN_FROM_LANDING_PHASE`, the library run's contact pose); one that follows `attack`
+  starts at 0.375 (`RUN_FROM_ATTACK_PHASE`, the wide planted stride that matches the strike); in
+  those two cases the step's own ground is added on top. From anything else it starts at phase 0
+  and that step's ground is not counted.
+- **Jump arc** (`jump`, `jump-shoot`): the frame comes from where the hero is in the arc, never a
+  timer. Heights here are in the hero's game height (hitbox height plus the 2 world-unit ground
+  overlap), not the sheet's. The six library poses are push-off, rise, top, fall, landing and standing up (frames 0
+  to 5; a jump with another frame count spreads the six over its frames). In the air: landing
+  when falling and the next step reaches the ground below; push-off while going up, not yet come
+  down, and the feet less than half the hero's height above where they left the ground; rise
+  while going up more than 0.08 s (by vertical speed over gravity) from the top; top within
+  0.08 s of the top, after going up (a fall from a ledge shows the fall pose from the start);
+  fall otherwise.
+- **Landing**: a touchdown after at least 4 steps in the air keeps the jump arc on the ground for
+  a while: the landing crouch, then standing up. The length scales with how hard the hero landed,
+  from a fall height (at the last falling speed) of 0.4 hero heights or less, one step each,
+  to 1.4 or more, the full length: 6 steps of crouch and 5 of standing up when standing still, 6
+  steps of crouch and no standing up when running (`moving`). The length follows `moving` on
+  every step, so starting or stopping part way through changes it. An attack, a new shot or a
+  charge starting on the ground ends the landing at once; a jump ends it by leaving the ground.
+- **Attack**: the frame comes from the game's attack timer (`meleeT`, 0.48 s counting down; the
+  attack can hit while `0.2 < meleeT <= 0.36`), not from `frameMs`. Before the hit window the
+  frames before the last play in order, each for an equal share (two steps each for five frames);
+  from the first step that can hit to the end of the attack the last frame, the strike, holds.
+  It is the same on the ground and in the air. When the attack ends the hero goes straight to
+  `idle`, `run` or the jump arc.
+- **Everything else** (`idle`, `shoot`, and a fallback that plays `idle`): frame
+  `floor(elapsed / frameMs)`, wrapping when `loop` is true and holding the last frame when it is
+  false.
 
 ## Drawing
 
 Each draw is one `drawImage` of one cell (plus a mirror transform when facing left); no pixels
-are read during play. The hero's feet point (the hitbox's bottom centre) is snapped to a whole
-canvas pixel first. Then, at sheet scale `s` and `p` canvas pixels per world unit:
+are read during play. The invulnerability flicker skips the draw on the same steps as today's
+hero. The hero's feet point (the hitbox's bottom centre, moved down by the 2 world-unit overlap
+today's hero art has with the ground cap) is snapped to a whole canvas pixel first. Then, at sheet scale `s` and `p` canvas pixels per world unit:
 
 - the cell's left edge is `anchorX * s / p` world units left of the feet, so the anchor column
   sits on the feet;
@@ -91,6 +157,8 @@ canvas pixel first. Then, at sheet scale `s` and `p` canvas pixels per world uni
   row sits on the ground and anything below it hangs below the ground line;
 - the cell is drawn `width * s / p` by `height * s / p` world units.
 
+The facing is the one the game reports (the attack's or shot's facing while one shows), except
+on the step a ground attack ends with the other direction held (see Choosing the animation).
 Facing left, the same cell is mirrored about the vertical line through the feet. The anchor
 column stays on the same x, and the `width - anchorX` pixels that were right of it are drawn to
 its left.
@@ -100,7 +168,8 @@ its left.
 In `platformer2` a shot (blaster or thrown) starts at the fist of the frame drawn on the step it
 is fired. The shared game asks the hero renderer through the hero seam's optional
 `muzzle(state, dt)` method (`PlatformerHeroRenderer` in `platformer/game.ts`), with the hero state
-as it will be once the shot has fired (`shotPoseT` set, the shot's facing). The sheet renderer
+as it will be once the shot has fired (`shotPoseT` set, the shot's facing, and the direction held,
+which decides whether a slowing or turning hero is still running). The sheet renderer
 runs that state through the same step it uses for drawing without keeping the result, so the
 frame is the one this step will draw (the shot pose starts on this very step), not the frame
 still on screen from the last step. It returns, with feet `(fx, fy)`, sheet scale `s` and `p`

@@ -114,7 +114,7 @@ export function parseHeroManifest(value: unknown): HeroManifest {
   const height = positiveInt(frame.height, 'frame.height');
   const anchorX = nonNegative(frame.anchorX, 'frame.anchorX');
   const baseline = nonNegative(frame.baseline, 'frame.baseline');
-  if (anchorX > width) fail('frame.anchorX is outside the frame');
+  if (anchorX >= width) fail('frame.anchorX is outside the frame');
   if (baseline >= height) fail('frame.baseline is outside the frame');
   const standingHeight = positiveInt(value.standingHeight, 'standingHeight');
   const scales = Array.isArray(value.scales) ? value.scales : fail('scales is missing');

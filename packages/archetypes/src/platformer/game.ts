@@ -597,7 +597,8 @@ export interface PlatformerHeroState {
   groundBelow?: number;
   /** The direction held on the controls this step, -1, 0 or 1, before any
    * attack lock: the way the game will move the hero once nothing holds it
-   * still. Only on the state given to `step` (undefined elsewhere). */
+   * still. Only on the state given to `step` and `muzzle` (undefined
+   * elsewhere). */
   readonly heldDirection?: number;
 }
 
@@ -1571,7 +1572,7 @@ class PlatformerGame implements GameInstance {
         this.charge = Math.min(1, this.charge + dt / PLATFORMER_CHARGED_SHOT.chargeSeconds);
       if (canCharge && input.X.released) {
         if (this.charge > 0 && this.throwCooldown === 0)
-          this.shootBlaster(input.UP.held, this.charge >= 1, dt);
+          this.shootBlaster(input.UP.held, this.charge >= 1, dt, input);
         this.charge = 0;
       }
       if (
@@ -1579,7 +1580,7 @@ class PlatformerGame implements GameInstance {
         !(canCharge && input.X.held) &&
         this.throwCooldown === 0
       )
-        this.shootBlaster(input.UP.held, false, dt);
+        this.shootBlaster(input.UP.held, false, dt, input);
     } else if (kit.combat === 'melee') {
       if (input.Y.pressed && this.meleeT === 0) {
         this.meleeT = 0.48;
@@ -1597,10 +1598,12 @@ class PlatformerGame implements GameInstance {
       (input.X.pressed || input.Y.pressed) &&
       this.throwCooldown <= 0
     ) {
-      const from = this.heroShotOrigin(dt, this.facing, {
-        x: this.playerCenterX(),
-        y: this.playerCenterY(),
-      });
+      const from = this.heroShotOrigin(
+        dt,
+        this.facing,
+        { x: this.playerCenterX(), y: this.playerCenterY() },
+        input,
+      );
       if (this.fireProj(from.x, from.y, this.facing * 230, -30, true, true)) {
         this.throwCooldown = 0.35;
         this.shotPoseT = SHOT_POSE_S;
@@ -1800,9 +1803,11 @@ class PlatformerGame implements GameInstance {
     dt: number,
     shotFacing: number,
     fallback: { x: number; y: number },
+    input: InputSnapshot,
   ): { x: number; y: number } {
     if (!this.hero?.muzzle) return fallback;
-    const state = this.heroState();
+    // With the held direction, as the step after this one tells the hero.
+    const state = this.heroState(input);
     const point = this.hero.muzzle(
       {
         ...state,
@@ -1815,11 +1820,11 @@ class PlatformerGame implements GameInstance {
     return point && this.attackLineClear(point.x, point.y) ? point : fallback;
   }
 
-  private shootBlaster(up: boolean, charged: boolean, dt: number): void {
+  private shootBlaster(up: boolean, charged: boolean, dt: number, input: InputSnapshot): void {
     const facing = this.blasterFacing;
     const muzzle = this.blasterMuzzle(up);
     if (!this.attackLineClear(muzzle.x, muzzle.y)) return;
-    const { x, y } = this.heroShotOrigin(dt, facing, muzzle);
+    const { x, y } = this.heroShotOrigin(dt, facing, muzzle, input);
     if (
       this.fireProj(
         x,

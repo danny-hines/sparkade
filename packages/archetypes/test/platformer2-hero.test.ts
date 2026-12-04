@@ -45,13 +45,7 @@ import {
   runCycleFromPixels,
 } from '../src/platformer2/stride';
 import { platformer2HeroTargetPixels, toPlatformer2Spec } from '../src/platformer2/index';
-
-const anim = (row: number, frames: number, frameMs = 100, loop = true) => ({
-  row,
-  frames,
-  frameMs,
-  loop,
-});
+import { anim, heroState } from './platformer2-fixtures';
 
 const MANIFEST: HeroManifest = {
   version: 1,
@@ -114,6 +108,11 @@ describe('hero manifest', () => {
     expect(broken({ frame: { ...MANIFEST.frame, width: 0 } })).toThrow(/frame.width/);
     expect(broken({ frame: { ...MANIFEST.frame, baseline: 50 } })).toThrow(/baseline/);
     expect(broken({ frame: { ...MANIFEST.frame, anchorX: 41 } })).toThrow(/anchorX/);
+    // A column: the last one is width - 1, so width itself is outside.
+    expect(broken({ frame: { ...MANIFEST.frame, anchorX: 40 } })).toThrow(/anchorX/);
+    expect(
+      parseHeroManifest({ ...MANIFEST, frame: { ...MANIFEST.frame, anchorX: 39.5 } }).frame,
+    ).toMatchObject({ anchorX: 39.5 });
     expect(broken({ scales: [] })).toThrow(/scales/);
     expect(broken({ scales: [1.5] })).toThrow(/scales/);
     expect(broken({ runCycle: 0 })).toThrow(/runCycle/);
@@ -212,6 +211,20 @@ describe('hero animation picker', () => {
     expect(pickHeroAnimation(state({ charge: 0.5 }))).toBe('shoot');
     expect(pickHeroAnimation(state({ shotPoseT: 0.1, moving: true }))).toBe('run-shoot');
     expect(pickHeroAnimation(state({ shotPoseT: 0.1, onGround: false }))).toBe('jump-shoot');
+  });
+
+  it('fires running whenever it would run: kept running by keepsRunning, not after an attack', () => {
+    // Slowing to a stop or through a reversal: run-shoot, like the run.
+    expect(pickHeroAnimation(state({ shotPoseT: 0.1, running: true }))).toBe('run-shoot');
+    expect(pickHeroAnimation(state({ charge: 0.5, running: true }))).toBe('run-shoot');
+    // Stopped: the standing pose.
+    expect(pickHeroAnimation(state({ shotPoseT: 0.1, running: false }))).toBe('shoot');
+    // The step a ground attack ends is left as it was.
+    expect(pickHeroAnimation(state({ shotPoseT: 0.1, fromAttack: true }))).toBe('shoot');
+    // In the air or landing, the arc still wins.
+    expect(pickHeroAnimation(state({ shotPoseT: 0.1, running: true, landing: true }))).toBe(
+      'jump-shoot',
+    );
   });
 
   it('keeps the jump (or jump-shoot) on the ground while a landing shows, but not over an attack', () => {
@@ -586,21 +599,8 @@ describe('sheet hero renderer', () => {
     } as unknown as CanvasRenderingContext2D;
     return { ctx, calls };
   }
-  const hero = (patch: Partial<PlatformerHeroState>): PlatformerHeroState => ({
-    feetX: 106,
-    feetY: 194,
-    standingHeight: 30,
-    vx: 0,
-    vy: 0,
-    onGround: true,
-    moving: false,
-    facing: 1,
-    meleeT: 0,
-    shotPoseT: 0,
-    charge: 0,
-    pixelsPerWorld: 4,
-    ...patch,
-  });
+  const hero = (patch: Partial<PlatformerHeroState>): PlatformerHeroState =>
+    heroState({ feetX: 106, feetY: 194, ...patch });
   const sheet = { width: 320, height: 350 } as unknown as CanvasImageSource;
 
   it('draws one sheet cell with its anchor on the feet', () => {
@@ -692,6 +692,66 @@ describe('sheet hero renderer', () => {
       'idle',
       'idle',
     ]);
+  });
+
+  it('fires in step with the run while slowing and reversing, and stands to shoot only once stopped', () => {
+    const manifest = { ...MANIFEST, runCycle: 80 };
+    const renderer = createSheetHeroRenderer({ manifest, sheet, scale: 1 });
+    const right = (vx: number) => hero({ heldDirection: 1, moving: true, vx });
+    const phaseSteps = (shown: { frame: number }[], before: number) => {
+      const frames = [before, ...shown.map((s) => s.frame)];
+      for (let i = 1; i < frames.length; i++)
+        expect((frames[i]! - frames[i - 1]! + 8) % 8).toBeLessThanOrEqual(1);
+    };
+
+    // Release and fire while coasting from a run: run-shoot from the run's
+    // stride until the speed is 0, then the standing pose.
+    for (let i = 0; i < 20; i++) renderer.step(right(90.64), DT);
+    let before = renderer.current.frame;
+    const coast: { animation: string; frame: number }[] = [];
+    for (const vx of [62.14, 33.64, 5.14, 0, 0]) {
+      renderer.step(hero({ heldDirection: 0, vx, shotPoseT: 0.18 }), DT);
+      coast.push(renderer.current);
+    }
+    expect(coast.map((s) => s.animation)).toEqual([
+      'run-shoot',
+      'run-shoot',
+      'run-shoot',
+      'shoot',
+      'shoot',
+    ]);
+    phaseSteps(coast.slice(0, 3), before);
+
+    // A run-shoot already under way coasts the same.
+    for (let i = 0; i < 20; i++) renderer.step({ ...right(90.64), shotPoseT: 0.18 }, DT);
+    expect(renderer.current.animation).toBe('run-shoot');
+    renderer.step(hero({ heldDirection: 0, vx: 62.14, shotPoseT: 0.16 }), DT);
+    expect(renderer.current.animation).toBe('run-shoot');
+
+    // Fire through a reversal: run-shoot every step, never shoot or idle,
+    // the stride going on by the ground covered.
+    for (let i = 0; i < 20; i++) renderer.step(right(90.64), DT);
+    before = renderer.current.frame;
+    const turn: { animation: string; frame: number }[] = [];
+    for (const vx of [62.14, 33.64, 5.14, 0, -23.36, -46.32, -69.28, -90.64]) {
+      const fired = { heldDirection: -1, facing: -1, moving: Math.abs(vx) > 8, vx };
+      renderer.step(hero({ ...fired, shotPoseT: 0.18 }), DT);
+      turn.push(renderer.current);
+    }
+    expect(turn.every((s) => s.animation === 'run-shoot')).toBe(true);
+    phaseSteps(turn, before);
+    expect(keepsRunning('run-shoot', 5.14, { onGround: true, vx: 0, heldDirection: -1 })).toBe(
+      true,
+    );
+    expect(keepsRunning('run-shoot', 30, { onGround: true, vx: 20, heldDirection: 0 })).toBe(true);
+
+    // Standing still and firing stays in the standing pose, with or without a
+    // direction held against a wall.
+    const still = createSheetHeroRenderer({ manifest, sheet, scale: 1 });
+    for (let i = 0; i < 10; i++) {
+      still.step(hero({ heldDirection: i < 5 ? 0 : 1, shotPoseT: 0.18 }), DT);
+      expect(still.current.animation).toBe('shoot');
+    }
   });
 
   it('does not run in place against a wall, from standing, or when carried at a steady speed', () => {

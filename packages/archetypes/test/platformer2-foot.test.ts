@@ -2,17 +2,20 @@
 // foot and lowest row are measured once from the sheet (stride.ts) or come
 // from the manifest (`feet`), and the game reports them in world units as
 // `heroFootX` / `heroFootY` for captures. Nothing is read during play.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { LOGICAL_BUTTONS, type LogicalButton, type PlatformerSpec } from '@sparkade/shared';
-import type { EngineContext, GameInstance, InputSnapshot } from '@sparkade/engine';
-import type { PlatformerHeroState } from '../src/platformer/game';
+import type { GameInstance } from '@sparkade/engine';
 import { BUILTIN_HERO_MANIFEST } from '../src/platformer2/builtin-hero.generated';
 import { createPlatformer2Game } from '../src/platformer2/index';
 import { parseHeroManifest, type HeroFoot, type HeroManifest } from '../src/platformer2/manifest';
 import { createSheetHeroRenderer } from '../src/platformer2/renderer';
 import { runCycleFromPixels, runFeetFromPixels } from '../src/platformer2/stride';
+import {
+  anim,
+  goldenPlatformerSpec,
+  heroState as state,
+  input,
+  stubEngine,
+} from './platformer2-fixtures';
 
 vi.mock('@sparkade/engine', async (original) => ({
   ...(await original<typeof import('@sparkade/engine')>()),
@@ -22,13 +25,6 @@ vi.mock('@sparkade/engine', async (original) => ({
 
 const DT = 1 / 60;
 const FRAME = { width: 40, height: 50, anchorX: 14, baseline: 44 };
-const anim = (row: number, frames: number, extra: object = {}) => ({
-  row,
-  frames,
-  frameMs: 100,
-  loop: true,
-  ...extra,
-});
 
 /** Planted frames 1, 2, 5 and 6, the foot 10 px further back each frame
  * (one eighth of an 80 px cycle); the others 6 px up, no planted foot. */
@@ -51,28 +47,12 @@ const MANIFEST: HeroManifest = {
   scales: [1, 2],
   animations: {
     idle: anim(0, 1),
-    run: anim(1, 8, { feet: FEET }),
-    jump: anim(2, 3, { loop: false }),
+    run: { ...anim(1, 8), feet: FEET },
+    jump: anim(2, 3, 100, false),
   },
   runCycle: 80,
 };
 const SHEET = { width: 8 * 40 * 2, height: 3 * 50 * 2 } as unknown as CanvasImageSource;
-
-const state = (patch: Partial<PlatformerHeroState> = {}): PlatformerHeroState => ({
-  feetX: 100,
-  feetY: 200,
-  standingHeight: 30,
-  vx: 0,
-  vy: 0,
-  onGround: true,
-  moving: false,
-  facing: 1,
-  meleeT: 0,
-  shotPoseT: 0,
-  charge: 0,
-  pixelsPerWorld: 4,
-  ...patch,
-});
 
 /** A row of `n` 40x50 cells with baseline row 44; per frame, opaque blocks
  * [left, right) in the bottom rows ending at `low` (or nothing). */
@@ -156,7 +136,7 @@ describe('manifest feet', () => {
     const bad = (feet: unknown) => () =>
       parseHeroManifest({
         ...MANIFEST,
-        animations: { ...MANIFEST.animations, run: anim(1, 8, { feet }) },
+        animations: { ...MANIFEST.animations, run: { ...anim(1, 8), feet } },
       });
     expect(bad(FEET.slice(1))).toThrow(/one entry per frame/);
     expect(bad(FEET.map((f, i) => (i === 2 ? { x: 41, y: 44 } : f)))).toThrow(/inside the frame/);
@@ -220,15 +200,6 @@ describe('the renderer reports the drawn frame’s feet in world units', () => {
 
 // ---------------------------------------------------------------- the game
 
-function input(held: LogicalButton[] = []): InputSnapshot {
-  return Object.fromEntries(
-    LOGICAL_BUTTONS.map((button) => [
-      button,
-      { held: held.includes(button), pressed: false, released: false },
-    ]),
-  ) as InputSnapshot;
-}
-
 type Game = GameInstance & {
   px: number;
   playerW: number;
@@ -243,28 +214,8 @@ type Game = GameInstance & {
 };
 
 function platformer2(manifest: HeroManifest): Game {
-  const spec = JSON.parse(
-    readFileSync(join(__dirname, '../../generation/golden/golden-platformer.json'), 'utf8'),
-  ) as PlatformerSpec;
-  const noop = () => undefined;
-  const sprite = { w: 16, h: 16, frames: [], flipped: [] };
-  const image = { width: 64, height: 64 };
-  const engine = {
-    spec,
-    sprites: { byRole: () => sprite, byRef: () => sprite },
-    platformerPoses: Object.fromEntries(
-      ['idle', 'sideIdle', 'walk1', 'walk2', 'jump'].map((p) => [p, image]),
-    ),
-    cards: { show: (_cards: unknown, done: () => void) => done() },
-    sfx: { play: noop },
-    music: { playJingle: noop, playSong: noop, stopSong: noop },
-    particles: { burst: noop },
-    camera: { x: 0, y: 0, snap: noop, follow: noop },
-    rng: { next: () => 0.5, range: (a: number, b: number) => (a + b) / 2 },
-    shake: noop,
-    hitStop: noop,
-  } as unknown as EngineContext;
-  const game = createPlatformer2Game(engine, spec, {
+  const spec = goldenPlatformerSpec();
+  const game = createPlatformer2Game(stubEngine(spec), spec, {
     manifest,
     sheet: SHEET,
     scale: 1,

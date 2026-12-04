@@ -3,16 +3,10 @@
 // manifest (`fist`), the sheet renderer turns them into a world point
 // (`muzzle`), and the shared game asks for it through the hero seam. Without
 // a hero renderer, or without a point, the game's own muzzle is unchanged.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  DISPLAY_SCALE,
-  LOGICAL_BUTTONS,
-  type LogicalButton,
-  type PlatformerSpec,
-} from '@sparkade/shared';
-import type { EngineContext, GameInstance, InputSnapshot } from '@sparkade/engine';
+import { DISPLAY_SCALE } from '@sparkade/shared';
+import type { GameInstance, InputSnapshot } from '@sparkade/engine';
+import type { LogicalButton } from '@sparkade/shared';
 import { platformerStyleExample } from '../src/platformer/examples';
 import {
   createPlatformerGame,
@@ -26,6 +20,7 @@ import {
   type HeroManifest,
 } from '../src/platformer2/manifest';
 import { createSheetHeroRenderer } from '../src/platformer2/renderer';
+import { goldenPlatformerSpec, heroState, input, stubEngine } from './platformer2-fixtures';
 
 vi.mock('@sparkade/engine', async (original) => ({
   ...(await original<typeof import('@sparkade/engine')>()),
@@ -120,21 +115,8 @@ const MANIFEST: HeroManifest = { ...heroManifestFromBody(BODY), runCycle: 80 };
 const SHEET = { width: 2 * 40 * 2, height: 6 * 50 * 2 } as unknown as CanvasImageSource;
 const FEET = { x: 100, y: 200 };
 
-const state = (patch: Partial<PlatformerHeroState> = {}): PlatformerHeroState => ({
-  feetX: FEET.x,
-  feetY: FEET.y,
-  standingHeight: 30,
-  vx: 0,
-  vy: 0,
-  onGround: true,
-  moving: false,
-  facing: 1,
-  meleeT: 0,
-  shotPoseT: 0,
-  charge: 0,
-  pixelsPerWorld: 2,
-  ...patch,
-});
+const state = (patch: Partial<PlatformerHeroState> = {}): PlatformerHeroState =>
+  heroState({ feetX: FEET.x, feetY: FEET.y, pixelsPerWorld: 2, ...patch });
 
 /** Where a sheet point lands in the world when the cell is drawn with its
  * anchor on the feet and its baseline on the ground (see renderer.ts). */
@@ -189,6 +171,36 @@ describe('the sheet renderer muzzle', () => {
     expect(r.current.animation).toBe('run-shoot');
     expect(frame).toBe(0);
     expect(point).toEqual(world(MANIFEST.animations['run-shoot']!.fist![frame]!, 1, 2));
+  });
+
+  it('uses the run-shoot frame drawn while slowing and reversing, and the shoot fist once stopped', () => {
+    const r = createSheetHeroRenderer({ manifest: MANIFEST, sheet: SHEET, scale: 1 });
+    // 40 world units a cycle, 20 a frame: 300 units/s is a quarter frame a step.
+    const run = (vx: number) => state({ heldDirection: 1, moving: true, vx });
+    for (let i = 0; i < 7; i++) r.step(run(300), DT);
+    const check = (fired: PlatformerHeroState, animation: string) => {
+      const point = r.muzzle(fired, DT);
+      r.step(fired, DT);
+      const { frame } = r.current;
+      expect(r.current.animation).toBe(animation);
+      const fist = MANIFEST.animations[animation as 'shoot' | 'run-shoot']!.fist![frame]!;
+      expect(point).toEqual(world(fist, 1, 2, fired.facing));
+      return frame;
+    };
+    // Coasting with nothing held, below today's crawl: run-shoot, both frames.
+    const coastFrames = [270, 240, 210, 180, 150, 120, 90, 60, 30, 5].map((vx) =>
+      check(state({ heldDirection: 0, vx, shotPoseT: 0.18 }), 'run-shoot'),
+    );
+    expect(new Set(coastFrames)).toEqual(new Set([0, 1]));
+    // Stopped: the standing pose's fist.
+    check(state({ heldDirection: 0, vx: 0, shotPoseT: 0.16 }), 'shoot');
+    // A reversal, fired through: run-shoot every step, mirrored facing left.
+    for (let i = 0; i < 7; i++) r.step(run(300), DT);
+    for (const vx of [200, 100, 0, -100, -200])
+      check(
+        state({ heldDirection: -1, facing: -1, moving: false, vx, shotPoseT: 0.18 }),
+        'run-shoot',
+      );
   });
 
   it('follows the jump-shoot arc, and has no point for a frame without a fist', () => {
@@ -248,39 +260,9 @@ interface Harness extends GameInstance {
   ents: unknown[];
 }
 
-function input(held: LogicalButton[] = []): InputSnapshot {
-  return Object.fromEntries(
-    LOGICAL_BUTTONS.map((button) => [
-      button,
-      { held: held.includes(button), pressed: false, released: false },
-    ]),
-  ) as InputSnapshot;
-}
-
 function harness(hero?: PlatformerHeroRenderer): Harness {
-  const base = JSON.parse(
-    readFileSync(join(__dirname, '../../generation/golden/golden-platformer.json'), 'utf8'),
-  ) as PlatformerSpec;
-  const spec = platformerStyleExample(base, 'runAndGun');
-  const noop = () => undefined;
-  const sprite = { w: 16, h: 16, frames: [], flipped: [] };
-  const image = { width: 64, height: 64 };
-  const engine = {
-    spec,
-    sprites: { byRole: () => sprite, byRef: () => sprite },
-    platformerPoses: Object.fromEntries(
-      ['idle', 'sideIdle', 'walk1', 'walk2', 'jump'].map((p) => [p, image]),
-    ),
-    cards: { show: (_cards: unknown, done: () => void) => done() },
-    sfx: { play: noop },
-    music: { playJingle: noop, playSong: noop, stopSong: noop },
-    particles: { burst: noop },
-    camera: { x: 0, y: 0, snap: noop, follow: noop },
-    rng: { next: () => 0.5, range: (a: number, b: number) => (a + b) / 2 },
-    shake: noop,
-    hitStop: noop,
-  } as unknown as EngineContext;
-  const game = createPlatformerGame(engine, spec, hero ? { hero } : {}) as Harness;
+  const spec = platformerStyleExample(goldenPlatformerSpec(), 'runAndGun');
+  const game = createPlatformerGame(stubEngine(spec), spec, hero ? { hero } : {}) as Harness;
   game.start();
   // An empty arena: nothing to hit, nothing to collect.
   game.enterBoss(false);
@@ -363,6 +345,66 @@ describe('the game spawns shots at the hero renderer muzzle', () => {
     };
     const ahead = recorder((s) => ({ x: s.feetX + 9, y: s.feetY - 20 })).hero;
     expect(count(harness(ahead))).toBe(count(harness()));
+  });
+
+  /** One step with `held` and a shot fired on it (the cooldown cleared and
+   * the pool emptied, so the one active shot is this step's); checks the shot
+   * left from the fist of the frame the hero then draws, and returns it. */
+  const fireChecked = (game: Harness, hero: ReturnType<typeof createSheetHeroRenderer>) => {
+    const ppw = DISPLAY_SCALE * (game as unknown as { worldScale: number }).worldScale;
+    return (held: LogicalButton[]) => {
+      game.throwCooldown = 0;
+      for (const p of game.projs) p.active = false;
+      game.update(DT, input(held));
+      const shot = game.projs.find((p) => p.active && p.friendly)!;
+      expect(shot).toBeDefined();
+      const { animation, frame } = hero.current;
+      const fist = MANIFEST.animations[animation as 'shoot' | 'run-shoot']!.fist![frame]!;
+      const facing = Math.sign(shot.vx);
+      const feet = { x: game.px + game.playerW / 2, y: game.py + game.playerH + 2 };
+      // The shot has moved one step since it was spawned.
+      expect(shot.x - shot.vx * DT).toBeCloseTo(
+        feet.x + (facing * (fist.x - FRAME.anchorX)) / ppw,
+        6,
+      );
+      expect(shot.y).toBeCloseTo(feet.y - (FRAME.baseline + 1 - fist.y) / ppw, 6);
+      return { animation, vx: (game as unknown as { pvx: number }).pvx };
+    };
+  };
+
+  it('spawns at the fist of the frame drawn when firing while starting, slowing, turning and stopping', () => {
+    const hero = createSheetHeroRenderer({ manifest: MANIFEST, sheet: SHEET, scale: 1 });
+    const fire = fireChecked(harness(hero), hero);
+    // Fire on every step through a start from standing, a run, a reversal, a
+    // run back, a release and the slide to a stop.
+    const script: LogicalButton[][] = [
+      ...Array.from({ length: 6 }, () => ['Y'] as LogicalButton[]),
+      ...Array.from({ length: 30 }, () => ['RIGHT', 'Y'] as LogicalButton[]),
+      ...Array.from({ length: 30 }, () => ['LEFT', 'Y'] as LogicalButton[]),
+      ...Array.from({ length: 20 }, () => ['Y'] as LogicalButton[]),
+    ];
+    const shown = script.map(fire);
+    // Standing at the start and once stopped; run-shoot all the way between,
+    // including the slide below today's crawl after the release.
+    const sliding = shown.findIndex((s, i) => i > 66 && s.vx === 0);
+    expect(shown.slice(0, 6).every((s) => s.animation === 'shoot')).toBe(true);
+    expect(shown.slice(6, sliding).every((s) => s.animation === 'run-shoot')).toBe(true);
+    expect(shown.slice(sliding).every((s) => s.animation === 'shoot')).toBe(true);
+    expect(shown.some((s, i) => i > 66 && s.animation === 'run-shoot' && Math.abs(s.vx) < 8)).toBe(
+      true,
+    );
+  });
+
+  it('spawns at the run-shoot fist on a reversal that passes exactly through zero speed', () => {
+    const hero = createSheetHeroRenderer({ manifest: MANIFEST, sheet: SHEET, scale: 1 });
+    const game = harness(hero);
+    const fire = fireChecked(game, hero);
+    for (let i = 0; i < 20; i++) fire(['RIGHT', 'Y']);
+    // One step of braking from here stops the hero dead with left held: the
+    // run carries through that step (keepsRunning needs the held direction).
+    (game as unknown as { pvx: number }).pvx = 28.5;
+    expect(fire(['LEFT', 'Y'])).toEqual({ animation: 'run-shoot', vx: 0 });
+    expect(fire(['LEFT', 'Y']).animation).toBe('run-shoot');
   });
 
   it('spawns at the fist of the frame the sheet renderer then draws', () => {

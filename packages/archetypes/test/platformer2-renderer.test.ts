@@ -5,15 +5,9 @@ import { describe, expect, it } from 'vitest';
 import type { PlatformerHeroState } from '../src/platformer/game';
 import type { HeroManifest } from '../src/platformer2/manifest';
 import { createSheetHeroRenderer } from '../src/platformer2/renderer';
+import { anim, heroState } from './platformer2-fixtures';
 
 const FRAME = { width: 40, height: 50, anchorX: 14, baseline: 44 };
-
-const anim = (row: number, frames: number, frameMs = 100, loop = true) => ({
-  row,
-  frames,
-  frameMs,
-  loop,
-});
 
 /** Rows deliberately out of the order the animations are listed in. */
 const MANIFEST: HeroManifest = {
@@ -41,21 +35,8 @@ const FEET = { x: 100, y: 200 };
 const CAM = { x: 10, y: 20 };
 const FEET_ON_SCREEN = { x: FEET.x - CAM.x, y: FEET.y - CAM.y };
 
-const hero = (patch: Partial<PlatformerHeroState> = {}): PlatformerHeroState => ({
-  feetX: FEET.x,
-  feetY: FEET.y,
-  standingHeight: 30,
-  vx: 0,
-  vy: 0,
-  onGround: true,
-  moving: false,
-  facing: 1,
-  meleeT: 0,
-  shotPoseT: 0,
-  charge: 0,
-  pixelsPerWorld: 2,
-  ...patch,
-});
+const hero = (patch: Partial<PlatformerHeroState> = {}): PlatformerHeroState =>
+  heroState({ feetX: FEET.x, feetY: FEET.y, pixelsPerWorld: 2, ...patch });
 
 type Matrix = [number, number, number, number, number, number];
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];

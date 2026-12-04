@@ -12,14 +12,9 @@ import {
 } from '../src/platformer2/animation';
 import type { HeroManifest } from '../src/platformer2/manifest';
 import { createSheetHeroRenderer } from '../src/platformer2/renderer';
+import { anim, heroState } from './platformer2-fixtures';
 
 const DT = 1 / 60;
-const anim = (row: number, frames: number, frameMs = 100, loop = true) => ({
-  row,
-  frames,
-  frameMs,
-  loop,
-});
 const ATTACK = anim(3, 5, 100, false);
 const MANIFEST: HeroManifest = {
   version: 1,
@@ -38,21 +33,8 @@ const MANIFEST: HeroManifest = {
   },
 };
 const sheet = { width: 320, height: 350 } as unknown as CanvasImageSource;
-const hero = (patch: Partial<PlatformerHeroState>): PlatformerHeroState => ({
-  feetX: 106,
-  feetY: 194,
-  standingHeight: 30,
-  vx: 0,
-  vy: 0,
-  onGround: true,
-  moving: false,
-  facing: 1,
-  meleeT: 0,
-  shotPoseT: 0,
-  charge: 0,
-  pixelsPerWorld: 4,
-  ...patch,
-});
+const hero = (patch: Partial<PlatformerHeroState>): PlatformerHeroState =>
+  heroState({ feetX: 106, feetY: 194, ...patch });
 
 /** meleeT as the game counts it: set to MELEE_S on the press, then less a
  * fixed step each step until it reaches 0 (game.ts updatePlayer). */
@@ -216,9 +198,9 @@ describe('platformer2 melee attack frames', () => {
     expect(runsFromAttack('attack', { onGround: true, meleeT: 0 })).toBe(false);
     expect(runsFromAttack('attack', { onGround: true, meleeT: 0, heldDirection: -1 })).toBe(true);
     const ground = { onGround: true, moving: false, meleeT: 0, shotPoseT: 0, charge: 0 };
-    expect(pickHeroAnimation({ ...ground, pushing: true })).toBe('run');
-    expect(pickHeroAnimation({ ...ground, pushing: true, landing: true })).toBe('jump');
-    expect(pickHeroAnimation({ ...ground, pushing: true, shotPoseT: 0.1 })).toBe('shoot');
+    expect(pickHeroAnimation({ ...ground, fromAttack: true })).toBe('run');
+    expect(pickHeroAnimation({ ...ground, fromAttack: true, landing: true })).toBe('jump');
+    expect(pickHeroAnimation({ ...ground, fromAttack: true, shotPoseT: 0.1 })).toBe('shoot');
   });
 
   it('turns with the run when the attack ends with the other direction held', () => {

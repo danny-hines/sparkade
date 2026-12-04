@@ -263,6 +263,16 @@ const seconds = Math.round((Date.now() - started) / 100) / 10;
 for (const [scale, png] of hero.sheets) writeFileSync(join(heroDir, `sheet-${scale}x.png`), png);
 writeFileSync(join(heroDir, 'manifest.json'), `${JSON.stringify(hero.manifest, null, 2)}\n`);
 writeFileSync(join(heroDir, 'record.json'), `${JSON.stringify(hero.record, null, 2)}\n`);
+// The head step's own report (face size, rescale and warnings per frame) and
+// its head-only character sheets, before they are flattened over the body.
+if (hero.result) {
+  writeFileSync(
+    join(heroDir, 'character.json'),
+    `${JSON.stringify(hero.result.characterJson, null, 2)}\n`,
+  );
+  for (const sheet of hero.result.sheets)
+    writeFileSync(join(heroDir, `character-${sheet.scale}x.png`), sheet.png);
+}
 for (const board of hero.result?.boards ?? boards) {
   writeFileSync(join(heroDir, 'boards', `board-${board.index}-in.png`), board.input);
   writeFileSync(join(heroDir, 'boards', `board-${board.index}-out.png`), board.output);
@@ -354,6 +364,7 @@ const result = {
     paidCalls,
     costUsd,
     triesPerBoard: hero.record.boards.map((b) => b.tries),
+    retries: hero.record.retries,
     flaggedFrames: hero.record.flaggedFrames,
   },
   usage,

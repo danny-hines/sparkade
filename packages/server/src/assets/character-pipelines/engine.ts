@@ -13,6 +13,7 @@
 // buffers and data back. Moved here from scripts/character-lab.mts, which now
 // calls it; with a photo and the body's source frames it sends the same boards
 // and prompts as before.
+import { createHash } from 'node:crypto';
 import sharp, { type OverlayOptions } from 'sharp';
 import { heroLayerPaths, heroManifestFromBody } from '@sparkade/archetypes';
 import type {
@@ -31,6 +32,14 @@ import type {
   HeroManifest,
   ScaledSheet,
 } from './types';
+import {
+  DEFAULT_HEAD_FINISH,
+  NO_HEAD_FINISH,
+  bodyOutlineColour,
+  finishHeadLayer,
+  headPalette,
+  type HeadFinish,
+} from './head-finish';
 
 export type PipelineDefinition = Omit<CharacterPipeline, 'run'>;
 
@@ -47,6 +56,9 @@ const CELL_H = H / ROWS;
 /** A face's area as a share of the head ball's area: the size every head is
  * brought to, whatever size the model drew it on that board. */
 const FACE_SHARE = 0.6;
+/** How far a frame's head anchor may be from the body's typical head size
+ * before its head is carried at the typical size instead (HeadFinish.sameSize). */
+const SAME_SIZE_SLACK = 0.15;
 /** Green behind frames cut from a body sheet. */
 const SHEET_GREEN = { r: 0, g: 255, b: 0 };
 const MAGENTA = '#ff00ff';
@@ -257,6 +269,8 @@ interface Harvest {
   shift: [number, number];
   /** Mean color error of the body after lining the result up (0 to 765). */
   fit: number;
+  /** Above this `fit` the body does not line up (FIT_LIMIT, or relativeFitLimit). */
+  fitLimit: number;
   /** Silhouette overlap with the template below the head, after lining up (0 to 1). */
   overlap: number;
   /** Share of body pixels away from the head that the model repainted. */
@@ -518,6 +532,7 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
     bounds: count ? bounds : null,
     shift: [best.dx, best.dy],
     fit: whole ? 0 : best.value,
+    fitLimit: FIT_LIMIT,
     overlap: outline(best.dx, best.dy),
     bodyChanged: !whole && bodyPixels ? bodyChanged / bodyPixels : 0,
     size: (whole ? atHead : count) / (Math.PI * r * r),
@@ -609,6 +624,206 @@ export function headColor(
 
 const NO_HEAD = 'no head drawn';
 const MAGENTA_LEFT = 'magenta left';
+
+// ---------------------------------------------------------------------------
+// Body fit, relative to the body
+
+/** Mean colour error (`Harvest.fit`) above which a frame's body does not line
+ * up with the one sent. Set on bodies like ninja-02, pirate-01 and brawler-02. */
+export const FIT_LIMIT = 70;
+/** `fitDetail` of the bodies FIT_LIMIT was set on: ninja-02's boards measure
+ * 29-31 (pirate-01 20, brawler-02 38, astronaut-01 72). */
+export const FIT_DETAIL_REFERENCE = 30;
+
+/** How much a body's own colours change from one pixel to the next (mean of
+ * the colour difference to the right and below), over the pixels `fit` is
+ * measured on. A redrawn body is never quite pixel-exact, and the error that
+ * leaves grows with this: the white-suited astronaut-01, all hard dark lines
+ * on white, scores 55-60 on good frames where ninja-02 scores 20-35, and its
+ * detail is 72 against 30. Measured on the board as sent, so no paid call. */
+function fitDetail(sent: Raw, cell: Cell): number {
+  const { x: hx, y: hy, r } = cell.ball;
+  let sum = 0;
+  let n = 0;
+  for (let y = cell.y; y < Math.min(H - 1, cell.y + cell.h); y += 2)
+    for (let x = cell.x; x < Math.min(W - 1, cell.x + cell.w); x += 2) {
+      const p = (y * W + x) * 3;
+      if (isGreen(sent.data, p) || isBall(sent.data, p)) continue;
+      if ((x - hx) ** 2 + (y - hy) ** 2 < (r * 1.7) ** 2) continue;
+      sum += (difference(sent.data, p, sent.data, p + 3) + difference(sent.data, p, sent.data, p + W * 3)) / 2;
+      n++;
+    }
+  return n ? sum / n : 0;
+}
+
+/** The body-fit limit for a board whose cells' median `fitDetail` is `detail`:
+ * FIT_LIMIT scaled by how much more detail the body has than the bodies it
+ * was set on, never below FIT_LIMIT. A body is then flagged at the same share
+ * of its own detail as ninja-02 is. */
+export function relativeFitLimit(detail: number): number {
+  return FIT_LIMIT * Math.max(1, detail / FIT_DETAIL_REFERENCE);
+}
+
+// ---------------------------------------------------------------------------
+// Faces
+
+/** Half the side of the window around a head that is segmented, in ball radii. */
+const FACE_WINDOW = 2.6;
+/** The largest head window, in board pixels. */
+const FACE_WINDOW_MAX = 400;
+/** Space between windows in a face mosaic, and its widest row. */
+const MOSAIC_GAP = 8;
+const MOSAIC_ROW = 1536;
+/** SAM's largest input side (providers/meta-sam.ts). */
+const MOSAIC_MAX = 4096;
+
+interface Rect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+/** A window of one source image placed in a mosaic at (x, y). */
+export interface MosaicPiece {
+  key: string;
+  src: Rect;
+  x: number;
+  y: number;
+}
+
+/** The window around each frame's head, where the ball was (after lining up). */
+function faceWindows(kept: readonly Harvest[]): Rect[] {
+  return kept.map((h) => {
+    const { x, y, r } = h.cell.ball;
+    const half = Math.min(FACE_WINDOW_MAX / 2, r * FACE_WINDOW);
+    const cx = x + h.shift[0];
+    const cy = y + h.shift[1];
+    const left = Math.max(0, Math.floor(cx - half));
+    const top = Math.max(0, Math.floor(cy - half));
+    return {
+      left,
+      top,
+      width: Math.max(1, Math.min(W, Math.ceil(cx + half)) - left),
+      height: Math.max(1, Math.min(H, Math.ceil(cy + half)) - top),
+    };
+  });
+}
+
+/** One image holding windows cut from several images at full size, in rows
+ * on the background colour, for a single face segmentation. `pieces` says
+ * where each window came from. */
+export async function faceMosaic(
+  sources: readonly {
+    key: string;
+    image: { data: Buffer; width: number; height: number };
+    windows: readonly Rect[];
+  }[],
+  background: { r: number; g: number; b: number },
+): Promise<{ png: Buffer; pieces: MosaicPiece[]; width: number; height: number }> {
+  const pieces: MosaicPiece[] = [];
+  const layers: OverlayOptions[] = [];
+  let x = MOSAIC_GAP;
+  let y = MOSAIC_GAP;
+  let rowHeight = 0;
+  let width = 0;
+  for (const source of sources)
+    for (const src of source.windows) {
+      if (x > MOSAIC_GAP && x + src.width + MOSAIC_GAP > MOSAIC_ROW) {
+        x = MOSAIC_GAP;
+        y += rowHeight + MOSAIC_GAP;
+        rowHeight = 0;
+      }
+      pieces.push({ key: source.key, src, x, y });
+      layers.push({
+        input: await sharp(source.image.data, {
+          raw: { width: source.image.width, height: source.image.height, channels: 3 },
+        })
+          .extract(src)
+          .png()
+          .toBuffer(),
+        left: x,
+        top: y,
+      });
+      x += src.width + MOSAIC_GAP;
+      width = Math.max(width, x);
+      rowHeight = Math.max(rowHeight, src.height);
+    }
+  const height = y + rowHeight + MOSAIC_GAP;
+  width = Math.max(width, MOSAIC_GAP * 2 + 1);
+  if (width > MOSAIC_MAX || height > MOSAIC_MAX)
+    throw new Error(`face mosaic is ${width}x${height}, larger than ${MOSAIC_MAX} a side`);
+  const png = await sharp({ create: { width, height, channels: 3, background } })
+    .composite(layers)
+    .removeAlpha()
+    .png()
+    .toBuffer();
+  return { png, pieces, width, height };
+}
+
+/** A mask's middle (raster-weighted) and area, in the coordinates of its bounds. */
+function maskCentre(mask: FaceMask): { x: number; y: number; area: number } {
+  const { left, top, right, bottom } = mask.bounds;
+  let sx = 0;
+  let sy = 0;
+  let n = 0;
+  for (let y = 0; y < mask.height; y++)
+    for (let x = 0; x < mask.width; x++)
+      if (mask.raster[y * mask.width + x]) {
+        sx += x;
+        sy += y;
+        n++;
+      }
+  return {
+    x: left + ((sx / Math.max(1, n) + 0.5) * (right - left)) / mask.width,
+    y: top + ((sy / Math.max(1, n) + 0.5) * (bottom - top)) / mask.height,
+    area: (n * (right - left) * (bottom - top)) / (mask.width * mask.height),
+  };
+}
+
+/** The masks found in a mosaic, moved back to their source images: each goes
+ * to the window its middle falls in (one in a gap is dropped). Every source
+ * key is in the map, with no masks when none fell in its windows. */
+export function masksForSources(
+  masks: readonly FaceMask[],
+  pieces: readonly MosaicPiece[],
+): Map<string, FaceMask[]> {
+  const out = new Map<string, FaceMask[]>(pieces.map((piece) => [piece.key, []]));
+  for (const mask of masks) {
+    const { x, y } = maskCentre(mask);
+    const piece = pieces.find(
+      (p) => x >= p.x && x < p.x + p.src.width && y >= p.y && y < p.y + p.src.height,
+    );
+    if (!piece) continue;
+    const dx = piece.src.left - piece.x;
+    const dy = piece.src.top - piece.y;
+    out.get(piece.key)!.push({
+      ...mask,
+      bounds: {
+        left: mask.bounds.left + dx,
+        top: mask.bounds.top + dy,
+        right: mask.bounds.right + dx,
+        bottom: mask.bounds.bottom + dy,
+      },
+    });
+  }
+  return out;
+}
+
+/** Each frame's facing and face size from the faces found on its board. */
+function applyFaces(kept: readonly Harvest[], masks: readonly FaceMask[] | null): void {
+  const faces = (masks ?? []).map(maskCentre);
+  for (const h of kept) {
+    const { x, y, r } = h.cell.ball;
+    const cx = x + h.shift[0];
+    const cy = y + h.shift[1];
+    const near = faces
+      .map((face) => ({ face, gap: Math.hypot(face.x - cx, face.y - cy) }))
+      .filter((entry) => entry.gap < r * 1.8)
+      .sort((a, b) => a.gap - b.gap)[0];
+    h.facing = near ? (near.face.x - cx) / r : null;
+    h.face = near ? near.face.area / (Math.PI * r * r) : null;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The step
@@ -774,74 +989,32 @@ export async function runCharacterPipeline(
   const faults = (h: Harvest): string[] => [
     ...(h.size < 0.6 ? [NO_HEAD] : []),
     ...(h.ballLeft > 40 ? [MAGENTA_LEFT] : []),
-    ...(h.fit > 70 ? ['body does not line up'] : []),
+    ...(h.fit > h.fitLimit ? ['body does not line up'] : []),
     ...(whole && h.overlap < 0.75 ? ['pose does not match the template'] : []),
     ...(whole && h.outfit > outfitLimit ? ['colors the first board does not have'] : []),
     ...(whole && h.undressed > UNDRESSED_LIMIT ? ['template left undressed'] : []),
     ...(h.facing !== null && h.facing < -0.12 ? ['head faces backwards'] : []),
   ];
-
-  // The model sometimes turns a head to face backwards, mostly when a fist is
-  // raised beside it. Segmentation finds the face in each result; the face of
-  // a right-facing head sits ahead of where the ball's middle was.
-  async function markFacing(
-    output: Raw,
-    kept: Harvest[],
-    board: Board,
-    attempt: number,
-  ): Promise<string | undefined> {
-    const png = await sharp(output.data, { raw: { width: W, height: H, channels: 3 } })
-      .png()
-      .toBuffer();
-    const label = `${board.label}/try-${attempt}/face`;
-    let masks: readonly FaceMask[] | null = null;
-    let error: string | undefined;
-    try {
-      masks = await once(label, () => {
-        segmentCalls++;
-        return deps.segment({
-          label,
-          image: png,
-          concept: 'face',
-          board: board.index,
-          attempt,
-        });
-      });
-    } catch (caught) {
-      // The edit already answered; keep it and go on without the face check.
-      error = caught instanceof Error ? caught.message : String(caught);
-    }
-    const faces = (masks ?? []).map((mask) => {
-      const { left, top, right, bottom } = mask.bounds;
-      let sx = 0;
-      let sy = 0;
-      let n = 0;
-      for (let y = 0; y < mask.height; y++)
-        for (let x = 0; x < mask.width; x++)
-          if (mask.raster[y * mask.width + x]) {
-            sx += x;
-            sy += y;
-            n++;
-          }
-      return {
-        x: left + ((sx / Math.max(1, n) + 0.5) * (right - left)) / mask.width,
-        y: top + ((sy / Math.max(1, n) + 0.5) * (bottom - top)) / mask.height,
-        area: (n * (right - left) * (bottom - top)) / (mask.width * mask.height),
-      };
+  /** A missing head or magenta left: the board cannot be used as it is. */
+  const unusable = (kept: readonly Harvest[]) =>
+    kept.some((h) => {
+      const found = faults(h);
+      return found.includes(NO_HEAD) || found.includes(MAGENTA_LEFT);
     });
-    for (const h of kept) {
-      const { x, y, r } = h.cell.ball;
-      const cx = x + h.shift[0];
-      const cy = y + h.shift[1];
-      const near = faces
-        .map((face) => ({ face, gap: Math.hypot(face.x - cx, face.y - cy) }))
-        .filter((entry) => entry.gap < r * 1.8)
-        .sort((a, b) => a.gap - b.gap)[0];
-      h.facing = near ? (near.face.x - cx) / r : null;
-      h.face = near ? near.face.area / (Math.PI * r * r) : null;
-    }
-    return error;
-  }
+
+  // ---- Paid calls and how they are spent
+  /** Most paid calls (edits and segmentations) the step makes; see `scheduled`. */
+  const budget =
+    input.budget === undefined ? Infinity : Math.max(0, Math.floor(Number(input.budget) || 0));
+  const tileFaces = input.tileFaces === true;
+  /** The step's calls in rounds (input.budget or input.tileFaces given): the
+   * first board, then the first tries of the others together, then retries
+   * worst board first while the budget covers them. Otherwise every board
+   * retries on its own as soon as it is flagged (the lab's behaviour). */
+  const scheduled = input.budget !== undefined || tileFaces;
+  /** Calls sent to `edit` and `segment`, as the budget counts them. */
+  let spent = 0;
+  const retries = { wanted: 0, made: 0, skippedForBudget: 0 };
 
   interface Chosen {
     output: Raw;
@@ -851,76 +1024,227 @@ export async function runCharacterPipeline(
     png: Buffer;
     attempt: number;
   }
-  const reports = new Map<number, BoardReport>();
-  async function run(board: Board, reference?: Buffer): Promise<Chosen> {
+  interface BoardState {
+    board: Board;
+    /** The board sent, PNG and decoded. */
+    image: Buffer;
+    sent: Raw;
+    prompt: string;
+    /** Body-fit limit for this board's frames (see fitLimitFor). */
+    fitLimit: number;
+    attempts: AttemptReport[];
+    chosen?: Chosen;
+    /** Tries asked for so far. */
+    tried: number;
+    /** No more tries: the caller answered a retry with an earlier answer. */
+    done: boolean;
+    /** Face answers by edit, so an answer given again is not segmented again. */
+    seen: Map<string, { masks: readonly FaceMask[] | null; error?: string }>;
+    /** The buffers `edit` returned for this board. */
+    answers: Set<Buffer>;
+  }
+  interface Pending {
+    state: BoardState;
+    attempt: number;
+    label: string;
+    png: Buffer;
+    hash: string;
+    output: Raw;
+    kept: Harvest[];
+    /** An image this board already had (its faces are known). */
+    repeat: boolean;
+    masks: readonly FaceMask[] | null;
+    segmentError?: string;
+  }
+
+  /** The body-fit limit for a board: FIT_LIMIT, raised for a body with more
+   * fine detail than the bodies it was set on (input.relativeFit). */
+  const fitLimitFor = (sent: Raw, board: Board): number =>
+    input.relativeFit && !whole
+      ? relativeFitLimit(median(board.cells.map((cell) => fitDetail(sent, cell))))
+      : FIT_LIMIT;
+
+  async function prepare(board: Board, reference?: Buffer): Promise<BoardState> {
     const image = await boardPng(board, reference);
     const sent = await load(image);
-    const prompt = pipeline.prompt(
-      board.cells.length,
-      !!reference,
-      character,
-      input.head,
-      headPixels,
-    );
-    let chosen: Chosen | undefined;
-    const attempts: AttemptReport[] = [];
-    // More tries when a frame came back with a fault.
-    for (let attempt = 0; attempt < tries; attempt++) {
-      const label = `${board.label}/try-${attempt}`;
-      const png = await once(label, () => {
-        editCalls++;
-        return deps.edit({
-          label,
-          image,
-          prompt,
-          width: W,
-          height: H,
-          board: board.index,
-          attempt,
-        });
-      });
-      const output = await load(png, [W, H]);
-      const kept = board.cells.map((cell) => harvest(sent, output, cell, whole));
-      const segmentError = await markFacing(output, kept, board, attempt);
-      for (const h of kept) h.outfit = outfitGap(h.colors);
-      // Each board comes back with its own idea of how big a head is. One far
-      // from the target is tried again; what is left is evened out when the
-      // head is carried to the sheet.
-      const drawn = median(kept.flatMap((h) => (h.face === null ? [] : [h.face])));
-      const off = drawn ? Math.max(drawn / FACE_SHARE, FACE_SHARE / drawn) : 1;
-      // (A head that is part of a whole redrawn figure cannot be resized alone.)
-      for (const h of kept)
-        h.rescale =
-          drawn && !whole ? Math.min(1.4, Math.max(0.7, Math.sqrt(FACE_SHARE / drawn))) : 1;
-      // Frames at fault, then how bare they are: of two tries that fail every
-      // frame, the half-dressed one is the better.
-      const badness =
-        kept.filter((h) => faults(h).length).length +
-        (off > 1.7 ? kept.length : 0) +
-        kept.reduce((sum, h) => sum + h.undressed, 0) / Math.max(1, kept.length);
-      attempts.push({
-        attempt,
+    return {
+      board,
+      image,
+      sent,
+      prompt: pipeline.prompt(board.cells.length, !!reference, character, input.head, headPixels),
+      fitLimit: fitLimitFor(sent, board),
+      attempts: [],
+      tried: 0,
+      done: false,
+      seen: new Map(),
+      answers: new Set(),
+    };
+  }
+
+  async function editTry(state: BoardState, attempt: number): Promise<Pending> {
+    const { board } = state;
+    const label = `${board.label}/try-${attempt}`;
+    const png = await once(label, () => {
+      editCalls++;
+      spent++;
+      return deps.edit({
         label,
-        bad: round(badness),
-        flagged: kept.flatMap((h) => {
-          const found = faults(h);
-          if (off > 1.7) found.push('heads on this board drawn far from the target size');
-          return found.length
-            ? [
-                {
-                  animation: h.cell.frame.animation,
-                  sourceFrame: h.cell.frame.source,
-                  faults: found,
-                },
-              ]
-            : [];
-        }),
-        ...(segmentError ? { segmentError } : {}),
+        image: state.image,
+        prompt: state.prompt,
+        width: W,
+        height: H,
+        board: board.index,
+        attempt,
       });
-      if (!chosen || badness < chosen.bad)
-        chosen = { output, kept, bad: badness, off, png: Buffer.from(png), attempt };
-      if (badness < 1) break;
+    });
+    const hash = createHash('sha256').update(png).digest('hex');
+    const output = await load(png, [W, H]);
+    const kept = board.cells.map((cell) => harvest(state.sent, output, cell, whole));
+    for (const h of kept) h.fitLimit = state.fitLimit;
+    // The very buffer this board was given before: the caller's time limit
+    // answered the retry with the board's last answer, so it is not tried
+    // again. Any image the board already had keeps its faces (no call).
+    if (scheduled && attempt > 0 && state.answers.has(png)) state.done = true;
+    state.answers.add(png);
+    const earlier = scheduled && attempt > 0 ? state.seen.get(hash) : undefined;
+    return {
+      state,
+      attempt,
+      label,
+      png: Buffer.from(png),
+      hash,
+      output,
+      kept,
+      repeat: !!earlier,
+      masks: earlier?.masks ?? null,
+      ...(earlier?.error ? { segmentError: earlier.error } : {}),
+    };
+  }
+
+  const pngOf = (raw: Raw) =>
+    sharp(raw.data, { raw: { width: raw.width, height: raw.height, channels: 3 } })
+      .png()
+      .toBuffer();
+  async function segmentOnce(
+    label: string,
+    image: Buffer,
+    board: number,
+    attempt: number,
+  ): Promise<{ masks: readonly FaceMask[] | null; error?: string }> {
+    try {
+      const masks = await once(label, () => {
+        segmentCalls++;
+        spent++;
+        return deps.segment({ label, image, concept: 'face', board, attempt });
+      });
+      return { masks };
+    } catch (caught) {
+      // The edit already answered; keep it and go on without the face check.
+      return { masks: null, error: caught instanceof Error ? caught.message : String(caught) };
     }
+  }
+
+  // The model sometimes turns a head to face backwards, mostly when a fist is
+  // raised beside it. Segmentation finds the face in each result; the face of
+  // a right-facing head sits ahead of where the ball's middle was. The face's
+  // area is also the head's drawn size, which each board is evened out by.
+  // With input.tileFaces, the heads of every board in a round (a window
+  // around each, cut from the edit at full size) are segmented in one call.
+  async function segmentItems(items: Pending[]): Promise<void> {
+    if (!tileFaces) {
+      await Promise.all(
+        items.map(async (item) => {
+          const answer = await segmentOnce(
+            `${item.label}/face`,
+            await pngOf(item.output),
+            item.state.board.index,
+            item.attempt,
+          );
+          item.masks = answer.masks;
+          if (answer.error) item.segmentError = answer.error;
+        }),
+      );
+      return;
+    }
+    const keyOf = (item: Pending) => `${item.state.board.index}.${item.attempt}`;
+    const mosaic = await faceMosaic(
+      items.map((item) => ({
+        key: keyOf(item),
+        image: item.output,
+        windows: faceWindows(item.kept),
+      })),
+      background,
+    );
+    const label =
+      items.length === 1
+        ? `${items[0]!.label}/face`
+        : `${pipeline.labelPrefix}:faces/${items.map(keyOf).join('+')}/face`;
+    const answer = await segmentOnce(
+      label,
+      mosaic.png,
+      items[0]!.state.board.index,
+      items[0]!.attempt,
+    );
+    const byKey = answer.masks ? masksForSources(answer.masks, mosaic.pieces) : null;
+    for (const item of items) {
+      item.masks = byKey ? (byKey.get(keyOf(item)) ?? []) : null;
+      if (answer.error) item.segmentError = answer.error;
+    }
+  }
+
+  /** Scores a try and keeps it when it is the board's best so far. */
+  function settle(item: Pending): number {
+    const { state, kept } = item;
+    applyFaces(kept, item.masks);
+    for (const h of kept) h.outfit = outfitGap(h.colors);
+    // Each board comes back with its own idea of how big a head is. One far
+    // from the target is tried again; what is left is evened out when the
+    // head is carried to the sheet.
+    const drawn = median(kept.flatMap((h) => (h.face === null ? [] : [h.face])));
+    const off = drawn ? Math.max(drawn / FACE_SHARE, FACE_SHARE / drawn) : 1;
+    // (A head that is part of a whole redrawn figure cannot be resized alone.)
+    for (const h of kept)
+      h.rescale =
+        drawn && !whole ? Math.min(1.4, Math.max(0.7, Math.sqrt(FACE_SHARE / drawn))) : 1;
+    // Frames at fault, then how bare they are: of two tries that fail every
+    // frame, the half-dressed one is the better.
+    const badness =
+      kept.filter((h) => faults(h).length).length +
+      (off > 1.7 ? kept.length : 0) +
+      kept.reduce((sum, h) => sum + h.undressed, 0) / Math.max(1, kept.length);
+    state.attempts.push({
+      attempt: item.attempt,
+      label: item.label,
+      bad: round(badness),
+      flagged: kept.flatMap((h) => {
+        const found = faults(h);
+        if (off > 1.7) found.push('heads on this board drawn far from the target size');
+        return found.length
+          ? [
+              {
+                animation: h.cell.frame.animation,
+                sourceFrame: h.cell.frame.source,
+                faults: found,
+              },
+            ]
+          : [];
+      }),
+      ...(item.segmentError ? { segmentError: item.segmentError } : {}),
+    });
+    if (!item.repeat)
+      state.seen.set(item.hash, {
+        masks: item.masks,
+        ...(item.segmentError ? { error: item.segmentError } : {}),
+      });
+    if (!state.chosen || badness < state.chosen.bad)
+      state.chosen = { output: item.output, kept, bad: badness, off, png: item.png, attempt: item.attempt };
+    return badness;
+  }
+
+  const reports = new Map<number, BoardReport>();
+  function finishBoard(state: BoardState): void {
+    const { board } = state;
+    const chosen = state.chosen!;
     const report: BoardReport = {
       index: board.index,
       label: board.label,
@@ -929,18 +1253,61 @@ export async function runCharacterPipeline(
         animation: cell.frame.animation,
         sourceFrame: cell.frame.source,
       })),
-      tries: attempts.length,
-      chosen: chosen!.attempt,
-      attempts,
-      input: image,
-      output: chosen!.png,
+      tries: state.attempts.length,
+      chosen: chosen.attempt,
+      attempts: state.attempts,
+      input: state.image,
+      output: chosen.png,
     };
     reports.set(board.index, report);
     deps.onBoard?.(report);
-    return chosen!;
   }
 
-  const first = await run(boards[0]!);
+  /** One board on its own: more tries when a frame came back with a fault. */
+  async function runAlone(state: BoardState): Promise<void> {
+    for (let attempt = 0; attempt < tries; attempt++) {
+      if (attempt > 0) {
+        retries.wanted++;
+        retries.made++;
+      }
+      state.tried++;
+      const item = await editTry(state, attempt);
+      await segmentItems([item]);
+      if (settle(item) < 1) break;
+    }
+    finishBoard(state);
+  }
+
+  /** One try of each board given, at once; their faces segmented together. */
+  async function tryRound(states: BoardState[]): Promise<void> {
+    const items = await Promise.all(states.map((state) => editTry(state, state.tried++)));
+    const fresh = items.filter((item) => !item.repeat);
+    if (fresh.length) await segmentItems(fresh);
+    for (const item of items) settle(item);
+  }
+  /** Paid calls a round of k retries takes: k edits and their segmentation. */
+  const roundCost = (k: number) => k + (tileFaces ? 1 : k);
+
+  const firstState = await prepare(boards[0]!);
+  if (scheduled) {
+    // The first tries of the other boards are always made; a retry of the
+    // first board is made now only when it cannot be used (its heads become
+    // the reference) and the budget still covers those first tries after it.
+    const others = boards.length - 1;
+    const reserve = others ? roundCost(others) : 0;
+    await tryRound([firstState]);
+    while (
+      unusable(firstState.chosen!.kept) &&
+      !firstState.done &&
+      firstState.tried < tries &&
+      spent + roundCost(1) + reserve <= budget
+    ) {
+      retries.wanted++;
+      retries.made++;
+      await tryRound([firstState]);
+    }
+  } else await runAlone(firstState);
+  const first = firstState.chosen!;
   if (whole) {
     let reference: Float32Array = new Float32Array(COLOR_BINS).map((_, i) =>
       median(first.kept.map((h) => h.colors[i]!)),
@@ -978,8 +1345,41 @@ export async function runCharacterPipeline(
     .resize(PANEL - 16, whole ? 420 : 250, { fit: 'contain', background })
     .png()
     .toBuffer();
-  const rest = await Promise.all(boards.slice(1).map((board) => run(board, reference)));
-  const chosenBoards = [first, ...rest];
+  const restStates = await Promise.all(boards.slice(1).map((board) => prepare(board, reference)));
+  const states = [firstState, ...restStates];
+  if (scheduled) {
+    if (restStates.length) await tryRound(restStates);
+    // Retries, worst board first (one that cannot be used, then the most
+    // frames at fault), as many in a round as the budget still covers with
+    // their segmentation. A board the budget cannot retry keeps its best try;
+    // if that cannot be used, the step's sheet is not usable either.
+    const passed = new Set<BoardState>();
+    for (;;) {
+      const wanted = states
+        .filter(
+          (state) =>
+            !passed.has(state) && !state.done && state.tried < tries && state.chosen!.bad >= 1,
+        )
+        .sort(
+          (a, b) =>
+            Number(unusable(b.chosen!.kept)) - Number(unusable(a.chosen!.kept)) ||
+            b.chosen!.bad - a.chosen!.bad ||
+            a.board.index - b.board.index,
+        );
+      if (!wanted.length) break;
+      let fit = 0;
+      while (fit < wanted.length && spent + roundCost(fit + 1) <= budget) fit++;
+      const picked = wanted.slice(0, fit);
+      for (const state of wanted.slice(fit)) passed.add(state);
+      retries.wanted += wanted.length;
+      retries.skippedForBudget += wanted.length - fit;
+      retries.made += fit;
+      if (!picked.length) break;
+      await tryRound(picked);
+    }
+    for (const state of states) finishBoard(state);
+  } else await Promise.all(restStates.map((state) => runAlone(state)));
+  const chosenBoards = states.map((state) => state.chosen!);
   const harvests = chosenBoards.flatMap((result) => result.kept);
 
   // ---- Character sheets
@@ -989,7 +1389,21 @@ export async function runCharacterPipeline(
     Object.keys(body.animations).length,
     ...Object.values(body.animations).map((entry) => entry.row + 1),
   );
-  async function sheet(density: number): Promise<Buffer> {
+  /** The heads carried onto the sprite canvas at one scale, as raw RGBA. */
+  // Finishing (head-finish.ts): heads drawn over a body are brought to the
+  // body's pixel art; a redrawn figure is left as the model drew it.
+  const finish: HeadFinish = whole
+    ? NO_HEAD_FINISH
+    : { ...DEFAULT_HEAD_FINISH, ...(input.finish ?? {}) };
+  /** One head size for the whole body: a frame whose head anchor is far from
+   * the body's typical head (the mannequin-01 bodies' shoot frame is 11.8 px
+   * against 8.3-8.7 elsewhere) has its head carried at the typical size. */
+  const sizeFor = (frame: BodyFrame): number => {
+    if (!finish.sameSize || !frame.head?.r) return 1;
+    const ratio = headPixels / 2 / frame.head.r;
+    return Math.abs(ratio - 1) > SAME_SIZE_SLACK ? ratio : 1;
+  };
+  function headLayer(density: number): Buffer {
     const cw = canvas.width * density;
     const ch = canvas.height * density;
     const data = Buffer.alloc(columns * cw * rows * ch * 4);
@@ -999,11 +1413,15 @@ export async function runCharacterPipeline(
           (h) => h.cell.frame.animation === animation && h.cell.frame.source === frame.sourceFrame,
         );
         if (!found?.bounds) continue;
-        const { cell, rgba, bounds, rescale } = found;
+        const { cell, rgba, bounds } = found;
+        const evened = sizeFor(frame);
+        const rescale = found.rescale * evened;
         const native = cell.frame.nativeFor(frame);
-        // The head is resized about the base of the neck, so it stays attached.
+        // The head is resized about the base of the neck, so it stays attached;
+        // brought to the body's typical size, about the bottom of the neck as
+        // drawn, which is where it meets the body.
         const pivotX = cell.ball.x;
-        const pivotY = cell.ball.y + cell.ball.r * 0.9;
+        const pivotY = evened === 1 ? cell.ball.y + cell.ball.r * 0.9 : bounds.bottom + 1;
         const grown = {
           left: pivotX + (bounds.left - pivotX) * rescale,
           right: pivotX + (bounds.right + 1 - pivotX) * rescale,
@@ -1053,12 +1471,46 @@ export async function runCharacterPipeline(
             data[q + 3] = 255;
           }
       }
-    return sharp(data, { raw: { width: columns * cw, height: rows * ch, channels: 4 } })
-      .png({ palette: true, colours: colorsWanted, dither: 0 })
-      .toBuffer();
+    return data;
+  }
+  const layers = scales.map((scale) => ({
+    scale,
+    image: {
+      data: headLayer(scale),
+      width: columns * canvas.width * scale,
+      height: rows * canvas.height * scale,
+    },
+  }));
+  if (finish.hardAlpha || finish.palette > 0 || finish.outline) {
+    // One palette for every frame and scale, from the scale the game draws.
+    const palette = finish.palette > 0 ? headPalette([layers[0]!.image], finish.palette) : [];
+    for (const { scale, image } of layers) {
+      const bodyLayer = input.body.layers?.[scale];
+      const flat = bodyLayer?.sheet
+        ? await sharp(bodyLayer.sheet)
+            .ensureAlpha()
+            .composite(bodyLayer.front ? [{ input: bodyLayer.front, left: 0, top: 0 }] : [])
+            .raw()
+            .toBuffer({ resolveWithObject: true })
+        : null;
+      const bodyImage = flat
+        ? { data: flat.data, width: flat.info.width, height: flat.info.height }
+        : null;
+      // The body's own outline colour; with no body sheet, the darkest head tone.
+      const outline = (bodyImage && bodyOutlineColour(bodyImage)) ?? palette[0] ?? null;
+      finishHeadLayer(image, finish, palette, outline, bodyImage);
+    }
   }
   const sheets: ScaledSheet[] = [];
-  for (const scale of scales) sheets.push({ scale, png: await sheet(scale) });
+  for (const { scale, image } of layers)
+    sheets.push({
+      scale,
+      png: await sharp(image.data, {
+        raw: { width: image.width, height: image.height, channels: 4 },
+      })
+        .png({ palette: true, colours: colorsWanted, dither: 0 })
+        .toBuffer(),
+    });
 
   // ---- Warnings and report
   // Frame-to-frame drift to look for: a face drawn larger or smaller than its
@@ -1101,7 +1553,9 @@ export async function runCharacterPipeline(
     if (result.bad < 1) return;
     const label = boards[index]!.label;
     if (result.off > 1.7)
-      reasons.push(`${label}: heads drawn far from the target size after ${tries} tries`);
+      reasons.push(
+        `${label}: heads drawn far from the target size after ${states[index]!.attempts.length} tr${states[index]!.attempts.length === 1 ? 'y' : 'ies'}`,
+      );
     for (const h of result.kept) {
       const found = faults(h);
       if (found.length)
@@ -1143,6 +1597,7 @@ export async function runCharacterPipeline(
       facing: h.facing === null ? null : round(h.facing),
       face: h.face === null ? null : round(h.face),
       rescale: round(h.rescale),
+      ...(input.relativeFit ? { fitLimit: round(h.fitLimit) } : {}),
     })),
   };
 
@@ -1164,6 +1619,8 @@ export async function runCharacterPipeline(
     characterJson,
     boards: boardReports,
     frames: frameReports,
+    paidCalls: { edits: editCalls, segmentations: segmentCalls, counted: spent },
+    retries: { ...retries },
     ...(hero ? { hero } : {}),
   };
 }

@@ -10,12 +10,26 @@ import {
   mockHeadEdit,
   type BodyLayers,
   type CharacterPipelineInput,
+  type FaceMask,
   type FaceSegmentFn,
   type ImageEditFn,
   type ImageEditRequest,
   MOCK_SKIN,
 } from '../src/assets/character-pipelines/index';
-import { headColor } from '../src/assets/character-pipelines/engine';
+import {
+  faceMosaic,
+  headColor,
+  masksForSources,
+  relativeFitLimit,
+} from '../src/assets/character-pipelines/engine';
+import {
+  DEFAULT_HEAD_FINISH,
+  NO_HEAD_FINISH,
+  bodyOutlineColour,
+  finishHeadLayer,
+  headPalette,
+  type RgbaImage,
+} from '../src/assets/character-pipelines/head-finish';
 import { SMALL_HEAD_PIXELS } from '../src/assets/character-pipelines/prompts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -26,9 +40,11 @@ const libraryBodies = join(here, '..', '..', '..', 'data', 'experiments', 'body-
 // (20, 10) with radius 6, at scales 1 and 2, with a near-arm layer.
 
 const CANVAS = { width: 40, height: 50, anchorX: 20, baseline: 49 };
-const ANIMATIONS = { idle: 1, run: 2, jump: 2 } as const;
+const ANIMATIONS: Readonly<Record<string, number>> = { idle: 1, run: 2, jump: 2 };
+/** Four boards: run alone, then three animations of eight frames each. */
+const FOUR_BOARDS: Readonly<Record<string, number>> = { run: 2, idle: 8, jump: 8, attack: 8 };
 
-function syntheticBodyJson() {
+function syntheticBodyJson(animations = ANIMATIONS) {
   return {
     version: 'body-library-lab-v1',
     id: 'synthetic',
@@ -37,7 +53,7 @@ function syntheticBodyJson() {
     scales: { 'sheet.png': 1, 'sheet@2x.png': 2 },
     front: { 'sheet-front.png': 1, 'sheet-front@2x.png': 2 },
     animations: Object.fromEntries(
-      Object.entries(ANIMATIONS).map(([name, count], row) => [
+      Object.entries(animations).map(([name, count], row) => [
         name,
         {
           row,
@@ -58,9 +74,14 @@ function syntheticBodyJson() {
 }
 
 type Rgb = [number, number, number];
-async function syntheticLayer(scale: number, front: boolean): Promise<Buffer> {
-  const rows = Object.keys(ANIMATIONS).length;
-  const columns = Math.max(...Object.values(ANIMATIONS));
+async function syntheticLayer(
+  scale: number,
+  front: boolean,
+  animations = ANIMATIONS,
+  pattern = false,
+): Promise<Buffer> {
+  const rows = Object.keys(animations).length;
+  const columns = Math.max(...Object.values(animations));
   const width = columns * CANVAS.width * scale;
   const height = rows * CANVAS.height * scale;
   const data = Buffer.alloc(width * height * 4);
@@ -74,7 +95,7 @@ async function syntheticLayer(scale: number, front: boolean): Promise<Buffer> {
         data[p + 3] = 255;
       }
   };
-  Object.values(ANIMATIONS).forEach((count, row) => {
+  Object.values(animations).forEach((count, row) => {
     for (let column = 0; column < count; column++) {
       const cx = column * CANVAS.width * scale;
       const cy = row * CANVAS.height * scale;
@@ -84,20 +105,43 @@ async function syntheticLayer(scale: number, front: boolean): Promise<Buffer> {
       }
       fill(cx, cy, 18, 15, 22, 18, [70, 70, 80]); // neck
       fill(cx, cy, 13, 18, 27, 36, [20, 70, 220]); // torso
+
       fill(cx, cy, 13, 30, 27, 32, [230, 190, 20]); // belt
       fill(cx, cy, 14 + column, 36, 19 + column, 50, [60, 60, 70]); // legs
       fill(cx, cy, 21 - column, 36, 26 - column, 50, [90, 90, 100]);
     }
   });
+  // A busy, high-contrast suit: every body pixel black or white at random
+  // (the same pattern at every scale).
+  if (pattern)
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const p = (y * width + x) * 4;
+        if (!data[p + 3]) continue;
+        const sx = Math.floor(x / scale);
+        const sy = Math.floor(y / scale);
+        const v = ((sx * 2654435761) ^ (sy * 40503)) >>> 0;
+        const white = ((v >>> 7) ^ (v >>> 13)) & 1;
+        data[p] = data[p + 1] = data[p + 2] = white ? 245 : 15;
+      }
   return sharp(data, { raw: { width, height, channels: 4 } })
     .png()
     .toBuffer();
 }
 
-async function syntheticLayers(): Promise<Record<number, BodyLayers>> {
+async function syntheticLayers(
+  animations = ANIMATIONS,
+  pattern = false,
+): Promise<Record<number, BodyLayers>> {
   return {
-    1: { sheet: await syntheticLayer(1, false), front: await syntheticLayer(1, true) },
-    2: { sheet: await syntheticLayer(2, false), front: await syntheticLayer(2, true) },
+    1: {
+      sheet: await syntheticLayer(1, false, animations, pattern),
+      front: await syntheticLayer(1, true, animations),
+    },
+    2: {
+      sheet: await syntheticLayer(2, false, animations, pattern),
+      front: await syntheticLayer(2, true, animations),
+    },
   };
 }
 
@@ -117,9 +161,14 @@ async function magentaPixels(png: Buffer): Promise<number> {
 
 async function syntheticInput(
   extra: Partial<CharacterPipelineInput> = {},
+  animations = ANIMATIONS,
+  pattern = false,
 ): Promise<CharacterPipelineInput> {
   return {
-    body: { json: syntheticBodyJson(), layers: await syntheticLayers() },
+    body: {
+      json: syntheticBodyJson(animations),
+      layers: await syntheticLayers(animations, pattern),
+    },
     head: { image: await reference(), kind: 'picture', description: 'a test hero' },
     name: 'test',
     model: 'mock',
@@ -169,7 +218,10 @@ describe('character pipeline registry', () => {
     const small = pipeline.prompt(8, true, '', head, 17.1);
     expect(SMALL_HEAD_PIXELS).toBe(20);
     expect(small).toContain('In the game each head is shown only about 17 pixels across');
-    expect(small).toContain('the hair frames it without covering it');
+    expect(small).toContain('the hair frames the face without covering it');
+    expect(small).toContain('exactly as light and as full as in the reference, no heavier');
+    expect(small).toContain('with the neck joining the body below it');
+    expect(small).not.toContain('largest and clearest');
     expect(small.replace(/ In the game each head[^]*?puffing out around it\./, '')).toBe(plain);
   });
 
@@ -225,6 +277,131 @@ describe('carrying a head to the sprite canvas', () => {
     // Nothing of the head under the sprite pixel: black, as before.
     const empty = patch(() => null);
     expect(headColor(empty, 6, 6, 3, 12, 12)).toEqual([0, 0, 0]);
+  });
+});
+
+describe('finishing a head layer', () => {
+  type Px = [number, number, number, number];
+  const SKIN: Px = [226, 180, 140, 255];
+  const HAIR: Px = [150, 110, 60, 255];
+  const OUTLINE: Rgb = [10, 14, 26];
+  /** A 24x24 layer: a round head (radius 8 at 12,12) of noisy skin under
+   * noisy hair, a 2-pixel grey eye, soft alpha at its rim. */
+  const head = (): RgbaImage => {
+    const width = 24;
+    const height = 24;
+    const data = Buffer.alloc(width * height * 4);
+    let seed = 7;
+    const noise = () => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return (seed % 21) - 10;
+    };
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const d = Math.hypot(x + 0.5 - 12, y + 0.5 - 12);
+        if (d > 8.5) continue;
+        const base = y < 9 ? HAIR : SKIN;
+        const p = (y * width + x) * 4;
+        for (let c = 0; c < 3; c++) data[p + c] = base[c]! + noise();
+        data[p + 3] = d > 7.5 ? 100 + ((x * 37 + y * 11) % 150) : 255;
+      }
+    for (const x of [15, 16]) data.set([120, 125, 130, 255], (12 * width + x) * 4);
+    return { data, width, height };
+  };
+  const alphaMask = (image: RgbaImage) =>
+    [...image.data.filter((_, i) => i % 4 === 3)].map((a) => (a >= 128 ? 1 : 0));
+  const colours = (image: RgbaImage) => {
+    const found = new Set<string>();
+    for (let p = 0; p < image.data.length; p += 4)
+      if (image.data[p + 3]) found.add(image.data.subarray(p, p + 3).join(','));
+    return found;
+  };
+  const finishAll = (image: RgbaImage, finish = DEFAULT_HEAD_FINISH, body?: RgbaImage) =>
+    finishHeadLayer(image, finish, headPalette([image], finish.palette, OUTLINE), OUTLINE, body);
+
+  it('leaves alpha only 0 or 255, the head where it was', () => {
+    const image = head();
+    const before = alphaMask(image);
+    finishAll(image);
+    expect(image.data.filter((_, i) => i % 4 === 3).every((a) => a === 0 || a === 255)).toBe(true);
+    expect(alphaMask(image)).toEqual(before);
+  });
+
+  it('keeps no more tones than asked, plus the outline colour', () => {
+    const image = head();
+    expect(colours(image).size).toBeGreaterThan(100);
+    finishAll(image, { ...DEFAULT_HEAD_FINISH, palette: 6 });
+    expect(colours(image).size).toBeLessThanOrEqual(7);
+    expect(colours(image).has(OUTLINE.join(','))).toBe(true);
+  });
+
+  it('keeps a small grey eye apart from the skin', () => {
+    const image = head();
+    finishAll(image, { ...DEFAULT_HEAD_FINISH, palette: 8 });
+    const at = (x: number, y: number) =>
+      image.data.subarray((y * 24 + x) * 4, (y * 24 + x) * 4 + 3).join(',');
+    expect(at(15, 12)).not.toBe(at(13, 14));
+    expect(at(15, 12)).not.toBe(at(12, 6));
+  });
+
+  it("outlines the head's outer edge in the outline colour, not where it meets the body", () => {
+    const image = head();
+    // A body below the head: rows 18 and down are opaque.
+    const body = { data: Buffer.alloc(24 * 24 * 4), width: 24, height: 24 };
+    for (let y = 18; y < 24; y++)
+      for (let x = 0; x < 24; x++) body.data[(y * 24 + x) * 4 + 3] = 255;
+    finishAll(image, DEFAULT_HEAD_FINISH, body);
+    const at = (x: number, y: number) =>
+      image.data.subarray((y * 24 + x) * 4, (y * 24 + x) * 4 + 3).join(',');
+    const opaque = (x: number, y: number) => image.data[(y * 24 + x) * 4 + 3] === 255;
+    const top = [...Array(24).keys()].find((y) => opaque(12, y))!;
+    const left = [...Array(24).keys()].find((x) => opaque(x, 12))!;
+    const bottom = [...Array(24).keys()].reverse().find((y) => opaque(12, y))!;
+    expect(at(12, top)).toBe(OUTLINE.join(',')); // top of the head
+    expect(at(left, 12)).toBe(OUTLINE.join(',')); // left side
+    expect(bottom).toBeGreaterThanOrEqual(18);
+    expect(at(12, bottom)).not.toBe(OUTLINE.join(',')); // bottom, over the body
+    expect(at(12, 12)).not.toBe(OUTLINE.join(',')); // inside
+    // With no body every edge is outer.
+    const bare = head();
+    finishAll(bare);
+    const bareBottom = [...Array(24).keys()]
+      .reverse()
+      .find((y) => bare.data[(y * 24 + 12) * 4 + 3] === 255)!;
+    expect(
+      bare.data.subarray((bareBottom * 24 + 12) * 4, (bareBottom * 24 + 12) * 4 + 3).join(','),
+    ).toBe(OUTLINE.join(','));
+  });
+
+  it('changes nothing when finished twice', () => {
+    const once = finishAll(head());
+    const copy = Buffer.from(once.data);
+    finishAll(once);
+    expect(once.data.equals(copy)).toBe(true);
+  });
+
+  it('can be switched off part by part', () => {
+    const image = head();
+    const original = Buffer.from(image.data);
+    finishAll(image, NO_HEAD_FINISH);
+    expect(image.data.equals(original)).toBe(true);
+    const outlined = head();
+    finishAll(outlined, { ...NO_HEAD_FINISH, outline: true });
+    expect(colours(outlined).size).toBeGreaterThan(100);
+    expect(colours(outlined).has(OUTLINE.join(','))).toBe(true);
+  });
+
+  it("takes the body's outline colour from its rim", () => {
+    const body = { data: Buffer.alloc(10 * 10 * 4), width: 10, height: 10 };
+    for (let y = 2; y < 8; y++)
+      for (let x = 2; x < 8; x++) {
+        const rim = x === 2 || x === 7 || y === 2 || y === 7;
+        body.data.set(
+          rim ? (x === 2 ? [5, 5, 30, 255] : [20, 20, 60, 255]) : [80, 80, 200, 255],
+          (y * 10 + x) * 4,
+        );
+      }
+    expect(bodyOutlineColour(body)).toEqual([5, 5, 30]);
   });
 });
 
@@ -401,6 +578,50 @@ describe('head-edit on a synthetic body with the mock stand-ins', () => {
     expect(result.characterJson.frames.every((frame) => frame.face === null)).toBe(true);
   }, 60_000);
 
+  it("finishes the heads in the body's outline colour, one size in every frame", async () => {
+    // jump frame 1's head anchor is half as large again as the others'.
+    const json = syntheticBodyJson();
+    json.animations.jump!.frames[1]!.head.r = 9;
+    const run = (finish?: CharacterPipelineInput['finish']) =>
+      syntheticInput({ ...(finish ? { finish } : {}) }).then((input) =>
+        characterPipeline('head-edit').run(
+          { ...input, body: { ...input.body, json } },
+          { edit: mockHeadEdit, segment: mockFaceSegment },
+        ),
+      );
+    const [finished, plain] = await Promise.all([run(), run(NO_HEAD_FINISH)]);
+    const layers = await syntheticLayers();
+    const flat = await sharp(layers[1]!.sheet)
+      .composite([{ input: layers[1]!.front! }])
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const outline = bodyOutlineColour({ data: flat.data, width: 80, height: 150 })!;
+    const sheetOf = async (result: typeof finished) =>
+      sharp(result.sheets[0]!.png).ensureAlpha().raw().toBuffer();
+    const done = await sheetOf(finished);
+    const raw = await sheetOf(plain);
+    const pixel = (data: Buffer, x: number, y: number) => [
+      ...data.subarray((y * 80 + x) * 4, (y * 80 + x) * 4 + 4),
+    ];
+    // The idle head's top: the body's outline colour once finished, skin before.
+    const top = [...Array(50).keys()].find((y) => pixel(done, 20, y)[3] === 255)!;
+    expect(pixel(done, 20, top)).toEqual([...outline, 255]);
+    expect(pixel(raw, 20, top).slice(0, 3)).toEqual([...MOCK_SKIN]);
+    // Same head pixels finished or not, in a frame of typical size.
+    const alphaIn = (data: Buffer, cx: number, cy: number) => {
+      let n = 0;
+      for (let y = cy; y < cy + 50; y++)
+        for (let x = cx; x < cx + 40; x++) if (data[(y * 80 + x) * 4 + 3]) n++;
+      return n;
+    };
+    expect(alphaIn(done, 0, 0)).toBe(alphaIn(raw, 0, 0));
+    // The large anchor's head (jump, column 1) is brought to the others' size.
+    const typical = alphaIn(done, 0, 100);
+    expect(alphaIn(raw, 40, 100)).toBeGreaterThan(typical * 1.6);
+    expect(alphaIn(done, 40, 100) / typical).toBeGreaterThan(0.75);
+    expect(alphaIn(done, 40, 100) / typical).toBeLessThan(1.3);
+  }, 60_000);
+
   it('throws only for bad inputs', async () => {
     const deps = { edit: mockHeadEdit, segment: mockFaceSegment };
     const input = await syntheticInput();
@@ -417,6 +638,260 @@ describe('head-edit on a synthetic body with the mock stand-ins', () => {
       characterPipeline('head-edit').run({ ...input, body: { json: syntheticBodyJson() } }, deps),
     ).rejects.toThrow(/neither source frames nor sheet layers/);
   });
+});
+
+// ---------------------------------------------------------------------------
+// Call budget, tiled face segmentation and the relative body-fit check.
+
+/** Board geometry (engine.ts): the reference panel, then 4 x 2 cells. */
+const PANEL_W = 256;
+const CELL_W = 320;
+const CELL_H = 512;
+type Plan = (board: number, attempt: number) => 'magenta' | number[];
+/** An edit that follows a plan for each board and try: 'magenta' returns the
+ * board as sent (every ball still magenta, the board unusable); a list of
+ * cells has the body below those cells' heads repainted (inverted), which the
+ * body-fit check flags (a soft fault). */
+const plannedEdit =
+  (plan: Plan): ImageEditFn =>
+  async (request) => {
+    const what = plan(request.board, request.attempt);
+    if (what === 'magenta')
+      // The board as sent, but never twice the same bytes (a repeated answer
+      // is how the caller's time limit answers a retry).
+      return sharp(request.image)
+        .composite([{ input: Buffer.from([request.attempt * 40, 0, 0, 255]), raw: { width: 1, height: 1, channels: 4 }, left: 0, top: 0 }])
+        .png()
+        .toBuffer();
+    const painted = await mockHeadEdit(request);
+    if (!what.length) return painted;
+    const { data, info } = await sharp(painted)
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    for (const cell of what) {
+      const x0 = PANEL_W + (cell % 4) * CELL_W;
+      const y0 = Math.floor(cell / 4) * CELL_H + 200;
+      for (let y = y0; y < y0 + CELL_H - 200; y++)
+        for (let x = x0; x < x0 + CELL_W; x++) {
+          const p = (y * info.width + x) * 3;
+          if (data[p + 1]! - Math.max(data[p]!, data[p + 2]!) > 40) continue; // background
+          for (let c = 0; c < 3; c++) data[p + c] = 255 - data[p + c]!;
+        }
+    }
+    return sharp(data, { raw: { width: info.width, height: info.height, channels: 3 } })
+      .png()
+      .toBuffer();
+  };
+/** The deps with every paid call recorded by label. */
+const counted = (edit: ImageEditFn, segment: FaceSegmentFn = mockFaceSegment) => {
+  const edits: string[] = [];
+  const segments: string[] = [];
+  return {
+    edits,
+    segments,
+    deps: {
+      edit: (request: ImageEditRequest) => {
+        edits.push(request.label);
+        return edit(request);
+      },
+      segment: ((request) => {
+        segments.push(request.label);
+        return segment(request);
+      }) as FaceSegmentFn,
+    },
+  };
+};
+const retried = (edits: readonly string[]) =>
+  edits.filter((label) => !label.endsWith('/try-0')).map((label) => label.split(':')[1]);
+
+describe('head-edit call budget and tiled faces (four boards, mock stand-ins)', () => {
+  it('lays the four boards out as run, idle, jump and attack', async () => {
+    const result = await characterPipeline('head-edit').run(
+      await syntheticInput({ tries: 1 }, FOUR_BOARDS),
+      { edit: mockHeadEdit, segment: mockFaceSegment },
+    );
+    expect(result.boards.map((board) => board.label)).toEqual([
+      'hero-head:run',
+      'hero-head:idle',
+      'hero-head:jump',
+      'hero-head:attack',
+    ]);
+    // Today's behaviour without a budget or tiling: one segmentation per edit.
+    expect(result.paidCalls).toEqual({ edits: 4, segmentations: 4, counted: 8 });
+  }, 60_000);
+
+  it('never makes more paid calls than its budget, whatever the checks find', async () => {
+    const plans: Record<string, Plan> = {
+      'every board left magenta on every try': () => 'magenta',
+      'every frame repainted on every try': () => [0, 1, 2, 3, 4, 5, 6, 7],
+    };
+    for (const [name, plan] of Object.entries(plans))
+      for (const tileFaces of [true, false])
+        for (const budget of [8, 9, 10]) {
+          const calls = counted(plannedEdit(plan));
+          const result = await characterPipeline('head-edit').run(
+            await syntheticInput({ budget, tileFaces }, FOUR_BOARDS),
+            calls.deps,
+          );
+          const made = calls.edits.length + calls.segments.length;
+          expect(made, `${name}, tiled ${tileFaces}, budget ${budget}`).toBeLessThanOrEqual(budget);
+          expect(result.paidCalls.counted).toBe(made);
+          // Every first try is made; retries only as far as the budget goes.
+          expect(calls.edits.filter((label) => label.endsWith('/try-0'))).toHaveLength(4);
+          expect(result.retries.made).toBe(retried(calls.edits).length);
+          expect(result.retries.wanted).toBe(result.retries.made + result.retries.skippedForBudget);
+          expect(result.retries.skippedForBudget).toBeGreaterThan(0);
+          // A board still magenta is never accepted because the budget ran out.
+          if (name.includes('magenta')) expect(result.usable).toBe(false);
+          else expect(result.usable).toBe(true);
+        }
+  }, 180_000);
+
+  it('spends the budget on the worst board first', async () => {
+    // First tries: run clean, idle 1 frame repainted, jump left magenta
+    // (unusable), attack 3 frames repainted. Every retry comes back clean.
+    const plan: Plan = (board, attempt) =>
+      attempt > 0 ? [] : board === 2 ? 'magenta' : board === 1 ? [0] : board === 3 ? [0, 1, 2] : [];
+    const run = async (budget: number) => {
+      const calls = counted(plannedEdit(plan));
+      const result = await characterPipeline('head-edit').run(
+        await syntheticInput({ budget, tileFaces: true }, FOUR_BOARDS),
+        calls.deps,
+      );
+      return { calls, result };
+    };
+    // First tries: 4 edits + 2 tiled segmentations = 6. Budget 8: one retry
+    // (an edit and its segmentation), for the unusable board.
+    const one = await run(8);
+    expect(retried(one.calls.edits)).toEqual(['jump/try-1']);
+    expect(one.result.usable).toBe(true);
+    expect(one.result.retries).toEqual({ wanted: 3, made: 1, skippedForBudget: 2 });
+    // Budget 9: two retries share one segmentation; then the board with more
+    // frames at fault. The board with one soft fault is left as it is.
+    const two = await run(9);
+    expect(retried(two.calls.edits).sort()).toEqual(['attack/try-1', 'jump/try-1']);
+    expect(two.calls.segments).toEqual([
+      'hero-head:run/try-0/face',
+      'hero-head:faces/1.0+2.0+3.0/face',
+      'hero-head:faces/2.1+3.1/face',
+    ]);
+    expect(two.result.boards.map((board) => board.chosen)).toEqual([0, 0, 1, 1]);
+    expect(two.result.reasons.join('; ')).toMatch(/^idle frame 0: body does not line up$/);
+  }, 120_000);
+
+  it('retries an unusable first board before the others, when the budget leaves their first tries', async () => {
+    const calls = counted(plannedEdit((board, attempt) => (board === 0 && attempt === 0 ? 'magenta' : [])));
+    const result = await characterPipeline('head-edit').run(
+      await syntheticInput({ budget: 10, tileFaces: true }, FOUR_BOARDS),
+      calls.deps,
+    );
+    expect(calls.edits.slice(0, 3)).toEqual([
+      'hero-head:run/try-0',
+      'hero-head:run/try-1',
+      'hero-head:idle/try-0',
+    ]);
+    expect(result.usable).toBe(true);
+    expect(calls.edits.length + calls.segments.length).toBe(8);
+  }, 60_000);
+
+  it('segments every board of a round in one call and finds the same faces as one call per board', async () => {
+    const tiled = counted(mockHeadEdit);
+    const single = counted(mockHeadEdit);
+    const [a, b] = await Promise.all([
+      syntheticInput({ tileFaces: true }, FOUR_BOARDS).then((input) =>
+        characterPipeline('head-edit').run(input, tiled.deps),
+      ),
+      syntheticInput({}, FOUR_BOARDS).then((input) =>
+        characterPipeline('head-edit').run(input, single.deps),
+      ),
+    ]);
+    expect(tiled.segments).toEqual(['hero-head:run/try-0/face', 'hero-head:faces/1.0+2.0+3.0/face']);
+    expect(single.segments).toHaveLength(4);
+    const faces = (result: typeof a) =>
+      result.characterJson.frames.map((frame) => [frame.animation, frame.sourceFrame, frame.facing, frame.face]);
+    expect(faces(a)).toEqual(faces(b));
+    expect(a.characterJson.frames.every((frame) => frame.face !== null)).toBe(true);
+  }, 120_000);
+
+  it('maps faces found in a mosaic back to the window and image they came from', async () => {
+    const image = (color: { r: number; g: number; b: number }) =>
+      sharp({ create: { width: 300, height: 200, channels: 3, background: color } })
+        .raw()
+        .toBuffer()
+        .then((data) => ({ data, width: 300, height: 200 }));
+    const mosaic = await faceMosaic(
+      [
+        { key: 'a', image: await image({ r: 200, g: 0, b: 0 }), windows: [{ left: 10, top: 20, width: 40, height: 40 }] },
+        {
+          key: 'b',
+          image: await image({ r: 0, g: 0, b: 200 }),
+          windows: [
+            { left: 100, top: 50, width: 60, height: 50 },
+            { left: 200, top: 120, width: 30, height: 30 },
+          ],
+        },
+      ],
+      { r: 0, g: 255, b: 0 },
+    );
+    expect(mosaic.pieces.map((piece) => [piece.key, piece.x, piece.y])).toEqual([
+      ['a', 8, 8],
+      ['b', 56, 8],
+      ['b', 124, 8],
+    ]);
+    const { data } = await sharp(mosaic.png).raw().toBuffer({ resolveWithObject: true });
+    const at = (x: number, y: number) => [...data.subarray((y * mosaic.width + x) * 3, (y * mosaic.width + x) * 3 + 3)];
+    expect(at(20, 20)).toEqual([200, 0, 0]);
+    expect(at(70, 20)).toEqual([0, 0, 200]);
+    expect(at(52, 20)).toEqual([0, 255, 0]); // the gap
+    const square = (left: number, top: number, size: number): FaceMask => ({
+      bounds: { left, top, right: left + size, bottom: top + size },
+      width: size,
+      height: size,
+      raster: new Uint8Array(size * size).fill(1),
+    });
+    const back = masksForSources(
+      [square(60, 10, 10), square(14, 14, 6), square(126, 12, 4), square(50, 30, 4)],
+      mosaic.pieces,
+    );
+    expect(back.get('a')!.map((m) => m.bounds)).toEqual([{ left: 16, top: 26, right: 22, bottom: 32 }]);
+    expect(back.get('b')!.map((m) => m.bounds)).toEqual([
+      { left: 104, top: 52, right: 114, bottom: 62 },
+      { left: 202, top: 124, right: 206, bottom: 128 },
+    ]); // the mask in the gap (50, 30) is dropped
+  });
+});
+
+describe('head-edit body fit, relative to the body', () => {
+  it('raises the limit only for a body with more detail than the bodies it was set on', () => {
+    expect(relativeFitLimit(20)).toBe(70); // pirate-01
+    expect(relativeFitLimit(30)).toBe(70); // ninja-02
+    expect(relativeFitLimit(38)).toBeCloseTo(88.7, 1); // brawler-02
+    expect(relativeFitLimit(72)).toBeCloseTo(168, 5); // astronaut-01
+  });
+
+  it('does not flag a redrawn busy body that a fixed limit flags, and still flags a repainted plain one', async () => {
+    // The model redraws the whole board a little soft.
+    const soft: ImageEditFn = async (request) =>
+      sharp(await mockHeadEdit(request)).blur(3).png().toBuffer();
+    const run = (relativeFit: boolean, pattern: boolean, edit: ImageEditFn) =>
+      syntheticInput({ tries: 1, relativeFit }, ANIMATIONS, pattern).then((input) =>
+        characterPipeline('head-edit').run(input, { edit, segment: mockFaceSegment }),
+      );
+    const lined = (result: Awaited<ReturnType<typeof run>>) =>
+      result.frames.filter((frame) => frame.faults.includes('body does not line up')).length;
+    const fixed = await run(false, true, soft);
+    const relative = await run(true, true, soft);
+    const fits = relative.characterJson.frames.map((frame) => [frame.fit, frame.fitLimit]);
+    expect(lined(fixed), JSON.stringify(fits)).toBe(fixed.frames.length);
+    expect(lined(relative), JSON.stringify(fits)).toBe(0);
+    expect(relative.characterJson.frames.every((frame) => frame.fitLimit! > 70)).toBe(true);
+    expect(fixed.characterJson.frames.every((frame) => frame.fitLimit === undefined)).toBe(true);
+    // A plain body keeps the limit of 70, and a repainted body is flagged.
+    const repainted = await run(true, false, plannedEdit(() => [0, 1]));
+    expect(repainted.characterJson.frames.every((frame) => frame.fitLimit === 70)).toBe(true);
+    expect(lined(repainted)).toBeGreaterThan(0);
+  }, 120_000);
 });
 
 // ---------------------------------------------------------------------------

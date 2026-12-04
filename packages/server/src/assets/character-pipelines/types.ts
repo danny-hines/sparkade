@@ -3,6 +3,9 @@
 // a finished hero. See index.ts for the registry and engine.ts for the work.
 import type { heroManifestFromBody } from '@sparkade/archetypes';
 import type { DecodedMask } from '../platformer-run-rig';
+import type { HeadFinish } from './head-finish';
+
+export type { HeadFinish };
 
 /** One column of an animation in `body.json`. */
 export interface BodyFrame {
@@ -67,7 +70,10 @@ export interface ImageEditRequest {
   board: number;
   attempt: number;
 }
-/** An image edit: returns the edited image (any size; it is resized to the board). */
+/** An image edit: returns the edited image (any size; it is resized to the
+ * board). With `budget` or `tileFaces`, a retry answered with the very Buffer
+ * returned for an earlier try of the same board (as a caller's time limit
+ * does) settles that board: it is not tried again. */
 export type ImageEditFn = (request: ImageEditRequest) => Promise<Buffer>;
 
 export interface FaceSegmentRequest {
@@ -106,12 +112,34 @@ export interface CharacterPipelineInput {
   character?: string;
   /** Attempts per board before the best is kept (3). */
   tries?: number;
+  /** Most paid calls (image edits plus face segmentations) the step makes.
+   * Giving it runs the step in rounds: the first board, then the first tries
+   * of the others together, then retries, worst board first (one with a
+   * missing head or magenta left before one with soft faults, then by frames
+   * at fault), only while the budget covers each retry's edit and its
+   * segmentation. First tries are always made. Absent: no limit, and each
+   * board retries on its own as soon as it is flagged (as the lab does). */
+  budget?: number;
+  /** Segment the heads of every board in a round in one call: a window
+   * around each head, cut from the edits at full size, laid out in one
+   * mosaic; the faces found are moved back to their boards. Also runs the
+   * step in rounds (see `budget`). Absent: one call per edited board. */
+  tileFaces?: boolean;
+  /** head-edit: flag "body does not line up" relative to the body's own fine
+   * detail (measured on the board sent), so a high-contrast body such as
+   * astronaut-01 is not flagged where a plainer one would not be. Absent: the
+   * fixed limit of 70 for every body. */
+  relativeFit?: boolean;
   /** Palette size of the character sheet (the pipeline's own default). */
   colors?: number;
   /** full-edit: share of a frame in colours the first board lacks above which it is at fault (0.1). */
   outfitLimit?: number;
   /** Sheet scales to write (1 and 2). */
   scales?: number[];
+  /** head-edit: how the heads are finished to match the body's pixel art
+   * (DEFAULT_HEAD_FINISH; each part can be turned off). Not used by
+   * pipelines that redraw the whole figure. */
+  finish?: Partial<HeadFinish>;
 }
 
 export interface FrameReport {
@@ -186,6 +214,8 @@ export interface CharacterJson {
     facing: number | null;
     face: number | null;
     rescale: number;
+    /** With `relativeFit`: the board's body-fit limit. */
+    fitLimit?: number;
   }[];
 }
 
@@ -204,6 +234,13 @@ export interface CharacterResult {
   characterJson: CharacterJson;
   boards: BoardReport[];
   frames: FrameReport[];
+  /** Calls the step sent to `edit` and `segment`, and their sum as `budget`
+   * counts them (a call the caller answers without paying, from its cache or
+   * with an earlier answer, is counted all the same). */
+  paidCalls: { edits: number; segmentations: number; counted: number };
+  /** Retries the checks asked for, those sent to `edit`, and those the
+   * budget did not cover. */
+  retries: { wanted: number; made: number; skippedForBudget: number };
   /** One flattened sheet per scale plus its manifest; present when the body
    * layers for those scales were given. */
   hero?: { manifest: HeroManifest; sheets: ScaledSheet[] };

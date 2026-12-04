@@ -18,6 +18,7 @@
 //     locally (`outcome: 'plain-head'`);
 //   - even that fails -> the built-in plain mannequin.
 // A hero is therefore always returned; this module never fails a game.
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import {
@@ -53,6 +54,7 @@ import {
   type BoardReport,
   type CharacterBodyInput,
   type CharacterResult,
+  type FaceMask,
   type FaceSegmentFn,
   type HeadReference,
   type ImageEditFn,
@@ -75,12 +77,39 @@ export const PLATFORMER_PLAYER_ROLES: readonly GeneratedGameAssetRole[] = [
 export const HERO_BODY_STAGE = 'hero-body';
 /** How long the head step may take before the plain-head fallback is used. */
 export const PLATFORMER2_HEAD_TIMEOUT_MS = 6 * 60_000;
-/** promptVersion recorded on the stored hero entries, by outcome. */
+/** From the head step's start, after this no board is tried again: a board
+ * still retrying keeps its best attempt so far (a retry still out is not
+ * waited for). A best attempt with a missing head or magenta left makes the
+ * step's sheet unusable, so the plain-head fallback is used instead. Leaves
+ * room for the first try of boards 2-5 and the sheets inside 90 s. */
+export const PLATFORMER2_HEAD_DEADLINE_MS = 70_000;
+/** Image-queue slots of the hero's own (runner.ts `withImageCallSlot`):
+ * enough for boards 2-5 and their face segmentations at once. */
+export const HERO_IMAGE_SLOTS = 4;
+/** promptVersion recorded on the stored hero entries, by outcome. v2: the
+ * head step's prompt wording, head finishing (head-finish.ts), relative body
+ * fit, call budget and tiled face segmentation; the plain head is finished
+ * the same way. */
 export const PLATFORMER2_HERO_PROMPT_VERSIONS = {
-  generated: 'platformer2-hero-generated-v1',
-  'plain-head': 'platformer2-hero-plain-head-v1',
+  generated: 'platformer2-hero-generated-v2',
+  'plain-head': 'platformer2-hero-plain-head-v2',
   'builtin-plain': 'platformer2-hero-builtin-plain-v1',
 } as const;
+/** Most paid calls the hero's own work makes: the body-choice text call when
+ * one is made, and the head step's image edits and face segmentations. The
+ * head step gets what the body choice left (`budget`); its first tries (five
+ * edits and, tiled, two segmentations) always fit. */
+export const PLATFORMER2_HERO_CALL_BUDGET = 10;
+/** Retries of the head step: asked for by its checks, made, not made because
+ * the call budget could not cover them, and not made because of the time limit. */
+export interface HeroRetries {
+  wanted: number;
+  made: number;
+  skippedForBudget: number;
+  skippedForTime: number;
+}
+/** The stored hero record with the head step's retries (`meta.platformer2Hero.retries`). */
+export type Platformer2HeroRecordWithRetries = Platformer2HeroRecord & { retries: HeroRetries };
 /** Mock-mode test hook: `head` makes the head step fail (plain-head fallback),
  * `all` also makes the plain head fail (built-in mannequin). */
 export type MockHeroFail = 'head' | 'all';
@@ -102,8 +131,12 @@ export interface Platformer2HeroOptions {
   /** Use this library body instead of choosing (lab use). */
   forceBodyId?: string;
   timeoutMs?: number;
+  /** See PLATFORMER2_HEAD_DEADLINE_MS (the default). */
+  deadlineMs?: number;
   /** Tries per board (the pipeline's own default when absent). */
   tries?: number;
+  /** See PLATFORMER2_HERO_CALL_BUDGET (the default); Infinity for no limit. */
+  callBudget?: number;
 }
 
 export interface Platformer2HeroDeps {
@@ -143,7 +176,7 @@ export interface Platformer2Hero {
   manifest: unknown;
   sheets: Map<number, Buffer>;
   promptVersion: string;
-  record: Platformer2HeroRecord;
+  record: Platformer2HeroRecordWithRetries;
   /** The head step's result when it ran (boards, frames), for inspection. */
   result: CharacterResult | null;
 }
@@ -212,19 +245,20 @@ const builtinChoice = (reason: string): BodyChoice => ({
   scorer: { bodyId: null, method: 'builtin', reason },
 });
 
-/** Why the body-choice text call is worth making for the keyword scorer's
- * choice, or null when it is not: the scorer found a body the brief names
- * (fit `good`) and no other named body scores the same. A poor fit, or a tie
- * between named bodies that only the seed would break, is worth one call. */
-export function bodyAskNeed(scored: Pick<BodyChoice, 'method' | 'fit' | 'candidates'>): string | null {
+/** Why the body-choice text call is worth making for the scorer's choice, or
+ * null when it is not. The scorer's choice is kept, with no call, whenever it
+ * rests on the brief: a body the brief names (fit `good`; a tie between equally
+ * named bodies follows `bodyTieRule`, never the seed), or, on a poor fit, the
+ * nearest look or a related theme (`settled`). Only a poor fit the scorer could
+ * settle by fallback order alone is worth one call, and its answer is then
+ * accepted only among the scorer's shortlist. So the same brief and seed give
+ * the same body without any call in every case but that one. */
+export function bodyAskNeed(
+  scored: Pick<BodyChoice, 'method' | 'fit' | 'candidates' | 'settled'>,
+): string | null {
   if (scored.method === 'builtin') return null;
-  if (scored.fit !== 'good') return 'the keyword scorer found no body the brief names (poor fit)';
-  const [top, next] = scored.candidates;
-  const named = (c: (typeof scored.candidates)[number]) =>
-    c.matched.some((m) => /\((name|keyword)\)$/.test(m));
-  if (top && next && next.score === top.score && named(next))
-    return `the keyword scorer tied ${top.bodyId} and ${next.bodyId}`;
-  return null;
+  if (scored.fit === 'good' || scored.settled) return null;
+  return 'the scorer found nothing in the brief that points to a body (poor fit)';
 }
 
 /** Choose the game's body. Never throws: no folder, an empty catalogue or any
@@ -272,14 +306,17 @@ export async function choosePlatformer2Body(
         chosenAt: new Date().toISOString(),
       };
     }
-    const need = bodyAskNeed(chooseBodyByScore(catalogue, brief, { seed: options.seed }));
+    const scored = chooseBodyByScore(catalogue, brief, { seed: options.seed });
+    const need = bodyAskNeed(scored);
     const asked = !!(need && deps.ask);
     const ask = asked
       ? { asked: true, reason: need! }
       : notAsked(
           need
             ? `${need}, but no text call is available`
-            : 'the keyword scorer found a body the brief names (good fit)',
+            : scored.fit === 'good'
+              ? 'the keyword scorer found a body the brief names (good fit)'
+              : 'the scorer chose the nearest body from the brief itself (poor fit, but settled without a call)',
         );
     const choice = await chooseBody(catalogue, brief, {
       seed: options.seed,
@@ -361,6 +398,76 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+/** The head step's paid calls with its time limit applied from the caller's
+ * side (the step itself has no deadline). Until `ms` after this is made the
+ * calls pass straight through. A retry (attempt 1 and up) that could not
+ * answer before then (it would take longer than the slowest edit so far) is
+ * not made: it is answered with the board's last answer, and a retry still
+ * out when the limit passes is answered the same way rather than waited for. A
+ * repeated answer scores exactly what it scored before, so the step keeps the
+ * best attempt it already had. Its face segmentation is the same image's
+ * earlier answer (no call); any image already segmented is answered from
+ * memory. First tries are always made. */
+export function headDeadline(
+  deps: Pick<Platformer2HeroDeps, 'edit' | 'segment'>,
+  ms: number,
+): { edit: ImageEditFn; segment: FaceSegmentFn; cut: ReadonlySet<string>; stop: () => void } {
+  const until = Date.now() + ms;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const reached = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), Math.max(0, ms));
+  });
+  const cut = new Set<string>();
+  const last = new Map<number, Buffer>();
+  const faces = new Map<string, readonly FaceMask[] | null>();
+  const imageKey = (image: Buffer) => createHash('sha256').update(image).digest('hex');
+  /** The slowest edit answered so far: a retry is only started when one that
+   * slow would still answer before the limit (otherwise it is paid for and
+   * left behind). */
+  let slowest = 0;
+  const timed = async (request: Parameters<ImageEditFn>[0]) => {
+    const started = Date.now();
+    const png = await deps.edit(request);
+    slowest = Math.max(slowest, Date.now() - started);
+    return png;
+  };
+  const edit: ImageEditFn = async (request) => {
+    const previous = last.get(request.board);
+    if (request.attempt > 0 && previous) {
+      let answer: { png: Buffer } | null = null;
+      if (Date.now() + slowest < until) {
+        const call = timed(request).then((png) => ({ png }));
+        void call.catch(() => {}); // a retry left behind may still fail
+        answer = await Promise.race([call, reached]);
+      }
+      if (!answer) {
+        cut.add(request.label);
+        return previous;
+      }
+      last.set(request.board, answer.png);
+      return answer.png;
+    }
+    const png = await timed(request);
+    last.set(request.board, png);
+    return png;
+  };
+  const segment: FaceSegmentFn = async (request) => {
+    const key = imageKey(request.image);
+    if (faces.has(key)) return faces.get(key)!;
+    if (cut.has(request.label.replace(/\/face$/, ''))) return null;
+    try {
+      const masks = await deps.segment(request);
+      faces.set(key, masks);
+      return masks;
+    } catch (error) {
+      // Kept as "no answer", which is how the step treats a failed call.
+      faces.set(key, null);
+      throw error;
+    }
+  };
+  return { edit, segment, cut, stop: () => clearTimeout(timer) };
+}
+
 /** The first few reasons, and how many more there are. */
 const summary = (reasons: readonly string[]) =>
   reasons.length > 3
@@ -383,12 +490,14 @@ export async function makePlatformer2Hero(
   const headStartedAt = new Date().toISOString();
   const needed = neededHeroAnimations(kit);
   const failMode = options.mock ? (options.mockFail ?? null) : null;
+  /** Retries the time limit answered with the board's last attempt (not made). */
+  let cut: ReadonlySet<string> = new Set();
   const record = (
     outcome: Platformer2HeroRecord['outcome'],
     fallbackReason: string | null,
     available: readonly string[],
     result: CharacterResult | null,
-  ): Platformer2HeroRecord => {
+  ): Platformer2HeroRecordWithRetries => {
     const usage = deps.usage?.() ?? { paidCalls: 0, costUsd: 0 };
     return {
       pipeline: options.pipelineId,
@@ -411,7 +520,7 @@ export async function makePlatformer2Hero(
       headReference: result ? (head?.kind ?? null) : null,
       boards: (result?.boards ?? []).map((b) => ({
         label: b.label,
-        tries: b.tries,
+        tries: b.attempts.filter((a) => !cut.has(a.label)).length || b.tries,
         chosen: b.chosen,
       })),
       flaggedFrames: (result?.frames ?? [])
@@ -427,7 +536,19 @@ export async function makePlatformer2Hero(
             ]),
           ],
         })),
-      reasons: result ? [...result.reasons] : [],
+      reasons: [
+        ...(result ? result.reasons : []),
+        ...(cut.size
+          ? [
+              `time limit: ${[...new Set([...cut].map((label) => label.replace(/\/try-\d+$/, '')))].join(', ')} kept the best attempt so far (${cut.size} retr${cut.size === 1 ? 'y' : 'ies'} not made)`,
+            ]
+          : []),
+        ...(result?.retries.skippedForBudget
+          ? [
+              `call budget: ${result.retries.skippedForBudget} retr${result.retries.skippedForBudget === 1 ? 'y' : 'ies'} not made; those boards kept their best attempt`,
+            ]
+          : []),
+      ],
       outcome,
       fallback: { used: outcome !== 'generated', reason: fallbackReason },
       animations: heroAnimationPlan(needed, available),
@@ -438,6 +559,14 @@ export async function makePlatformer2Hero(
       paidCalls: usage.paidCalls,
       costUsd: usage.costUsd,
       website: { published: false, reason: WEBSITE_REASON },
+      // Retries the time limit answered with the board's last attempt were
+      // sent to the step's edit but never made.
+      retries: {
+        wanted: result?.retries.wanted ?? 0,
+        made: Math.max(0, (result?.retries.made ?? 0) - cut.size),
+        skippedForBudget: result?.retries.skippedForBudget ?? 0,
+        skippedForTime: cut.size,
+      },
     };
   };
   const builtinAnimations = Object.keys(
@@ -465,19 +594,29 @@ export async function makePlatformer2Hero(
   let why: string | undefined;
   if (!head) why = 'There was no head reference to draw from.';
   else {
+    const limit = headDeadline(deps, options.deadlineMs ?? PLATFORMER2_HEAD_DEADLINE_MS);
     try {
+      const reference = head.kind === 'picture' ? await pictureReference(head) : head;
       result = await withTimeout(
         pipeline.run(
           {
             body: input,
-            head,
+            head: reference,
             name: 'player',
             model: options.model,
             ...(options.tries ? { tries: options.tries } : {}),
+            // What the body choice left of the hero's calls; the step's
+            // first tries always fit (see PLATFORMER2_HERO_CALL_BUDGET).
+            budget: Math.max(
+              0,
+              (options.callBudget ?? PLATFORMER2_HERO_CALL_BUDGET) - (pick.ask.asked ? 1 : 0),
+            ),
+            tileFaces: true,
+            relativeFit: true,
           },
           {
-            edit: deps.edit,
-            segment: deps.segment,
+            edit: limit.edit,
+            segment: limit.segment,
             ...(deps.usage
               ? {
                   usage: () => {
@@ -493,6 +632,9 @@ export async function makePlatformer2Hero(
       );
     } catch (error) {
       why = `The head step failed: ${message(error)}`;
+    } finally {
+      limit.stop();
+      cut = limit.cut;
     }
     if (result?.usable && result.hero)
       return {
@@ -543,6 +685,120 @@ function placeholderHead(): Promise<Buffer> {
   return sharp({ create: { width: 64, height: 64, channels: 3, background: '#808080' } })
     .png()
     .toBuffer();
+}
+
+/** What the head step is told to take from a key-art reference. */
+export const PICTURE_HEAD_ONLY =
+  'copy only the head from it (face, skin tone, hair colour and hairstyle), not the clothing or the pose, and leave off any helmet or visor that covers the head';
+/** Size of the head step's reference panel (engine.ts: PANEL - 16 by 340). */
+const REFERENCE_PANEL = { width: 240, height: 340 } as const;
+
+/** Where the hero's face is in a key-art picture, found locally (no paid
+ * call): the densest patch of skin-coloured pixels in the middle of the
+ * picture, where the key art prompt puts the hero's head. Box in picture
+ * pixels, or null when there is no clear patch. */
+export async function findPictureFace(
+  image: Buffer,
+): Promise<{ x: number; y: number; size: number } | null> {
+  const meta = await sharp(image).metadata();
+  if (!meta.width || !meta.height) return null;
+  const w = 448;
+  const h = Math.max(1, Math.round((meta.height * w) / meta.width));
+  const { data } = await sharp(image)
+    .removeAlpha()
+    .resize(w, h, { fit: 'fill', kernel: 'nearest' })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  // Skin in YCbCr, any skin tone; orange suits fall below the Cb floor.
+  const skin = new Uint8Array(w * h);
+  const dark = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const r = data[i * 3]!;
+    const g = data[i * 3 + 1]!;
+    const b = data[i * 3 + 2]!;
+    const y = 0.299 * r + 0.587 * g + 0.114 * b;
+    const cb = 128 - 0.1687 * r - 0.3313 * g + 0.5 * b;
+    const cr = 128 + 0.5 * r - 0.4187 * g - 0.0813 * b;
+    skin[i] = y > 45 && y < 235 && cb > 85 && cb < 130 && cr > 138 && cr < 178 && r > b ? 1 : 0;
+    dark[i] = y < 70 ? 1 : 0;
+  }
+  const table = (mask: Uint8Array) => {
+    const t = new Float64Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++)
+        t[(y + 1) * (w + 1) + x + 1] =
+          mask[y * w + x]! + t[y * (w + 1) + x + 1]! + t[(y + 1) * (w + 1) + x]! - t[y * (w + 1) + x]!;
+    return (x0: number, y0: number, x1: number, y1: number) => {
+      const [a, b, c, d] = [Math.max(0, x0), Math.max(0, y0), Math.min(w, x1), Math.min(h, y1)];
+      return c <= a || d <= b
+        ? 0
+        : t[d * (w + 1) + c]! - t[b * (w + 1) + c]! - t[d * (w + 1) + a]! + t[b * (w + 1) + a]!;
+    };
+  };
+  const skinIn = table(skin);
+  const darkIn = table(dark);
+  // A face: a full patch of skin (any size the key art draws a head at) with
+  // dark marks in and around it (eyes, brows, hair, outline). The key art
+  // prompt keeps heads in the middle 60% of the height and the hero central
+  // (the villain stands off to a side, so only the middle half is searched),
+  // and a head is the highest skin on a figure, so higher and more central wins.
+  let best: { x: number; y: number; size: number; score: number } | null = null;
+  for (const share of [0.04, 0.055, 0.07, 0.09, 0.12]) {
+    const s = Math.max(4, Math.round(h * share));
+    for (let y0 = Math.round(h * 0.08); y0 + s <= Math.round(h * 0.8); y0 += 2)
+      for (let x0 = Math.round(w * 0.28 - s / 2); x0 + s / 2 <= Math.round(w * 0.72); x0 += 2) {
+        const fill = skinIn(x0, y0, x0 + s, y0 + s) / (s * s);
+        if (fill < 0.35) continue;
+        const m = Math.round(s * 0.35);
+        const ring = (s + 2 * m) ** 2;
+        const marks = darkIn(x0 - m, y0 - m, x0 + s + m, y0 + s + m) / ring;
+        if (marks < 0.06 || marks > 0.6) continue;
+        const off = Math.abs(x0 + s / 2 - w / 2) / w;
+        const high = 1 - (0.8 * (y0 + s / 2)) / h;
+        const score = fill * Math.sqrt(s) * (1 - off) * high;
+        if (!best || score > best.score) best = { x: x0, y: y0, size: s, score };
+      }
+  }
+  if (!best) return null;
+  const k = meta.width / w;
+  return { x: (best.x + best.size / 2) * k, y: (best.y + best.size / 2) * k, size: best.size * k };
+}
+
+/** The head step's reference for a key-art picture: the hero's head and
+ * shoulders cut from the key art (so the head is the character the key art
+ * shows), enlarged with a pixel-preserving filter to the reference panel's
+ * size, with a description that asks for the head alone. When the face
+ * cannot be found the whole picture is kept (the step crops it as before). */
+export async function pictureReference(head: HeadReference): Promise<HeadReference> {
+  const said = head.description?.trim();
+  const description = (lead: string) =>
+    `${lead ? `${lead} ` : ''}${said || 'the hero'}; ${PICTURE_HEAD_ONLY}`;
+  try {
+    const face = await findPictureFace(head.image);
+    const meta = await sharp(head.image).metadata();
+    if (face && meta.width && meta.height) {
+      // Head and shoulders: about three faces wide (a face seen through a
+      // visor reads small, so never under 30% of the picture's height), the
+      // face in the upper part.
+      let width = Math.round(Math.max(face.size * 3.2, meta.height * 0.3));
+      let height = Math.round((width * REFERENCE_PANEL.height) / REFERENCE_PANEL.width);
+      if (height > meta.height) {
+        height = meta.height;
+        width = Math.round((height * REFERENCE_PANEL.width) / REFERENCE_PANEL.height);
+      }
+      const left = Math.round(Math.min(meta.width - width, Math.max(0, face.x - width / 2)));
+      const top = Math.round(Math.min(meta.height - height, Math.max(0, face.y - height * 0.36)));
+      const image = await sharp(head.image)
+        .extract({ left, top, width, height })
+        .resize(REFERENCE_PANEL.width, REFERENCE_PANEL.height, { fit: 'fill', kernel: 'nearest' })
+        .png()
+        .toBuffer();
+      return { image, kind: 'picture', description: description('a close-up of the head and shoulders of') };
+    }
+  } catch {
+    // Unreadable here: the step reports it with the original picture.
+  }
+  return { ...head, description: description('') };
 }
 
 /** The head description for a key-art reference. */

@@ -52,6 +52,7 @@ import {
 } from './platformer2-settings';
 import {
   HERO_BODY_STAGE,
+  HERO_IMAGE_SLOTS,
   choosePlatformer2Body,
   builtinPlainHero,
   heroBodyAskRequest,
@@ -593,6 +594,7 @@ import {
   type RepairOwner,
 } from './prompts';
 import { compileTileRunsStage, TileRunsError } from './tile-runs';
+import { repairEncounterAdjacency } from './platformer2-level-repair';
 import {
   assertPatchTargetsOwner,
   diagnosticOwner,
@@ -1309,6 +1311,17 @@ export class GenerationRunner {
     reject: (error: Error) => void;
     onAbort: () => void;
   }> = [];
+  /** The platformer2 hero's lane (its head step's image edits and face
+   * segmentations): up to this many hero calls run on slots of their own,
+   * above the shared limit, so the head never waits behind a job's bulk art.
+   * More hero calls than that take the next free shared slot ahead of every
+   * other waiter. With no hero call the shared queue is exactly as before. */
+  private activeHeroImageCalls = 0;
+  private readonly heroImageSlots = Math.max(
+    0,
+    Number(process.env.SPARKADE_HERO_IMAGE_SLOTS ?? HERO_IMAGE_SLOTS) || 0,
+  );
+  private heroImageCallWaiters: typeof this.imageCallWaiters = [];
   private readonly incidents: IncidentStore | null;
 
   constructor(
@@ -1543,8 +1556,14 @@ export class GenerationRunner {
 
   /** FIFO semaphore shared by every running job. The slot is held only for the
    * provider request itself, never validation, local image work, or backoff. */
-  private async withImageCallSlot<T>(signal: AbortSignal, call: () => Promise<T>): Promise<T> {
-    const release = await this.acquireImageCallSlot(signal);
+  private async withImageCallSlot<T>(
+    signal: AbortSignal,
+    call: () => Promise<T>,
+    lane: 'shared' | 'hero' = 'shared',
+  ): Promise<T> {
+    const release = await (lane === 'hero'
+      ? this.acquireHeroImageCallSlot(signal)
+      : this.acquireImageCallSlot(signal));
     try {
       return await call();
     } finally {
@@ -1558,26 +1577,65 @@ export class GenerationRunner {
       this.activeImageCalls++;
       return Promise.resolve(() => this.releaseImageCallSlot());
     }
+    return this.waitForImageCallSlot(signal, this.imageCallWaiters);
+  }
+
+  /** A hero call: its own lane first, then a free shared slot, else first in line. */
+  private acquireHeroImageCallSlot(signal: AbortSignal): Promise<() => void> {
+    if (signal.aborted) return Promise.reject(new Error('image request canceled'));
+    if (this.activeHeroImageCalls < this.heroImageSlots) {
+      this.activeHeroImageCalls++;
+      return Promise.resolve(() => this.releaseHeroImageCallSlot());
+    }
+    if (this.activeImageCalls < this.maxConcurrentImageCalls) {
+      this.activeImageCalls++;
+      return Promise.resolve(() => this.releaseImageCallSlot());
+    }
+    return this.waitForImageCallSlot(signal, this.heroImageCallWaiters);
+  }
+
+  private waitForImageCallSlot(
+    signal: AbortSignal,
+    waiters: typeof this.imageCallWaiters,
+  ): Promise<() => void> {
     return new Promise((resolve, reject) => {
       const waiter = {
         signal,
         resolve,
         reject,
         onAbort: () => {
-          const index = this.imageCallWaiters.indexOf(waiter);
-          if (index >= 0) this.imageCallWaiters.splice(index, 1);
+          const index = waiters.indexOf(waiter);
+          if (index >= 0) waiters.splice(index, 1);
           signal.removeEventListener('abort', waiter.onAbort);
           reject(new Error('image request canceled'));
         },
       };
-      this.imageCallWaiters.push(waiter);
+      waiters.push(waiter);
       signal.addEventListener('abort', waiter.onAbort, { once: true });
     });
   }
 
+  /** A freed hero-lane slot goes to the next waiting hero call, if any. */
+  private releaseHeroImageCallSlot(): void {
+    for (;;) {
+      const waiter = this.heroImageCallWaiters.shift();
+      if (!waiter) {
+        this.activeHeroImageCalls--;
+        return;
+      }
+      waiter.signal.removeEventListener('abort', waiter.onAbort);
+      if (waiter.signal.aborted) {
+        waiter.reject(new Error('image request canceled'));
+        continue;
+      }
+      waiter.resolve(() => this.releaseHeroImageCallSlot());
+      return;
+    }
+  }
+
   private releaseImageCallSlot(): void {
     for (;;) {
-      const waiter = this.imageCallWaiters.shift();
+      const waiter = this.heroImageCallWaiters.shift() ?? this.imageCallWaiters.shift();
       if (!waiter) {
         this.activeImageCalls--;
         return;
@@ -1818,6 +1876,8 @@ export class GenerationRunner {
       size?: string;
       /** Do not move the job's visible stage (work that runs alongside other stages). */
       quiet?: boolean;
+      /** The platformer2 hero's lane in the image queue (see withImageCallSlot). */
+      lane?: 'hero';
     }): Promise<Buffer> => {
       let attempt = 0;
       for (;;) {
@@ -1855,6 +1915,7 @@ export class GenerationRunner {
                     image: await mockGeneratedImage(opts.prompt),
                     imageCount: 1,
                   }),
+              opts.lane === 'hero' ? 'hero' : 'shared',
             );
           const result = this.durable
             ? await this.durable.image({ ...opts, size: opts.size ?? imageConfig.size })
@@ -2344,20 +2405,30 @@ export class GenerationRunner {
         levelNames: design.levelPlan.map((level) => level.name),
       });
 
-      // The game's asset workspace (staging). Opened here rather than at the
-      // asset stage so a platformer2 job's early key art can be stored in it;
-      // nothing else is painted before the spec is validated.
+      // ---- platformer2 hero (platformer2-hero.ts): body choice now, the head
+      // as soon as its reference exists. Everything else stays a platformer
+      // until the game is stored. Local generation only.
+      const libraryHero =
+        wantsLibraryHero(job) && !this.durable && design.archetype === 'platformer';
+      // The game's asset workspace (staging). A platformer2 job opens it here,
+      // before the spec passes, so its early key art can be stored in it;
+      // every other job opens it at the asset stage, as before (a job that
+      // fails in the spec passes leaves no staging assets/ folder).
       const staging = this.files.stagingFor(jobId);
-      const assetsDir = ensureDir(join(staging, 'assets'));
-      const assetWorkspace = new GameAssetWorkspace(assetsDir, imageModel, (asset) => {
-        const label = asset.role.replace(/([A-Z])/g, ' $1').toLowerCase();
-        feed('asset', `Finished ${label}`, 'building-assets', {
-          role: asset.role,
-          filename: asset.filename,
-          width: asset.width,
-          height: asset.height,
+      const openAssetWorkspace = () =>
+        new GameAssetWorkspace(ensureDir(join(staging, 'assets')), imageModel, (asset) => {
+          const label = asset.role.replace(/([A-Z])/g, ' $1').toLowerCase();
+          feed('asset', `Finished ${label}`, 'building-assets', {
+            role: asset.role,
+            filename: asset.filename,
+            width: asset.width,
+            height: asset.height,
+          });
         });
-      });
+      // Assigned here for platformer2, at the asset stage otherwise; nothing
+      // reads it before then except the platformer2 early key art.
+      let assetWorkspace!: GameAssetWorkspace;
+      if (libraryHero) assetWorkspace = openAssetWorkspace();
       const validationFailure = (role: string): void => {
         this.db.insertUsage({
           jobId,
@@ -2373,11 +2444,6 @@ export class GenerationRunner {
         });
       };
 
-      // ---- platformer2 hero (platformer2-hero.ts): body choice now, the head
-      // as soon as its reference exists. Everything else stays a platformer
-      // until the game is stored. Local generation only.
-      const libraryHero =
-        wantsLibraryHero(job) && !this.durable && design.archetype === 'platformer';
       let heroPickTask: Promise<HeroBodyPick> | null = null;
       let makeHero: ((head: HeadReference | null) => Promise<Platformer2Hero>) | null = null;
       let heroFromPhotoTask: Promise<Platformer2Hero> | null = null;
@@ -2441,6 +2507,7 @@ export class GenerationRunner {
               reference: request.image,
               size: `${request.width}x${request.height}`,
               quiet: true,
+              lane: 'hero',
             });
           }
           heroCache.write(key, png);
@@ -2464,8 +2531,10 @@ export class GenerationRunner {
             });
             const sam = heroSam;
             try {
-              const answer = await this.withImageCallSlot(abort.signal, () =>
-                sam.segmentImage(request.image, request.concept, { signal: abort.signal }),
+              const answer = await this.withImageCallSlot(
+                abort.signal,
+                () => sam.segmentImage(request.image, request.concept, { signal: abort.signal }),
+                'hero',
               );
               masks = faceMasksFromSam(answer.masks);
             } catch (error) {
@@ -2711,6 +2780,67 @@ export class GenerationRunner {
         const resumedLevels = resumeStage('levels');
         const resumedEntities = resumeStage('entities');
         const resumedMusic = resumeStage('music');
+        // platformer2 only: a levels answer whose encounter routes fail only
+        // because neighbouring sections share a pattern is reordered here
+        // (platformer2-level-repair.ts) instead of failing the job; the
+        // repaired answer is checkpointed so a retried job reuses it. Every
+        // other job keeps the correction call and its failure unchanged.
+        const repairAdjacentEncounters = (answer: unknown): unknown => {
+          if (!libraryHero) return undefined;
+          const started = Date.now();
+          const repair = repairEncounterAdjacency(answer, {
+            playStyle: design.playStyle ?? 'acrobat',
+          });
+          if (!repair) return undefined;
+          let compiled: unknown;
+          try {
+            compiled = compileGeneratedLevels(archetype, repair.document, true);
+          } catch (error) {
+            throwIfSuspended(error);
+            return undefined;
+          }
+          try {
+            this.files.writeRawStageCheckpoint(jobId, job.attempt, 'levels', repair.document);
+          } catch {
+            // As in callLlm: a checkpoint failure must not fail a valid answer.
+          }
+          try {
+            const pass =
+              this.db
+                .repairEventsForJob(jobId)
+                .filter((event) => event.attempt === job.attempt && event.owner === 'levels')
+                .reduce((max, event) => Math.max(max, event.pass), 0) + 1;
+            this.db.insertRepairEvent({
+              jobId,
+              gameId,
+              attempt: job.attempt,
+              pass,
+              owner: 'levels',
+              action: 'encounter-reorder',
+              diagnosticsBefore: repair.repairs.map((r) => ({
+                code: 'TILE_RUNS_INVALID',
+                path: `/levels/${r.level}/encounterRoute`,
+                message: `$.levels[${r.level}].encounterRoute: adjacent encounters must use different patterns`,
+              })),
+              diagnosticsAfter: [],
+              patch: {
+                repairs: repair.repairs.map((r) => ({
+                  level: r.level,
+                  kind: r.kind,
+                  description: r.description,
+                  before: r.before,
+                  after: r.after,
+                  ...(r.order ? { order: r.order } : {}),
+                })),
+              },
+              elapsedMs: Date.now() - started,
+              outcome: 'fixed',
+            });
+          } catch {
+            /* telemetry must not fail generation */
+          }
+          return compiled;
+        };
         const loadLevels = async (): Promise<unknown> => {
           if (resumedLevels !== undefined) return resumedLevels;
           const raw = await callLlm(
@@ -2727,6 +2857,8 @@ export class GenerationRunner {
           } catch (error) {
             throwIfSuspended(error);
             if (!(error instanceof TileRunsError)) throw error;
+            const repaired = repairAdjacentEncounters(raw);
+            if (repaired !== undefined) return repaired;
             const diagnostic = tileRunsDiagnostic(error);
             const retryStarted = Date.now();
             try {
@@ -2748,7 +2880,9 @@ export class GenerationRunner {
               } catch (retryError) {
                 throwIfSuspended(retryError);
                 if (!(retryError instanceof TileRunsError)) throw retryError;
-                compiled = canonicalLevelsFallback(archetype, retryRaw, retryError);
+                compiled =
+                  repairAdjacentEncounters(retryRaw) ??
+                  canonicalLevelsFallback(archetype, retryRaw, retryError);
               }
               recordEarlyRepairEvent(
                 'levels',
@@ -2962,9 +3096,10 @@ export class GenerationRunner {
       }
 
       // ---- Build Muse Image assets + atomic publish -----------------------
-      // (The asset workspace itself is opened before the spec passes, so a
-      // platformer2 job can paint its key art early; see startEarlyKeyArt.)
+      // (A platformer2 job opened the asset workspace before the spec passes,
+      // so it can paint its key art early; see startEarlyKeyArt.)
       emit('building-assets', 'Painting the game art…');
+      if (!libraryHero) assetWorkspace = openAssetWorkspace();
       // Directional head patches existed only to keep library player bodies
       // usable. They are not part of any generated-player contract now; clear
       // them from interrupted pre-migration attempts before a retry publishes.

@@ -12,6 +12,7 @@ import type { PlatformerHeroRenderer, PlatformerHeroState } from '../platformer/
 import {
   advanceHeroClock,
   advanceJumpArc,
+  airAttackStandIn,
   heroFrame,
   HERO_CLOCK_START,
   isRunCycle,
@@ -101,7 +102,11 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
     const running = keepsRunning(clock.animation, last?.vx ?? 0, state);
     const next = advanceHeroClock(
       clock,
-      pickHeroAnimation({ ...state, landing, fromAttack, running }),
+      airAttackStandIn(
+        pickHeroAnimation({ ...state, landing, fromAttack, running }),
+        manifest.animations.attack !== undefined,
+        !state.onGround || landing,
+      ),
       dt,
       cycles,
     );

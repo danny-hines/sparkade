@@ -16,6 +16,7 @@ import type { CharacterPipeline, FaceMask } from './types';
 export type * from './types';
 export { BOARD_HEIGHT, BOARD_WIDTH, flattenHeroSheets, sheetFile } from './engine';
 export { MOCK_SKIN, mockFaceSegment, mockHeadEdit } from './mock';
+export { DEFAULT_HEAD_FINISH, NO_HEAD_FINISH } from './head-finish';
 
 const PIPELINES: readonly CharacterPipeline[] = [headEditPipeline, fullEditPipeline];
 

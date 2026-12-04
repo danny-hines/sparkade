@@ -43,6 +43,21 @@ export function pickHeroAnimation(state: HeroAnimationInput): HeroAnimation {
 }
 
 /**
+ * A melee attack on a body without an `attack` animation, in the air or while
+ * a landing shows: the jump arc goes on. The attack's stand-in elsewhere
+ * (heroAnimationSpec: `idle`, upright with the feet together) would float a
+ * standing figure in mid-air for the whole attack. On the ground the attack
+ * keeps its stand-in, as the game holds the hero still there.
+ */
+export function airAttackStandIn(
+  animation: HeroAnimation,
+  hasAttack: boolean,
+  air: boolean,
+): HeroAnimation {
+  return animation === 'attack' && !hasAttack && air ? 'jump' : animation;
+}
+
+/**
  * Whether the hero keeps running on the ground on a step today's rule (`moving`:
  * a direction held and more than a crawl of speed) would show it standing, so
  * idle shows only once the hero has stopped with nothing held:

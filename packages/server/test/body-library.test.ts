@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   BODY_ANIMATIONS,
+  bodyTieRule,
   buildBodyChoicePrompt,
   chooseBody,
   chooseBodyByScore,
@@ -307,22 +308,36 @@ describe('chooseBodyByScore', () => {
     expect(choice.bodyId).not.toBe('knight-01');
   });
 
-  it('falls back to the closest theme by related words, saying the fit is poor', () => {
-    const choice = pick('full', "A knight storms a dragon's castle");
-    expect(choice.bodyId).toBe('wizard-01');
+  it('with no named body, picks the nearest look: silhouette, then era, then weapon', () => {
+    const choice = pick('full', "A knight in chainmail and a tabard storms a dragon's castle");
+    // Plate armour: a sword-carrying long coat from history beats a fantasy robe.
+    expect(choice.bodyId).toBe('pirate-01');
     expect(choice.method).toBe('nearest');
     expect(choice.fit).toBe('poor');
-    expect(choice.reason).toMatch(/^Poor fit: .*nearest theme.*dragon.*castle/);
-    expect(pick('full', 'A deep-sea diver explores a research station').bodyId).toBe(
+    expect(choice.settled).toBe(true);
+    expect(choice.reason).toMatch(
+      /^Poor fit: .*Pirate captain body \(pirate-01\).*nearest look: the hero suggests plate armour.*this body shows a long coat/,
+    );
+    expect(pick('full', 'A deep-sea diver in a heavy diving suit').bodyId).toBe('astronaut-01');
+    expect(pick('full', 'A firefighter in a turnout coat and helmet').bodyId).toBe(
       'astronaut-01',
     );
-    expect(pick('full', 'A detective walks the city at night').bodyId).toBe('brawler-01');
+    expect(pick('full', 'A detective in a long trench coat over a shirt and trousers').bodyId).toBe(
+      'pirate-01',
+    );
+    for (const text of [
+      'A chef in a double-breasted jacket and apron',
+      'A gardener in overalls tends tomatoes',
+      'A kid on a skateboard in the suburbs',
+    ])
+      expect(pick('full', text).bodyId, text).toBe('brawler-01');
   });
 
-  it('with nothing related, picks a dressed body in an everyday outfit', () => {
-    const choice = pick('full', 'A gardener tends tomatoes');
+  it('with nothing in the brief to go on, picks a dressed body in an everyday outfit, unsettled', () => {
+    const choice = pick('full', 'A wobbly jelly bounces about');
     expect(choice.bodyId).toBe('brawler-01');
     expect(choice.method).toBe('nearest');
+    expect(choice.settled).toBe(false);
     expect(choice.reason).toMatch(/^Poor fit: .*most everyday outfit\.$/);
   });
 
@@ -330,9 +345,11 @@ describe('chooseBodyByScore', () => {
     const choice = pick('themed', 'A gardener tends tomatoes');
     expect(choice.bodyId).toBe('mannequin-01');
     expect(choice.method).toBe('mannequin-fallback');
+    expect(choice.settled).toBe(false);
     expect(choice.reason).toMatch(/plain mannequin \(mannequin-01\)/);
-    // Related words still beat the mannequin.
-    expect(pick('themed', 'A knight storms a castle').bodyId).toBe('wizard-01');
+    // A near look still beats the mannequin.
+    expect(pick('themed', 'A knight storms a castle').bodyId).toBe('pirate-01');
+    expect(pick('themed', 'A sorceress brews potions').bodyId).toBe('wizard-01');
     // Without a mannequin, a themed body by the defined order, still deterministic.
     const last = pick('themed-only', 'A gardener tends tomatoes');
     expect(last.method).toBe('nearest');
@@ -359,20 +376,43 @@ describe('chooseBodyByScore', () => {
     expect(forced.reason).toMatch(/has no shoot, run-shoot and jump-shoot animations/);
   });
 
-  it('breaks exact ties with the seed, and only ties', () => {
+  it('breaks exact ties by the stated rule, never by the seed', () => {
     const text = 'A pirate captain hunts treasure';
-    expect(pick('twins', text).bodyId).toBe('pirate-01'); // no seed: by id
-    const seen = new Set<string>();
     for (let i = 0; i < 20; i++) {
-      const seed = `game-${i}`;
-      const first = pick('twins', text, {}, seed).bodyId!;
-      for (let j = 0; j < 3; j++) expect(pick('twins', text, {}, seed).bodyId).toBe(first);
-      seen.add(first);
+      const choice = pick('twins', text, {}, `game-${i}`);
+      expect(choice.bodyId).toBe('pirate-01'); // identical bodies: the lowest id
+      expect(choice.settled).toBe(true);
+      expect(choice.reason).toMatch(/pirate-02 fits equally well; pirate-01 is used by the tie rule/);
     }
-    expect([...seen].sort()).toEqual(['pirate-01', 'pirate-02']);
+    expect(pick('twins', text).bodyId).toBe('pirate-01');
+    expect(bodyTieRule).toMatch(/described outfit.*animations.*lowest id/);
     // The seed never overrides a better score.
     for (let i = 0; i < 20; i++)
       expect(pick('full', 'A ninja', {}, `s${i}`).bodyId).toBe('ninja-01');
+  });
+
+  it('gives the same body for the same brief, whatever the seed', () => {
+    const briefs = [
+      'A ninja courier on moonlit rooftops',
+      "A knight storms a dragon's castle",
+      'A wobbly jelly bounces about',
+      'A chef chases runaway ingredients',
+    ];
+    for (const text of briefs) {
+      const first = pick('full', text, {}, 'seed-a');
+      for (const seed of ['seed-a', 'seed-b', undefined]) {
+        const again = pick('full', text, {}, seed);
+        expect(again.bodyId).toBe(first.bodyId);
+        expect(again.shortlist).toEqual(first.shortlist);
+      }
+    }
+  });
+
+  it('shortlists the choice and the next nearest dressed bodies', () => {
+    const choice = pick('full', "A knight storms a dragon's castle");
+    expect(choice.shortlist).toHaveLength(3);
+    expect(choice.shortlist![0]).toBe(choice.bodyId);
+    expect(choice.shortlist).not.toContain('mannequin-01');
   });
 
   it('returns the built-in mannequin for an empty catalogue', async () => {
@@ -396,10 +436,12 @@ describe('chooseBody with a model', () => {
 
   it('asks once with the catalogue and the brief, and uses a valid answer', async () => {
     const prompts: string[] = [];
+    const scored = chooseBodyByScore(lib(), ninja);
+    const second = scored.shortlist![1]!;
     const choice = await chooseBody(lib(), ninja, {
       ask: async (prompt) => {
         prompts.push(prompt);
-        return '```json\n{"bodyId": "brawler-01", "reason": "A courier wears street clothes. Extra."}\n```';
+        return `\`\`\`json\n{"bodyId": "${second}", "reason": "A courier wears street clothes. Extra."}\n\`\`\``;
       },
     });
     expect(prompts).toHaveLength(1);
@@ -408,8 +450,10 @@ describe('chooseBody with a model', () => {
     expect(prompts[0]).toContain('Hero concept: A ninja courier on moonlit rooftops');
     expect(prompts[0]).toContain('"bodyId"');
     expect(prompts[0]).not.toContain('knight-01');
+    expect(prompts[0]).toContain(`Choose one of: ${scored.shortlist!.join(', ')}.`);
+    expect(prompts[0]).toMatch(/outfit type and silhouette/);
     expect(choice).toMatchObject({
-      bodyId: 'brawler-01',
+      bodyId: second,
       method: 'model',
       reason: 'A courier wears street clothes.',
       scorer: { bodyId: 'ninja-01', method: 'keywords' },
@@ -419,6 +463,11 @@ describe('chooseBody with a model', () => {
 
   const failures: [string, () => Promise<string>, RegExp][] = [
     ['bad JSON', async () => 'ninja-01 is best', /no JSON object/],
+    [
+      'a body off the shortlist',
+      async () => '{"bodyId": "mannequin-01", "reason": "x"}',
+      /not on the shortlist/,
+    ],
     ['an unknown id', async () => '{"bodyId": "knight-01", "reason": "x"}', /unknown body/],
     ['a thrown error', () => Promise.reject(new Error('rate limited')), /rate limited/],
     ['a timeout', () => new Promise<string>(() => {}), /no answer within/],
@@ -429,7 +478,9 @@ describe('chooseBody with a model', () => {
       askTimeoutMs: 30,
       ask: (prompt) => {
         calls++;
-        expect(prompt).toBe(buildBodyChoicePrompt(lib(), ninja));
+        expect(prompt).toBe(
+          buildBodyChoicePrompt(lib(), ninja, chooseBodyByScore(lib(), ninja).shortlist),
+        );
         return ask();
       },
     });
@@ -458,6 +509,26 @@ describe('chooseBody with a model', () => {
     });
     expect(calls).toBe(0);
     expect(choice).toMatchObject({ bodyId: null, method: 'builtin' });
+  });
+
+  it('makes at most one call, and a varying model never leaves the shortlist', async () => {
+    const jelly = brief('A wobbly jelly bounces about');
+    const scored = chooseBodyByScore(lib(), jelly, { seed: 's' });
+    const answers = lib().entries.map((e) => e.id);
+    let calls = 0;
+    for (const id of answers) {
+      const before = calls;
+      const choice = await chooseBody(lib(), jelly, {
+        seed: 's',
+        ask: async () => {
+          calls++;
+          return JSON.stringify({ bodyId: id, reason: 'Because.' });
+        },
+      });
+      expect(calls - before).toBe(1);
+      expect(scored.shortlist).toContain(choice.bodyId);
+      expect(choice.bodyId).toBe(scored.shortlist!.includes(id) ? id : scored.bodyId);
+    }
   });
 
   it('without ask, gives the scorer result', async () => {

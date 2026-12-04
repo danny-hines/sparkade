@@ -3,9 +3,12 @@
 // docs/library/player-bodies.md; a chosen body becomes the platformer2 hero
 // through `heroManifestFromBody` in packages/archetypes/src/platformer2/manifest.ts.
 //
-// Choosing is deterministic by default (a word scorer over each body's name,
-// keywords, style and outfit). A caller may inject one cheap text-model call;
-// its answer is validated and the scorer's choice is used on any failure.
+// Choosing is deterministic by default: a word scorer over each body's name,
+// keywords, style and outfit picks a body the brief names; when none is named,
+// the nearest look (outfit silhouette, era, implied way of fighting) wins; ties
+// follow `bodyTieRule`, never the seed. A caller may inject one cheap text-model
+// call; its answer is accepted only among the scorer's shortlist, and the
+// scorer's choice is used on any failure.
 
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -336,6 +339,9 @@ export type BodyChoiceMethod = 'model' | 'keywords' | 'nearest' | 'mannequin-fal
 export interface BodyCandidate {
   bodyId: string;
   score: number;
+  /** 0..1, how near the body's looks (outfit silhouette, era, way of fighting)
+   * are to the hero's, less a little per needed animation it lacks. */
+  nearness?: number;
   /** Brief words that counted, with how: `pirate (keyword)`, `castle (related)`. */
   matched: string[];
   /** Animations the brief's abilities need that this body lacks. */
@@ -356,12 +362,20 @@ export interface BodyChoice {
   scorer: { bodyId: string | null; method: BodyChoiceMethod; reason: string };
   /** Why a model answer was not used, when `ask` was given and failed. */
   modelError?: string;
+  /** The scorer's choice rests on the brief (a named body, a nearest look or a
+   * related theme) rather than on a fallback order: a model call adds little. */
+  settled?: boolean;
+  /** The bodies a model answer may name: the scorer's choice and the next
+   * nearest dressed bodies, best first. */
+  shortlist?: string[];
 }
 
 export interface ChooseBodyOptions {
-  /** Breaks exact ties only: same brief and seed always give the same body. */
+  /** The game's seed. Accepted for the record; it never changes the choice
+   * (ties follow `bodyTieRule`), so the same brief always gives the same body. */
   seed?: string;
-  /** One cheap text call; its answer is validated, and the scorer is used on any failure. */
+  /** One cheap text call; its answer is used only when it names a body on the
+   * scorer's shortlist, and the scorer is used on any failure. */
   ask?: (prompt: string) => Promise<string>;
   /** Give up on `ask` after this long (default 15 s). */
   askTimeoutMs?: number;
@@ -493,25 +507,245 @@ function scoreEntry(entry: BodyEntry, brief: BriefWord[], needs: BodyAnimation[]
   };
 }
 
-/** FNV-1a, for seeded tie-breaks. */
-function hash(value: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < value.length; i++) {
-    h ^= value.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h;
+// ---------------------------------------------------------------------------
+// Looks: what a person comparing the bodies' pictures weighs when none of them
+// is the hero. Three things, each read from words: the outfit's silhouette
+// (plate armour, a bulky one-piece suit, a robe, a long coat, a wrapped
+// martial-arts gi, everyday clothes, or nothing), the era or setting the
+// costume belongs to, and how the outfit implies its wearer fights. The brief
+// is read from the hero concept and the prompt (not the play style: every
+// game shoots or punches, which says nothing about the costume); a body from
+// its name, keywords, style tags and outfit description, with the same words.
+// The head is the player's, so headgear never counts.
+
+type LookDimension = 'look' | 'era' | 'combat';
+type Profile = Record<LookDimension, Map<string, number>>;
+
+const LOOK_WORDS: Record<LookDimension, Record<string, string>> = {
+  look: {
+    armor:
+      'knight armor armored plate chainmail gauntlet cuirass breastplate paladin crusader templar ' +
+      'soldier warrior gladiator centurion legionnaire robot android cyborg mech viking',
+    suit:
+      'astronaut spaceman cosmonaut spacesuit suit diver diving scuba wetsuit drysuit firefighter ' +
+      'fireman firefighting turnout hazmat jumpsuit pilot beekeeper bulky coverall coveralls',
+    robe:
+      'wizard mage sorcerer sorceress witch warlock druid monk priest priestess cleric shaman ' +
+      'necromancer alchemist sage oracle robe cloak gown hood hooded cape mystic',
+    coat:
+      'pirate buccaneer corsair musketeer admiral highwayman detective sleuth inspector ' +
+      'investigator cowboy gunslinger sheriff outlaw vampire explorer coat trenchcoat trench ' +
+      'overcoat greatcoat duster tricorn fedora',
+    gi: 'ninja shinobi kunoichi assassin ronin karate kungfu martial dojo gi sash wraps wrapped',
+    everyday:
+      'kid child boy girl teen teenager student skateboard skateboarder skater courier messenger ' +
+      'delivery gardener farmer chef cook baker waiter janitor plumber mechanic builder worker ' +
+      'boxer brawler fighter runner athlete parkour hiker camper tourist reporter journalist ' +
+      'photographer scientist doctor nurse vest jacket hoodie jeans trousers cargo trainers ' +
+      'sneakers shirt tshirt shorts apron overalls casual modern everyday streetwear',
+    plain: 'mannequin dummy blank plain faceless',
+  },
+  era: {
+    fantasy:
+      'knight dragon castle kingdom king queen prince princess medieval wizard mage sorcerer ' +
+      'witch warlock magic magical spell enchant enchanted fairy elf dwarf goblin troll ogre orc ' +
+      'dungeon quest realm paladin fantasy myth mythic legend sorceress druid',
+    historical:
+      'pirate buccaneer corsair galleon musketeer victorian colonial historical western cowboy ' +
+      'sheriff saloon steampunk viking roman gladiator explorer admiral highwayman',
+    scifi:
+      'astronaut spaceman cosmonaut space moon lunar mars planet rocket galaxy orbit alien ' +
+      'spaceship starship satellite cosmic asteroid scifi futuristic robot cyborg android laser',
+    modern:
+      'city street neon urban suburb suburbs school kid teen teenager skateboard skater detective ' +
+      'police cop downtown subway courier delivery modern casual factory office mall firefighter ' +
+      'diver scuba research gardener greenhouse chef kitchen boxer brawler trainers sneakers ' +
+      'jeans hoodie cargo',
+    eastern:
+      'ninja shinobi kunoichi samurai ronin dojo shogun katana kungfu karate temple pagoda',
+  },
+  combat: {
+    blade:
+      'sword swordsman knight cutlass katana blade saber sabre rapier dagger axe spear lance ' +
+      'pirate samurai musketeer',
+    magic: 'magic magical spell wizard mage sorcerer sorceress witch warlock wand staff arcane',
+    fists:
+      'punch punching kick boxer boxing brawler brawl fist fists fight fighter wrestler wrestling ' +
+      'karate kungfu martial',
+    tech: 'blaster laser gun pistol rifle raygun harpoon extinguisher hose wrench gadget',
+    stealth: 'ninja stealth stealthy sneak sneaky shadow assassin spy shuriken',
+  },
+};
+
+/** word -> [dimension, value] pairs, keyed by stem. */
+const LOOK_INDEX = (() => {
+  const index = new Map<string, [LookDimension, string][]>();
+  for (const [dimension, values] of Object.entries(LOOK_WORDS) as [
+    LookDimension,
+    Record<string, string>,
+  ][])
+    for (const [value, list] of Object.entries(values))
+      for (const word of list.split(/\s+/).filter(Boolean)) {
+        const key = stem(word);
+        const at = index.get(key) ?? [];
+        if (!at.some(([d, v]) => d === dimension && v === value)) at.push([dimension, value]);
+        index.set(key, at);
+      }
+  return index;
+})();
+
+/** How close a body's value is to the brief's (brief value -> body value -> 0..1). */
+const LOOK_SIMILARITY: Record<LookDimension, Record<string, Record<string, number>>> = {
+  look: {
+    armor: { armor: 1, suit: 0.6, coat: 0.55, gi: 0.4, robe: 0.4, plain: 0.3, everyday: 0.15 },
+    suit: { suit: 1, armor: 0.6, everyday: 0.35, coat: 0.3, plain: 0.3, gi: 0.2, robe: 0.15 },
+    robe: { robe: 1, coat: 0.5, gi: 0.4, armor: 0.3, everyday: 0.2, plain: 0.2, suit: 0.15 },
+    coat: { coat: 1, robe: 0.5, everyday: 0.45, armor: 0.35, gi: 0.25, suit: 0.2, plain: 0.2 },
+    gi: { gi: 1, everyday: 0.5, robe: 0.4, coat: 0.3, armor: 0.3, plain: 0.2, suit: 0.15 },
+    everyday: { everyday: 1, gi: 0.45, coat: 0.4, plain: 0.35, suit: 0.3, robe: 0.2, armor: 0.15 },
+    plain: { plain: 1, everyday: 0.4, suit: 0.3, gi: 0.3, armor: 0.3, coat: 0.2, robe: 0.2 },
+  },
+  era: {
+    fantasy: { fantasy: 1, historical: 0.6, eastern: 0.5, modern: 0.1, scifi: 0.1 },
+    historical: { historical: 1, fantasy: 0.6, eastern: 0.5, modern: 0.3, scifi: 0.1 },
+    scifi: { scifi: 1, modern: 0.5, historical: 0.1, fantasy: 0.1, eastern: 0.1 },
+    modern: { modern: 1, scifi: 0.5, historical: 0.3, eastern: 0.2, fantasy: 0.1 },
+    eastern: { eastern: 1, historical: 0.5, fantasy: 0.5, modern: 0.2, scifi: 0.1 },
+  },
+  combat: {
+    blade: { blade: 1, stealth: 0.6, fists: 0.4, magic: 0.2, tech: 0.2 },
+    magic: { magic: 1, blade: 0.3, stealth: 0.2, fists: 0.2, tech: 0.2 },
+    fists: { fists: 1, blade: 0.4, stealth: 0.4, tech: 0.2, magic: 0.2 },
+    tech: { tech: 1, blade: 0.2, fists: 0.2, stealth: 0.2, magic: 0.2 },
+    stealth: { stealth: 1, blade: 0.6, fists: 0.4, tech: 0.2, magic: 0.2 },
+  },
+};
+/** Silhouette counts most, then era, then the implied way of fighting. */
+const LOOK_WEIGHT: Record<LookDimension, number> = { look: 0.65, era: 0.22, combat: 0.13 };
+/** Similarity for a dimension the body's words say nothing about. */
+const LOOK_UNKNOWN = 0.25;
+/** Below this, the looks say too little to call a body the nearest. */
+const LOOK_MIN_NEARNESS = 0.45;
+/** Taken off a body's nearness for each animation the abilities need that it lacks. */
+const LOOK_MISSING_ANIMATION = 0.05;
+
+const LOOK_NAMES: Record<string, string> = {
+  armor: 'plate armour',
+  suit: 'a bulky protective suit',
+  robe: 'a robe',
+  coat: 'a long coat',
+  gi: 'a wrapped martial-arts gi',
+  everyday: 'everyday clothes',
+  plain: 'a plain figure',
+  fantasy: 'a fantasy setting',
+  historical: 'a historical setting',
+  scifi: 'a science-fiction setting',
+  modern: 'a modern setting',
+  eastern: 'a feudal Japanese setting',
+  blade: 'a blade fighter',
+  magic: 'a spell caster',
+  fists: 'a fist fighter',
+  tech: 'a gadget or gun user',
+  stealth: 'a stealthy fighter',
+};
+
+function emptyProfile(): Profile {
+  return { look: new Map(), era: new Map(), combat: new Map() };
 }
 
-/** Order for equal scores: a described outfit, more of the seven animations,
- * a near-arm layer; then (only bodies equal on all of those) the seed, then id. */
-function tieOrder(seed: string | undefined) {
-  return (a: BodyEntry, b: BodyEntry): number =>
+function addLooks(profile: Profile, word: string, weight: number): void {
+  for (const [dimension, value] of LOOK_INDEX.get(word) ?? [])
+    profile[dimension].set(value, (profile[dimension].get(value) ?? 0) + weight);
+}
+
+/** Garments worn under almost any costume (a coat over trousers and a shirt):
+ * in a hero concept they say little about the silhouette, so they count less. */
+const UNDERNEATH = new Set(
+  'trousers pants jeans shirt tshirt shorts sneakers trainers cargo'.split(' ').map(stem),
+);
+const UNDERNEATH_WEIGHT = 0.3;
+
+function briefProfile(brief: HeroBrief): Profile {
+  const profile = emptyProfile();
+  const add = (source: string, base: number) =>
+    words(source).forEach((word, i) =>
+      addLooks(
+        profile,
+        word,
+        base * (i < LEAD_WORDS ? LEAD_BONUS : 1) * (UNDERNEATH.has(word) ? UNDERNEATH_WEIGHT : 1),
+      ),
+    );
+  add(brief.heroConcept ?? '', 1);
+  add(brief.prompt ?? '', PROMPT_ONLY);
+  return profile;
+}
+
+function bodyProfile(entry: BodyEntry): Profile {
+  const profile = emptyProfile();
+  const terms = termsOf(entry);
+  for (const word of terms.identity) addLooks(profile, word, 2);
+  for (const word of [...terms.style, ...terms.outfit]) addLooks(profile, word, 1);
+  return profile;
+}
+
+function strongest(values: Map<string, number>): string | null {
+  let best: string | null = null;
+  for (const [value, weight] of values)
+    if (best === null || weight > values.get(best)! || (weight === values.get(best)! && value < best))
+      best = value;
+  return best;
+}
+
+/** 0..1: how near a body's looks are to the brief's, over the dimensions the brief names. */
+function nearness(brief: Profile, body: Profile): number {
+  let total = 0;
+  let weights = 0;
+  for (const dimension of Object.keys(LOOK_WEIGHT) as LookDimension[]) {
+    const wanted = brief[dimension];
+    if (!wanted.size) continue;
+    const have = body[dimension];
+    const wantedSum = [...wanted.values()].reduce((a, b) => a + b, 0);
+    const haveSum = [...have.values()].reduce((a, b) => a + b, 0);
+    let sim = 0;
+    for (const [want, ww] of wanted) {
+      if (!have.size) {
+        sim += (ww / wantedSum) * LOOK_UNKNOWN;
+        continue;
+      }
+      for (const [value, hw] of have)
+        sim += (ww / wantedSum) * (hw / haveSum) * (LOOK_SIMILARITY[dimension][want]?.[value] ?? 0);
+    }
+    total += LOOK_WEIGHT[dimension] * sim;
+    weights += LOOK_WEIGHT[dimension];
+  }
+  return weights ? total / weights : 0;
+}
+
+/** "plate armour, fantasy, a blade fighter" for the brief; the body's side likewise. */
+function describeLooks(profile: Profile): string[] {
+  return (Object.keys(LOOK_WEIGHT) as LookDimension[])
+    .map((dimension) => strongest(profile[dimension]))
+    .filter((value): value is string => value !== null)
+    .map((value) => LOOK_NAMES[value] ?? value);
+}
+
+/** The rule for bodies the brief fits equally well, in words (for records and
+ * contact sheets). The seed plays no part, so near-duplicates (two ninjas, two
+ * pirate captains) always resolve the same way. */
+export const bodyTieRule =
+  'When bodies fit the brief equally well, the pipeline prefers the one with a described outfit, ' +
+  'then the one missing fewer of the animations the game needs, then the one with more of the seven ' +
+  'hero animations, then the one with a near-arm layer, then the lowest id.';
+
+/** Order for equal scores (see `bodyTieRule`); missing needed animations are
+ * already in the score. Never the seed: the same brief always gives the same order. */
+function tieOrder(a: BodyEntry, b: BodyEntry): number {
+  return (
     Number(b.outfit !== null) - Number(a.outfit !== null) ||
     b.animations.length - a.animations.length ||
     Number(b.front.length > 0) - Number(a.front.length > 0) ||
-    (seed === undefined ? 0 : hash(`${seed}\0${a.id}`) - hash(`${seed}\0${b.id}`)) ||
-    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
 }
 
 const list = (items: string[]): string =>
@@ -524,12 +758,14 @@ const lacking = (missing: BodyAnimation[]) =>
   missing.length
     ? `, though it has no ${list(missing)} animation${missing.length > 1 ? 's' : ''}`
     : '';
+const SHORTLIST_SIZE = 3;
 
-/** The deterministic choice: no model call, same brief and seed give the same body. */
+/** The deterministic choice: no model call; the same brief always gives the
+ * same body (the seed is accepted but never changes the result). */
 export function chooseBodyByScore(
   catalogue: BodyCatalogue,
   brief: HeroBrief,
-  options: Pick<ChooseBodyOptions, 'seed'> = {},
+  _options: Pick<ChooseBodyOptions, 'seed'> = {},
 ): Omit<BodyChoice, 'scorer' | 'modelError'> {
   if (!catalogue.entries.length) {
     return {
@@ -538,27 +774,72 @@ export function chooseBodyByScore(
       fit: 'poor',
       reason: 'The body library has no usable bodies, so the built-in mannequin is used.',
       candidates: [],
+      settled: true,
+      shortlist: [],
     };
   }
   const bw = briefWords(brief);
   const needs = neededAnimations(brief);
-  const ties = tieOrder(options.seed);
+  const wanted = briefProfile(brief);
   const scored = catalogue.entries
     .map((entry) => scoreEntry(entry, bw, needs))
-    .sort((a, b) => b.score - a.score || ties(a.entry, b.entry));
+    .sort((a, b) => b.score - a.score || tieOrder(a.entry, b.entry));
+  const near = new Map(
+    scored.map((s) => [
+      s.entry.id,
+      Math.max(
+        0,
+        Math.round(
+          (nearness(wanted, bodyProfile(s.entry)) - s.missing.length * LOOK_MISSING_ANIMATION) * 1000,
+        ) / 1000,
+      ),
+    ]),
+  );
   const candidates: BodyCandidate[] = scored.map(({ bodyId, score, matched, missing }) => ({
     bodyId,
     score,
+    nearness: near.get(bodyId)!,
     matched,
     missing,
   }));
-  const done = (s: Scored, method: BodyChoiceMethod, fit: 'good' | 'poor', reason: string) => ({
+  const dressed = scored.filter((s) => !s.entry.mannequin);
+  // Nearest first by looks, then keyword score, then the tie rule.
+  const byLooks = [...dressed].sort(
+    (a, b) =>
+      near.get(b.entry.id)! - near.get(a.entry.id)! || b.score - a.score || tieOrder(a.entry, b.entry),
+  );
+  const done = (
+    s: Scored,
+    method: BodyChoiceMethod,
+    fit: 'good' | 'poor',
+    settled: boolean,
+    reason: string,
+  ) => ({
     bodyId: s.entry.id,
     method,
     fit,
     reason,
     candidates,
+    settled,
+    shortlist: [
+      s.entry.id,
+      ...byLooks.filter((o) => o.entry.id !== s.entry.id).map((o) => o.entry.id),
+    ].slice(0, SHORTLIST_SIZE),
   });
+  // Near-duplicates (same name, both named by the brief): say why this one.
+  const twinNote = (s: Scored) => {
+    const twins = scored.filter((o) => o !== s && o.direct && o.entry.name === s.entry.name);
+    const tied = twins.filter((o) => o.score === s.score).map((o) => o.entry.id);
+    const behind = twins.filter((o) => o.score < s.score).map((o) => o.entry.id);
+    return [
+      tied.length
+        ? ` ${list(tied)} fit${tied.length > 1 ? '' : 's'} equally well; ${s.entry.id} is used by the tie rule (described outfit, then animations, then lowest id).`
+        : '',
+      behind.length
+        ? ` ${list(behind)} is also a ${s.entry.name} body, but ${s.entry.id} matches more of the brief (its keywords, style and described outfit).`
+        : '',
+    ].join('');
+  };
 
   // 1. A body named by the brief (its name, keywords or id).
   const top = scored[0]!;
@@ -567,30 +848,45 @@ export function chooseBodyByScore(
       top,
       'keywords',
       'good',
-      `Chose the ${label(top.entry)} because the brief mentions ${list(uniq([...(top.hits.name ?? []), ...(top.hits.keyword ?? [])]))}${lacking(top.missing)}.`,
+      true,
+      `Chose the ${label(top.entry)} because the brief mentions ${list(uniq([...(top.hits.name ?? []), ...(top.hits.keyword ?? [])]))}${lacking(top.missing)}.${twinNote(top)}`,
     );
   }
-  // 2. The closest theme by related words and style.
-  const near = scored.find(
+  // 2. The nearest look: silhouette, era and way of fighting.
+  const nearest = byLooks[0];
+  if (nearest && near.get(nearest.entry.id)! >= LOOK_MIN_NEARNESS) {
+    const theirs = describeLooks(wanted);
+    const its = describeLooks(bodyProfile(nearest.entry));
+    return done(
+      nearest,
+      'nearest',
+      'poor',
+      true,
+      `Poor fit: no library body matches this hero directly, so the ${label(nearest.entry)} was chosen as the nearest look: the hero suggests ${list(theirs)}, and this body shows ${list(its)}${lacking(nearest.missing)}.`,
+    );
+  }
+  // 3. The closest theme by related words and style.
+  const related = scored.find(
     (s) =>
       !s.entry.mannequin &&
       s.score >= NEAREST_MIN_SCORE &&
       Boolean(s.hits.related?.length || s.hits.style?.length || s.hits.genre?.length),
   );
-  if (near) {
+  if (related) {
     const why = uniq([
-      ...(near.hits.related ?? []),
-      ...(near.hits.style ?? []),
-      ...(near.hits.genre ?? []),
+      ...(related.hits.related ?? []),
+      ...(related.hits.style ?? []),
+      ...(related.hits.genre ?? []),
     ]);
     return done(
-      near,
+      related,
       'nearest',
       'poor',
-      `Poor fit: no library body matches this hero directly, so the ${label(near.entry)} was chosen as the nearest theme because the brief mentions ${list(why)}${lacking(near.missing)}.`,
+      true,
+      `Poor fit: no library body matches this hero directly, so the ${label(related.entry)} was chosen as the nearest theme because the brief mentions ${list(why)}${lacking(related.missing)}.`,
     );
   }
-  // 3. A dressed body in an everyday outfit.
+  // 4. A dressed body in an everyday outfit.
   const neutral = scored.filter((s) => {
     if (s.entry.outfit === null || s.entry.mannequin) return false;
     const style = s.entry.style.flatMap(words);
@@ -602,24 +898,27 @@ export function chooseBodyByScore(
       pick,
       'nearest',
       'poor',
+      false,
       `Poor fit: nothing in the brief matches a library body, so the ${label(pick.entry)} was chosen as the most everyday outfit${lacking(pick.missing)}.`,
     );
   }
-  // 4. The plain mannequin.
+  // 5. The plain mannequin.
   const mannequin = scored.find((s) => s.entry.mannequin);
   if (mannequin) {
     return done(
       mannequin,
       'mannequin-fallback',
       'poor',
+      false,
       `Poor fit: no dressed library body suits this hero, so the plain mannequin (${mannequin.entry.id}) is used${lacking(mannequin.missing)}.`,
     );
   }
-  // 5. Only themed bodies, none related: the first by score, then tie order.
+  // 6. Only themed bodies, none related: the first by score, then tie order.
   return done(
     top,
     'nearest',
     'poor',
+    false,
     `Poor fit: nothing in the brief matches a library body and there is no everyday outfit or plain mannequin, so the ${label(top.entry)} was used${lacking(top.missing)}.`,
   );
 }
@@ -627,8 +926,13 @@ export function chooseBodyByScore(
 // ---------------------------------------------------------------------------
 // The optional model call
 
-/** The single prompt sent to `options.ask`. */
-export function buildBodyChoicePrompt(catalogue: BodyCatalogue, brief: HeroBrief): string {
+/** The single prompt sent to `options.ask`. With a shortlist, the answer must
+ * be one of its ids (the rest of the catalogue is shown for context). */
+export function buildBodyChoicePrompt(
+  catalogue: BodyCatalogue,
+  brief: HeroBrief,
+  shortlist?: readonly string[],
+): string {
   const lines = catalogue.entries.map((e) => {
     const parts = [
       `id: ${e.id}`,
@@ -644,11 +948,12 @@ export function buildBodyChoicePrompt(catalogue: BodyCatalogue, brief: HeroBrief
     brief.playStyle ? `Play style: ${brief.playStyle}` : '',
     brief.abilities?.length ? `Abilities the game uses: ${brief.abilities.join(', ')}` : '',
   ].filter(Boolean);
+  const choices = shortlist?.length ? shortlist : catalogue.entries.map((e) => e.id);
   return [
     'Pick the costumed body that best fits the hero of a small side-scrolling arcade game.',
-    'The player supplies the head, so judge only the body and outfit.',
-    'Prefer a body whose costume a player would accept as this hero; prefer a related theme or an everyday outfit over a clashing one; use a plain mannequin only when no costume is defensible.',
-    'Prefer a body that has the animations the abilities need.',
+    'The player supplies the head, so judge only the body and outfit; headgear does not matter.',
+    'If no body is this hero, pick the one a person comparing the pictures would call nearest. Weigh, in order: the outfit type and silhouette (plate armour, a bulky protective suit, a robe, a long coat, a wrapped martial-arts gi, everyday clothes); the era or setting the costume belongs to; and the weapon or way of fighting the outfit implies. Use a plain mannequin only when no costume is defensible.',
+    'Between near-identical bodies, prefer a described outfit, then the one with more of the animations the abilities need, then the lowest id.',
     '',
     'Bodies:',
     ...lines,
@@ -657,14 +962,17 @@ export function buildBodyChoicePrompt(catalogue: BodyCatalogue, brief: HeroBrief
     `Hero concept: ${brief.heroConcept}`,
     ...extra,
     '',
-    'Answer with JSON only, no other text: {"bodyId": "<one id from the list>", "reason": "<one plain sentence a person reading the game\'s records would understand>"}',
+    `Choose one of: ${choices.join(', ')}.`,
+    'Answer with JSON only, no other text: {"bodyId": "<one id from that list>", "reason": "<one plain sentence a person reading the game\'s records would understand>"}',
   ].join('\n');
 }
 
-/** Parse and check the model's answer; throws with a short reason when unusable. */
+/** Parse and check the model's answer; throws with a short reason when unusable
+ * (no JSON, an unknown body, or a body outside `allowed` when given). */
 export function parseBodyChoiceAnswer(
   answer: string,
   catalogue: BodyCatalogue,
+  allowed?: readonly string[],
 ): { bodyId: string; reason: string | null } {
   const cleaned = answer.replace(/```(?:json)?/gi, '');
   const start = cleaned.indexOf('{');
@@ -681,6 +989,8 @@ export function parseBodyChoiceAnswer(
   if (!bodyId) throw new Error('answer has no bodyId');
   if (!catalogue.entries.some((e) => e.id === bodyId))
     throw new Error(`answer names an unknown body "${bodyId.slice(0, 60)}"`);
+  if (allowed?.length && !allowed.includes(bodyId))
+    throw new Error(`answer names ${bodyId}, which is not on the shortlist (${allowed.join(', ')})`);
   const reason = oneSentence(parsed.reason);
   return { bodyId, reason };
 }
@@ -703,8 +1013,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /** Pick one library body for a game's hero. With `options.ask`, one text call
- * is made and its answer used when valid; otherwise (and on any failure) the
- * deterministic scorer decides. An empty catalogue gives the built-in mannequin. */
+ * is made and its answer used when it names a body on the scorer's shortlist
+ * (its top few dressed bodies), so a model answer is never further than the
+ * scorer's own near choices; otherwise (and on any failure) the deterministic
+ * scorer decides. An empty catalogue gives the built-in mannequin. */
 export async function chooseBody(
   catalogue: BodyCatalogue,
   brief: HeroBrief,
@@ -713,21 +1025,24 @@ export async function chooseBody(
   const base = chooseBodyByScore(catalogue, brief, options);
   const scorer = { bodyId: base.bodyId, method: base.method, reason: base.reason };
   if (!options.ask || base.method === 'builtin') return { ...base, scorer };
+  const shortlist = base.shortlist ?? [];
   try {
     const answer = await withTimeout(
-      Promise.resolve().then(() => options.ask!(buildBodyChoicePrompt(catalogue, brief))),
+      Promise.resolve().then(() =>
+        options.ask!(buildBodyChoicePrompt(catalogue, brief, shortlist)),
+      ),
       options.askTimeoutMs ?? 15_000,
     );
     if (typeof answer !== 'string') throw new Error('answer is not text');
-    const { bodyId, reason } = parseBodyChoiceAnswer(answer, catalogue);
+    const { bodyId, reason } = parseBodyChoiceAnswer(answer, catalogue, shortlist);
     const entry = catalogue.entries.find((e) => e.id === bodyId)!;
     const candidate = base.candidates.find((c) => c.bodyId === bodyId);
     return {
+      ...base,
       bodyId,
       method: 'model',
       fit: candidate?.matched.some((m) => /\((name|keyword)\)$/.test(m)) ? 'good' : 'poor',
       reason: reason ?? `The model chose the ${label(entry)} as the best fit for this hero.`,
-      candidates: base.candidates,
       scorer,
     };
   } catch (error) {

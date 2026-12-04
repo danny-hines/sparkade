@@ -2,6 +2,16 @@
 // body whose heads are not small on the game's sprite, the text is what
 // scripts/character-lab.mts has sent since the facing sentence was last
 // changed (2026-12-04: a standing body's head turned right, not to camera).
+// The small-head words were changed the same day: with the earlier "the face
+// is the largest and clearest part of the head" the run boards' faces came
+// back at a median 0.73-1.0 of the ball (target 0.6; three of fifteen boards
+// retried for it), and with "strong contrast" the hair darker and the beard
+// heavier than in the photo. Rewordings tried live: "no heavier, no darker
+// and no fuller" drew plain cartoon faces whose stubble was a few dots, lost
+// at game size (facial hair is now asked for as a solid shade); "the head,
+// hair included, is the size of the ball and no larger" left some heads
+// without a neck, floating above the body; "no darker" hair came back paler
+// than the photo (now: the same hue and lightness).
 import type { HeadReference } from './types';
 
 export const STYLE =
@@ -15,7 +25,7 @@ export const SMALL_HEAD_PIXELS = 20;
 /** For a head shown only a few pixels across in the game: what survives
  * the reduction is shape and contrast, not fine lines. */
 export function smallHeadWords(headPixels: number): string {
-  return `In the game each head is shown only about ${Math.round(headPixels)} pixels across, so draw every face to stay recognisable at that size: strong contrast between hair, skin and features; a clearly shaped jaw and chin; eyes and eyebrows as distinct dark marks; any facial hair as a shaded area exactly as light or as full as in the reference; the hair shaded in two or three tones that follow its strands, with its highlights; and a dark outline around the head and hair like the body's. The face is the largest and clearest part of the head: the hair frames it without covering it and lies close to the head instead of puffing out around it.`;
+  return `In the game each head is shown only about ${Math.round(headPixels)} pixels across, so draw every face to stay recognisable at that size: strong contrast between skin and features; a clearly shaped jaw and chin; eyes and eyebrows as distinct dark marks; any facial hair as a solid, even shaded area (not dots or lines) exactly as light and as full as in the reference, no heavier; the hair the same hue and lightness as in the reference, shaded in two or three tones that follow its strands, with its highlights; and a dark outline around the head and hair like the body's. Draw the face at a natural size for the head, with the neck joining the body below it: the hair frames the face without covering it and lies close to the head instead of puffing out around it.`;
 }
 
 /** How the prompt names the reference in the top-left corner. */

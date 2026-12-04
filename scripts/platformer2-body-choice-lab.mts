@@ -35,11 +35,13 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import type { DesignDoc, SparkadeConfig, StageName } from '@sparkade/shared';
-import * as bodyLibrary from '../packages/server/src/assets/body-library';
-import { loadBodyCatalogue, type BodyCatalogue } from '../packages/server/src/assets/body-library';
+import {
+  bodyTieRule,
+  loadBodyCatalogue,
+  type BodyCatalogue,
+} from '../packages/server/src/assets/body-library';
 import { costOf } from '../packages/server/src/pipeline/cost';
 import {
-  HERO_BODY_STAGE,
   choosePlatformer2Body,
   heroBodyAskRequest,
   heroBrief,
@@ -98,10 +100,6 @@ const library = arg('library')
 const briefs: string[] = JSON.parse(readFileSync(briefsFile, 'utf8'));
 if (!Array.isArray(briefs) || !briefs.every((b) => typeof b === 'string'))
   throw new Error(`${briefsFile} is not a list of brief strings`);
-
-/** The library's rule for bodies the brief fits equally well (stated in the outputs). */
-const bodyTieRule: string =
-  (bodyLibrary as Record<string, unknown>).bodyTieRule?.toString() ?? '(not stated by this version)';
 
 const round = (n: number) => Math.round(n * 1e5) / 1e5;
 const spend = (what: string, costUsd: number) => {
@@ -315,7 +313,7 @@ for (const { index, prompt, design } of designs) {
     askReason: pick.ask.reason,
     modelError: pick.choice.modelError ?? null,
     scorer: { bodyId: pick.choice.scorer.bodyId, method: pick.choice.scorer.method },
-    shortlist: (pick.choice as { shortlist?: string[] }).shortlist ?? [],
+    shortlist: pick.choice.shortlist ?? [],
     paidCalls,
     costUsd: round(costUsd),
     candidates: pick.choice.candidates.map(({ bodyId, score, matched }) => ({
@@ -425,7 +423,11 @@ async function contactSheet(cat: BodyCatalogue): Promise<void> {
       ...wrap(`outfit: ${e.outfit ?? (e.mannequin ? 'none (plain mannequin)' : 'not described')}`, 50).map(
         (text) => ({ text, size: 14, bold: false }),
       ),
-      { text: `animations: ${allAnimations.length}`, size: 14, bold: false },
+      {
+        text: `hero animations: ${e.animations.length} of 7${allAnimations.length > e.animations.length ? ` (+${allAnimations.length - e.animations.length} unused)` : ''}`,
+        size: 14,
+        bold: false,
+      },
     ];
     entries.push({ e, big, w: width * SCALE, h: height * SCALE, lines, allAnimations, body });
   }
@@ -433,7 +435,7 @@ async function contactSheet(cat: BodyCatalogue): Promise<void> {
   const textH = Math.max(...entries.map((x) => x.lines.length)) * LINE + 16;
   const cellH = imgH + textH;
   const rowsN = Math.ceil(entries.length / COLS);
-  const composites: sharp.OverlayOptions[] = [];
+  const composites: import('sharp').OverlayOptions[] = [];
   entries.forEach((x, i) => {
     const cx = (i % COLS) * CELL_W;
     const cy = Math.floor(i / COLS) * cellH;

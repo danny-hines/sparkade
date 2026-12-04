@@ -783,13 +783,13 @@ describe('the hero module on its own', () => {
     expect(hero.record.outcome).toBe('builtin-plain');
   });
 
-  it('asks the model once on a poor keyword fit and records its choice', async () => {
+  it('asks the model once when the brief points to no body, and records its choice', async () => {
     const lib = await library();
     const ask = vi.fn(async () =>
       JSON.stringify({ bodyId: 'astronaut-01', reason: 'Space suit.' }),
     );
     const pick = await choosePlatformer2Body(
-      heroBrief('A gardener tends a glasshouse', 'a gardener in overalls', kit),
+      heroBrief('A wobbly jelly bounces about', 'a wobbly green jelly', kit),
       { library: lib, seed: 's' },
       { ask },
     );
@@ -832,7 +832,21 @@ describe('the hero module on its own', () => {
     );
   });
 
-  it('asks on a tie between two named bodies, not on a clear winner', () => {
+  it('settles a gardener without a call: the nearest look rests on the brief', async () => {
+    const lib = await library();
+    const ask = vi.fn(async () => JSON.stringify({ bodyId: 'astronaut-01', reason: 'x' }));
+    const brief = heroBrief('A gardener tends a glasshouse', 'a gardener in overalls', kit);
+    const pick = await choosePlatformer2Body(brief, { library: lib, seed: 's' }, { ask });
+    expect(ask).not.toHaveBeenCalled();
+    expect(pick.choice).toMatchObject({ method: 'nearest', fit: 'poor', settled: true });
+    expect(pick.ask).toEqual({ asked: false, reason: expect.stringMatching(/settled without a call/) });
+    const again = await choosePlatformer2Body(brief, { library: lib, seed: 's' }, { ask });
+    expect(again.choice.bodyId).toBe(pick.choice.bodyId);
+  });
+
+  // The old rule asked the model on a tie between two named bodies; ties now
+  // follow bodyTieRule (no call), so the same brief and seed give the same body.
+  it('never asks on a tie or a clear winner; asks only on an unsettled poor fit', () => {
     const candidate = (bodyId: string, score: number, named: boolean) => ({
       bodyId,
       score,
@@ -844,10 +858,18 @@ describe('the hero module on its own', () => {
     expect(bodyAskNeed({ ...good, candidates: [candidate('a', 9, true), candidate('b', 9, false)] })).toBeNull();
     expect(
       bodyAskNeed({ ...good, candidates: [candidate('a', 9, true), candidate('b', 9, true)] }),
-    ).toMatch(/tied a and b/);
+    ).toBeNull();
     expect(
       bodyAskNeed({ method: 'nearest', fit: 'poor', candidates: [candidate('a', 3, false)] }),
     ).toMatch(/poor fit/);
+    expect(
+      bodyAskNeed({
+        method: 'nearest',
+        fit: 'poor',
+        settled: true,
+        candidates: [candidate('a', 3, false)],
+      }),
+    ).toBeNull();
     expect(bodyAskNeed({ method: 'builtin', fit: 'poor', candidates: [] })).toBeNull();
   });
 });

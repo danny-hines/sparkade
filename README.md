@@ -403,6 +403,32 @@ settings control it; all are read only through
 sparkade config set platformer2.generation true   # then: sparkade restart
 ```
 
+A platformer2 job is designed, levelled and painted as a platformer, with these differences
+(`packages/server/src/pipeline/runner.ts`, `platformer2-hero.ts`): right after the design a
+library body is chosen for the hero (one cheap text call only when the keyword scorer cannot
+settle the choice itself); the key art, portrait and story scenes show the hero in that body's
+outfit, and the key art is painted as soon as the entities answer; the player's head is drawn
+on the body from the photo, or without one from the key art (`head-edit`: at most 10 paid calls
+for the hero, no new retries after 70 s, given up after 6 minutes); when the head step fails the
+body gets a plain head, and when that fails too the built-in mannequin. A levels answer whose
+encounter routes fail only because neighbouring sections share a pattern is repaired without a
+model call (`platformer2-level-repair.ts`). The hero is stored as the game's own sheets, how it
+was made is recorded in `meta.json` (`platformer2Hero`), and the game is never published to the
+website or cloud. See [docs/platformer2-hero-manifest.md](docs/platformer2-hero-manifest.md).
+
+Mock mode only: `SPARKADE_MOCK_HERO_FAIL=head|all` forces the plain-head (`head`) or built-in
+mannequin (`all`) fallback, and `SPARKADE_MOCK_IMAGE_DUMP=<dir>` writes each image call's prompt
+and reference to `<dir>` (any archetype).
+
+Lab scripts (each documents its flags at the top):
+
+- `scripts/platformer2-hero-lab.mts`: runs only the hero step for one case and writes a playable
+  platformer2 game with that hero.
+- `scripts/platformer2-art-lab.mts`: makes only the key art for a body, through the game's prompt
+  and reference code (one image call with `--live`).
+- `scripts/platformer2-body-choice-lab.mts`: runs the body choice brief by brief after the real
+  design step, and writes a table.
+
 ## Adding another archetype
 
 1. `packages/shared/src/schemas/<id>.schema.json` — full game schema (copy the shared `$defs`

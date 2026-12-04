@@ -759,6 +759,14 @@ export interface NewJobInputs {
   idempotencyKey: string;
 }
 
+/** The feed's line when a platformer2 hero is made, by outcome (plain words
+ * for the kiosk owner; the outcome id is in the event's data). */
+const HERO_READY_MESSAGES: Record<Platformer2HeroRecord['outcome'], string> = {
+  generated: 'The hero is ready',
+  'plain-head': 'The hero is ready, with a plain head',
+  'builtin-plain': 'The hero is ready, as the built-in mannequin',
+};
+
 const FIGHTER_ROSTER_ASSET_ROLES = {
   player: 'fighterPlayerAtlas',
   opponent1: 'fighterOpponent1Atlas',
@@ -2607,7 +2615,12 @@ export class GenerationRunner {
         const pickTask = heroPickTask;
         makeHero = async (head) => {
           const pick = await pickTask;
-          feed('progress', head ? `Drawing the player’s head on the hero (${head.kind})` : 'Making the hero', undefined, {
+          const message = !head
+            ? 'Making the hero'
+            : head.kind === 'photo'
+              ? 'Drawing the player’s head on the hero from their photo'
+              : 'Drawing the player’s head on the hero from the key art';
+          feed('progress', message, undefined, {
             hero: 'start',
             bodyId: pick.entry?.id ?? null,
             headReference: head?.kind ?? null,
@@ -2617,7 +2630,7 @@ export class GenerationRunner {
             segment,
             usage,
           });
-          feed('progress', `The hero is ready (${hero.record.outcome})`, undefined, {
+          feed('progress', HERO_READY_MESSAGES[hero.record.outcome], undefined, {
             hero: 'made',
             outcome: hero.record.outcome,
             fallbackReason: hero.record.fallback.reason,

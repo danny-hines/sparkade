@@ -1143,6 +1143,8 @@ export interface Platformer2HeroRecord {
   artDescription: string | null;
   /** What the head was drawn from; null when no head step ran. */
   headReference: 'photo' | 'picture' | null;
+  /** With a key-art reference: how the head and shoulders were cut from it. */
+  headReferenceCrop?: Platformer2HeadReferenceCrop;
   /** Each board of the head step: tries made and the kept one. */
   boards: { label: string; tries: number; chosen: number }[];
   /** Frames the head step's checks still flagged on the kept tries. */
@@ -1173,6 +1175,45 @@ export interface Platformer2HeroRecord {
   costUsd: number | null;
   /** Website/cloud publishing is never done for platformer2. */
   website: { published: false; reason: string };
+  /** The head step's retries (absent on games stored by older builds). */
+  retries?: Platformer2HeroRetries;
+  /** Frames of a generated hero carrying another frame's head (empty with a
+   * fallback; absent on games stored by older builds). */
+  borrowedHeads?: Platformer2HeroBorrowedHead[];
+}
+
+/** Retries of the platformer2 head step: asked for by its checks, made, not
+ * made because the call budget could not cover them, and not made because of
+ * the time limit. */
+export interface Platformer2HeroRetries {
+  wanted: number;
+  made: number;
+  skippedForBudget: number;
+  skippedForTime: number;
+}
+
+/** A frame of the platformer2 hero carrying another frame's head (the model
+ * drew none usable for it); see the server's character-pipelines engine.ts
+ * `chooseHeadDonors`. */
+export interface Platformer2HeroBorrowedHead {
+  animation: string;
+  frame: number;
+  fromAnimation: string;
+  fromFrame: number;
+  why: string;
+}
+
+/** How the platformer2 head step's key-art reference was cut, so a wrong
+ * crop can be seen afterwards. `outfit`: the head found on top of the hero's
+ * suit; `outfit+face`: a face found there too, used for its centre; `face`:
+ * no suit found, a face patch with a wider crop; `whole`: nothing found, the
+ * whole picture. Boxes in picture pixels. */
+export interface Platformer2HeadReferenceCrop {
+  method: 'outfit' | 'outfit+face' | 'face' | 'whole';
+  picture: { width: number; height: number } | null;
+  crop: { left: number; top: number; width: number; height: number } | null;
+  head: { x: number; y: number; size: number } | null;
+  figure: { left: number; top: number; width: number; height: number } | null;
 }
 
 // ---------------------------------------------------------------------------

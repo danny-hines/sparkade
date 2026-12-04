@@ -36,6 +36,7 @@ import {
   type PlatformerAbility,
   type PlatformerMechanics,
   type PlatformerPlayStyle,
+  type Platformer2HeadReferenceCrop as HeadReferenceCrop,
   type Platformer2HeroRecord,
 } from '@sparkade/shared';
 import {
@@ -91,11 +92,12 @@ export const HERO_IMAGE_SLOTS = 4;
  * head step's prompt wording, head finishing (head-finish.ts), relative body
  * fit, call budget and tiled face segmentation; the plain head is finished
  * the same way. v3 (generated): with a photo, likeness words measured from it
- * in the prompt and the tone check (`photoLikeness`). Still v3 with a key-art
- * picture's head found on top of the body's outfit and its picture-only words
- * (2026-12-04): the label is shared with photo heroes, which did not change. */
+ * in the prompt and the tone check (`photoLikeness`). v4 (generated): with a
+ * key-art picture, the head cut from on top of the body's outfit and the
+ * picture-only words; photo heroes are unchanged from v3, but the label is
+ * per outcome, so it covers both. */
 export const PLATFORMER2_HERO_PROMPT_VERSIONS = {
-  generated: 'platformer2-hero-generated-v3',
+  generated: 'platformer2-hero-generated-v4',
   'plain-head': 'platformer2-hero-plain-head-v2',
   'builtin-plain': 'platformer2-hero-builtin-plain-v1',
 } as const;
@@ -104,31 +106,10 @@ export const PLATFORMER2_HERO_PROMPT_VERSIONS = {
  * head step gets what the body choice left (`budget`); its first tries (five
  * edits and, tiled, two segmentations) always fit. */
 export const PLATFORMER2_HERO_CALL_BUDGET = 10;
-/** Retries of the head step: asked for by its checks, made, not made because
- * the call budget could not cover them, and not made because of the time limit. */
-export interface HeroRetries {
-  wanted: number;
-  made: number;
-  skippedForBudget: number;
-  skippedForTime: number;
-}
-/** A frame of the hero carrying another frame's head (the model drew none
- * usable for it); see engine.ts `chooseHeadDonors`. */
-export interface HeroBorrowedHead {
-  animation: string;
-  frame: number;
-  fromAnimation: string;
-  fromFrame: number;
-  why: string;
-}
-/** The stored hero record with the head step's retries and borrowed heads
- * (`meta.platformer2Hero.retries`, `.borrowedHeads`). */
-export type Platformer2HeroRecordWithRetries = Platformer2HeroRecord & {
-  retries: HeroRetries;
-  borrowedHeads: HeroBorrowedHead[];
-  /** With a key-art reference: how the head and shoulders were cut from it. */
-  headReferenceCrop?: HeadReferenceCrop;
-};
+/** The stored hero record; the head step's retries and borrowed heads are
+ * always written (`meta.platformer2Hero.retries`, `.borrowedHeads`). */
+export type Platformer2HeroRecordWithRetries = Platformer2HeroRecord &
+  Required<Pick<Platformer2HeroRecord, 'retries' | 'borrowedHeads'>>;
 /** Mock-mode test hook: `head` makes the head step fail (plain-head fallback),
  * `all` also makes the plain head fail (built-in mannequin). */
 export type MockHeroFail = 'head' | 'all';
@@ -237,12 +218,6 @@ export function heroAnimationPlan(
 // ---------------------------------------------------------------------------
 // Body choice
 
-/** The hero concept with the body's outfit sentence added, for the art
- * prompts of a platformer2 game; unchanged when there is no sentence. */
-export function withBodyOutfit(heroConcept: string, artDescription: string | null): string {
-  return artDescription ? `${heroConcept.trim()} ${artDescription}` : heroConcept;
-}
-
 /** The body-choice brief from the player's prompt and the design. The
  * abilities name the animations the kit needs, so bodies lacking them rank lower. */
 export function heroBrief(prompt: string, heroConcept: string, kit: HeroKit): HeroBrief {
@@ -290,7 +265,10 @@ export async function choosePlatformer2Body(
 ): Promise<HeroBodyPick> {
   const startedAt = new Date().toISOString();
   const notAsked = (reason: string) => ({ asked: false, reason });
-  const builtin = (reason: string, ask = notAsked('there is no library body to choose')): HeroBodyPick => ({
+  const builtin = (
+    reason: string,
+    ask = notAsked('there is no library body to choose'),
+  ): HeroBodyPick => ({
     library: options.library,
     entry: null,
     choice: builtinChoice(reason),
@@ -777,7 +755,10 @@ export async function findPictureFace(
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++)
         t[(y + 1) * (w + 1) + x + 1] =
-          mask[y * w + x]! + t[y * (w + 1) + x + 1]! + t[(y + 1) * (w + 1) + x]! - t[y * (w + 1) + x]!;
+          mask[y * w + x]! +
+          t[y * (w + 1) + x + 1]! +
+          t[(y + 1) * (w + 1) + x]! -
+          t[y * (w + 1) + x]!;
     return (x0: number, y0: number, x1: number, y1: number) => {
       const [a, b, c, d] = [Math.max(0, x0), Math.max(0, y0), Math.min(w, x1), Math.min(h, y1)];
       return c <= a || d <= b
@@ -878,7 +859,10 @@ export async function findPictureFigure(
     let best = -1;
     let bestD = 46 ** 2;
     for (const [j, c] of palette.entries()) {
-      const d = (data[i * 3]! - c[0]) ** 2 + (data[i * 3 + 1]! - c[1]) ** 2 + (data[i * 3 + 2]! - c[2]) ** 2;
+      const d =
+        (data[i * 3]! - c[0]) ** 2 +
+        (data[i * 3 + 1]! - c[1]) ** 2 +
+        (data[i * 3 + 2]! - c[2]) ** 2;
       if (d < bestD) {
         bestD = d;
         best = j;
@@ -895,8 +879,15 @@ export async function findPictureFigure(
   }
   // Groups of touching outfit pixels (8-neighbours, one pixel of gap bridged).
   const label = new Int32Array(w * h).fill(-1);
-  let best: { n: number; left: number; top: number; right: number; bottom: number; id: number; score: number } | null =
-    null;
+  let best: {
+    n: number;
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+    id: number;
+    score: number;
+  } | null = null;
   const stack: number[] = [];
   let id = 0;
   for (let start = 0; start < w * h; start++) {
@@ -980,19 +971,6 @@ export async function findPictureFigure(
   };
 }
 
-/** How the head step's key-art reference was cut (`meta.platformer2Hero.
- * headReferenceCrop`), so a wrong crop can be seen afterwards. `outfit`: the
- * head found on top of the hero's suit; `outfit+face`: a face found there
- * too, used for its centre; `face`: no suit found, a face patch with a wider
- * crop; `whole`: nothing found, the whole picture. Boxes in picture pixels. */
-export interface HeadReferenceCrop {
-  method: 'outfit' | 'outfit+face' | 'face' | 'whole';
-  picture: { width: number; height: number } | null;
-  crop: { left: number; top: number; width: number; height: number } | null;
-  head: { x: number; y: number; size: number } | null;
-  figure: { left: number; top: number; width: number; height: number } | null;
-}
-
 /** The words for a key-art reference: the picture alone says what the hero
  * looks like (the design's text may describe a different-looking person). */
 export function pictureHeadWords(cropped: boolean): string {
@@ -1015,7 +993,9 @@ export async function pictureHeadCrop(
     const meta = await sharp(head.image).metadata();
     if (meta.width && meta.height) {
       picture = { width: meta.width, height: meta.height };
-      const found = outfit ? await findPictureFigure(head.image, await outfitPalette(outfit)) : null;
+      const found = outfit
+        ? await findPictureFigure(head.image, await outfitPalette(outfit))
+        : null;
       const face = await findPictureFace(head.image);
       let method: HeadReferenceCrop['method'] | null = null;
       let at: { x: number; y: number; size: number } | null = null;
@@ -1075,7 +1055,10 @@ export async function pictureHeadCrop(
 }
 
 /** `pictureHeadCrop`'s reference alone. */
-export async function pictureReference(head: HeadReference, outfit?: Buffer): Promise<HeadReference> {
+export async function pictureReference(
+  head: HeadReference,
+  outfit?: Buffer,
+): Promise<HeadReference> {
   return (await pictureHeadCrop(head, outfit)).reference;
 }
 

@@ -71,6 +71,11 @@ The seven animation names are `idle`, `run`, `jump`, `attack`, `shoot`, `run-sho
 | `run-shoot`  | no       | `run`                      |
 | `jump-shoot` | no       | `jump`                     |
 
+One exception (`airAttackStandIn`, applied by the renderer): on a body without `attack`, a melee
+attack in the air or while a landing shows keeps the jump arc (`jump`) instead of floating the
+upright `idle` figure; on the ground it shows `idle`, as the table says (the game holds the hero
+still there).
+
 The animation logic is in `animation.ts`; the sheet renderer runs it once per fixed game step
 (`step`), from the hero state the shared game reports. Nothing in it changes movement.
 
@@ -276,6 +281,13 @@ manifest needs. All three entries share a `promptSha256` (the hash of the manife
 They are served only by the game's asset route (`/api/games/<id>/assets/<file>`), through
 the allowlist `GENERATED_GAME_ASSET_FILES` and the usual integrity check: a file whose
 bytes do not match its entry's `sha256` is not served.
+The game detail (`GET /api/games/<id>`, and the Portal's own `portal-runtime.ts`) lists
+these three roles in its asset flags only for a platformer2 game; every other game's detail
+is exactly as before the roles existed.
+
+How the hero was made (body choice, head reference and its crop, boards, retries, borrowed
+heads, fallback, paid calls) is recorded in the game's `meta.json` as `platformer2Hero`
+(`Platformer2HeroRecord` in `packages/shared/src/types.ts`).
 
 **Writing.** Only `writePlatformer2Hero(assetsDir, archetype, { manifest, sheets,
 promptVersion? }, model?)` in `packages/server/src/assets/manifest.ts` (or the same

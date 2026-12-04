@@ -1,0 +1,134 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import type { PlatformerHeroState } from '../src/platformer/game';
+import {
+  MELEE_HIT_FROM,
+  MELEE_HIT_UNTIL,
+  MELEE_S,
+  attackFrame,
+} from '../src/platformer2/animation';
+import type { HeroManifest } from '../src/platformer2/manifest';
+import { createSheetHeroRenderer } from '../src/platformer2/renderer';
+
+const DT = 1 / 60;
+const anim = (row: number, frames: number, frameMs = 100, loop = true) => ({
+  row,
+  frames,
+  frameMs,
+  loop,
+});
+const ATTACK = anim(3, 5, 100, false);
+const MANIFEST: HeroManifest = {
+  version: 1,
+  id: 'test',
+  frame: { width: 40, height: 50, anchorX: 20, baseline: 49 },
+  standingHeight: 30,
+  scales: [1, 2],
+  animations: {
+    idle: anim(0, 1, 1000),
+    run: anim(1, 8, 83),
+    jump: anim(2, 6, 150, false),
+    attack: ATTACK,
+    shoot: anim(4, 1, 1000),
+    'run-shoot': anim(5, 8, 83),
+    'jump-shoot': anim(6, 6, 83, false),
+  },
+};
+const sheet = { width: 320, height: 350 } as unknown as CanvasImageSource;
+const hero = (patch: Partial<PlatformerHeroState>): PlatformerHeroState => ({
+  feetX: 106,
+  feetY: 194,
+  standingHeight: 30,
+  vx: 0,
+  vy: 0,
+  onGround: true,
+  moving: false,
+  facing: 1,
+  meleeT: 0,
+  shotPoseT: 0,
+  charge: 0,
+  pixelsPerWorld: 4,
+  ...patch,
+});
+
+/** meleeT as the game counts it: set to MELEE_S on the press, then less a
+ * fixed step each step until it reaches 0 (game.ts updatePlayer). */
+function attackTimes(): number[] {
+  const times: number[] = [];
+  for (let t = MELEE_S; t > 0; t = Math.max(0, t - DT)) times.push(t);
+  return times;
+}
+/** The game's own test for "the attack can hit" (game.ts `meleeActive`). */
+const canHit = (t: number) => t <= MELEE_HIT_FROM && t > MELEE_HIT_UNTIL;
+
+describe('platformer2 melee attack frames', () => {
+  it('mirrors the shared game attack timing', () => {
+    const game = readFileSync(new URL('../src/platformer/game.ts', import.meta.url), 'utf8');
+    expect(game).toContain(`this.meleeT = ${MELEE_S};`);
+    expect(game).toContain(`this.meleeT <= ${MELEE_HIT_FROM} && this.meleeT > ${MELEE_HIT_UNTIL}`);
+  });
+
+  it('plays the five frames in order, with the strike over the whole hit window', () => {
+    const times = attackTimes();
+    const frames = times.map((t) => attackFrame(t, ATTACK));
+    expect(frames).toHaveLength(29);
+    // Wind-up two steps a frame, strike through the hit window and a short
+    // follow-through, then the arm pulls back and the hero settles in guard.
+    expect(frames).toEqual([
+      0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 0, 0, 0,
+    ]);
+    const firstStrike = frames.indexOf(4);
+    expect(frames.slice(0, firstStrike + 1)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4]);
+    const hitSteps = times.filter(canHit);
+    expect(hitSteps).toHaveLength(9);
+    for (const t of hitSteps) expect(attackFrame(t, ATTACK)).toBe(4);
+    // Every wind-up frame is over before the attack can hit.
+    expect(canHit(times[firstStrike]!)).toBe(true);
+    expect(canHit(times[firstStrike - 1]!)).toBe(false);
+  });
+
+  it('spreads other frame counts the same way', () => {
+    const three = anim(3, 3, 100, false);
+    const frames = attackTimes().map((t) => attackFrame(t, three));
+    expect(frames.slice(0, frames.indexOf(2) + 1)).toEqual([0, 0, 0, 0, 1, 1, 1, 1, 2]);
+    for (const t of attackTimes().filter(canHit)) expect(attackFrame(t, three)).toBe(2);
+    expect(attackTimes().map((t) => attackFrame(t, anim(3, 1, 100, false)))).toEqual(
+      attackTimes().map(() => 0),
+    );
+  });
+
+  it('the renderer takes the frame from meleeT, on the ground and in the air', () => {
+    for (const air of [false, true]) {
+      const renderer = createSheetHeroRenderer({ manifest: MANIFEST, sheet, scale: 1 });
+      // Idle a while first: a free-running clock would be well past frame 0.
+      for (let i = 0; i < 40; i++) renderer.step(hero({}), DT);
+      for (const t of attackTimes()) {
+        const patch = air ? { onGround: false, vy: 120, groundBelow: Infinity } : {};
+        renderer.step(hero({ meleeT: t, ...patch }), DT);
+        expect(renderer.current).toEqual({ animation: 'attack', frame: attackFrame(t, ATTACK) });
+      }
+    }
+  });
+
+  it('goes straight to idle, run or the jump arc when the attack ends', () => {
+    const attack = (renderer: ReturnType<typeof createSheetHeroRenderer>) => {
+      for (const t of attackTimes()) renderer.step(hero({ meleeT: t }), DT);
+    };
+    const idle = createSheetHeroRenderer({ manifest: MANIFEST, sheet, scale: 1 });
+    attack(idle);
+    idle.step(hero({}), DT);
+    expect(idle.current).toEqual({ animation: 'idle', frame: 0 });
+
+    const run = createSheetHeroRenderer({ manifest: MANIFEST, sheet, scale: 1 });
+    attack(run);
+    run.step(hero({ moving: true, vx: 20 }), DT);
+    expect(run.current).toEqual({ animation: 'run', frame: 0 });
+
+    const air = createSheetHeroRenderer({ manifest: MANIFEST, sheet, scale: 1 });
+    const falling = { onGround: false, vy: 200, gravity: 860, groundBelow: Infinity };
+    for (const t of attackTimes()) air.step(hero({ meleeT: t, ...falling }), DT);
+    air.step(hero(falling), DT);
+    // Falling, never went up this time in the air: the jump's fall pose.
+    expect(air.current).toEqual({ animation: 'jump', frame: 3 });
+  });
+});

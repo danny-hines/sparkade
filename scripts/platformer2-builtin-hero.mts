@@ -25,6 +25,8 @@ const out = join(root, 'packages/archetypes/src/platformer2/builtin-hero.generat
 interface Frame {
   column: number;
   head: { x: number; y: number; r: number } | null;
+  /** The fist in an aiming frame; carried into the manifest as `fist`. */
+  tip?: { x: number; y: number } | null;
 }
 const body = JSON.parse(readFileSync(join(bodyDir, 'body.json'), 'utf8')) as {
   id: string;
@@ -36,6 +38,13 @@ const manifest: Record<string, unknown> & ReturnType<typeof heroManifestFromBody
   scales: [1],
 };
 const { width, height } = body.canvas;
+// Shots leave from the fist: every aiming animation must carry its fist points
+// (`tip` in body.json, `fist` in the manifest; see heroManifestFromBody).
+for (const name of ['shoot', 'run-shoot', 'jump-shoot'] as const) {
+  const anim = manifest.animations[name];
+  if (anim && !anim.fist?.every(Boolean))
+    throw new Error(`${body.id}: ${name} needs a fist tip on every frame`);
+}
 
 const balls = Object.values(body.animations).flatMap((anim) =>
   anim.frames.flatMap((frame) =>

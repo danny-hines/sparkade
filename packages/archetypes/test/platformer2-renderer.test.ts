@@ -207,10 +207,10 @@ describe('sheet hero renderer source cell', () => {
     const cellH = FRAME.height * scale;
 
     it(`at sheet scale ${scale}, attack frame 2 comes from row 4, column 2`, () => {
-      const attacking = hero({ meleeT: 0.5 });
-      // The first step starts the attack at 0 s; two more 0.1 s steps reach
-      // frame 2 at 100 ms a frame.
-      const { renderer, drawn } = drawOnce(scale, attacking, [attacking, attacking, attacking]);
+      // The attack frame follows the game's own attack timer: 0.41 s left of
+      // 0.48 s is the third of four wind-up frames.
+      const attacking = hero({ meleeT: 0.41 });
+      const { renderer, drawn } = drawOnce(scale, attacking, [attacking]);
       expect(renderer.current).toEqual({ animation: 'attack', frame: 2 });
       expect([drawn.sx, drawn.sy, drawn.sw, drawn.sh]).toEqual([
         2 * cellW,

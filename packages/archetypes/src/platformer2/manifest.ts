@@ -27,12 +27,22 @@ const FALLBACK: Record<HeroAnimation, HeroAnimation> = {
   'jump-shoot': 'jump',
 };
 
+/** A point in a sheet cell at scale 1, in sheet pixels from the cell's top-left. */
+export interface HeroPoint {
+  x: number;
+  y: number;
+}
+
 export interface HeroAnimationSpec {
   /** Sheet row; frames run left to right from column 0. */
   row: number;
   frames: number;
   frameMs: number;
   loop: boolean;
+  /** Per frame (one entry per frame, in order), the tip of the aiming fist,
+   * where a shot leaves from; null for a frame without one. Omitted when no
+   * frame has one. */
+  fist?: (HeroPoint | null)[];
 }
 
 export interface HeroManifest {
@@ -103,11 +113,14 @@ export function parseHeroManifest(value: unknown): HeroManifest {
     const anim = isRecord(raw) ? raw : fail(`animations.${name} is not an object`);
     const row = anim.row;
     if (!Number.isInteger(row) || (row as number) < 0) fail(`animations.${name}.row is invalid`);
+    const frames = positiveInt(anim.frames, `animations.${name}.frames`);
+    const fist = parseFist(anim.fist, frames, width, height, `animations.${name}.fist`);
     out[name as HeroAnimation] = {
       row: row as number,
-      frames: positiveInt(anim.frames, `animations.${name}.frames`),
+      frames,
       frameMs: positiveInt(anim.frameMs, `animations.${name}.frameMs`),
       loop: typeof anim.loop === 'boolean' ? anim.loop : fail(`animations.${name}.loop`),
+      ...(fist ? { fist } : {}),
     };
   }
   for (const name of REQUIRED) if (!out[name]) fail(`animation "${name}" is missing`);
@@ -126,6 +139,31 @@ export function parseHeroManifest(value: unknown): HeroManifest {
     animations: out,
     ...(runCycle === undefined ? {} : { runCycle: runCycle as number }),
   };
+}
+
+/** Check an animation's optional per-frame fist points: one entry per frame,
+ * each null or a point inside the cell. All-null is the same as none. */
+function parseFist(
+  value: unknown,
+  frames: number,
+  width: number,
+  height: number,
+  name: string,
+): (HeroPoint | null)[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return fail(`${name} must be an array`);
+  if (value.length !== frames) fail(`${name} must have one entry per frame (${frames})`);
+  const points = value.map((point, i): HeroPoint | null => {
+    if (point === null) return null;
+    if (!isRecord(point)) return fail(`${name}[${i}] must be a point or null`);
+    const { x, y } = point;
+    if (typeof x !== 'number' || !Number.isFinite(x) || x < 0 || x > width)
+      fail(`${name}[${i}].x is outside the frame`);
+    if (typeof y !== 'number' || !Number.isFinite(y) || y < 0 || y > height)
+      fail(`${name}[${i}].y is outside the frame`);
+    return { x: x as number, y: y as number };
+  });
+  return points.some((point) => point !== null) ? points : undefined;
 }
 
 /** Build a manifest from a library body's `body.json`, and optionally the
@@ -164,13 +202,19 @@ export function heroManifestFromBody(body: unknown, character?: unknown): HeroMa
     animations: Object.fromEntries(
       Object.entries(animations).map(([name, raw]) => {
         const anim = isRecord(raw) ? raw : {};
+        const frames: unknown[] = Array.isArray(anim.frames) ? anim.frames : [];
+        // Each frame's `tip` (the fist, in the frame's own pixels) becomes `fist`.
+        const fist = frames.map((frame) =>
+          isRecord(frame) && isRecord(frame.tip) ? frame.tip : null,
+        );
         return [
           name,
           {
             row: anim.row,
-            frames: Array.isArray(anim.frames) ? anim.frames.length : 0,
+            frames: frames.length,
             frameMs: typeof anim.frameMs === 'number' ? Math.round(anim.frameMs) : anim.frameMs,
             loop: anim.loop,
+            ...(fist.some((tip) => tip !== null) ? { fist } : {}),
           },
         ];
       }),

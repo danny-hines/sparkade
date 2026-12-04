@@ -8,7 +8,9 @@ fallback), `renderer.ts` (drawing) and `animation.ts` (which animation and frame
 
 A manifest is either built at load time from a library body's `body.json` (and optionally a
 character's `character.json`), or shipped ready-made, as the built-in hero is
-(`builtin-hero.generated.ts`, written by `scripts/platformer2-builtin-hero.mts`).
+(`builtin-hero.generated.ts`, written by `scripts/platformer2-builtin-hero.mts`). The script builds
+the manifest with `heroManifestFromBody`, so the built-in hero carries the body's fist points, and
+it stops if `shoot`, `run-shoot` or `jump-shoot` lacks a fist on any frame.
 `parseHeroManifest` checks every manifest and throws `Hero manifest: <reason>` on anything off.
 
 ## Fields
@@ -16,25 +18,29 @@ character's `character.json`), or shipped ready-made, as the built-in hero is
 All lengths are in sheet pixels at scale 1 (the pixels of `sheet.png`). At scale `s` the sheet
 is `s` times larger in each direction, and every length is multiplied by `s`.
 
-| Field                  | Type and check                       | Meaning                                                                                                                                                                                                |
-| ---------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `version`              | must be `1`                          | Manifest format version.                                                                                                                                                                               |
-| `id`                   | non-empty string                     | Names the hero in messages and in the playtest page.                                                                                                                                                   |
-| `frame.width`          | positive integer, px                 | Width of one sheet cell.                                                                                                                                                                               |
-| `frame.height`         | positive integer, px                 | Height of one sheet cell.                                                                                                                                                                              |
-| `frame.anchorX`        | number, `0 <= anchorX <= width`, px  | Column of the body's middle, measured from the cell's left edge. It is placed on the hitbox centre, and the hero is mirrored about it when facing left.                                                |
-| `frame.baseline`       | number, `0 <= baseline < height`, px | Row of the lowest foot pixel, measured from the cell's top edge. The bottom edge of this row is placed on the ground.                                                                                  |
-| `standingHeight`       | positive integer, px                 | Head-to-feet height of the standing figure. Used to choose the sheet scale and for the default run cycle.                                                                                              |
-| `scales`               | non-empty array of positive integers | Sheet scales that exist (1 = `sheet.png`, 2 = `sheet@2x.png`, ...). Sorted ascending when parsed.                                                                                                      |
-| `animations`           | object of animation name to spec     | One spec per animation the sheet has. Names other than the seven below are ignored without error. `idle`, `run` and `jump` are required.                                                               |
-| `animations.*.row`     | integer `>= 0`                       | Sheet row of the animation. Rows can be in any order.                                                                                                                                                  |
-| `animations.*.frames`  | positive integer                     | Number of frames. Frame `i` is the cell in column `i` of the row, starting at column 0.                                                                                                                |
-| `animations.*.frameMs` | positive integer, milliseconds       | How long each frame shows. Not used by `run` and `run-shoot`, which advance by ground covered (see below).                                                                                             |
-| `animations.*.loop`    | boolean                              | `true`: wraps back to frame 0. `false`: holds its last frame.                                                                                                                                          |
-| `runCycle`             | optional number `> 0`, px            | Ground one run cycle (two strides) covers. Omitted: measured from the sheet when the renderer is created, if the sheet is already loaded and a canvas is available; otherwise `2.25 * standingHeight`. |
+| Field                  | Type and check                       | Meaning                                                                                                                                                                                                                            |
+| ---------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`              | must be `1`                          | Manifest format version.                                                                                                                                                                                                           |
+| `id`                   | non-empty string                     | Names the hero in messages and in the playtest page.                                                                                                                                                                               |
+| `frame.width`          | positive integer, px                 | Width of one sheet cell.                                                                                                                                                                                                           |
+| `frame.height`         | positive integer, px                 | Height of one sheet cell.                                                                                                                                                                                                          |
+| `frame.anchorX`        | number, `0 <= anchorX <= width`, px  | Column of the body's middle, measured from the cell's left edge. It is placed on the hitbox centre, and the hero is mirrored about it when facing left.                                                                            |
+| `frame.baseline`       | number, `0 <= baseline < height`, px | Row of the lowest foot pixel, measured from the cell's top edge. The bottom edge of this row is placed on the ground.                                                                                                              |
+| `standingHeight`       | positive integer, px                 | Head-to-feet height of the standing figure. Used to choose the sheet scale and for the default run cycle.                                                                                                                          |
+| `scales`               | non-empty array of positive integers | Sheet scales that exist (1 = `sheet.png`, 2 = `sheet@2x.png`, ...). Sorted ascending when parsed.                                                                                                                                  |
+| `animations`           | object of animation name to spec     | One spec per animation the sheet has. Names other than the seven below are ignored without error. `idle`, `run` and `jump` are required.                                                                                           |
+| `animations.*.row`     | integer `>= 0`                       | Sheet row of the animation. Rows can be in any order.                                                                                                                                                                              |
+| `animations.*.frames`  | positive integer                     | Number of frames. Frame `i` is the cell in column `i` of the row, starting at column 0.                                                                                                                                            |
+| `animations.*.frameMs` | positive integer, milliseconds       | How long each frame shows. Not used by `run` and `run-shoot`, which advance by ground covered (see below).                                                                                                                         |
+| `animations.*.loop`    | boolean                              | `true`: wraps back to frame 0. `false`: holds its last frame.                                                                                                                                                                      |
+| `animations.*.fist`    | optional array, one entry per frame  | Where a shot leaves from in each frame: `{ "x", "y" }`, the tip of the aiming fist in the cell's own pixels (from the cell's top-left, `0 <= x <= width`, `0 <= y <= height`), or `null` for a frame without one. See Shots below. |
+| `runCycle`             | optional number `> 0`, px            | Ground one run cycle (two strides) covers. Omitted: measured from the sheet when the renderer is created, if the sheet is already loaded and a canvas is available; otherwise `2.25 * standingHeight`.                             |
 
 The parser also throws if `frame`, `scales` or `animations` is missing, if any animation spec is
-not an object, or if a field has the wrong type.
+not an object, or if a field has the wrong type. For `fist` it throws if it is not an array, if
+its length is not the animation's `frames`, or if an entry is neither `null` nor a point inside
+the cell. A `fist` whose entries are all `null` is dropped, the same as leaving it out; a point's
+other keys are dropped.
 
 ## Sheet layout
 
@@ -88,24 +94,46 @@ Facing left, the same cell is mirrored about the vertical line through the feet.
 column stays on the same x, and the `width - anchorX` pixels that were right of it are drawn to
 its left.
 
+## Shots
+
+In `platformer2` a shot (blaster or thrown) starts at the fist of the frame drawn on the step it
+is fired. The shared game asks the hero renderer through the hero seam's optional
+`muzzle(state, dt)` method (`PlatformerHeroRenderer` in `platformer/game.ts`), with the hero state
+as it will be once the shot has fired (`shotPoseT` set, the shot's facing). The sheet renderer
+runs that state through the same step it uses for drawing without keeping the result, so the
+frame is the one this step will draw (the shot pose starts on this very step), not the frame
+still on screen from the last step. It returns, with feet `(fx, fy)`, sheet scale `s` and `p`
+canvas pixels per world unit:
+
+- `x = fx + (fist.x - anchorX) * s / p`, or `fx - (fist.x - anchorX) * s / p` facing left;
+- `y = fy - (baseline + 1 - fist.y) * s / p`;
+
+which is where the fist is drawn (before the feet's pixel snap). It returns `null` when the
+frame's entry is `null` or the animation showing has no `fist` (including an animation played as
+a fallback, such as `idle` for a missing `shoot`). The game then uses its own point, exactly as
+without a hero renderer. It also uses its own point when the line from the hero's centre to the
+fist crosses a solid tile; a shot whose own point is blocked is not fired, as before. Only the
+start moves: direction, speed, damage and rate of fire are unchanged. Shots aimed up start at the
+fist too (the library has no aim-up pose). The charge glow is still drawn at the game's own point.
+
 ## From `body.json` and `character.json`
 
 `heroManifestFromBody(body, character?)` builds a manifest from the library files (format in
 `docs/library/player-bodies.md`) and then runs it through `parseHeroManifest`:
 
-| Manifest field      | From                                                                                                                                |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `version`           | always `1`                                                                                                                          |
-| `id`                | `body.id`; with a character, `<body.id>/<character.pipeline>/<character.name>`                                                      |
-| `frame`             | `body.canvas.width`, `.height`, `.anchorX`, `.baseline`                                                                             |
-| `standingHeight`    | `body.standingHeight`                                                                                                               |
-| `scales`            | the positive integer values of `body.scales` (a map of file name to scale); with a character, only those also in `character.scales` |
-| `animations.<name>` | `row` and `loop` copied; `frames` is the length of the body's `frames` array; `frameMs` rounded to an integer                       |
-| `runCycle`          | never set, so it is measured from the sheet or defaulted                                                                            |
+| Manifest field      | From                                                                                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | always `1`                                                                                                                                                                                                    |
+| `id`                | `body.id`; with a character, `<body.id>/<character.pipeline>/<character.name>`                                                                                                                                |
+| `frame`             | `body.canvas.width`, `.height`, `.anchorX`, `.baseline`                                                                                                                                                       |
+| `standingHeight`    | `body.standingHeight`                                                                                                                                                                                         |
+| `scales`            | the positive integer values of `body.scales` (a map of file name to scale); with a character, only those also in `character.scales`                                                                           |
+| `animations.<name>` | `row` and `loop` copied; `frames` is the length of the body's `frames` array; `frameMs` rounded to an integer; `fist` from each frame's `tip` (`null` where a frame has none), left out when no frame has one |
+| `runCycle`          | never set, so it is measured from the sheet or defaulted                                                                                                                                                      |
 
 It throws if `body.json` is not an object or has no `canvas` or `animations`, or if
-`character.json` is given and is not an object. Per-frame data in `body.json` (source columns,
-head positions) is not used.
+`character.json` is given and is not an object. Of the per-frame data in `body.json`, only `tip`
+is used (as `fist`); source columns, head positions and `lift` are not.
 
 ## Choosing the sheet scale
 

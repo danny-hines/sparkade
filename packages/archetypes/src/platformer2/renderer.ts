@@ -27,6 +27,9 @@ export interface SheetHeroRenderer extends PlatformerHeroRenderer {
   readonly current: { animation: string; frame: number };
   /** Ground one run cycle covers, in sheet pixels at scale 1. */
   readonly runCycle: number;
+  /** The fist of the frame `step(state, dt)` would show next, in world
+   * units; null when that frame has none (see PlatformerHeroRenderer). */
+  muzzle(state: PlatformerHeroState, dt: number): { x: number; y: number } | null;
 }
 
 export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRenderer {
@@ -44,9 +47,30 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
   );
   let clock: HeroClock = HERO_CLOCK_START;
   let arc: JumpArc = JUMP_ARC_START;
-  const current = () => {
-    const { name, spec } = heroAnimationSpec(manifest, clock.animation);
-    return { animation: name, spec, frame: heroFrame(clock, arc, name, spec) };
+  // The attack's frame comes from the game's own attack timer.
+  let meleeT = 0;
+  const frameOf = (shown: { clock: HeroClock; arc: JumpArc; meleeT: number }) => {
+    const { name, spec } = heroAnimationSpec(manifest, shown.clock.animation);
+    return {
+      animation: name,
+      spec,
+      frame: heroFrame(shown.clock, shown.arc, name, spec, shown.meleeT),
+    };
+  };
+  const current = () => frameOf({ clock, arc, meleeT });
+  // One fixed step from the current clock and arc, without keeping it: what
+  // `step` stores, and what `muzzle` looks at before the step happens.
+  const advance = (state: PlatformerHeroState, dt: number) => {
+    // One sheet pixel at scale 1 is `scale` canvas pixels, 1 / ppw world each.
+    const cycleWorld = (runCycle * scale) / state.pixelsPerWorld;
+    const cycles = (Math.abs(state.vx) * dt) / cycleWorld;
+    const nextArc = advanceJumpArc(arc, state, dt);
+    const landing = state.onGround && nextArc.phase !== null;
+    return {
+      arc: nextArc,
+      meleeT: state.meleeT,
+      clock: advanceHeroClock(clock, pickHeroAnimation({ ...state, landing }), dt, cycles),
+    };
   };
   return {
     get current() {
@@ -55,12 +79,22 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
     },
     runCycle,
     step(state: PlatformerHeroState, dt: number) {
-      // One sheet pixel at scale 1 is `scale` canvas pixels, 1 / ppw world each.
-      const cycleWorld = (runCycle * scale) / state.pixelsPerWorld;
-      const cycles = (Math.abs(state.vx) * dt) / cycleWorld;
-      arc = advanceJumpArc(arc, state, dt);
-      const landing = state.onGround && arc.phase !== null;
-      clock = advanceHeroClock(clock, pickHeroAnimation({ ...state, landing }), dt, cycles);
+      ({ clock, arc, meleeT } = advance(state, dt));
+    },
+    muzzle(state: PlatformerHeroState, dt: number) {
+      // The frame this step will draw, not the one on screen from the last.
+      const { spec, frame } = frameOf(advance(state, dt));
+      const fist = spec.fist?.[frame];
+      if (!fist) return null;
+      // The draw below, without the pixel snap: the anchor column on the
+      // feet, the bottom of the baseline row on the ground, mirrored about
+      // the feet when facing left.
+      const ppw = state.pixelsPerWorld;
+      const dx = ((fist.x - manifest.frame.anchorX) * scale) / ppw;
+      return {
+        x: state.feetX + (state.facing >= 0 ? dx : -dx),
+        y: state.feetY - ((manifest.frame.baseline + 1 - fist.y) * scale) / ppw,
+      };
     },
     draw(ctx: CanvasRenderingContext2D, state: PlatformerHeroState, camX: number, camY: number) {
       if (!sheet) return;

@@ -602,7 +602,15 @@ export interface PlatformerHeroState {
 export interface PlatformerHeroRenderer {
   step(state: PlatformerHeroState, dt: number): void;
   draw(ctx: CanvasRenderingContext2D, state: PlatformerHeroState, camX: number, camY: number): void;
+  /** Optional: where a shot fired this step leaves from, in world units: the
+   * fist of the frame that `step(state, dt)` would show next (the shot is
+   * fired before this step's `step`, with `state` already in the shot pose).
+   * Must not change the renderer. null (or no method): the game's own point. */
+  muzzle?(state: PlatformerHeroState, dt: number): { x: number; y: number } | null;
 }
+
+/** Seconds the shot pose shows after a shot or throw. */
+const SHOT_POSE_S = 0.18;
 
 export interface PlatformerGameOptions {
   /** Omitted: today's generated pose drawing, unchanged. */
@@ -1558,7 +1566,7 @@ class PlatformerGame implements GameInstance {
         this.charge = Math.min(1, this.charge + dt / PLATFORMER_CHARGED_SHOT.chargeSeconds);
       if (canCharge && input.X.released) {
         if (this.charge > 0 && this.throwCooldown === 0)
-          this.shootBlaster(input.UP.held, this.charge >= 1);
+          this.shootBlaster(input.UP.held, this.charge >= 1, dt);
         this.charge = 0;
       }
       if (
@@ -1566,7 +1574,7 @@ class PlatformerGame implements GameInstance {
         !(canCharge && input.X.held) &&
         this.throwCooldown === 0
       )
-        this.shootBlaster(input.UP.held, false);
+        this.shootBlaster(input.UP.held, false, dt);
     } else if (kit.combat === 'melee') {
       if (input.Y.pressed && this.meleeT === 0) {
         this.meleeT = 0.48;
@@ -1584,18 +1592,13 @@ class PlatformerGame implements GameInstance {
       (input.X.pressed || input.Y.pressed) &&
       this.throwCooldown <= 0
     ) {
-      if (
-        this.fireProj(
-          this.playerCenterX(),
-          this.playerCenterY(),
-          this.facing * 230,
-          -30,
-          true,
-          true,
-        )
-      ) {
+      const from = this.heroShotOrigin(dt, this.facing, {
+        x: this.playerCenterX(),
+        y: this.playerCenterY(),
+      });
+      if (this.fireProj(from.x, from.y, this.facing * 230, -30, true, true)) {
         this.throwCooldown = 0.35;
-        this.shotPoseT = 0.18;
+        this.shotPoseT = SHOT_POSE_S;
         this.shotUp = false;
         this.shotFacing = this.facing;
         this.engine.sfx.play('shoot');
@@ -1785,10 +1788,33 @@ class PlatformerGame implements GameInstance {
         { x: facing < 0 ? left - 1 : right + 1, y: this.playerCenterY() };
   }
 
-  private shootBlaster(up: boolean, charged: boolean): void {
+  /** Where a shot fired this step starts: the hero renderer's muzzle point
+   * (the fist of the frame drawn this step) when it has one and the line to
+   * it is clear of walls, else `fallback`, the point used without one. */
+  private heroShotOrigin(
+    dt: number,
+    shotFacing: number,
+    fallback: { x: number; y: number },
+  ): { x: number; y: number } {
+    if (!this.hero?.muzzle) return fallback;
+    const state = this.heroState();
+    const point = this.hero.muzzle(
+      {
+        ...state,
+        // As heroState() will report it once the shot has fired.
+        shotPoseT: SHOT_POSE_S,
+        facing: this.meleeT > 0 || this.charge > 0 ? state.facing : shotFacing,
+      },
+      dt,
+    );
+    return point && this.attackLineClear(point.x, point.y) ? point : fallback;
+  }
+
+  private shootBlaster(up: boolean, charged: boolean, dt: number): void {
     const facing = this.blasterFacing;
-    const { x, y } = this.blasterMuzzle(up);
-    if (!this.attackLineClear(x, y)) return;
+    const muzzle = this.blasterMuzzle(up);
+    if (!this.attackLineClear(muzzle.x, muzzle.y)) return;
+    const { x, y } = this.heroShotOrigin(dt, facing, muzzle);
     if (
       this.fireProj(
         x,
@@ -1801,7 +1827,7 @@ class PlatformerGame implements GameInstance {
       )
     ) {
       this.throwCooldown = charged ? 0.35 : 0.18;
-      this.shotPoseT = 0.18;
+      this.shotPoseT = SHOT_POSE_S;
       this.shotUp = up;
       this.shotFacing = facing;
       this.engine.sfx.play('shoot');

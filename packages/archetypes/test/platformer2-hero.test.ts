@@ -5,17 +5,22 @@ import type { PlatformerHeroState } from '../src/platformer/game';
 import {
   HERO_CLOCK_START,
   JUMP_ARC_START,
+  JUMP_LANDING_STEPS,
   JUMP_TOP_S,
+  RUN_FROM_LANDING_PHASE,
   advanceHeroClock,
   advanceJumpArc,
   heroClockFrame,
   heroFrameIndex,
   heroRunFrame,
+  jumpLandingImpact,
+  jumpLandingSteps,
   jumpPhaseFrame,
   pickHeroAnimation,
   type HeroAnimationInput,
   type HeroClock,
   type JumpArc,
+  type JumpArcInput,
   type JumpPhase,
 } from '../src/platformer2/animation';
 import {
@@ -276,15 +281,28 @@ describe('jump arc', () => {
    * the ground at 0: `ground` steps standing, then into the air with `vy`
    * (take-off speed, or 0 for walking off a ledge), the button released after
    * `release` air steps, down to a floor at `floor`, then `after` steps
-   * standing. */
-  function fly(opts: { vy: number; release?: number; floor?: number; after?: number }) {
+   * standing (`ground` patched in on those, e.g. running or attacking). */
+  function fly(opts: {
+    vy: number;
+    release?: number;
+    floor?: number;
+    after?: number;
+    ground?: (i: number) => Partial<JumpArcInput>;
+    air?: Partial<JumpArcInput>;
+  }) {
     const floor = opts.floor ?? 0;
     const steps: Step[] = [];
     let arc: JumpArc = JUMP_ARC_START;
-    const record = (feetY: number, vy: number, onGround: boolean) => {
+    const record = (
+      feetY: number,
+      vy: number,
+      onGround: boolean,
+      patch: Partial<JumpArcInput> = {},
+    ) => {
       arc = advanceJumpArc(
         arc,
         {
+          ...patch,
           onGround,
           feetY,
           vy,
@@ -305,9 +323,9 @@ describe('jump arc', () => {
       vy = Math.min(330, vy + G * DT);
       feetY += vy * DT;
       if (vy > 0 && feetY >= floor) break;
-      record(feetY, vy, false);
+      record(feetY, vy, false, opts.air);
     }
-    for (let i = 0; i < (opts.after ?? 4); i++) record(floor, 0, true);
+    for (let i = 0; i < (opts.after ?? 16); i++) record(floor, 0, true, opts.ground?.(i));
     return steps;
   }
   /** Phases in order with how many steps each lasted. */
@@ -350,16 +368,22 @@ describe('jump arc', () => {
     ]);
     const count = (phase: JumpPhase) => order.find(([p]) => p === phase)![1];
     // Push-off for the first three steps; each of the in-air poses for a good
-    // stretch; the landing on the last step in the air and the first on the
-    // ground, standing up for one more: nothing on the ground waits longer.
+    // stretch; the landing crouch on the last step in the air and the full
+    // count on the ground, then standing up: each at least three steps, so a
+    // capture sampled every third step catches both whatever the alignment.
     expect(count('push-off')).toBe(3);
     expect(count('rise')).toBeGreaterThanOrEqual(8);
     expect(count('top')).toBeGreaterThanOrEqual(8);
     expect(count('fall')).toBeGreaterThanOrEqual(8);
-    expect(count('landing')).toBe(2);
-    expect(count('recover')).toBe(1);
+    expect(count('landing')).toBe(1 + JUMP_LANDING_STEPS.still.landing);
+    expect(count('recover')).toBe(JUMP_LANDING_STEPS.still.recover);
+    expect(JUMP_LANDING_STEPS.still.landing).toBeGreaterThanOrEqual(3);
+    expect(JUMP_LANDING_STEPS.still.recover).toBeGreaterThanOrEqual(3);
     const landing = steps.filter((s) => s.phase === 'landing');
-    expect(landing.map((s) => s.onGround)).toEqual([false, true]);
+    expect(landing.map((s) => s.onGround)).toEqual([
+      false,
+      ...Array<boolean>(JUMP_LANDING_STEPS.still.landing).fill(true),
+    ]);
     // The top is the top: vertical speed within JUMP_TOP_S of zero.
     for (const step of steps.filter((s) => s.phase === 'top'))
       expect(Math.abs(step.vy / G)).toBeLessThanOrEqual(JUMP_TOP_S);
@@ -420,6 +444,67 @@ describe('jump arc', () => {
     expect(at(true, 0).phase).toBe('landing');
     expect(at(true, 0).phase).toBe('recover');
     expect(at(true, 0).phase).toBeNull();
+  });
+
+  /** Steps of each phase on the ground after touchdown. */
+  const onGround = (steps: Step[]) => {
+    const ground = steps.filter((s) => s.onGround).slice(1);
+    return {
+      landing: ground.filter((s) => s.phase === 'landing').length,
+      recover: ground.filter((s) => s.phase === 'recover').length,
+      order: runs(ground).map(([phase]) => phase),
+    };
+  };
+
+  it('scales the landing with how hard the hero lands: a hop gets a step, a full jump all of it', () => {
+    // A full jump lands at about 1.6 hero heights' worth of speed.
+    expect(jumpLandingImpact(286, G, HEIGHT)).toBe(1);
+    // A tap of the button (rise cut after 3 steps) lands softly.
+    const hop = onGround(fly({ vy: -302, release: 3 }));
+    expect(hop).toEqual({ landing: 1, recover: 1, order: ['landing', 'recover', null] });
+    // A ledge as high as the hero: in between.
+    const ledge = onGround(fly({ vy: 0, floor: 32 }));
+    expect(ledge.landing).toBeGreaterThan(1);
+    expect(ledge.landing).toBeLessThan(JUMP_LANDING_STEPS.still.landing);
+    expect(ledge.recover).toBeGreaterThan(1);
+    // Never longer than the full landing, however far the fall.
+    expect(jumpLandingSteps(jumpLandingImpact(330, G, HEIGHT), false)).toEqual(
+      JUMP_LANDING_STEPS.still,
+    );
+  });
+
+  it('lands shorter when running through it, each pose still three steps', () => {
+    const run = onGround(fly({ vy: -302, ground: () => ({ moving: true }) }));
+    expect(run).toEqual({
+      ...JUMP_LANDING_STEPS.moving,
+      order: ['landing', 'recover', null],
+    });
+    expect(JUMP_LANDING_STEPS.moving.landing).toBeGreaterThanOrEqual(3);
+    expect(JUMP_LANDING_STEPS.moving.recover).toBeGreaterThanOrEqual(3);
+    // Starting to run part way through a still landing ends it at the
+    // running length, or at once if that is already past.
+    const late = onGround(fly({ vy: -302, ground: (i) => ({ moving: i >= 7 }) }));
+    expect(late.order).toEqual(['landing', 'recover', null]);
+    expect(late.landing + late.recover).toBe(7);
+  });
+
+  it('an attack, a new shot or a charge cuts the landing at once; a shot already out does not', () => {
+    const cutAt = (patch: (i: number) => Partial<JumpArcInput>) =>
+      onGround(fly({ vy: -302, ground: patch })).order;
+    expect(cutAt((i) => ({ meleeT: i >= 2 ? 0.48 : 0 }))).toEqual(['landing', null]);
+    expect(cutAt((i) => ({ shotPoseT: i >= 2 ? 0.18 : 0 }))).toEqual(['landing', null]);
+    expect(cutAt((i) => ({ charge: i >= 2 ? 0.1 : 0 }))).toEqual(['landing', null]);
+    // A shot fired in the air winding down through the landing (jump-shoot):
+    // the landing plays out in full.
+    const steps = fly({
+      vy: -302,
+      air: { shotPoseT: 0.16 },
+      ground: (i) => ({ shotPoseT: Math.max(0, 0.15 - i / 60) }),
+    });
+    expect(onGround(steps)).toEqual({
+      ...JUMP_LANDING_STEPS.still,
+      order: ['landing', 'recover', null],
+    });
   });
 });
 
@@ -592,7 +677,8 @@ describe('sheet hero renderer', () => {
         if (vy > 0 && feetY >= 194) break;
         step({ onGround: false, vy, feetY, groundBelow: 194 - feetY });
       }
-      for (let i = 0; i < 3; i++) step({});
+      const { landing, recover } = JUMP_LANDING_STEPS.still;
+      for (let i = 0; i < landing + recover + 1; i++) step({});
       return shown;
     }
     const plain = jump(false);
@@ -606,6 +692,38 @@ describe('sheet hero renderer', () => {
     expect(firing.slice(1, -1).every((s) => s.animation === 'jump-shoot')).toBe(true);
     expect(firing.map((s) => s.frame)).toEqual(plain.map((s) => s.frame));
     expect(firing.at(-1)).toMatchObject({ animation: 'shoot', frame: 0 });
+  });
+
+  it('runs on from a landing at the passing pose, and a shot in the landing shows run-shoot at once', () => {
+    const renderer = createSheetHeroRenderer({
+      manifest: { ...MANIFEST, runCycle: 80 },
+      sheet,
+      scale: 1,
+    });
+    const air = (feetY: number, vy: number) =>
+      renderer.step(
+        hero({ onGround: false, vy, feetY, vx: 90, gravity: 860, groundBelow: 194 - feetY }),
+        1 / 60,
+      );
+    renderer.step(hero({}), 1 / 60);
+    for (let i = 0; i < 8; i++) air(194 - 30 + i * 3, 280);
+    const run = (patch: Partial<PlatformerHeroState> = {}) => {
+      renderer.step(hero({ moving: true, vx: 90, gravity: 860, ...patch }), 1 / 60);
+      return renderer.current;
+    };
+    const shown = Array.from({ length: 7 }, () => run());
+    const { landing, recover } = JUMP_LANDING_STEPS.moving;
+    expect(shown.map((s) => s.frame)).toEqual([
+      ...Array<number>(landing).fill(4),
+      ...Array<number>(recover).fill(5),
+      Math.floor(RUN_FROM_LANDING_PHASE * 8),
+    ]);
+    expect(shown.at(-1)!.animation).toBe('run');
+    // Land again and fire during the landing: run-shoot straight away.
+    for (let i = 0; i < 8; i++) air(194 - 30 + i * 3, 280);
+    expect(run().animation).toBe('jump');
+    expect(run({ shotPoseT: 0.18 }).animation).toBe('run-shoot');
+    expect(run({ shotPoseT: 0.16 }).animation).toBe('run-shoot');
   });
 
   it('draws nothing until a pending sheet arrives', async () => {

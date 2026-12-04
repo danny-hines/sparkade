@@ -63,6 +63,24 @@ export const JUMP_TOP_S = 0.08;
 export const JUMP_PUSH_OFF_RISE = 0.5;
 /** Touchdown after at least this many steps in the air shows the landing. */
 export const JUMP_LANDING_MIN_AIR_STEPS = 4;
+/**
+ * Steps on the ground after touchdown for the landing crouch (library frame
+ * 4) and then standing up (frame 5), after the hardest landing. Standing
+ * still the hero sinks into the crouch and rises from it; running through the
+ * landing it is shorter so the legs do not slide along in a crouch, yet each
+ * pose still lasts three steps, so a capture sampled every third step always
+ * catches both.
+ */
+export const JUMP_LANDING_STEPS = {
+  still: { landing: 6, recover: 5 },
+  moving: { landing: 3, recover: 3 },
+} as const;
+/** How hard a touchdown is, as the height (in hero heights) a fall at the
+ * last speed in the air would come from: at or below SOFT no landing beyond a
+ * step, from FULL the whole landing. A full jump lands from about 1.6, a short
+ * hop from about 0.45. */
+export const JUMP_LANDING_SOFT_DROP = 0.4;
+export const JUMP_LANDING_FULL_DROP = 1.4;
 /** Fallback gravity, world units / s², if the game does not say. */
 const DEFAULT_GRAVITY = 860;
 
@@ -75,6 +93,13 @@ export interface JumpArcInput {
   gravity?: number;
   /** Feet to the ground below, world units; Infinity or omitted when unknown. */
   groundBelow?: number;
+  /** Running on the ground: the shorter landing. */
+  moving?: boolean;
+  /** The game's attack and shot timers: an attack, a new shot or a charge
+   * started on the ground cuts the landing short. */
+  meleeT?: number;
+  shotPoseT?: number;
+  charge?: number;
 }
 
 /** What the arc tracker remembers between fixed steps. */
@@ -90,6 +115,13 @@ export interface JumpArc {
   fell: boolean;
   /** Steps on the ground since a touchdown that shows the landing (0: none). */
   landed: number;
+  /** How hard the last touchdown was, 0 (soft) to 1 (a full jump or more). */
+  impact: number;
+  /** Falling speed in the air on the last step, world units / s. */
+  vy: number;
+  /** The shot timer and charge on the last step, to tell a new shot. */
+  shotPoseT: number;
+  charge: number;
 }
 
 export const JUMP_ARC_START: JumpArc = {
@@ -99,7 +131,30 @@ export const JUMP_ARC_START: JumpArc = {
   rose: false,
   fell: false,
   landed: 0,
+  impact: 0,
+  vy: 0,
+  shotPoseT: 0,
+  charge: 0,
 };
+
+/** How hard a touchdown at falling speed `vy` is, 0 to 1 (see JUMP_LANDING_SOFT_DROP). */
+export function jumpLandingImpact(vy: number, gravity: number, standingHeight: number): number {
+  if (vy <= 0 || standingHeight <= 0) return 0;
+  const drop = (vy * vy) / (2 * gravity) / standingHeight;
+  const share = (drop - JUMP_LANDING_SOFT_DROP) / (JUMP_LANDING_FULL_DROP - JUMP_LANDING_SOFT_DROP);
+  return Math.min(1, Math.max(0, share));
+}
+
+/** Steps of the landing crouch and of standing up for a touchdown of this
+ * impact: each scaled down with a softer touchdown, but at least one step. */
+export function jumpLandingSteps(
+  impact: number,
+  moving: boolean,
+): { landing: number; recover: number } {
+  const full = moving ? JUMP_LANDING_STEPS.moving : JUMP_LANDING_STEPS.still;
+  const steps = (n: number) => Math.max(1, Math.round(n * impact));
+  return { landing: steps(full.landing), recover: steps(full.recover) };
+}
 
 /**
  * One fixed step of the jump arc. In the air the pose comes from where the
@@ -111,30 +166,52 @@ export const JUMP_ARC_START: JumpArc = {
  * - top: within JUMP_TOP_S of the top, after going up (a fall from a ledge
  *   never went up, so it shows the fall pose from the start);
  * - fall: everything else coming down.
- * After a touchdown the landing pose shows for one more step and standing-up
- * for one, then the ground animation takes over. Movement is untouched.
+ * After a touchdown the landing crouch holds on the ground, then standing up,
+ * each for jumpLandingSteps (longer the harder the touchdown, shorter when
+ * running), then the ground animation takes over. An attack, a new shot or a
+ * charge cuts it at once; a jump does too, by leaving the ground. Movement is
+ * untouched.
  */
 export function advanceJumpArc(arc: JumpArc, input: JumpArcInput, dt: number): JumpArc {
+  const gravity = input.gravity && input.gravity > 0 ? input.gravity : DEFAULT_GRAVITY;
+  const shotPoseT = input.shotPoseT ?? 0;
+  const charge = input.charge ?? 0;
   if (input.onGround) {
-    const landed =
-      arc.airSteps > 0
-        ? arc.airSteps >= JUMP_LANDING_MIN_AIR_STEPS
-          ? 1
-          : 0
-        : arc.landed > 0 && arc.landed < 2
-          ? arc.landed + 1
-          : 0;
+    const touchdown = arc.airSteps > 0;
+    const impact = touchdown
+      ? arc.airSteps >= JUMP_LANDING_MIN_AIR_STEPS
+        ? jumpLandingImpact(arc.vy, gravity, input.standingHeight)
+        : -1
+      : arc.impact;
+    const cut =
+      (input.meleeT ?? 0) > 0 ||
+      shotPoseT > arc.shotPoseT + 1e-9 ||
+      (charge > 0 && arc.charge <= 0);
+    // A touchdown starts the count; a landing in progress goes on.
+    const count = touchdown ? (impact >= 0 ? 1 : 0) : arc.landed > 0 ? arc.landed + 1 : 0;
+    const steps = jumpLandingSteps(Math.max(0, impact), input.moving === true);
+    const phase: JumpPhase | null =
+      cut || count === 0
+        ? null
+        : count <= steps.landing
+          ? 'landing'
+          : count <= steps.landing + steps.recover
+            ? 'recover'
+            : null;
     return {
-      phase: landed === 1 ? 'landing' : landed === 2 ? 'recover' : null,
+      phase,
       airSteps: 0,
       groundY: input.feetY,
       rose: false,
       fell: false,
-      landed,
+      landed: phase ? count : 0,
+      impact: Math.max(0, impact),
+      vy: 0,
+      shotPoseT,
+      charge,
     };
   }
   const { vy } = input;
-  const gravity = input.gravity && input.gravity > 0 ? input.gravity : DEFAULT_GRAVITY;
   const groundY = Number.isNaN(arc.groundY) ? input.feetY : arc.groundY;
   const rose = arc.rose || vy < 0;
   const groundBelow = input.groundBelow ?? Infinity;
@@ -156,6 +233,10 @@ export function advanceJumpArc(arc: JumpArc, input: JumpArcInput, dt: number): J
     rose,
     fell: arc.fell || vy > 0,
     landed: 0,
+    impact: 0,
+    vy,
+    shotPoseT,
+    charge,
   };
 }
 
@@ -175,12 +256,19 @@ export interface HeroClock {
 
 export const HERO_CLOCK_START: HeroClock = { animation: 'idle', elapsed: 0, runPhase: 0 };
 
+/** Where the run cycle picks up after a jump's landing: a quarter of the way
+ * through, the library run's passing pose (frame 2 of 8: knees bent, feet
+ * together under the body), the run pose nearest the standing-up crouch. The
+ * first frame, a full stride, would pop the legs apart. */
+export const RUN_FROM_LANDING_PHASE = 0.25;
+
 /**
  * One fixed game step. A new animation starts from its first frame. The run
  * is driven by ground, not time: `cycles` is the distance covered this step
  * over the distance one run cycle covers, so the legs keep pace with the
  * ground, slow down with the hero and stop when it stops. Switching between
- * run and run-shoot keeps the phase.
+ * run and run-shoot keeps the phase; running on from a jump's landing starts
+ * at RUN_FROM_LANDING_PHASE.
  */
 export function advanceHeroClock(
   clock: HeroClock,
@@ -189,7 +277,12 @@ export function advanceHeroClock(
   cycles = 0,
 ): HeroClock {
   const keepsRun = isRunCycle(next) && isRunCycle(clock.animation);
-  const runPhase = keepsRun ? wrap(clock.runPhase + cycles) : 0;
+  const fromLanding = isRunCycle(next) && isJumpArc(clock.animation);
+  const runPhase = keepsRun
+    ? wrap(clock.runPhase + cycles)
+    : fromLanding
+      ? wrap(RUN_FROM_LANDING_PHASE + cycles)
+      : 0;
   return next === clock.animation
     ? { animation: next, elapsed: clock.elapsed + dt, runPhase }
     : { animation: next, elapsed: 0, runPhase };
@@ -209,14 +302,54 @@ export function heroRunFrame(runPhase: number, spec: HeroAnimationSpec): number 
   return Math.floor(runPhase * spec.frames + 1e-6) % spec.frames;
 }
 
+/**
+ * The melee attack's timing in the shared game (platformer/game.ts), mirrored
+ * here so the attack poses line up with it: pressing Y sets `meleeT` to
+ * MELEE_S and it counts down to 0; the attack can hit while
+ * MELEE_HIT_UNTIL < meleeT <= MELEE_HIT_FROM (`meleeActive`).
+ */
+export const MELEE_S = 0.48;
+export const MELEE_HIT_FROM = 0.36;
+export const MELEE_HIT_UNTIL = 0.2;
+/** After the hit window the strike holds as a follow-through until meleeT is
+ * this low, then the arm pulls back (the frame before the strike) ... */
+export const ATTACK_RETRACT_S = 0.12;
+/** ... and for the last of the attack the hero settles in the guard pose
+ * (the first frame), ready for idle or run. */
+export const ATTACK_GUARD_S = 0.06;
+
+/**
+ * The attack frame for the time left of a melee attack. The library's attack
+ * frames are evenly spaced through the move up to the furthest reach, so the
+ * last frame is the strike:
+ * - wind-up (meleeT > MELEE_HIT_FROM): every frame before the strike, in
+ *   order, each for an equal share (two steps each for five frames);
+ * - the whole hit window, and a follow-through after it: the strike;
+ * - recovery: the frame before the strike, then the first frame (guard).
+ */
+export function attackFrame(meleeT: number, spec: HeroAnimationSpec): number {
+  const strike = spec.frames - 1;
+  if (strike <= 0) return 0;
+  if (meleeT > MELEE_HIT_FROM) {
+    const windUp = (MELEE_S - meleeT) / (MELEE_S - MELEE_HIT_FROM);
+    return Math.min(strike - 1, Math.max(0, Math.floor(windUp * strike + 1e-6)));
+  }
+  if (meleeT > ATTACK_RETRACT_S) return strike;
+  if (meleeT > ATTACK_GUARD_S) return strike - 1;
+  return 0;
+}
+
 /** The frame to show: a jump's from where the hero is in the arc, the run's
- * from its stride, anything else from its clock. */
+ * from its stride, an attack's from the time left of it (`meleeT`, the game's
+ * own clock for the attack), anything else from its clock. */
 export function heroFrame(
   clock: HeroClock,
   arc: JumpArc,
   animation: HeroAnimation,
   spec: HeroAnimationSpec,
+  meleeT = 0,
 ): number {
+  if (animation === 'attack' && meleeT > 0) return attackFrame(meleeT, spec);
   return isJumpArc(animation) && arc.phase
     ? jumpPhaseFrame(arc.phase, spec)
     : heroClockFrame(clock, spec);

@@ -17,6 +17,7 @@ import {
   isRunCycle,
   JUMP_ARC_START,
   pickHeroAnimation,
+  runsFromAttack,
   type HeroClock,
   type JumpArc,
 } from './animation';
@@ -72,6 +73,11 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
   let arc: JumpArc = JUMP_ARC_START;
   // The attack's frame comes from the game's own attack timer.
   let meleeT = 0;
+  // The way to draw the hero facing when it differs from the game's: on the
+  // step a ground attack ends with the other direction held, the game turns
+  // the hero only on the next step, but the run shows from this one.
+  let facingOverride: number | null = null;
+  const facingOf = (state: PlatformerHeroState) => facingOverride ?? state.facing;
   const frameOf = (shown: { clock: HeroClock; arc: JumpArc; meleeT: number }) => {
     const { name, spec } = heroAnimationSpec(manifest, shown.clock.animation);
     return {
@@ -89,10 +95,21 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
     const cycles = (Math.abs(state.vx) * dt) / cycleWorld;
     const nextArc = advanceJumpArc(arc, state, dt);
     const landing = state.onGround && nextArc.phase !== null;
+    const pushing = !landing && runsFromAttack(clock.animation, state);
+    const next = advanceHeroClock(
+      clock,
+      pickHeroAnimation({ ...state, landing, pushing }),
+      dt,
+      cycles,
+    );
     return {
       arc: nextArc,
       meleeT: state.meleeT,
-      clock: advanceHeroClock(clock, pickHeroAnimation({ ...state, landing }), dt, cycles),
+      clock: next,
+      facing:
+        pushing && next.animation === 'run' && state.heldDirection !== state.facing
+          ? (state.heldDirection ?? null)
+          : null,
     };
   };
   return {
@@ -109,13 +126,13 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
       const unit = scale / last.pixelsPerWorld;
       const dx = foot.x === null ? null : (foot.x - manifest.frame.anchorX) * unit;
       return {
-        x: dx === null ? null : last.feetX + (last.facing >= 0 ? dx : -dx),
+        x: dx === null ? null : last.feetX + (facingOf(last) >= 0 ? dx : -dx),
         y: foot.y === null ? null : last.feetY - (manifest.frame.baseline - foot.y) * unit,
       };
     },
     runCycle,
     step(state: PlatformerHeroState, dt: number) {
-      ({ clock, arc, meleeT } = advance(state, dt));
+      ({ clock, arc, meleeT, facing: facingOverride } = advance(state, dt));
       last = state;
     },
     muzzle(state: PlatformerHeroState, dt: number) {
@@ -146,7 +163,7 @@ export function createSheetHeroRenderer(character: HeroCharacter): SheetHeroRend
       const y = feetY - ((manifest.frame.baseline + 1) * scale) / ppw;
       const sx = frame * cellW;
       const sy = spec.row * cellH;
-      if (state.facing >= 0) {
+      if (facingOf(state) >= 0) {
         ctx.drawImage(sheet, sx, sy, cellW, cellH, x, y, cellW / ppw, cellH / ppw);
         return;
       }

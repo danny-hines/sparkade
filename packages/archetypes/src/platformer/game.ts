@@ -595,6 +595,10 @@ export interface PlatformerHeroState {
   /** Feet to the nearest tile top below that would stop a fall, world units
    * (looking a few tiles down; Infinity when none is that close). */
   groundBelow?: number;
+  /** The direction held on the controls this step, -1, 0 or 1, before any
+   * attack lock: the way the game will move the hero once nothing holds it
+   * still. Only on the state given to `step` (undefined elsewhere). */
+  readonly heldDirection?: number;
 }
 
 /** The only seam between the platformer and a hero drawn some other way.
@@ -1313,7 +1317,7 @@ class PlatformerGame implements GameInstance {
     this.updateEntities(dt);
     if (this.boss) this.updateBoss(dt);
     this.updateProjectiles(dt);
-    if (this.hero) this.hero.step(this.heroState(), dt);
+    if (this.hero) this.hero.step(this.heroState(input), dt);
 
     const bounds = { w: this.grid.cols * TILE_SIZE, h: this.grid.rows * TILE_SIZE };
     this.engine.camera.follow(this.playerCenterX(), this.playerCenterY(), this.facing, bounds, dt, {
@@ -1323,7 +1327,7 @@ class PlatformerGame implements GameInstance {
     });
   }
 
-  private heroState(): PlatformerHeroState {
+  private heroState(input?: InputSnapshot): PlatformerHeroState {
     return {
       feetX: this.px + this.playerW / 2,
       feetY: this.py + this.playerH + GENERATED_PLAYER_GROUND_OVERLAP,
@@ -1351,6 +1355,7 @@ class PlatformerGame implements GameInstance {
       pixelsPerWorld: DISPLAY_SCALE * this.worldScale,
       gravity: this.grav,
       groundBelow: this.heroGroundBelow(),
+      heldDirection: input ? (input.LEFT.held ? -1 : 0) + (input.RIGHT.held ? 1 : 0) : undefined,
     };
   }
 

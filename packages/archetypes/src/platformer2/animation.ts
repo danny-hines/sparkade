@@ -14,6 +14,10 @@ export interface HeroAnimationInput {
   charge: number;
   /** Just touched down from a jump or fall: the jump's landing poses still show. */
   landing?: boolean;
+  /** On the ground with a direction held that the game is about to move the
+   * hero in, though it has no speed yet: the step an attack that held it
+   * still ends (see runsFromAttack). Shows the run, not idle. */
+  pushing?: boolean;
 }
 
 export function pickHeroAnimation(state: HeroAnimationInput): HeroAnimation {
@@ -22,7 +26,29 @@ export function pickHeroAnimation(state: HeroAnimationInput): HeroAnimation {
   if (state.shotPoseT > 0 || state.charge > 0)
     return air ? 'jump-shoot' : state.moving ? 'run-shoot' : 'shoot';
   if (air) return 'jump';
-  return state.moving ? 'run' : 'idle';
+  return state.moving || state.pushing === true ? 'run' : 'idle';
+}
+
+/**
+ * Whether the hero should run on a step it has no ground speed: the attack
+ * shown on the last step has just ended on the ground with a direction held.
+ * The game holds the hero still on the ground until the attack is over and
+ * only applies the held direction from the next step, so without this the
+ * upright idle pops in for one step between the strike and the run. Only the
+ * step straight after an attack: standing still with nothing held stays idle,
+ * and pushing into a wall shows at most this one step of run before idle.
+ */
+export function runsFromAttack(
+  previous: HeroAnimation,
+  state: { onGround: boolean; meleeT: number; heldDirection?: number },
+): boolean {
+  return (
+    previous === 'attack' &&
+    state.onGround &&
+    state.meleeT <= 0 &&
+    state.heldDirection !== undefined &&
+    state.heldDirection !== 0
+  );
 }
 
 /** Jump and jump-shoot show the same arc, one with the arm out. */
@@ -273,13 +299,26 @@ export const HERO_CLOCK_START: HeroClock = { animation: 'idle', elapsed: 0, runP
  * front knee up, a jump in stance and height. */
 export const RUN_FROM_LANDING_PHASE = 0.125;
 
+/** Where the run cycle picks up straight from the attack's strike: three
+ * eighths of the way through, the start of the library run's wide planted
+ * stride (frame 3 of 8). The strike (attack frame 4) stands wide and low with
+ * both feet flat, the back foot well behind the hips and the front foot well
+ * ahead; frame 3 is the one run pose with that spread and both feet down, so
+ * the legs stay where they were and only the arms change, and the stride
+ * goes on from there into frame 4 lifting the back foot. Frame 0 (the
+ * default) is a full stride in the air, which would lift both feet off the
+ * ground the instant the punch ends and slide along in mid-air while the hero
+ * is still slow; frame 1 (the landing's entry) pulls the feet together under
+ * the hips. */
+export const RUN_FROM_ATTACK_PHASE = 0.375;
+
 /**
  * One fixed game step. A new animation starts from its first frame. The run
  * is driven by ground, not time: `cycles` is the distance covered this step
  * over the distance one run cycle covers, so the legs keep pace with the
  * ground, slow down with the hero and stop when it stops. Switching between
  * run and run-shoot keeps the phase; running on from a jump's landing starts
- * at RUN_FROM_LANDING_PHASE.
+ * at RUN_FROM_LANDING_PHASE, and from an attack at RUN_FROM_ATTACK_PHASE.
  */
 export function advanceHeroClock(
   clock: HeroClock,
@@ -289,11 +328,14 @@ export function advanceHeroClock(
 ): HeroClock {
   const keepsRun = isRunCycle(next) && isRunCycle(clock.animation);
   const fromLanding = isRunCycle(next) && isJumpArc(clock.animation);
+  const fromAttack = isRunCycle(next) && clock.animation === 'attack';
   const runPhase = keepsRun
     ? wrap(clock.runPhase + cycles)
     : fromLanding
       ? wrap(RUN_FROM_LANDING_PHASE + cycles)
-      : 0;
+      : fromAttack
+        ? wrap(RUN_FROM_ATTACK_PHASE + cycles)
+        : 0;
   return next === clock.animation
     ? { animation: next, elapsed: clock.elapsed + dt, runPhase }
     : { animation: next, elapsed: 0, runPhase };
@@ -333,7 +375,7 @@ export const MELEE_HIT_UNTIL = 0.2;
  * The library has no recovery frame, and playing the wind-up backwards reads
  * as a rewind, so the strike holds through the hit window and the recovery
  * after it; when meleeT reaches 0 the hero goes straight to idle, run or the
- * jump arc. The game holds the hero still on the ground until then, so the
+ * jump arc (run on that same step when a direction is held: runsFromAttack). The game holds the hero still on the ground until then, so the
  * held strike also shows why it is not moving yet. Frame and timing are the
  * same on the ground and in the air, and the strike's planted stance is the
  * pose an air attack that lands before it ends shows on the ground.

@@ -385,6 +385,24 @@ chat-audio can use it as a final fallback. Authentication failures, invalid requ
 live in `packages/server/src/providers/meta.ts` (text/audio) and
 `packages/server/src/providers/meta-image.ts` (generation/edits), both with configurable base URLs.
 
+## platformer2 generation (experimental, off by default)
+
+`platformer2` is today's platformer with a hero built from a player body library. It is never in
+`ARCHETYPE_IDS`, so the kiosk wizard, "surprise me" and the website never offer it. Three server
+settings control it; all are read only through
+`packages/server/src/pipeline/platformer2-settings.ts`, a non-empty environment variable wins over
+`config.json` (as `SPARKADE_PROVIDER` does), and a malformed value stops the server at start:
+
+| `config.json` path         | Environment                          | Default     | Meaning |
+| -------------------------- | ------------------------------------ | ----------- | ------- |
+| `platformer2.generation`   | `SPARKADE_PLATFORMER2_GENERATION`    | `false`     | `true` (env `1`/`true`) lets `POST /api/games` accept `requestedArchetype=platformer2`; the estimate route then prices it as a platformer. Off, it is an unknown id like any other (HTTP 400). Local generation only: in cloud generation mode the request is refused with a 400 either way. |
+| `platformer2.headPipeline` | `SPARKADE_PLATFORMER2_HEAD_PIPELINE` | `head-edit` | Character pipeline that makes the hero's head; must be an id from `packages/server/src/assets/character-pipelines/index.ts`. |
+| `platformer2.bodyLibrary`  | `SPARKADE_BODY_LIBRARY`              | none        | Player body library folder. None means the built-in mannequin. (`SPARKADE_BODY_LIBRARY` also serves the dev body-library routes, as before.) |
+
+```bash
+sparkade config set platformer2.generation true   # then: sparkade restart
+```
+
 ## Adding another archetype
 
 1. `packages/shared/src/schemas/<id>.schema.json` — full game schema (copy the shared `$defs`

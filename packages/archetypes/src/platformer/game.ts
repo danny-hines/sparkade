@@ -793,19 +793,21 @@ class PlatformerGame implements GameInstance {
       this.engine.platformerPoses,
       this.spec.actionPoseVersion === 1 ? requiredPlatformerActionPoses(this.spec) : [],
     );
-    if (!generatedPlayerPoses) {
+    // A sheet hero (platformer2) draws the player itself; only today's
+    // platformer needs the generated pose set.
+    if (!generatedPlayerPoses && !this.hero) {
       throw new Error('Platformer games require a complete generated player pose set');
     }
-    this.generatedPlayerPoses = generatedPlayerPoses;
+    this.generatedPlayerPoses = generatedPlayerPoses ?? ({} as GeneratedPlatformerPoses);
     this.poseBounds = Object.fromEntries(
-      Object.entries(generatedPlayerPoses).map(([pose, image]) => [
+      Object.entries(this.generatedPlayerPoses).map(([pose, image]) => [
         pose,
         platformerPoseBounds(image),
       ]),
     );
     const shieldColor = this.spec.palette[14] ?? '#94e7ff';
     this.playerAuras = Object.fromEntries(
-      Object.entries(generatedPlayerPoses).map(([pose, image]) => {
+      Object.entries(this.generatedPlayerPoses).map(([pose, image]) => {
         const size = generatedImageDrawSize(image);
         return [pose, createSilhouetteAura(image, size.w, size.h, shieldColor, 3)];
       }),

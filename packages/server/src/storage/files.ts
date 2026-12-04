@@ -17,6 +17,7 @@ import {
   type SpriteData,
 } from '@sparkade/shared';
 import {
+  gameAssetsArchetypeProblem,
   generatedAssetForRole,
   PRIVATE_GENERATED_ASSET_FILENAMES,
   PRIVATE_MOTION_OUTCOME_FILENAMES,
@@ -229,6 +230,10 @@ export class GameFiles {
    */
   publish(jobId: string, gameId: string): void {
     const staging = join(this.stagingDir, jobId);
+    // The platformer2 hero roles may only ever be published in a platformer2 game.
+    const archetype = readJson<{ archetype?: unknown }>(join(staging, 'game.json'))?.archetype;
+    const misplaced = gameAssetsArchetypeProblem(join(staging, 'assets'), String(archetype));
+    if (misplaced) throw new Error(misplaced);
     rmSync(join(staging, 'photo.jpg'), { force: true });
     rmSync(join(staging, 'audio.webm'), { force: true });
     const target = this.gameDir(gameId);

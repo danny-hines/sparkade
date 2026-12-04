@@ -43,11 +43,45 @@ import {
   type RacingLeastBadRecord,
 } from '../assets/racing-least-bad';
 import { compactArtReview } from '../assets/compact-art-review';
+import {
+  PLATFORMER2_ARCHETYPE,
+  designArchetypeFor,
+  platformer2BodyLibrary,
+  platformer2HeadPipeline,
+  wantsLibraryHero,
+} from './platformer2-settings';
+import {
+  HERO_BODY_STAGE,
+  choosePlatformer2Body,
+  builtinPlainHero,
+  heroBodyAskRequest,
+  heroBrief,
+  makePlatformer2Hero,
+  mockHeroCalls,
+  pictureDescription,
+  withBodyOutfit,
+  PLATFORMER2_HERO_PROMPT_VERSIONS,
+  heroUsageTotals,
+  type HeroBodyPick,
+  type HeroKit,
+  type MockHeroFail,
+  type Platformer2Hero,
+} from './platformer2-hero';
+import { diagnosticsForSpec } from './repair-analysis';
+import {
+  DEFAULT_CHARACTER_PIPELINE,
+  characterPipeline,
+  faceMasksFromSam,
+  type FaceMask,
+  type FaceSegmentFn,
+  type HeadReference,
+  type ImageEditFn,
+} from '../assets/character-pipelines/index';
 import { loadGolden } from '@sparkade/generation';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { nanoid } from 'nanoid';
-import { archetypes } from '@sparkade/archetypes';
+import { archetypes, platformer2, toPlatformer2Spec } from '@sparkade/archetypes';
 import {
   bossRecipePlan,
   isBossRecipeArchetype,
@@ -82,6 +116,9 @@ import {
   type PlatformerSpec,
   type SparkadeConfig,
   type StageName,
+  type RuntimeArchetypeId,
+  type Platformer2Spec,
+  type Platformer2HeroRecord,
 } from '@sparkade/shared';
 import {
   GENERATED_DEFEAT_PORTRAIT_PROMPT_VERSION,
@@ -604,10 +641,21 @@ type PipelineLlmCall = (
     checkpoint?: RawStageName;
     /** Optional enhancements skip provider retry/network waits. */
     optional?: boolean;
+    /** Usage-row stage name when it differs from the config stage (e.g. `hero-body`). */
+    usageStage?: string;
+    /** Do not move the job's visible stage (a call alongside other stages). */
+    quiet?: boolean;
     label: string;
     stage: JobStage;
   },
 ) => Promise<unknown>;
+
+/** A stored game's spec for the design history: a platformer2 game is read
+ * as the platformer it plays as (its fingerprint, hero, boss and palette). */
+export function platformerForHistory(spec: GameSpec | Platformer2Spec | null): GameSpec | null {
+  if (!spec) return null;
+  return spec.archetype === 'platformer2' ? { ...spec, archetype: 'platformer' } : spec;
+}
 
 function abilityLoadoutIsOnlyDesignError(candidate: unknown): boolean {
   const errors = designOutputDiagnostics(candidate);
@@ -672,8 +720,10 @@ export interface NewJobInputs {
   promptText: string;
   sourceKind: 'voice' | 'preset' | 'surprise' | 'typed';
   presetId?: string;
-  /** Explicit engine chosen by the player; authoritative over model classification. */
-  requestedArchetype?: ArchetypeId;
+  /** Explicit engine chosen by the player; authoritative over model classification.
+   * `platformer2` only when the platformer2 switch let the request through
+   * (platformer2-settings.ts); it is designed as a platformer, see `designArchetypeFor`. */
+  requestedArchetype?: RuntimeArchetypeId;
   /** User-approved guided creation inputs. */
   creationBrief?: CreationBrief;
   photo?: Buffer;
@@ -1332,7 +1382,7 @@ export class GenerationRunner {
       id: gameId,
       title,
       tagline: 'Generating…',
-      archetype: inputs.requestedArchetype ?? 'platformer',
+      archetype: designArchetypeFor(inputs.requestedArchetype) ?? 'platformer',
       status: 'queued',
       createdAt: nowIso(),
       golden: false,
@@ -1633,7 +1683,7 @@ export class GenerationRunner {
           this.db.insertUsage({
             jobId,
             gameId,
-            stage: stageName,
+            stage: opts.usageStage ?? stageName,
             model: servedModel,
             provider: providerName,
             requestId: (res as { durableRequestId?: string }).durableRequestId,
@@ -1644,7 +1694,7 @@ export class GenerationRunner {
             failed: false,
             repair: opts.repair ?? false,
           });
-          emit(opts.stage, opts.label, {});
+          if (!opts.quiet) emit(opts.stage, opts.label, {});
           const parsed = parseModelJson(res.text);
           if (opts.checkpoint) {
             try {
@@ -1680,7 +1730,7 @@ export class GenerationRunner {
           this.db.insertUsage({
             jobId,
             gameId,
-            stage: stageName,
+            stage: opts.usageStage ?? stageName,
             model,
             provider: providerName,
             inputTokens: 0,
@@ -1743,6 +1793,8 @@ export class GenerationRunner {
       prompt: string;
       reference?: Buffer;
       size?: string;
+      /** Do not move the job's visible stage (work that runs alongside other stages). */
+      quiet?: boolean;
     }): Promise<Buffer> => {
       let attempt = 0;
       for (;;) {
@@ -1802,7 +1854,7 @@ export class GenerationRunner {
             failed: false,
             repair: false,
           });
-          emit('building-assets', opts.label);
+          if (!opts.quiet) emit('building-assets', opts.label);
           return result.image;
         } catch (error) {
           throwIfSuspended(error);
@@ -1860,7 +1912,7 @@ export class GenerationRunner {
                 `Muse Image rate limited ${opts.role}; retrying in ${Math.ceil(backoff)}ms (${attempt}/${GENERATION.maxTransientRetriesPerCall})`,
               );
             }
-            emit(
+            if (!opts.quiet) emit(
               'building-assets',
               rateLimited
                 ? `Muse Image rate limited ${opts.label.toLowerCase()}; retrying (${attempt}/${GENERATION.maxTransientRetriesPerCall})…`
@@ -1937,8 +1989,9 @@ export class GenerationRunner {
         const archetype: ArchetypeId =
           completedSpec?.archetype ??
           partialArchetype ??
-          game?.archetype ??
-          job.requestedArchetype ??
+          // A stored platformer2 game row is reported as the platformer it plays as.
+          designArchetypeFor(game?.archetype as RuntimeArchetypeId | undefined) ??
+          designArchetypeFor(job.requestedArchetype) ??
           'platformer';
         const title =
           completedSpec?.meta.title ??
@@ -2015,7 +2068,8 @@ export class GenerationRunner {
         (this.historyForJob?.(jobId) ?? this.db.listGames())
           .filter((g) => g.status === 'ready' && g.id !== gameId)
           .slice(0, GENERATION.historyScanGames),
-        (g) => g.archetype,
+        // A stored platformer2 game counts as the platformer it plays as.
+        (g) => designArchetypeFor(g.archetype as RuntimeArchetypeId),
       );
       const recentGames = historyGames.slice(0, GENERATION.antiCollisionGames);
       const existingGames: { title: string; tagline: string; boss?: string }[] = recentGames.map(
@@ -2033,7 +2087,7 @@ export class GenerationRunner {
       const recentMoods: string[] = [];
       const recentMechanics: MechanicalFingerprint[] = [];
       for (const [i, g] of historyGames.entries()) {
-        const s = this.files.readSpec(g.id);
+        const s = platformerForHistory(this.files.readSpec(g.id));
         if (!s) continue;
         recentMechanics.push(mechanicalFingerprint(s));
         if (i >= recentGames.length) continue;
@@ -2047,8 +2101,13 @@ export class GenerationRunner {
           recentMoods.push(nearestMood(s.palette).name);
       }
 
-      const requiredArchetypeNote = job.requestedArchetype
-        ? `REQUIRED ARCHETYPE: ${job.requestedArchetype}. Design every level, character, control implication, and story beat for ${job.requestedArchetype}; do not choose a different archetype.`
+      // SEAM for the platformer2 pipeline: a platformer2 job is designed and
+      // generated as a platformer (the design model never sees `platformer2`);
+      // `wantsLibraryHero(job)` (job.requestedArchetype === 'platformer2') is
+      // the flag that later swaps the generated hero for a body-library hero.
+      const designArchetype = designArchetypeFor(job.requestedArchetype);
+      const requiredArchetypeNote = designArchetype
+        ? `REQUIRED ARCHETYPE: ${designArchetype}. Design every level, character, control implication, and story beat for ${designArchetype}; do not choose a different archetype.`
         : undefined;
       const recordDesignRedraft = (
         before: readonly LintError[],
@@ -2133,7 +2192,7 @@ export class GenerationRunner {
           onRepair: recordDesignRedraft,
         });
       }
-      design = enforceRequestedArchetype(design, job.requestedArchetype);
+      design = enforceRequestedArchetype(design, designArchetype);
 
       // Similarity gate: too close to an existing game → regenerate the design once.
       const collision = tooSimilar(
@@ -2167,7 +2226,7 @@ export class GenerationRunner {
             .join(' '),
           onRepair: recordDesignRedraft,
         });
-        design = enforceRequestedArchetype(design, job.requestedArchetype);
+        design = enforceRequestedArchetype(design, designArchetype);
         const repeatedCollision = tooSimilar(
           design.title,
           existingGames.map((g) => g.title),
@@ -2261,6 +2320,172 @@ export class GenerationRunner {
         difficulty: design.difficulty,
         levelNames: design.levelPlan.map((level) => level.name),
       });
+
+      // ---- platformer2 hero (platformer2-hero.ts): body choice now, the head
+      // as soon as its reference exists. Everything else stays a platformer
+      // until the game is stored. Local generation only.
+      const libraryHero =
+        wantsLibraryHero(job) && !this.durable && design.archetype === 'platformer';
+      let heroPickTask: Promise<HeroBodyPick> | null = null;
+      let makeHero: ((head: HeadReference | null) => Promise<Platformer2Hero>) | null = null;
+      let heroFromPhotoTask: Promise<Platformer2Hero> | null = null;
+      if (libraryHero) {
+        const heroKit: HeroKit = {
+          ...(design.playStyle ? { playStyle: design.playStyle } : {}),
+          ...(design.mechanics ? { mechanics: design.mechanics } : {}),
+          abilityLoadout: design.abilityLoadout ?? [],
+        };
+        let library: string | null = null;
+        let pipelineId = DEFAULT_CHARACTER_PIPELINE;
+        try {
+          library = platformer2BodyLibrary(config);
+          pipelineId = platformer2HeadPipeline(config);
+        } catch (error) {
+          console.warn('platformer2 setting ignored:', error instanceof Error ? error.message : error);
+        }
+        const failEnv = process.env.SPARKADE_MOCK_HERO_FAIL;
+        const mockFail: MockHeroFail | null =
+          mockImages && (failEnv === 'head' || failEnv === 'all') ? failEnv : null;
+        const heroOptions = {
+          library,
+          pipelineId,
+          model: imageModel,
+          seed: jobId,
+          mock: mockImages,
+          mockFail,
+        };
+        // Answered paid calls are kept per job, keyed on the call's label and
+        // a hash of what was sent, so a retried job never pays for them twice.
+        const heroCache = new ArtifactCache(join(this.files.checkpointsDir, jobId, 'platformer2-hero'));
+        const heroKey = (kind: string, label: string, image: Buffer | string, prompt = '') =>
+          JSON.stringify(['platformer2-hero-v1', kind, pipelineId, label, sha256(image), sha256(prompt)]);
+        const mockCalls = mockImages ? mockHeroCalls(mockFail) : null;
+        const heroUsage = (stage: string, model: string, provider: string, costUsd: number | null, failed = false) =>
+          this.db.insertUsage({
+            jobId,
+            gameId,
+            stage,
+            model,
+            provider,
+            inputTokens: 0,
+            outputTokens: 0,
+            costUsd,
+            failed,
+            repair: false,
+          });
+        const edit: ImageEditFn = async (request) => {
+          const key = heroKey('edit', request.label, request.image, request.prompt);
+          const saved = heroCache.read<Uint8Array>(key);
+          if (saved) return Buffer.from(saved);
+          let png: Buffer;
+          if (mockCalls) {
+            png = await mockCalls.edit(request);
+            heroUsage(`image:${request.label}`, 'mock-image', 'mock', 0);
+          } else {
+            png = await callImage({
+              role: request.label,
+              label: 'Drawing the hero’s head',
+              prompt: request.prompt,
+              reference: request.image,
+              size: `${request.width}x${request.height}`,
+              quiet: true,
+            });
+          }
+          heroCache.write(key, png);
+          return png;
+        };
+        let heroSam: MetaSamAdapter | null = null;
+        const segment: FaceSegmentFn = async (request) => {
+          const key = heroKey('face', request.label, request.image);
+          const saved = heroCache.read<FaceMask[]>(key);
+          if (saved) return saved;
+          const stage = `segment:${request.label}`;
+          let masks: FaceMask[];
+          if (mockCalls) {
+            masks = [...((await mockCalls.segment(request)) ?? [])];
+            heroUsage(stage, META_SAM_MODEL, 'mock', 0);
+          } else {
+            heroSam ??= new MetaSamAdapter({
+              baseUrl: imageConfig.baseUrl,
+              apiKeyEnv: imageConfig.apiKeyEnv,
+              timeoutMs: imageConfig.timeoutMs,
+            });
+            const sam = heroSam;
+            try {
+              const answer = await this.withImageCallSlot(abort.signal, () =>
+                sam.segmentImage(request.image, request.concept, { signal: abort.signal }),
+              );
+              masks = faceMasksFromSam(answer.masks);
+            } catch (error) {
+              heroUsage(stage, META_SAM_MODEL, 'meta-sam', 0, true);
+              throw error;
+            }
+            heroUsage(stage, META_SAM_MODEL, 'meta-sam', META_SAM_PRICE_PER_IMAGE_USD);
+          }
+          heroCache.write(key, masks);
+          return masks;
+        };
+        const ask = async (prompt: string): Promise<string> => {
+          const key = heroKey('ask', HERO_BODY_STAGE, prompt);
+          const saved = heroCache.read<string>(key);
+          if (saved !== undefined) return saved;
+          const answer = JSON.stringify(
+            await callLlm(
+              'review',
+              heroBodyAskRequest(prompt),
+              {
+                label: 'Choosing the hero’s body',
+                stage: 'designing',
+                usageStage: HERO_BODY_STAGE,
+                reasoningEffort: 'low',
+                optional: true,
+                quiet: true,
+              },
+            ),
+          );
+          heroCache.write(key, answer);
+          return answer;
+        };
+        const labelPrefix = characterPipeline(pipelineId).labelPrefix;
+        const usage = () => heroUsageTotals(this.db.usageForGame(gameId), labelPrefix);
+        heroPickTask = choosePlatformer2Body(
+          heroBrief(job.promptText, design.heroConcept, heroKit),
+          heroOptions,
+          mockImages ? {} : { ask },
+        ).then((pick) => {
+          feed('decision', `Hero body: ${pick.entry ? pick.entry.name : 'the built-in mannequin'}`, undefined, {
+            hero: 'body',
+            bodyId: pick.entry?.id ?? null,
+            method: pick.choice.method,
+            fit: pick.choice.fit,
+            reason: pick.choice.reason,
+          });
+          return pick;
+        });
+        const pickTask = heroPickTask;
+        makeHero = async (head) => {
+          const pick = await pickTask;
+          feed('progress', head ? `Drawing the player’s head on the hero (${head.kind})` : 'Making the hero', undefined, {
+            hero: 'start',
+            bodyId: pick.entry?.id ?? null,
+            headReference: head?.kind ?? null,
+          });
+          const hero = await makePlatformer2Hero(pick, head, heroKit, heroOptions, {
+            edit,
+            segment,
+            usage,
+          });
+          feed('progress', `The hero is ready (${hero.record.outcome})`, undefined, {
+            hero: 'made',
+            outcome: hero.record.outcome,
+            fallbackReason: hero.record.fallback.reason,
+          });
+          return hero;
+        };
+        // With a photo the head needs nothing else: start now, alongside the
+        // spec passes. Without one it waits for the key art (assets stage).
+        if (photo) heroFromPhotoTask = makeHero({ image: photo, kind: 'photo' });
+      }
 
       let resumedValidatedSpec: GameSpec | undefined;
       let resumedValidatedAttempt: number | undefined;
@@ -2862,6 +3087,12 @@ export class GenerationRunner {
 
       const photoReference = photo ? await prepareImageReference(photo) : undefined;
       const canonicalHeroConcept = spec.meta.heroConcept ?? design.heroConcept;
+      // platformer2: key art, portraits and story scenes draw the chosen body's
+      // costume. Every other game's prompts use the hero concept unchanged.
+      const heroPick = heroPickTask ? await heroPickTask : null;
+      const artHeroConcept = heroPick
+        ? withBodyOutfit(canonicalHeroConcept, heroPick.artDescription)
+        : canonicalHeroConcept;
       const assetArtifacts = new ArtifactCache(join(this.files.checkpointsDir, jobId, 'asset-processing'));
       const playerCraftIdentity =
         spec.archetype === 'shooter' || spec.archetype === 'hshooter'
@@ -3077,8 +3308,8 @@ export class GenerationRunner {
         cachedGeneratedAsset({
           role: 'keyArt',
           promptVersion: KEY_ART_PROMPT_VERSION,
-          prompt: buildKeyArtPrompt(spec, !!photo, canonicalHeroConcept, craftBrief),
-          policyFallbackPrompt: buildKeyArtPolicyFallbackPrompt(spec, !!photo, canonicalHeroConcept, craftBrief),
+          prompt: buildKeyArtPrompt(spec, !!photo, artHeroConcept, craftBrief),
+          policyFallbackPrompt: buildKeyArtPolicyFallbackPrompt(spec, !!photo, artHeroConcept, craftBrief),
           label: 'Key art',
           ...(reference ? { reference } : {}),
           size: KEY_ART_ASPECT_HINT,
@@ -3518,7 +3749,7 @@ export class GenerationRunner {
         portraitVersion: GENERATED_PORTRAIT_PROMPT_VERSION,
         defeatPortraitVersion: GENERATED_DEFEAT_PORTRAIT_PROMPT_VERSION,
         features: feat,
-        heroConcept: canonicalHeroConcept,
+        heroConcept: artHeroConcept,
       });
       const portraitTask: Promise<Buffer | null> = photo
         ? (async () => {
@@ -3543,7 +3774,7 @@ export class GenerationRunner {
                     {
                       size: '1024x1024',
                       user: gameId,
-                      heroConcept: canonicalHeroConcept,
+                      heroConcept: artHeroConcept,
                       referenceLayout: portraitReferenceLayout,
                     },
                   );
@@ -3601,7 +3832,7 @@ export class GenerationRunner {
                     {
                       size: '1024x1024',
                       user: gameId,
-                      heroConcept: canonicalHeroConcept,
+                      heroConcept: artHeroConcept,
                       referenceLayout: portraitReferenceLayout,
                     },
                   );
@@ -4437,14 +4668,14 @@ export class GenerationRunner {
               prompt: buildStoryArtPrompt(
                 spec,
                 role,
-                canonicalHeroConcept,
+                artHeroConcept,
                 craftBrief,
                 !!adventureReference,
               ),
               policyFallbackPrompt: buildStoryArtPolicyFallbackPrompt(
                 spec,
                 role,
-                canonicalHeroConcept,
+                artHeroConcept,
                 craftBrief,
                 !!adventureReference,
               ),
@@ -8816,8 +9047,10 @@ export class GenerationRunner {
       });
       void platformerIdentityTask.catch(() => {});
       const platformerPlayerSource = characterArtReferenceTask;
+      // A platformer2 game's hero is the library body (platformer2HeroTask):
+      // none of the generated player art, its judges or its failure apply.
       const platformerPlayerTask =
-        spec.archetype === 'platformer'
+        spec.archetype === 'platformer' && !libraryHero
           ? platformerPlayerSource.then(async (playerReference): Promise<void> => {
               const colors = spec.palette
                 .filter((hex) => {
@@ -9439,7 +9672,7 @@ export class GenerationRunner {
 
       void platformerPlayerTask.catch(rejectPlatformerIdentity);
       const platformerActionsTask =
-        spec.archetype === 'platformer' && spec.actionPoseVersion === 1
+        spec.archetype === 'platformer' && !libraryHero && spec.actionPoseVersion === 1
           ? platformerIdentityTask.then(async (base) => {
               try {
                 await generatePlatformerActions({
@@ -9511,7 +9744,9 @@ export class GenerationRunner {
       // Off until every kiosk can read the two new assets; never fails a game:
       // without them the player computes pixel-shift in-betweens itself.
       const platformerRunRigTask =
-        spec.archetype === 'platformer' && process.env.SPARKADE_PLATFORMER_RUN_RIG === '1'
+        spec.archetype === 'platformer' &&
+        !libraryHero &&
+        process.env.SPARKADE_PLATFORMER_RUN_RIG === '1'
           ? platformerPlayerTask.then(async () => {
               const read = (role: 'platformerWalk1' | 'platformerSideIdle' | 'platformerWalk2') => {
                 const entry = generatedAssetForRole(assetWorkspace.dir, role);
@@ -9613,7 +9848,54 @@ export class GenerationRunner {
             })
           : Promise.resolve();
 
+      // platformer2: the hero made from the photo (started after the design)
+      // or, without one, from the key art; stored as the game's own sheets.
+      let platformer2HeroRecord: Platformer2HeroRecord | undefined;
+      const platformer2HeroTask: Promise<void> = makeHero
+        ? (async () => {
+            const make = makeHero;
+            const hero = await (heroFromPhotoTask ??
+              keyArtTask.then(
+                (keyArt) =>
+                  make({
+                    image: keyArt,
+                    kind: 'picture',
+                    description: pictureDescription(canonicalHeroConcept),
+                  }),
+                () => make(null),
+              ));
+            let record = hero.record;
+            try {
+              await assetWorkspace.storePlatformer2Hero(PLATFORMER2_ARCHETYPE, hero);
+            } catch (error) {
+              throwIfSuspended(error);
+              if (error instanceof GeneratedAssetStorageError) throw error;
+              // A sheet the store refuses: the built-in plain mannequin instead.
+              const reason = `The hero sheet could not be stored (${error instanceof Error ? error.message.slice(0, 200) : String(error)}).`;
+              await assetWorkspace.storePlatformer2Hero(PLATFORMER2_ARCHETYPE, {
+                ...builtinPlainHero(),
+                promptVersion: PLATFORMER2_HERO_PROMPT_VERSIONS['builtin-plain'],
+              });
+              record = {
+                ...record,
+                outcome: 'builtin-plain',
+                fallback: {
+                  used: true,
+                  reason: [record.fallback.reason, reason].filter(Boolean).join(' '),
+                },
+              };
+            }
+            platformer2HeroRecord = record;
+            feed('asset', 'Wrote the hero sheet', 'building-assets', {
+              hero: 'written',
+              outcome: record.outcome,
+              bodyId: record.body.id,
+            });
+          })()
+        : Promise.resolve();
+
       const finishingAssets = await Promise.allSettled([
+        platformer2HeroTask,
         storyTask,
         racingPackTask,
         platformerBackdropTask,
@@ -9645,7 +9927,27 @@ export class GenerationRunner {
         (result): result is PromiseRejectedResult => result.status === 'rejected',
       );
       if (finishingFailure) throw finishingFailure.reason;
-      writeFileSync(join(staging, 'game.json'), JSON.stringify(spec, null, 1));
+      // A platformer2 game is stored as platformer2 (game.json, meta, row);
+      // it was designed, validated and painted as the platformer it plays as.
+      const storedSpec: GameSpec | Platformer2Spec =
+        libraryHero && spec.archetype === 'platformer' ? toPlatformer2Spec(spec) : spec;
+      const storedArchetype = storedSpec.archetype as ArchetypeId;
+      const storedArchetypeVersion =
+        storedSpec.archetype === PLATFORMER2_ARCHETYPE
+          ? platformer2.version
+          : archetypes[archetype].version;
+      if (storedSpec.archetype === PLATFORMER2_ARCHETYPE) {
+        const problems = diagnosticsForSpec(storedSpec);
+        if (problems.length)
+          throw new PipelineError(
+            'validation-failed',
+            `The stored platformer2 game does not validate: ${problems[0]!.path} ${problems[0]!.message}`,
+            'validating',
+          );
+        if (!platformer2HeroRecord)
+          throw new PipelineError('internal', 'The platformer2 hero was not stored', 'building-assets');
+      }
+      writeFileSync(join(staging, 'game.json'), JSON.stringify(storedSpec, null, 1));
       writeFileSync(
         join(staging, 'mechanics.json'),
         JSON.stringify(mechanicalFingerprint(spec), null, 2),
@@ -9655,17 +9957,20 @@ export class GenerationRunner {
         id: gameId,
         status: 'ready',
         createdAt: job.createdAt,
-        archetype,
+        archetype: storedArchetype,
         seed: job.seed,
         engineVersion: ENGINE_VERSION,
-        archetypeVersion: archetypes[archetype].version,
+        archetypeVersion: storedArchetypeVersion,
         specVersion: SPEC_VERSION,
         title: spec.meta.title,
         tagline: spec.meta.tagline,
         sourcePrompt: job.promptText,
         sourceKind: job.sourceKind,
         ...(job.presetId ? { presetId: job.presetId } : {}),
-        ...(job.requestedArchetype ? { requestedArchetype: job.requestedArchetype } : {}),
+        // Stored games of platformer2 are not in ArchetypeId on purpose.
+        ...(job.requestedArchetype
+          ? { requestedArchetype: job.requestedArchetype as ArchetypeId }
+          : {}),
         ...(job.creationBrief ? { creationBrief: job.creationBrief } : {}),
         hadPhoto: !!photo,
         model: stageCfg.model,
@@ -9715,6 +10020,17 @@ export class GenerationRunner {
         ...(shooterPlayerCraftArtStatus
           ? { shooterPlayerCraftArt: shooterPlayerCraftArtStatus }
           : {}),
+        ...(platformer2HeroRecord
+          ? {
+              platformer2Hero: {
+                ...platformer2HeroRecord,
+                ...heroUsageTotals(
+                  this.db.usageForGame(gameId),
+                  characterPipeline(platformer2HeroRecord.pipeline).labelPrefix,
+                ),
+              },
+            }
+          : {}),
       };
       writeFileSync(join(staging, 'meta.json'), JSON.stringify(meta, null, 2));
 
@@ -9725,7 +10041,7 @@ export class GenerationRunner {
         id: gameId,
         title: spec.meta.title,
         tagline: spec.meta.tagline,
-        archetype,
+        archetype: storedArchetype,
         status: 'ready',
         createdAt: job.createdAt,
         golden: false,
@@ -9734,7 +10050,7 @@ export class GenerationRunner {
         cover: this.files.coverFor(spec, gameId),
         failure: null,
         engineVersion: ENGINE_VERSION,
-        archetypeVersion: archetypes[archetype].version,
+        archetypeVersion: storedArchetypeVersion,
       });
       this.db.updateJob(jobId, {
         status: 'done',
@@ -9773,7 +10089,7 @@ export class GenerationRunner {
       feed('complete', `${spec.meta.title} is ready to play`, 'done', {
         title: spec.meta.title,
         tagline: spec.meta.tagline,
-        archetype,
+        archetype: storedArchetype,
         costUsd: meta.costUsd,
         elapsedMs: Date.now() - startedAt,
       });

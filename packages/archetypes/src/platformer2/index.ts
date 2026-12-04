@@ -1,6 +1,7 @@
 // platformer2: today's platformer, unchanged in play, with its hero drawn from
-// a player-library character sheet. Dev-only: no generation, menu or saved
-// game can choose it (see DEV_ARCHETYPE_IDS).
+// a player-library character sheet. Not offered or generated (see
+// DEV_ARCHETYPE_IDS); a stored platformer2 game plays its own hero sheet
+// (packages/web/src/platformer2-hero.ts).
 import {
   DISPLAY_SCALE,
   type Platformer2Spec,
@@ -85,6 +86,7 @@ export function platformer2Archetype(character?: HeroCharacter): Archetype {
 export const platformer2: Archetype = /* @__PURE__ */ platformer2Archetype();
 
 export { createSheetHeroRenderer } from './renderer';
+export { BUILTIN_PLAIN_HERO, loadBuiltinPlainHero } from './builtin-plain';
 export {
   checkHeroSheetSize,
   compositeHeroLayers,

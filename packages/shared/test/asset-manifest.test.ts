@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { isForeignGameAsset, knownGameAssets } from '../src/asset-manifest';
+import {
+  isForeignGameAsset,
+  isGeneratedGameAsset,
+  knownGameAssets,
+  platformer2HeroRoleProblem,
+} from '../src/asset-manifest';
+import { ARCHETYPE_IDS, PLATFORMER2_HERO_ROLES } from '../src/constants';
 
 const known = {
   role: 'keyArt',
@@ -33,5 +39,38 @@ describe('asset manifest validation', () => {
     ).toBeNull();
     expect(knownGameAssets([foreign, foreign])).toBeNull();
     expect(knownGameAssets('not a list')).toBeNull();
+  });
+});
+
+describe('platformer2 hero roles', () => {
+  const heroManifest = {
+    ...known,
+    role: 'platformer2HeroManifest',
+    filename: 'platformer2-hero.json',
+    mimeType: 'application/json',
+  };
+  const heroSheet = {
+    ...known,
+    role: 'platformer2HeroSheet1x',
+    filename: 'platformer2-hero-sheet-1x.png',
+  };
+
+  it('accepts the hero manifest only as JSON and the sheets only as PNG', () => {
+    expect(isGeneratedGameAsset(heroManifest)).toBe(true);
+    expect(isGeneratedGameAsset({ ...heroManifest, mimeType: 'image/png' })).toBe(false);
+    expect(isGeneratedGameAsset(heroSheet)).toBe(true);
+    expect(isGeneratedGameAsset({ ...heroSheet, mimeType: 'application/json' })).toBe(false);
+    expect(isGeneratedGameAsset({ ...known, mimeType: 'application/json' })).toBe(false);
+  });
+
+  it('allows the hero roles in platformer2 games and in no other archetype', () => {
+    expect(platformer2HeroRoleProblem('platformer2', PLATFORMER2_HERO_ROLES)).toBeNull();
+    for (const archetype of ARCHETYPE_IDS) {
+      expect(platformer2HeroRoleProblem(archetype, ['keyArt'])).toBeNull();
+      for (const role of PLATFORMER2_HERO_ROLES)
+        expect(platformer2HeroRoleProblem(archetype, ['keyArt', role])).toMatch(
+          new RegExp(`${role}.*cannot be stored in a ${archetype} game`),
+        );
+    }
   });
 });

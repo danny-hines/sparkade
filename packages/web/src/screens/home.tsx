@@ -6,7 +6,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import {
+  ARCHETYPE_IDS,
   DELETE_HOLD_MS,
+  isPlatformerFamily,
   type ArchetypeId,
   type GameListItem,
   type ScoreRow,
@@ -38,6 +40,14 @@ const GAME_TYPE_LABELS: Record<ArchetypeId, string> = {
   fighter: 'Fighter',
   racing: 'Racing',
 };
+
+/** A stored platformer2 game (a platformer with its own hero sheet) reads as
+ * a Platformer; list items only claim `ArchetypeId`. */
+function gameTypeLabel(archetype: string): string {
+  return isPlatformerFamily(archetype)
+    ? GAME_TYPE_LABELS.platformer
+    : (GAME_TYPE_LABELS[archetype as ArchetypeId] ?? '');
+}
 
 function statusLabel(s: GameListItem['status']): string {
   switch (s) {
@@ -86,7 +96,12 @@ export function actionsFor(game: GameListItem | null, publishingLocally = false)
         </>
       ),
     });
-  if (game.status === 'ready' && !game.golden) {
+  // platformer2 games play only on this cabinet (the cloud cannot run them).
+  if (
+    game.status === 'ready' &&
+    !game.golden &&
+    (ARCHETYPE_IDS as readonly string[]).includes(game.archetype)
+  ) {
     const publication = game.publication;
     if (publishingLocally || publication?.status === 'publishing') {
       a.push({
@@ -436,7 +451,7 @@ export function HomeScreen(props: {
               <div class="home-item-text">
                 <div class="home-item-title">{g.title}</div>
                 <div class="home-item-sub">
-                  <span class="badge type">{GAME_TYPE_LABELS[g.archetype]}</span>
+                  <span class="badge type">{gameTypeLabel(g.archetype)}</span>
                   <span class={`badge ${g.golden ? 'golden' : g.status}`}>
                     {g.golden ? 'Built-in' : statusLabel(g.status)}
                   </span>
@@ -599,7 +614,7 @@ function DetailPanel(props: {
           <div class="home-detail-title">{item.title}</div>
           {item.tagline && <div class="home-detail-tag">{item.tagline}</div>}
           <div class="home-detail-badges">
-            <span class="badge type">{GAME_TYPE_LABELS[item.archetype]}</span>
+            <span class="badge type">{gameTypeLabel(item.archetype)}</span>
             <span class={`badge ${item.golden ? 'golden' : item.status}`}>
               {item.golden ? 'Built-in' : statusLabel(item.status)}
             </span>

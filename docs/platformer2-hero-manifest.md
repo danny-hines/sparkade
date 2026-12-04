@@ -248,12 +248,75 @@ cannot be fetched or decoded also fails with its name.
 size check), the error is reported with ` (playing the built-in hero instead)` added, through the
 page's `reportError` (or `console.error` where there is none), and the built-in hero is loaded
 instead: the `mannequin-01` body with its magenta ball head and near-arm layer, at scale 1, from a
-PNG embedded in the bundle. Its sheet is size-checked too. `loadHeroOrBuiltin` throws only if the
+PNG embedded in the bundle (a stored game passes the plain-head variant as `fallback` instead; see
+Stored platformer2 games). Its sheet is size-checked too. `loadHeroOrBuiltin` throws only if the
 built-in hero also fails. The game never plays a blank hero because of a bad sheet.
 
 In the dev playtest page, `&arch=platformer2` plays the built-in hero; adding `&body=<id>` and
 optionally `&character=<pipeline>/<name>` loads that body or character from
 `/api/dev/body-library/<id>/`.
+
+## Stored platformer2 games
+
+A stored game with `archetype: "platformer2"` keeps the platformer's `game.json` fields
+unchanged; only the archetype differs. Its hero is the game's own assets, in `assets/`
+beside the other generated art and listed in `assets/manifest.json`:
+
+| Role                      | File                            | Content                                                      |
+| ------------------------- | ------------------------------- | ------------------------------------------------------------ |
+| `platformer2HeroManifest` | `platformer2-hero.json`         | the `HeroManifest`, as parsed (`mimeType: application/json`) |
+| `platformer2HeroSheet1x`  | `platformer2-hero-sheet-1x.png` | the flat sheet at scale 1                                    |
+| `platformer2HeroSheet2x`  | `platformer2-hero-sheet-2x.png` | the flat sheet at scale 2                                    |
+
+There is one sheet per scale in the manifest's `scales`, and only scales 1 and 2 have a
+role (`PLATFORMER2_HERO_SHEET_ROLES` in `packages/shared/src/constants.ts`). A sheet is
+one flat image: no separate layers. The JSON entry is the only non-PNG role
+(`generatedGameAssetMimeType`); its `width` and `height` are the scale-1 sheet size the
+manifest needs. All three entries share a `promptSha256` (the hash of the manifest JSON).
+They are served only by the game's asset route (`/api/games/<id>/assets/<file>`), through
+the allowlist `GENERATED_GAME_ASSET_FILES` and the usual integrity check: a file whose
+bytes do not match its entry's `sha256` is not served.
+
+**Writing.** Only `writePlatformer2Hero(assetsDir, archetype, { manifest, sheets,
+promptVersion? }, model?)` in `packages/server/src/assets/manifest.ts` (or the same
+`storePlatformer2Hero` on a job's open `GameAssetWorkspace`) writes these roles;
+`GameAssetWorkspace.store` refuses them. It runs the manifest through `parseHeroManifest`,
+requires `sheets` (a `Map` of scale to PNG bytes) to hold exactly the manifest's scales, and
+checks each sheet is a PNG at least `heroSheetSizeNeeded` for its scale, before writing
+anything. It then writes the sheets and the JSON, and replaces any earlier hero entries in
+`manifest.json` atomically.
+
+**The roles are platformer2-only.** Kiosk builds older than these roles drop a game's whole
+art when its asset manifest lists a role they do not know, so the roles must never appear
+in a game of any other archetype. `platformer2HeroRoleProblem` (in
+`packages/shared/src/asset-manifest.ts`) is checked by `writePlatformer2Hero` (the
+`archetype` argument), by `GameFiles.publish` (the staged `game.json` against the staged
+asset manifest, before the atomic rename), and by the cloud bundle check
+(`validateBundle`).
+
+**Validation.** `validateGameSchema('platformer2', spec)` checks the spec against the
+platformer's schema with its archetype set aside, and `diagnosticsForSpec` lints it as the
+platformer it plays as. Platformer2 stays out of `ARCHETYPE_IDS`: nothing offers it, the
+cloud bundle check and the Portal's bundle check (`validatePortalBundle`) still refuse it,
+and the cabinet does not publish one to the cloud (`publishExisting`; the library hides the
+publish action). In menus it shows as a Platformer.
+
+**Playing.** The play screen, the library demo and the dev playtest page (`&game=<id>`) load
+the hero with `loadStoredPlatformer2` (`packages/web/src/platformer2-hero.ts`, imported on
+demand through `packages/web/src/stored-platformer2.ts`, so games of other archetypes never
+fetch the platformer2 code): it reads `platformer2-hero.json`, parses it, picks the scale
+with `chooseHeroSheetScale(manifest, platformer2HeroTargetPixels(spec))`, loads that scale's
+sheet and checks it with `checkHeroSheetSize`, then boots `platformer2Archetype(hero)`.
+
+**Fallback.** Any failure (a missing, truncated or undecodable file, a rejected manifest, a
+sheet too small) goes through `loadHeroOrBuiltin`: the error is reported with the file's
+name and ` (playing the built-in hero instead)`, and the game plays the plain-head built-in
+mannequin (`loadBuiltinPlainHero`, `builtin-hero-plain.generated.ts`): the same body and
+manifest as the dev built-in, with the head ball shaded in the mannequin's own greys instead
+of magenta. A stored game never shows the magenta head or a blank hero.
+
+`scripts/platformer2-handmade-game.mts --data <dir>` writes such a game with no model calls
+(the golden platformer with the plain-head mannequin as its hero) and prints its id.
 
 ## Example
 

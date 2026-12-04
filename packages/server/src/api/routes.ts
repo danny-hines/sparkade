@@ -21,7 +21,15 @@ import {
 } from '../assets/manifest';
 import { fighterArenaPresentationIsBaked } from '../assets/fighter-arena';
 import { costOf } from '../pipeline/cost';
-import { generationEstimate } from '../pipeline/generation-estimate';
+import {
+  generationEstimate,
+  platformer2GenerationEstimate,
+} from '../pipeline/generation-estimate';
+import {
+  PLATFORMER2_ARCHETYPE,
+  designArchetypeFor,
+  isRequestableArchetype,
+} from '../pipeline/platformer2-settings';
 import { ProviderHttpError, ProviderNetworkError, stageProvider } from '../providers/index';
 import type { GenerationRunner } from '../pipeline/runner';
 import type { SseHub } from '../pipeline/sse';
@@ -226,8 +234,22 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     }
     if (!promptText.trim()) return reply.code(400).send({ error: 'promptText is required' });
     if (!idempotencyKey) return reply.code(400).send({ error: 'idempotencyKey is required' });
-    if (requestedArchetype !== undefined && !isArchetypeId(requestedArchetype)) {
+    // platformer2 is requestable only while the switch is on; otherwise it is
+    // as unknown as any other id. The config is read only for that one id.
+    const requestedPlatformer2 =
+      requestedArchetype === PLATFORMER2_ARCHETYPE &&
+      isRequestableArchetype(requestedArchetype, configStore.get());
+    if (
+      requestedArchetype !== undefined &&
+      !isArchetypeId(requestedArchetype) &&
+      !requestedPlatformer2
+    ) {
       return reply.code(400).send({ error: 'requestedArchetype is invalid' });
+    }
+    if (requestedPlatformer2 && cloudGeneration) {
+      return reply
+        .code(400)
+        .send({ error: 'platformer2 is only available with local generation, not cloud' });
     }
     if (photo && photo.length > MAX_PHOTO_BYTES)
       return reply.code(413).send({ error: 'photo too large' });
@@ -237,16 +259,23 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
       cleanDetails ||
       (sourceKind !== 'voice' ? promptText.trim().slice(0, 1200) || undefined : undefined);
     const hasCreationBrief = !!(requestedArchetype || cleanHeroName || briefDetails);
+    // The brief is what the design model sees, so a platformer2 request is
+    // briefed as a platformer; the job's requestedArchetype keeps platformer2.
+    const briefArchetype = requestedArchetype
+      ? designArchetypeFor(requestedArchetype as ArchetypeId | typeof PLATFORMER2_ARCHETYPE)
+      : undefined;
     const inputs = {
       promptText: promptText.slice(0, 1200),
       sourceKind,
-      ...(requestedArchetype ? { requestedArchetype } : {}),
+      ...(requestedArchetype && !requestedPlatformer2
+        ? { requestedArchetype: requestedArchetype as ArchetypeId }
+        : {}),
       ...(hasCreationBrief
         ? {
             creationBrief: {
               version: 1 as const,
               ...(cleanHeroName ? { heroName: cleanHeroName } : {}),
-              ...(requestedArchetype ? { archetype: requestedArchetype } : {}),
+              ...(briefArchetype ? { archetype: briefArchetype } : {}),
               ...(briefDetails ? { details: briefDetails } : {}),
             },
           }
@@ -256,7 +285,9 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
       idempotencyKey,
     };
     if (cloudGeneration) return reply.code(202).send(await cloudGeneration.createJob(inputs));
-    const res = runner.createJob(inputs);
+    const res = runner.createJob(
+      requestedPlatformer2 ? { ...inputs, requestedArchetype: PLATFORMER2_ARCHETYPE } : inputs,
+    );
     const publicGame = await publicGames?.reserveAndTrack(res.jobId, res.gameId);
     return reply.code(202).send({ ...res, ...(publicGame ? { publicGame } : {}) });
   });
@@ -366,7 +397,7 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const { id, name } = req.params as { id: string; name: string };
     const assetsDir = join(files.gameDir(id), 'assets');
     const hasGeneratedManifest = existsSync(join(assetsDir, GAME_ASSET_MANIFEST_FILE));
-    const generated = !!generatedAssetForFilename(assetsDir, name);
+    const generated = generatedAssetForFilename(assetsDir, name);
     const legacy = !hasGeneratedManifest && LIKENESS_ASSET_NAMES.has(name);
     if (!legacy && !generated) {
       return reply.code(404).send({ error: 'unknown asset' });
@@ -374,7 +405,7 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const path = join(assetsDir, name);
     if (!existsSync(path)) return reply.code(404).send({ error: 'asset not found' });
     return reply
-      .type('image/png')
+      .type(generated?.mimeType ?? 'image/png')
       .send(await import('node:fs').then((fs) => fs.createReadStream(path)));
   });
 
@@ -584,6 +615,10 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const c = configStore.get();
     const query = (req.query ?? {}) as { photo?: string; archetype?: string };
     const hasPhoto = query.photo === '1';
+    // platformer2 has its own estimate (no generated player art; the body
+    // choice and head step instead), only while the switch is on.
+    if (query.archetype === PLATFORMER2_ARCHETYPE && isRequestableArchetype(query.archetype, c))
+      return platformer2GenerationEstimate(c, hasPhoto, runner.isBusy());
     const archetype =
       query.archetype && isArchetypeId(query.archetype) ? query.archetype : undefined;
     return generationEstimate(c, hasPhoto, archetype, runner.isBusy());

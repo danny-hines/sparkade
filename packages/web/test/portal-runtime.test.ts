@@ -417,3 +417,28 @@ it('rejects incompatible bundles, asset path traversal and duplicate assets', ()
     ),
   ).toThrow(/manifest/);
 });
+
+it('refuses a platformer2 bundle (a stored-game-only archetype)', () => {
+  const { bundle } = fixture();
+  const platformer = JSON.parse(
+    readFileSync('packages/generation/golden/golden-platformer.json', 'utf8'),
+  ) as GameSpec;
+  const ok = {
+    ...bundle,
+    spec: platformer,
+    meta: {
+      ...bundle.meta,
+      archetype: platformer.archetype,
+      archetypeVersion: archetypes.platformer.version,
+    },
+  };
+  expect(() => validatePortalBundle(ok, 'g-test')).not.toThrow();
+  const p2 = {
+    ...ok,
+    spec: { ...platformer, archetype: 'platformer2' },
+    meta: { ...ok.meta, archetype: 'platformer2' },
+  } as unknown as CloudGameBundle;
+  expect(() => validatePortalBundle(p2, 'g-test')).toThrow(
+    'This game requires a Sparkade app update before installation.',
+  );
+});

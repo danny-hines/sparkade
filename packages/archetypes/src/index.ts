@@ -98,15 +98,24 @@ export type {
   RacingDevHandle,
 } from './racing/index';
 export {
+  BUILTIN_PLAIN_HERO,
   builtinHeroCharacter,
+  checkHeroSheetSize,
   chooseHeroSheetScale,
   createPlatformer2Game,
   heroLayerPaths,
   heroManifestFromBody,
+  heroSheetSizeNeeded,
+  loadBuiltinPlainHero,
+  loadHeroImage,
   loadHeroOrBuiltin,
   loadHeroSheet,
+  parseHeroManifest,
+  platformer2,
   platformer2Archetype,
   platformer2HeroTargetPixels,
   toPlatformer2Spec,
   type HeroCharacter,
+  type HeroManifest,
 } from './platformer2/index';
+export { HERO_ANIMATIONS, heroAnimationSpec, type HeroAnimation } from './platformer2/index';

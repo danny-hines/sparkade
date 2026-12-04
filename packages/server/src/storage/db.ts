@@ -735,7 +735,11 @@ function toJobRecord(r: Record<string, unknown>, costSoFarUsd: number | null): J
     promptText: String(r.prompt_text),
     sourceKind: String(r.source_kind) as JobRecord['sourceKind'],
     ...(r.requested_archetype
-      ? { requestedArchetype: String(r.requested_archetype) as ArchetypeId }
+      ? {
+          requestedArchetype: String(r.requested_archetype) as NonNullable<
+            JobRecord['requestedArchetype']
+          >,
+        }
       : {}),
     ...(r.creation_brief_json
       ? { creationBrief: JSON.parse(String(r.creation_brief_json)) as JobRecord['creationBrief'] }

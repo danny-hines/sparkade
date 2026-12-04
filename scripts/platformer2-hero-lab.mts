@@ -1,0 +1,340 @@
+#!/usr/bin/env tsx
+// Runs ONLY the platformer2 hero step (packages/server/src/pipeline/platformer2-hero.ts,
+// the same code generation uses) for one case, and writes a complete playable
+// platformer2 game with that hero into a data folder, the way
+// scripts/platformer2-handmade-game.mts does (golden platformer spec and art,
+// staging, atomic publish, database row), so tools/capture-case.sh can film it.
+//
+//   npx tsx scripts/platformer2-hero-lab.mts --out <dir> --prompt "..." \
+//     [--concept "hero concept text"] [--photo <file> | --picture <file>] \
+//     [--body <id>] [--play-style acrobat|runAndGun|towerClimber|meleeAction|armedClimber] \
+//     [--library <dir>] [--live]
+//
+// Without --live the head step uses the mock painter and segmentation (no paid
+// calls; SPARKADE_MOCK_HERO_FAIL=head|all forces the fallbacks). With --live it
+// uses the real image edit, SAM and one text call (keys from the repo's .env,
+// models from data/config.json). The library is --library, else
+// SPARKADE_BODY_LIBRARY, else the platformer2.bodyLibrary setting.
+//
+// Writes <out>/data/ (the game), <out>/result.json and <out>/hero/ (flat
+// sheets, the manifest, and each board's input and output PNG).
+import { randomBytes } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { platformer2, platformerStyleExample, toPlatformer2Spec } from '@sparkade/archetypes';
+import { loadGolden } from '@sparkade/generation';
+import {
+  ENGINE_VERSION,
+  PLATFORMER_PLAY_STYLES,
+  mechanicalFingerprint,
+  type GameMetaFile,
+  type GameSpec,
+  type PlatformerPlayStyle,
+  type PlatformerSpec,
+} from '@sparkade/shared';
+import {
+  characterPipeline,
+  faceMasksFromSam,
+  type BoardReport,
+  type FaceSegmentFn,
+  type HeadReference,
+  type ImageEditFn,
+} from '../packages/server/src/assets/character-pipelines/index';
+import { GameAssetWorkspace, writePlatformer2Hero } from '../packages/server/src/assets/manifest';
+import {
+  HERO_BODY_STAGE,
+  PLATFORMER_PLAYER_ROLES,
+  choosePlatformer2Body,
+  heroBodyAskRequest,
+  heroBrief,
+  heroUsageTotals,
+  makePlatformer2Hero,
+  mockHeroCalls,
+  pictureDescription,
+  type HeroKit,
+  type MockHeroFail,
+} from '../packages/server/src/pipeline/platformer2-hero';
+import {
+  platformer2BodyLibrary,
+  platformer2HeadPipeline,
+} from '../packages/server/src/pipeline/platformer2-settings';
+import { diagnosticsForSpec } from '../packages/server/src/pipeline/repair-analysis';
+import { costOf } from '../packages/server/src/pipeline/cost';
+import { MetaImageAdapter } from '../packages/server/src/providers/meta-image';
+import {
+  META_SAM_MODEL,
+  META_SAM_PRICE_PER_IMAGE_USD,
+  MetaSamAdapter,
+} from '../packages/server/src/providers/meta-sam';
+import { stageProvider } from '../packages/server/src/providers/index';
+import { ConfigStore } from '../packages/server/src/storage/config';
+import { Db } from '../packages/server/src/storage/db';
+import { GameFiles } from '../packages/server/src/storage/files';
+import { nowIso, repoRoot } from '../packages/server/src/util';
+
+const args = process.argv.slice(2);
+const arg = (name: string) => {
+  const at = args.indexOf(`--${name}`);
+  return at < 0 ? undefined : args[at + 1];
+};
+const live = args.includes('--live');
+const out = arg('out') && resolve(arg('out')!);
+const prompt = arg('prompt');
+if (!out || !prompt) {
+  console.error(
+    'Usage: npx tsx scripts/platformer2-hero-lab.mts --out <dir> --prompt "..." [--concept "..."] [--photo <file> | --picture <file>] [--body <id>] [--play-style <style>] [--library <dir>] [--live]',
+  );
+  process.exit(2);
+}
+const photoPath = arg('photo') && resolve(arg('photo')!);
+const picturePath = arg('picture') && resolve(arg('picture')!);
+if (photoPath && picturePath) throw new Error('Give --photo or --picture, not both');
+for (const file of [photoPath, picturePath])
+  if (file && !existsSync(file)) throw new Error(`No file at ${file}`);
+const playStyle = (arg('play-style') ?? 'acrobat') as PlatformerPlayStyle;
+if (!PLATFORMER_PLAY_STYLES.includes(playStyle))
+  throw new Error(`--play-style must be one of ${PLATFORMER_PLAY_STYLES.join(', ')}`);
+
+const root = repoRoot();
+const data = join(out, 'data');
+const heroDir = join(out, 'hero');
+mkdirSync(data, { recursive: true });
+mkdirSync(join(heroDir, 'boards'), { recursive: true });
+if (live) process.loadEnvFile(join(root, '.env'));
+const config = new ConfigStore(resolve(process.env.SPARKADE_DATA ?? join(root, 'data'))).get();
+const library = arg('library') ? resolve(arg('library')!) : platformer2BodyLibrary(config);
+const pipelineId = platformer2HeadPipeline(config);
+const failEnv = process.env.SPARKADE_MOCK_HERO_FAIL;
+const mockFail: MockHeroFail | null =
+  !live && (failEnv === 'head' || failEnv === 'all') ? failEnv : null;
+
+// The game: the golden platformer in the chosen play style.
+const golden = platformerStyleExample(loadGolden('platformer') as PlatformerSpec, playStyle);
+const concept = arg('concept') ?? golden.meta.heroConcept ?? '';
+const platformerSpec: PlatformerSpec = {
+  ...golden,
+  meta: { ...golden.meta, title: 'Hero Lab', heroConcept: concept },
+};
+const spec = toPlatformer2Spec(platformerSpec);
+const problems = diagnosticsForSpec(spec);
+if (problems.length) {
+  for (const p of problems) console.error(`[${p.code}] ${p.path}: ${p.message}`);
+  throw new Error(`The ${playStyle} platformer2 spec does not validate`);
+}
+const kit: HeroKit = {
+  playStyle,
+  ...(platformerSpec.mechanics ? { mechanics: platformerSpec.mechanics } : {}),
+  abilityLoadout: platformerSpec.abilityLoadout ?? [],
+};
+
+// The injected calls, with the same usage rows the runner records.
+const usage: { stage: string; costUsd: number | null; failed: boolean }[] = [];
+const imageConfig = config.imageGeneration;
+const imageModel = live ? imageConfig.model : 'mock-image';
+const mock = mockHeroCalls(mockFail);
+const images = live
+  ? new MetaImageAdapter({
+      baseUrl: imageConfig.baseUrl,
+      model: imageConfig.model,
+      apiKeyEnv: imageConfig.apiKeyEnv,
+      timeoutMs: imageConfig.timeoutMs,
+    })
+  : null;
+const sam = live
+  ? new MetaSamAdapter({
+      baseUrl: imageConfig.baseUrl,
+      apiKeyEnv: imageConfig.apiKeyEnv,
+      timeoutMs: imageConfig.timeoutMs,
+    })
+  : null;
+const edit: ImageEditFn = async (request) => {
+  const stage = `image:${request.label}`;
+  if (!images) {
+    const png = await mock.edit(request);
+    usage.push({ stage, costUsd: 0, failed: false });
+    return png;
+  }
+  try {
+    const result = await images.edit({
+      prompt: request.prompt,
+      image: request.image,
+      imageMimeType: 'image/png',
+      imageFilename: 'reference.png',
+      outputFormat: 'png',
+      size: `${request.width}x${request.height}`,
+    });
+    usage.push({ stage, costUsd: imageConfig.pricePerImageUsd * result.imageCount, failed: false });
+    return result.image;
+  } catch (error) {
+    usage.push({ stage, costUsd: 0, failed: true });
+    throw error;
+  }
+};
+const segment: FaceSegmentFn = async (request) => {
+  const stage = `segment:${request.label}`;
+  if (!sam) {
+    const masks = await mock.segment(request);
+    usage.push({ stage, costUsd: 0, failed: false });
+    return masks;
+  }
+  try {
+    const answer = await sam.segmentImage(request.image, request.concept);
+    usage.push({ stage, costUsd: META_SAM_PRICE_PER_IMAGE_USD, failed: false });
+    return faceMasksFromSam(answer.masks);
+  } catch (error) {
+    usage.push({ stage, costUsd: 0, failed: true });
+    throw error;
+  }
+};
+const ask = async (text: string): Promise<string> => {
+  const { provider, model } = stageProvider(config, 'review');
+  const response = await provider.complete(
+    { ...heroBodyAskRequest(text), effort: 'low' },
+    { model },
+  );
+  usage.push({
+    stage: HERO_BODY_STAGE,
+    costUsd: costOf(response.model ?? model, response.usage, config.pricing),
+    failed: false,
+  });
+  return response.text;
+};
+const labelPrefix = characterPipeline(pipelineId).labelPrefix;
+const totals = () => heroUsageTotals(usage, labelPrefix);
+const boards: BoardReport[] = [];
+
+const options = {
+  library,
+  pipelineId,
+  model: imageModel,
+  seed: `lab-${Date.now()}`,
+  mock: !live,
+  mockFail,
+  ...(arg('body') ? { forceBodyId: arg('body')! } : {}),
+};
+const started = Date.now();
+const pick = await choosePlatformer2Body(
+  heroBrief(prompt, concept, kit),
+  options,
+  live ? { ask } : {},
+);
+const head: HeadReference | null = photoPath
+  ? { image: readFileSync(photoPath), kind: 'photo' }
+  : picturePath
+    ? {
+        image: readFileSync(picturePath),
+        kind: 'picture',
+        description: pictureDescription(concept),
+      }
+    : null;
+const hero = await makePlatformer2Hero(pick, head, kit, options, {
+  edit,
+  segment,
+  usage: totals,
+  onBoard: (board) => boards.push(board),
+});
+const seconds = Math.round((Date.now() - started) / 100) / 10;
+
+// Inspection copies.
+for (const [scale, png] of hero.sheets) writeFileSync(join(heroDir, `sheet-${scale}x.png`), png);
+writeFileSync(join(heroDir, 'manifest.json'), `${JSON.stringify(hero.manifest, null, 2)}\n`);
+writeFileSync(join(heroDir, 'record.json'), `${JSON.stringify(hero.record, null, 2)}\n`);
+for (const board of hero.result?.boards ?? boards) {
+  writeFileSync(join(heroDir, 'boards', `board-${board.index}-in.png`), board.input);
+  writeFileSync(join(heroDir, 'boards', `board-${board.index}-out.png`), board.output);
+}
+
+// The game, stored like a generated one.
+const gameId = `g-${randomBytes(5).toString('hex')}`;
+const jobId = `lab-${gameId}`;
+const files = new GameFiles(data);
+const db = new Db(data);
+try {
+  const staging = files.stagingFor(jobId);
+  const assetsDir = join(staging, 'assets');
+  const goldenAssets = join(root, 'packages', 'generation', 'golden', 'golden-platformer.assets');
+  if (existsSync(goldenAssets)) cpSync(goldenAssets, assetsDir, { recursive: true });
+  await new GameAssetWorkspace(assetsDir, 'golden').discard(PLATFORMER_PLAYER_ROLES);
+  await writePlatformer2Hero(
+    assetsDir,
+    spec.archetype,
+    { manifest: hero.manifest, sheets: hero.sheets, promptVersion: hero.promptVersion },
+    imageModel,
+  );
+  writeFileSync(join(staging, 'game.json'), JSON.stringify(spec, null, 1));
+  writeFileSync(
+    join(staging, 'mechanics.json'),
+    JSON.stringify(mechanicalFingerprint(platformerSpec as GameSpec), null, 2),
+  );
+  const { paidCalls, costUsd } = totals();
+  const meta: GameMetaFile = {
+    id: gameId,
+    status: 'ready',
+    createdAt: nowIso(),
+    archetype: spec.archetype as GameMetaFile['archetype'],
+    seed: spec.seed,
+    engineVersion: ENGINE_VERSION,
+    archetypeVersion: platformer2.version,
+    specVersion: spec.specVersion,
+    title: spec.meta.title,
+    tagline: spec.meta.tagline,
+    sourcePrompt: prompt,
+    sourceKind: 'typed',
+    hadPhoto: !!photoPath,
+    model: 'hero-lab',
+    provider: live ? 'live' : 'mock',
+    costUsd,
+    costBreakdown: [],
+    priceSnapshot: {},
+    platformer2Hero: { ...hero.record, paidCalls, costUsd },
+  };
+  writeFileSync(join(staging, 'meta.json'), JSON.stringify(meta, null, 2));
+  files.publish(jobId, gameId);
+  db.upsertGame({
+    id: gameId,
+    title: meta.title,
+    tagline: meta.tagline,
+    archetype: meta.archetype,
+    status: 'ready',
+    createdAt: meta.createdAt,
+    golden: false,
+    jobId: null,
+    costUsd: costUsd ?? 0,
+    cover: files.coverFor(platformerSpec, gameId),
+    failure: null,
+    engineVersion: meta.engineVersion,
+    archetypeVersion: meta.archetypeVersion,
+  });
+} finally {
+  db.close();
+}
+
+const { paidCalls, costUsd } = totals();
+const result = {
+  status: 'done',
+  gameStatus: 'ready',
+  gameId,
+  playStyle,
+  specArchetype: spec.archetype,
+  live,
+  data,
+  hero: {
+    bodyId: hero.record.body.id,
+    method: hero.record.body.method,
+    reason: hero.record.body.reason,
+    fit: hero.record.body.fit,
+    fallback: hero.record.fallback.used ? hero.record.fallback.reason : null,
+    outcome: hero.record.outcome,
+    headReference: hero.record.headReference,
+    seconds,
+    paidCalls,
+    costUsd,
+    triesPerBoard: hero.record.boards.map((b) => b.tries),
+    flaggedFrames: hero.record.flaggedFrames,
+  },
+  usage,
+  samModel: META_SAM_MODEL,
+};
+writeFileSync(join(out, 'result.json'), `${JSON.stringify(result, null, 1)}\n`);
+console.log(JSON.stringify(result.hero, null, 1));
+console.log(gameId);

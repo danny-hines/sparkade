@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { GameHost } from '@sparkade/engine';
 import { archetypes } from '@sparkade/archetypes';
-import type { GameSpec } from '@sparkade/shared';
+import type { RuntimeGameSpec } from '@sparkade/shared';
 import { api, type SettingsPayload } from '../api';
 import { shellInput } from '../shell-input';
 import { Btn } from '../icons';
@@ -13,6 +13,7 @@ import { RacingTouch } from '../racing-touch';
 import { adaptiveKioskEnabled } from '../kiosk-viewport';
 import type { Screen } from '../app';
 import { loadLikenessAssets } from '../likeness-assets';
+import { storedPlatformer2Archetype } from '../stored-platformer2';
 
 export function PlayScreen(props: {
   go: (s: Screen) => void;
@@ -23,7 +24,7 @@ export function PlayScreen(props: {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState('');
   const [gameHost, setGameHost] = useState<GameHost | null>(null);
-  const [playingSpec, setPlayingSpec] = useState<GameSpec | null>(null);
+  const [playingSpec, setPlayingSpec] = useState<RuntimeGameSpec | null>(null);
 
   useEffect(() => {
     let host: GameHost | null = null;
@@ -32,13 +33,19 @@ export function PlayScreen(props: {
     void (async () => {
       try {
         const detail = await api.getGame(props.id);
-        const spec = detail.spec as GameSpec | null;
+        // A stored platformer2 game comes back with archetype 'platformer2'.
+        const spec = detail.spec as RuntimeGameSpec | null;
         if (!spec || detail.item.status !== 'ready') {
           setError('This game is not playable yet.');
           return;
         }
         const scores = await api.getScores(props.id).catch(() => []);
         const likeness = await loadLikenessAssets(props.id, detail.assets);
+        // platformer2 draws its hero from the game's own sheet, loaded on demand.
+        const archetype =
+          spec.archetype === 'platformer2'
+            ? await storedPlatformer2Archetype(props.id, spec)
+            : archetypes[spec.archetype];
         if (disposed || !canvasRef.current) return;
 
         // Hand raw input over to the engine for the duration of play.
@@ -48,7 +55,7 @@ export function PlayScreen(props: {
         host = new GameHost({
           canvas: canvasRef.current,
           spec,
-          archetype: archetypes[spec.archetype],
+          archetype,
           input: shellInput.broker,
           likeness,
           volumes: props.settings?.audio ?? { musicVol: 0.7, sfxVol: 0.8, uiVol: 0.4 },

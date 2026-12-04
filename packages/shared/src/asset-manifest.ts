@@ -3,8 +3,37 @@
 // build knows are validated strictly. Well-formed entries for roles a newer
 // build added are skipped rather than rejecting the whole game, so adding an
 // asset role never breaks games on kiosks that have not updated yet.
-import { GENERATED_GAME_ASSET_FILES, type GeneratedGameAssetRole } from './constants';
+import {
+  GENERATED_GAME_ASSET_FILES,
+  PLATFORMER2_HERO_MANIFEST_ROLE,
+  PLATFORMER2_HERO_ROLES,
+  type GeneratedGameAssetRole,
+} from './constants';
 import type { GeneratedGameAsset } from './types';
+
+/** The one content type an entry for `role` may have: JSON for the platformer2
+ * hero manifest, PNG for everything else. */
+export function generatedGameAssetMimeType(
+  role: GeneratedGameAssetRole,
+): GeneratedGameAsset['mimeType'] {
+  return role === PLATFORMER2_HERO_MANIFEST_ROLE ? 'application/json' : 'image/png';
+}
+
+/** Why `roles` may not be stored in a game of `archetype`, or null when they
+ * may: the platformer2 hero roles belong to platformer2 games only, because
+ * kiosk builds that predate them drop a game's whole art on an unknown role. */
+export function platformer2HeroRoleProblem(
+  archetype: string,
+  roles: Iterable<string>,
+): string | null {
+  if (archetype === 'platformer2') return null;
+  const misplaced = [...roles].filter((role) =>
+    (PLATFORMER2_HERO_ROLES as readonly string[]).includes(role),
+  );
+  return misplaced.length
+    ? `platformer2 hero assets (${misplaced.join(', ')}) cannot be stored in a ${archetype} game`
+    : null;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -19,7 +48,7 @@ export function isGeneratedGameAsset(value: unknown): value is GeneratedGameAsse
   const role = value.role as GeneratedGameAssetRole;
   return (
     value.filename === GENERATED_GAME_ASSET_FILES[role] &&
-    value.mimeType === 'image/png' &&
+    value.mimeType === generatedGameAssetMimeType(role) &&
     Number.isSafeInteger(value.width) &&
     Number(value.width) > 0 &&
     Number.isSafeInteger(value.height) &&

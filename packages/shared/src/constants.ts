@@ -351,10 +351,11 @@ export const ARCHETYPE_IDS = [
 ] as const;
 export type ArchetypeId = (typeof ARCHETYPE_IDS)[number];
 
-/** Archetypes the engine can run that no generation, menu or saved game uses.
- * They are kept out of `ARCHETYPE_IDS` on purpose: that list is what the
- * pipeline, the kiosk menus and the website offer. Only the dev playtest page
- * boots these. */
+/** Archetypes the engine can run that nothing offers or generates. They are
+ * kept out of `ARCHETYPE_IDS` on purpose: that list is what the pipeline, the
+ * kiosk menus and the website offer. A local game stored as platformer2 still
+ * plays on its cabinet (docs/platformer2-hero-manifest.md, "Stored platformer2
+ * games"); the cloud and the Portal refuse it. */
 export const DEV_ARCHETYPE_IDS = ['platformer2'] as const;
 export type DevArchetypeId = (typeof DEV_ARCHETYPE_IDS)[number];
 /** Every archetype id the engine registry holds. */
@@ -570,6 +571,13 @@ export const GENERATED_GAME_ASSET_FILES = {
   racingCraftRival3: 'racing-craft-rival-3.png',
   racingCraftRival4: 'racing-craft-rival-4.png',
   racingMaterialAtlas: 'racing-material-atlas.png',
+  // platformer2 only (PLATFORMER2_HERO_ROLES): the hero's manifest (JSON, the
+  // one non-PNG role) and its flat sheet per scale. Never written into a game
+  // of another archetype: kiosk builds that predate these roles drop a game's
+  // whole art when its manifest lists a role they do not know.
+  platformer2HeroManifest: 'platformer2-hero.json',
+  platformer2HeroSheet1x: 'platformer2-hero-sheet-1x.png',
+  platformer2HeroSheet2x: 'platformer2-hero-sheet-2x.png',
   // Legacy, read-only compatibility: an experimental pipeline emitted these
   // files for a small number of saved games. New generations no longer create
   // them and the runtime intentionally ignores them in favor of curated packs,
@@ -585,6 +593,19 @@ export const GENERATED_GAME_ASSET_FILES = {
 } as const;
 
 export type GeneratedGameAssetRole = keyof typeof GENERATED_GAME_ASSET_FILES;
+
+/** A stored platformer2 game's hero: its `HeroManifest` as JSON, and one flat
+ * sheet per scale the manifest lists (docs/platformer2-hero-manifest.md). */
+export const PLATFORMER2_HERO_MANIFEST_ROLE = 'platformer2HeroManifest' as const;
+export const PLATFORMER2_HERO_SHEET_ROLES: Readonly<Record<number, GeneratedGameAssetRole>> = {
+  1: 'platformer2HeroSheet1x',
+  2: 'platformer2HeroSheet2x',
+};
+/** Roles only a platformer2 game may hold. */
+export const PLATFORMER2_HERO_ROLES: readonly GeneratedGameAssetRole[] = [
+  PLATFORMER2_HERO_MANIFEST_ROLE,
+  ...Object.values(PLATFORMER2_HERO_SHEET_ROLES),
+];
 
 /** Runtime and generation contract for each generated Fighter roster atlas. */
 export const GENERATED_FIGHTER_ATLAS_CELL_SIZE = 96;

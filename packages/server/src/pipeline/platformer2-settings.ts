@@ -1,0 +1,134 @@
+// The platformer2 switch: three server settings, each read through ONE
+// function here so every check (POST /api/games, the estimate route, the
+// runner, startup validation) agrees.
+//
+// | setting                | config.json path            | environment (wins)                 | default    |
+// | ---------------------- | --------------------------- | ---------------------------------- | ---------- |
+// | generation on/off      | platformer2.generation      | SPARKADE_PLATFORMER2_GENERATION    | off        |
+// | hero head pipeline id  | platformer2.headPipeline    | SPARKADE_PLATFORMER2_HEAD_PIPELINE | head-edit  |
+// | player body library    | platformer2.bodyLibrary     | SPARKADE_BODY_LIBRARY              | none       |
+//
+// Like SPARKADE_PROVIDER over `stages.*.provider`, a non-empty environment
+// variable overrides the config value; an empty one is ignored. Set the config
+// with `sparkade config set platformer2.generation true` and restart.
+//
+// With generation OFF (the default) `platformer2` is just an unknown archetype
+// id everywhere. With it ON, local generation accepts `requestedArchetype=
+// platformer2`; cloud generation still refuses it. `platformer2` never joins
+// ARCHETYPE_IDS, so the kiosk wizard, "surprise me" and the website never offer it.
+import { resolve } from 'node:path';
+import type { ArchetypeId, RuntimeArchetypeId, SparkadeConfig } from '@sparkade/shared';
+import { ARCHETYPE_IDS } from '@sparkade/shared';
+import {
+  CHARACTER_PIPELINE_IDS,
+  DEFAULT_CHARACTER_PIPELINE,
+} from '../assets/character-pipelines/index';
+
+type Env = Record<string, string | undefined>;
+type Platformer2Config = Pick<SparkadeConfig, 'platformer2'>;
+
+export const PLATFORMER2_ARCHETYPE = 'platformer2' as const;
+
+/** Known hero head pipeline ids. The registry in
+ * `assets/character-pipelines/index.ts` is the source of truth. */
+export const HEAD_PIPELINE_IDS: readonly string[] = CHARACTER_PIPELINE_IDS;
+export const DEFAULT_HEAD_PIPELINE: string = DEFAULT_CHARACTER_PIPELINE;
+
+const nonEmpty = (value: string | undefined): string | undefined =>
+  value !== undefined && value.trim() !== '' ? value.trim() : undefined;
+
+/** Whether this server may generate `platformer2` games. Off unless
+ * `SPARKADE_PLATFORMER2_GENERATION` is 1/true, or it is unset and
+ * `platformer2.generation` is `true`. Throws on a value that is neither. */
+export function platformer2GenerationEnabled(
+  config: Platformer2Config,
+  env: Env = process.env,
+): boolean {
+  const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_GENERATION);
+  if (fromEnv !== undefined) {
+    const v = fromEnv.toLowerCase();
+    if (v === '1' || v === 'true') return true;
+    if (v === '0' || v === 'false') return false;
+    throw new Error(
+      `SPARKADE_PLATFORMER2_GENERATION must be 1, 0, true or false (got "${fromEnv}")`,
+    );
+  }
+  const value = config.platformer2?.generation;
+  if (value === undefined || value === null) return false;
+  if (typeof value !== 'boolean')
+    throw new Error(`platformer2.generation must be true or false (got ${JSON.stringify(value)})`);
+  return value;
+}
+
+/** The character pipeline id that makes the platformer2 hero's head.
+ * `SPARKADE_PLATFORMER2_HEAD_PIPELINE`, else `platformer2.headPipeline`, else
+ * `head-edit`. Throws for an id the registry does not know. */
+export function platformer2HeadPipeline(
+  config: Platformer2Config,
+  env: Env = process.env,
+): string {
+  const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_HEAD_PIPELINE);
+  const raw = fromEnv ?? config.platformer2?.headPipeline;
+  if (raw === undefined || raw === null) return DEFAULT_HEAD_PIPELINE;
+  if (typeof raw !== 'string' || !HEAD_PIPELINE_IDS.includes(raw))
+    throw new Error(
+      `${fromEnv !== undefined ? 'SPARKADE_PLATFORMER2_HEAD_PIPELINE' : 'platformer2.headPipeline'} ` +
+        `must be one of ${HEAD_PIPELINE_IDS.join(', ')} (got ${JSON.stringify(raw)})`,
+    );
+  return raw;
+}
+
+/** The player body library folder (absolute), or null for none, in which case
+ * generation uses the built-in mannequin. `SPARKADE_BODY_LIBRARY`, else
+ * `platformer2.bodyLibrary`, else null. Throws on a non-string config value. */
+export function platformer2BodyLibrary(
+  config: Platformer2Config,
+  env: Env = process.env,
+): string | null {
+  const fromEnv = nonEmpty(env.SPARKADE_BODY_LIBRARY);
+  if (fromEnv !== undefined) return resolve(fromEnv);
+  const raw = config.platformer2?.bodyLibrary;
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string')
+    throw new Error(`platformer2.bodyLibrary must be a folder path (got ${JSON.stringify(raw)})`);
+  return raw.trim() ? resolve(raw.trim()) : null;
+}
+
+/** Reads all three settings once so a bad value stops the server at start
+ * with a clear message instead of failing a request later. */
+export function assertPlatformer2Settings(config: Platformer2Config, env: Env = process.env): void {
+  platformer2GenerationEnabled(config, env);
+  platformer2HeadPipeline(config, env);
+  platformer2BodyLibrary(config, env);
+}
+
+/** An archetype a generation request may name on this server: one of
+ * ARCHETYPE_IDS always, `platformer2` only while the switch is on. */
+export function isRequestableArchetype(
+  value: string,
+  config: Platformer2Config,
+  env: Env = process.env,
+): value is RuntimeArchetypeId {
+  if ((ARCHETYPE_IDS as readonly string[]).includes(value)) return true;
+  return value === PLATFORMER2_ARCHETYPE && platformer2GenerationEnabled(config, env);
+}
+
+/** The archetype the design step and `enforceRequestedArchetype` use for a
+ * request. A platformer2 game is designed as a platformer (the model never
+ * sees `platformer2`); the job keeps `requestedArchetype: 'platformer2'`,
+ * which `wantsLibraryHero` reads. */
+export function designArchetypeFor(requested: RuntimeArchetypeId): ArchetypeId;
+export function designArchetypeFor(
+  requested: RuntimeArchetypeId | undefined,
+): ArchetypeId | undefined;
+export function designArchetypeFor(
+  requested: RuntimeArchetypeId | undefined,
+): ArchetypeId | undefined {
+  return requested === PLATFORMER2_ARCHETYPE ? 'platformer' : requested;
+}
+
+/** True for a job that asked for platformer2: its hero comes from the player
+ * body library (or the built-in mannequin) instead of the generated hero step. */
+export function wantsLibraryHero(job: { requestedArchetype?: RuntimeArchetypeId }): boolean {
+  return job.requestedArchetype === PLATFORMER2_ARCHETYPE;
+}

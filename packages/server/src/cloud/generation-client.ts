@@ -7,6 +7,7 @@ import {
   ENGINE_VERSION,
   SPEC_VERSION,
   knownGameAssets,
+  platformer2HeroRoleProblem,
   type CloudGameBundle,
   type CloudGenerationSession,
   type CloudGenerationSnapshot,
@@ -521,5 +522,12 @@ export function validateBundle(bundle: CloudGameBundle, gameId: string): CloudGa
     throw new Error('This game requires a cabinet update before installation.');
   const assets = bundle.manifest?.version === 1 ? knownGameAssets(bundle.manifest.assets) : null;
   if (!assets) throw new Error('Invalid generated asset manifest');
+  if (
+    platformer2HeroRoleProblem(
+      bundle.spec.archetype,
+      assets.map((asset) => asset.role),
+    )
+  )
+    throw new Error('Invalid generated asset manifest');
   return { ...bundle, manifest: { version: 1, assets } satisfies GameAssetManifest };
 }

@@ -160,7 +160,10 @@ function backfill(dir: string): void {
         const gameRow = db.getGame(job.gameId);
         const archetype = archetypeFrom(
           designRecord['archetype'],
-          gameRow?.archetype ?? job.requestedArchetype ?? 'platformer',
+          gameRow?.archetype ??
+            // A platformer2 job is generated as a platformer.
+            (job.requestedArchetype === 'platformer2' ? 'platformer' : job.requestedArchetype) ??
+            'platformer',
         );
         const title =
           typeof designRecord['title'] === 'string'

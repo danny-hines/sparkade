@@ -1,10 +1,11 @@
-import type {
-  GameSpec,
-  JobEvent,
-  KioskRegistrationStatus,
-  PublicGameLink,
-  PublicGamePublication,
-  PublicGamePublicationStatus,
+import {
+  ARCHETYPE_IDS,
+  type GameSpec,
+  type JobEvent,
+  type KioskRegistrationStatus,
+  type PublicGameLink,
+  type PublicGamePublication,
+  type PublicGamePublicationStatus,
 } from '@sparkade/shared';
 import type { SseHub } from '../pipeline/sse';
 import type { Db } from '../storage/db';
@@ -21,7 +22,18 @@ const DEFAULT_KIOSK_NAME = 'Sparkade Cabinet';
 const PUBLIC_GAME_LINKS_SETTING = 'public-game-links-v1';
 const PUBLIC_GAME_PUBLICATIONS_SETTING = 'public-game-publications-v2';
 
-type GameLookup = Pick<Db, 'getGame'> & Partial<Pick<Db, 'getSetting' | 'setSetting'>>;
+type GameLookup = Pick<Db, 'getGame'> & Partial<Pick<Db, 'getSetting' | 'setSetting' | 'getJob'>>;
+
+/** Archetypes the website can run (platformer2 is not one: it plays only on its cabinet). */
+const isPublicArchetype = (archetype: string): boolean =>
+  (ARCHETYPE_IDS as readonly string[]).includes(archetype);
+
+/** Why a job's game is never sent to the website, or null when it may be. */
+export function publicGameRefusal(requestedArchetype: string | undefined): string | null {
+  return requestedArchetype !== undefined && !isPublicArchetype(requestedArchetype)
+    ? `${requestedArchetype} games stay on this cabinet and are not published to the website`
+    : null;
+}
 type Fetch = typeof fetch;
 
 type PublicStatusUpdate = {
@@ -87,6 +99,11 @@ export class PublicGamePublisher {
   }
 
   async reserveAndTrack(jobId: string, gameId: string): Promise<PublicGameLink | null> {
+    const refusal = publicGameRefusal(this.db.getJob?.(jobId)?.requestedArchetype);
+    if (refusal) {
+      console.info(`not publishing ${gameId}: ${refusal}`);
+      return null;
+    }
     try {
       const link = await this.reserveLink(gameId);
       this.track(jobId, gameId, link.id);
@@ -106,6 +123,10 @@ export class PublicGamePublisher {
     if (!row || row.status !== 'ready') throw new Error('only ready games can be published');
     const spec = this.specForGame(gameId);
     if (!spec) throw new Error('game spec is unavailable');
+    // A platformer2 game (its hero is the game's own sheet) plays only on this
+    // cabinet: the website and other kiosks cannot run it.
+    if (!isPublicArchetype(spec.archetype))
+      throw new Error(`${spec.archetype} games cannot be published`);
 
     const current = this.publicationForGame(gameId);
     if (current?.status === 'published') return current;
@@ -294,6 +315,13 @@ export class PublicGamePublisher {
     if (event.type === 'done') {
       const title = this.db.getGame(gameId)?.title;
       const spec = this.specForGame(gameId);
+      // Never upload a game the website cannot run (a stored platformer2 game).
+      if (spec && !isPublicArchetype(spec.archetype))
+        return {
+          status: 'failed',
+          stage: 'done',
+          message: 'This game plays only on the cabinet that made it.',
+        };
       const assets = this.assetsForGame(gameId);
       return {
         status: 'ready',

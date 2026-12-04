@@ -52,7 +52,7 @@ export interface GenerationIncident {
     gameId: string;
     attempt: number;
     sourceKind: JobRecord['sourceKind'];
-    requestedArchetype?: ArchetypeId;
+    requestedArchetype?: JobRecord['requestedArchetype'];
     hasPhoto: boolean;
   };
   game: {

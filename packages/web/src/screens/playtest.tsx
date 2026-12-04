@@ -8,7 +8,9 @@
 // unless `&game=` names another) with its hero drawn from a player-library
 // sheet: the built-in mannequin, or `&body=ninja-01&character=head-edit/short-hair`
 // (or just `&body=ninja-01`) read from the dev API's body library; `&style=`
-// still picks the play style. DEV-gated in app.tsx (stripped from prod).
+// still picks the play style. A stored platformer2 game (`&game=<id>`) plays its
+// own hero through the play screen's loader (src/platformer2-hero.ts), unless
+// `&body=` swaps in a library hero. DEV-gated in app.tsx (stripped from prod).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { GameHost, InputBroker } from '@sparkade/engine';
@@ -46,8 +48,10 @@ import {
   PLATFORMER_STYLE_CATALOG,
   type GameSpec,
   type PlatformerPlayStyle,
+  type Platformer2Spec,
   type PlatformerSpec,
   type RuntimeGameSpec,
+  isPlatformerFamily,
 } from '@sparkade/shared';
 import { api } from '../api';
 import { RacingTouch } from '../racing-touch';
@@ -59,8 +63,8 @@ const GOLDENS: Record<string, unknown> = { hshooter: goldenHshooter };
 /** `&track=flat`: the first level becomes an empty floor with one two-tile
  * step, so a run cycle, a jump and an attack can be judged with nothing in
  * the way. */
-function flatPlatformerTrack(spec: GameSpec): GameSpec {
-  if (spec.archetype !== 'platformer') return spec;
+function flatPlatformerTrack<T extends RuntimeGameSpec>(spec: T): T {
+  if (spec.archetype !== 'platformer' && spec.archetype !== 'platformer2') return spec;
   const [first, ...rest] = spec.levels;
   if (!first) return spec;
   const cols = 100;
@@ -92,7 +96,7 @@ function flatPlatformerTrack(spec: GameSpec): GameSpec {
  * and checked against its manifest. Any failure names the file; the caller
  * falls back to the built-in hero. */
 async function loadPlaytestHero(
-  spec: PlatformerSpec,
+  spec: PlatformerSpec | Platformer2Spec,
   body: string | null,
   character: string | null,
 ): Promise<HeroCharacter> {
@@ -231,11 +235,21 @@ export function PlaytestScreen(): ComponentChildren {
         }
         if (style && spec.archetype === 'platformer')
           spec = platformerStyleExample(spec, style as PlatformerPlayStyle);
-        if (params.get('track') === 'flat' && spec.archetype === 'platformer')
+        if (params.get('track') === 'flat' && isPlatformerFamily(spec.archetype))
           spec = flatPlatformerTrack(spec);
         let hero: HeroCharacter | null = null;
-        if (platformer2) {
-          if (spec.archetype !== 'platformer')
+        if (spec.archetype === 'platformer2' && gameId && !params.get('body')) {
+          // A stored platformer2 game: its own hero, loaded exactly as the play
+          // screen loads it (plain-head mannequin, reported, if it fails).
+          const { loadStoredPlatformer2 } = await import('../platformer2-hero');
+          const loaded = await loadStoredPlatformer2(gameId, spec);
+          hero = loaded.hero;
+          setArtNote(
+            `platformer2 · stored hero ${hero.manifest.id} · sheet scale ${hero.scale}` +
+              (loaded.error ? ` · built-in fallback: ${loaded.error.message}` : ''),
+          );
+        } else if (platformer2 || spec.archetype === 'platformer2') {
+          if (spec.archetype !== 'platformer' && spec.archetype !== 'platformer2')
             throw new Error('platformer2 needs a platformer game');
           const platformerSpec = spec;
           // A hero that fails to load is reported (console and page error)
@@ -244,7 +258,7 @@ export function PlaytestScreen(): ComponentChildren {
             loadPlaytestHero(platformerSpec, params.get('body'), params.get('character')),
           );
           hero = loaded.hero;
-          spec = toPlatformer2Spec(spec);
+          if (spec.archetype === 'platformer') spec = toPlatformer2Spec(spec);
           setArtNote(
             `platformer2 · hero ${hero.manifest.id} · sheet scale ${hero.scale}` +
               (loaded.error ? ` · built-in fallback: ${loaded.error.message}` : ''),

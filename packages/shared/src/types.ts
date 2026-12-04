@@ -783,9 +783,10 @@ export interface RacingSpec extends GameSpecBase {
 export type GameSpec =
   PlatformerSpec | ShooterSpec | AdventureSpec | HShooterSpec | FighterSpec | RacingSpec;
 
-/** Dev-only: today's platformer, with its hero drawn from a player-library
- * character sheet. Same fields as a platformer. It is deliberately not part of
- * `GameSpec`, so nothing that generates, validates or stores games can hold one. */
+/** Today's platformer, with its hero drawn from one character sheet. Same
+ * fields as a platformer. It is deliberately not part of `GameSpec`: nothing
+ * offers or generates one, and code that reads a stored game's spec handles a
+ * stored platformer2 game explicitly (docs/platformer2-hero-manifest.md). */
 export interface Platformer2Spec extends Omit<PlatformerSpec, 'archetype'> {
   archetype: 'platformer2';
 }
@@ -1109,8 +1110,60 @@ export interface GameMetaFile {
     mode: 'generated';
     attempted: true;
   };
+  /** Present only on a generated platformer2 game: how its hero was made
+   * (packages/server/src/pipeline/platformer2-hero.ts). */
+  platformer2Hero?: Platformer2HeroRecord;
   golden?: boolean;
   failure?: { code: string; message: string; stage: string };
+}
+
+/** Provenance of a generated platformer2 game's hero (meta.json). */
+export interface Platformer2HeroRecord {
+  /** Character pipeline that drew the head (`head-edit`, ...). */
+  pipeline: string;
+  body: {
+    /** Library body id, or null for the built-in plain mannequin. */
+    id: string | null;
+    name: string | null;
+    reason: string;
+    method: string;
+    fit: 'good' | 'poor';
+    /** Every library body considered, best first. */
+    candidates: { bodyId: string; score: number; missing: string[] }[];
+    /** The library folder read, or null when none is configured. */
+    library: string | null;
+    /** Why the model's answer was not used, when one was asked for. */
+    modelError?: string;
+  };
+  /** The outfit sentence added to the key art, portrait and story prompts. */
+  artDescription: string | null;
+  /** What the head was drawn from; null when no head step ran. */
+  headReference: 'photo' | 'picture' | null;
+  /** Each board of the head step: tries made and the kept one. */
+  boards: { label: string; tries: number; chosen: number }[];
+  /** Frames the head step's checks still flagged on the kept tries. */
+  flaggedFrames: { animation: string; sourceFrame: number; faults: string[] }[];
+  /** Why the head step was not ok (empty when it was, or did not run). */
+  reasons: string[];
+  /** What the stored hero is: the generated head, the chosen body with a
+   * plain head, or the built-in plain mannequin. */
+  outcome: 'generated' | 'plain-head' | 'builtin-plain';
+  fallback: { used: boolean; reason: string | null };
+  /** Animations the play style and abilities use, and what plays for each
+   * one the hero lacks. */
+  animations: {
+    available: string[];
+    needed: string[];
+    fallbacks: Record<string, string>;
+  };
+  startedAt: string;
+  finishedAt: string;
+  /** Usage rows of the hero's own calls (body choice, head edits, face
+   * segmentations), every attempt of the job. */
+  paidCalls: number;
+  costUsd: number | null;
+  /** Website/cloud publishing is never done for platformer2. */
+  website: { published: false; reason: string };
 }
 
 // ---------------------------------------------------------------------------
@@ -1140,8 +1193,10 @@ export interface JobRecord {
   detail: string;
   promptText: string;
   sourceKind: 'voice' | 'preset' | 'surprise' | 'typed';
-  /** Explicit engine selected by the player; survives retries. */
-  requestedArchetype?: ArchetypeId;
+  /** Explicit engine selected by the player; survives retries. `platformer2`
+   * only on a local server with the platformer2 generation switch on (see
+   * packages/server/src/pipeline/platformer2-settings.ts). */
+  requestedArchetype?: import('./constants').RuntimeArchetypeId;
   /** Structured guided-creation inputs. Absent on legacy jobs. */
   creationBrief?: CreationBrief;
   presetId?: string;
@@ -1226,7 +1281,10 @@ export interface CoverData {
 export interface GeneratedGameAsset {
   role: GeneratedGameAssetRole;
   filename: string;
-  mimeType: 'image/png';
+  /** 'application/json' only for the platformer2 hero manifest
+   * (`generatedGameAssetMimeType`); every other role is a PNG. For that JSON
+   * entry `width` and `height` are the scale-1 sheet size it describes. */
+  mimeType: 'image/png' | 'application/json';
   width: number;
   height: number;
   model: string;
@@ -1416,6 +1474,17 @@ export interface SparkadeConfig {
     cameraLabel?: string;
     micId?: string;
     micLabel?: string;
+  };
+  /** Server-only platformer2 generation settings; absent means all defaults.
+   * Read ONLY through packages/server/src/pipeline/platformer2-settings.ts,
+   * which also applies the environment overrides and validates values. */
+  platformer2?: {
+    /** Accept `requestedArchetype=platformer2` (local generation only). Default false. */
+    generation?: boolean;
+    /** Character pipeline id for the hero's head. Default `head-edit`. */
+    headPipeline?: string;
+    /** Player body library folder. Default none (built-in mannequin). */
+    bodyLibrary?: string | null;
   };
 }
 

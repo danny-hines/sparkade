@@ -91,7 +91,9 @@ export const HERO_IMAGE_SLOTS = 4;
  * head step's prompt wording, head finishing (head-finish.ts), relative body
  * fit, call budget and tiled face segmentation; the plain head is finished
  * the same way. v3 (generated): with a photo, likeness words measured from it
- * in the prompt and the tone check (`photoLikeness`). */
+ * in the prompt and the tone check (`photoLikeness`). Still v3 with a key-art
+ * picture's head found on top of the body's outfit and its picture-only words
+ * (2026-12-04): the label is shared with photo heroes, which did not change. */
 export const PLATFORMER2_HERO_PROMPT_VERSIONS = {
   generated: 'platformer2-hero-generated-v3',
   'plain-head': 'platformer2-hero-plain-head-v2',
@@ -124,6 +126,8 @@ export interface HeroBorrowedHead {
 export type Platformer2HeroRecordWithRetries = Platformer2HeroRecord & {
   retries: HeroRetries;
   borrowedHeads: HeroBorrowedHead[];
+  /** With a key-art reference: how the head and shoulders were cut from it. */
+  headReferenceCrop?: HeadReferenceCrop;
 };
 /** Mock-mode test hook: `head` makes the head step fail (plain-head fallback),
  * `all` also makes the plain head fail (built-in mannequin). */
@@ -517,6 +521,8 @@ export async function makePlatformer2Hero(
   const failMode = options.mock ? (options.mockFail ?? null) : null;
   /** Retries the time limit answered with the board's last attempt (not made). */
   let cut: ReadonlySet<string> = new Set();
+  /** How a key-art reference was cut (null for a photo). */
+  let referenceCrop: HeadReferenceCrop | null = null;
   const record = (
     outcome: Platformer2HeroRecord['outcome'],
     fallbackReason: string | null,
@@ -543,6 +549,7 @@ export async function makePlatformer2Hero(
       },
       artDescription: pick.artDescription,
       headReference: result ? (head?.kind ?? null) : null,
+      ...(referenceCrop ? { headReferenceCrop: referenceCrop } : {}),
       boards: (result?.boards ?? []).map((b) => ({
         label: b.label,
         tries: b.attempts.filter((a) => !cut.has(a.label)).length || b.tries,
@@ -627,7 +634,14 @@ export async function makePlatformer2Hero(
   else {
     const limit = headDeadline(deps, options.deadlineMs ?? PLATFORMER2_HEAD_DEADLINE_MS);
     try {
-      const reference = head.kind === 'picture' ? await pictureReference(head) : head;
+      let reference = head;
+      if (head.kind === 'picture') {
+        // The body's own outfit colours find the hero in the key art.
+        const sheet = input.layers?.[1]?.sheet ?? input.layers?.[2]?.sheet;
+        const prepared = await pictureHeadCrop(head, sheet);
+        reference = prepared.reference;
+        referenceCrop = prepared.crop;
+      }
       result = await withTimeout(
         pipeline.run(
           {
@@ -725,7 +739,7 @@ function placeholderHead(): Promise<Buffer> {
 
 /** What the head step is told to take from a key-art reference. */
 export const PICTURE_HEAD_ONLY =
-  'copy only the head from it (face, skin tone, hair colour and hairstyle), not the clothing or the pose, and leave off any helmet or visor that covers the head';
+  'copy only the head from it (face, skin tone, hair colour and hairstyle, and facial hair only if it has any: a clean-shaven face stays clean-shaven), not the clothing or the pose, and leave off any helmet or visor that covers the head';
 /** Size of the head step's reference panel (engine.ts: PANEL - 16 by 340). */
 const REFERENCE_PANEL = { width: 240, height: 340 } as const;
 
@@ -800,41 +814,269 @@ export async function findPictureFace(
   return { x: (best.x + best.size / 2) * k, y: (best.y + best.size / 2) * k, size: best.size * k };
 }
 
+type Rgb = [number, number, number];
+
+/** The outfit's own colours, from the body's sheet (transparent background):
+ * the commonest colour bins covering 90% of the body's opaque pixels, without
+ * the outline (near black) and the magenta head ball. */
+export async function outfitPalette(sheet: Buffer): Promise<Rgb[]> {
+  const { data } = await sharp(sheet).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const bins = new Map<number, { n: number; r: number; g: number; b: number }>();
+  let total = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3]! < 200) continue;
+    const r = data[i]!;
+    const g = data[i + 1]!;
+    const b = data[i + 2]!;
+    if (r > 200 && g < 80 && b > 200) continue;
+    if (0.299 * r + 0.587 * g + 0.114 * b < 50) continue;
+    total++;
+    const k = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
+    const e = bins.get(k) ?? { n: 0, r: 0, g: 0, b: 0 };
+    e.n++;
+    e.r += r;
+    e.g += g;
+    e.b += b;
+    bins.set(k, e);
+  }
+  const palette: Rgb[] = [];
+  let covered = 0;
+  for (const e of [...bins.values()].sort((a, b) => b.n - a.n)) {
+    if (covered >= total * 0.9 || e.n < total * 0.01) break;
+    covered += e.n;
+    palette.push([e.r / e.n, e.g / e.n, e.b / e.n]);
+  }
+  return palette;
+}
+
+/** Where the hero's head is in a key-art picture, from the outfit (no paid
+ * call, any skin tone or hair colour): the key art draws the hero in the
+ * library body's outfit, large and central, bare-headed. Pixels near the
+ * outfit's colours (those not common across the whole picture, which are
+ * scenery) are grouped; the largest group in the middle of the picture is the
+ * hero's suit, and the head sits on top of it. Boxes in picture pixels. */
+export async function findPictureFigure(
+  image: Buffer,
+  palette: readonly Rgb[],
+): Promise<{
+  figure: { left: number; top: number; width: number; height: number };
+  head: { x: number; y: number; size: number };
+} | null> {
+  if (!palette.length) return null;
+  const meta = await sharp(image).metadata();
+  if (!meta.width || !meta.height) return null;
+  const w = 240;
+  const h = Math.max(1, Math.round((meta.height * w) / meta.width));
+  const { data } = await sharp(image)
+    .removeAlpha()
+    .resize(w, h, { fit: 'fill' })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const which = new Int16Array(w * h).fill(-1);
+  const share = new Array<number>(palette.length).fill(0);
+  for (let i = 0; i < w * h; i++) {
+    let best = -1;
+    let bestD = 46 ** 2;
+    for (const [j, c] of palette.entries()) {
+      const d = (data[i * 3]! - c[0]) ** 2 + (data[i * 3 + 1]! - c[1]) ** 2 + (data[i * 3 + 2]! - c[2]) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = j;
+      }
+    }
+    which[i] = best;
+    if (best >= 0) share[best]!++;
+  }
+  // A colour that covers much of the picture is the scenery's, not the suit's.
+  const mask = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const j = which[i]!;
+    if (j >= 0 && share[j]! / (w * h) < 0.12) mask[i] = 1;
+  }
+  // Groups of touching outfit pixels (8-neighbours, one pixel of gap bridged).
+  const label = new Int32Array(w * h).fill(-1);
+  let best: { n: number; left: number; top: number; right: number; bottom: number; id: number; score: number } | null =
+    null;
+  const stack: number[] = [];
+  let id = 0;
+  for (let start = 0; start < w * h; start++) {
+    if (!mask[start] || label[start]! >= 0) continue;
+    const g = { n: 0, left: w, top: h, right: 0, bottom: 0, id, sx: 0 };
+    label[start] = id;
+    stack.push(start);
+    while (stack.length) {
+      const p = stack.pop()!;
+      const x = p % w;
+      const y = (p - x) / w;
+      g.n++;
+      g.sx += x;
+      g.left = Math.min(g.left, x);
+      g.right = Math.max(g.right, x);
+      g.top = Math.min(g.top, y);
+      g.bottom = Math.max(g.bottom, y);
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const q = ny * w + nx;
+          if (mask[q] && label[q]! < 0) {
+            label[q] = id;
+            stack.push(q);
+          }
+        }
+    }
+    // The hero is large and central (the key art prompt): size, less the
+    // distance of its middle from the picture's middle.
+    const off = Math.abs(g.sx / g.n - w / 2) / w;
+    const tall = (g.bottom - g.top + 1) / h;
+    const score = g.n * (1 - 1.6 * off) * Math.min(1, tall / 0.25);
+    if (g.n >= w * h * 0.01 && tall >= 0.15 && off < 0.35 && (!best || score > best.score))
+      best = { n: g.n, left: g.left, top: g.top, right: g.right, bottom: g.bottom, id, score };
+    id++;
+  }
+  if (!best) return null;
+  // The head: about a fifth of the suit's height across, on top of the
+  // torso, the suit's heaviest column (an arm held out or up is lighter),
+  // above the suit's highest pixel near that column (the collar).
+  const suitHeight = best.bottom - best.top + 1;
+  const size = Math.max(4, suitHeight / 5);
+  const columns = new Float64Array(w);
+  for (let y = best.top; y <= best.bottom; y++)
+    for (let x = best.left; x <= best.right; x++) if (label[y * w + x] === best.id) columns[x]!++;
+  const half = Math.max(1, Math.round((best.right - best.left + 1) * 0.12));
+  const sums = new Float64Array(w);
+  let heaviest = 0;
+  for (let x = best.left; x <= best.right; x++) {
+    for (let d = -half; d <= half; d++) sums[x]! += columns[x + d] ?? 0;
+    heaviest = Math.max(heaviest, sums[x]!);
+  }
+  // The middle of the columns at (nearly) the heaviest.
+  let first = -1;
+  let last = -1;
+  for (let x = best.left; x <= best.right; x++)
+    if (sums[x]! >= heaviest * 0.95) {
+      if (first < 0) first = x;
+      last = x;
+    }
+  const cx = first < 0 ? Math.round((best.left + best.right) / 2) : Math.round((first + last) / 2);
+  let collar = best.bottom;
+  const reach = Math.max(1, Math.round(size * 0.6));
+  for (let y = best.top; y <= best.bottom && collar === best.bottom; y++)
+    for (let x = Math.max(0, cx - reach); x <= Math.min(w - 1, cx + reach); x++)
+      if (label[y * w + x] === best.id) {
+        collar = y;
+        break;
+      }
+  const k = meta.width / w;
+  return {
+    figure: {
+      left: Math.round(best.left * k),
+      top: Math.round(best.top * k),
+      width: Math.round((best.right - best.left + 1) * k),
+      height: Math.round(suitHeight * k),
+    },
+    head: { x: (cx + 0.5) * k, y: (collar - size * 0.5) * k, size: size * k },
+  };
+}
+
+/** How the head step's key-art reference was cut (`meta.platformer2Hero.
+ * headReferenceCrop`), so a wrong crop can be seen afterwards. `outfit`: the
+ * head found on top of the hero's suit; `outfit+face`: a face found there
+ * too, used for its centre; `face`: no suit found, a face patch with a wider
+ * crop; `whole`: nothing found, the whole picture. Boxes in picture pixels. */
+export interface HeadReferenceCrop {
+  method: 'outfit' | 'outfit+face' | 'face' | 'whole';
+  picture: { width: number; height: number } | null;
+  crop: { left: number; top: number; width: number; height: number } | null;
+  head: { x: number; y: number; size: number } | null;
+  figure: { left: number; top: number; width: number; height: number } | null;
+}
+
+/** The words for a key-art reference: the picture alone says what the hero
+ * looks like (the design's text may describe a different-looking person). */
+export function pictureHeadWords(cropped: boolean): string {
+  return `${cropped ? 'a close-up of the head and shoulders of ' : ''}the hero of this game, exactly as drawn in this picture; ${PICTURE_HEAD_ONLY}`;
+}
+
 /** The head step's reference for a key-art picture: the hero's head and
  * shoulders cut from the key art (so the head is the character the key art
  * shows), enlarged with a pixel-preserving filter to the reference panel's
- * size, with a description that asks for the head alone. When the face
- * cannot be found the whole picture is kept (the step crops it as before). */
-export async function pictureReference(head: HeadReference): Promise<HeadReference> {
-  const said = head.description?.trim();
-  const description = (lead: string) =>
-    `${lead ? `${lead} ` : ''}${said || 'the hero'}; ${PICTURE_HEAD_ONLY}`;
+ * size, with a description that asks for the head alone. With the body's
+ * sheet (`outfit`) the head is found on top of the hero's suit; else, or when
+ * no suit is found, a face patch with a wider crop; when nothing is found
+ * the whole picture is kept (the step crops it as before). */
+export async function pictureHeadCrop(
+  head: HeadReference,
+  outfit?: Buffer,
+): Promise<{ reference: HeadReference; crop: HeadReferenceCrop }> {
+  let picture: HeadReferenceCrop['picture'] = null;
   try {
-    const face = await findPictureFace(head.image);
     const meta = await sharp(head.image).metadata();
-    if (face && meta.width && meta.height) {
-      // Head and shoulders: about three faces wide (a face seen through a
-      // visor reads small, so never under 30% of the picture's height), the
-      // face in the upper part.
-      let width = Math.round(Math.max(face.size * 3.2, meta.height * 0.3));
-      let height = Math.round((width * REFERENCE_PANEL.height) / REFERENCE_PANEL.width);
-      if (height > meta.height) {
-        height = meta.height;
-        width = Math.round((height * REFERENCE_PANEL.width) / REFERENCE_PANEL.height);
+    if (meta.width && meta.height) {
+      picture = { width: meta.width, height: meta.height };
+      const found = outfit ? await findPictureFigure(head.image, await outfitPalette(outfit)) : null;
+      const face = await findPictureFace(head.image);
+      let method: HeadReferenceCrop['method'] | null = null;
+      let at: { x: number; y: number; size: number } | null = null;
+      let wide = 3.2;
+      if (found) {
+        // A face patch where the suit puts the head is a sharper centre.
+        const near =
+          face &&
+          Math.abs(face.x - found.head.x) < found.head.size * 1.2 &&
+          Math.abs(face.y - found.head.y) < found.head.size * 1.2;
+        method = near ? 'outfit+face' : 'outfit';
+        at = near ? { ...face, size: Math.max(face.size, found.head.size) } : found.head;
+        wide = 3.4;
+      } else if (face) {
+        method = 'face';
+        at = face;
+        wide = outfit ? 5 : 3.2;
       }
-      const left = Math.round(Math.min(meta.width - width, Math.max(0, face.x - width / 2)));
-      const top = Math.round(Math.min(meta.height - height, Math.max(0, face.y - height * 0.36)));
-      const image = await sharp(head.image)
-        .extract({ left, top, width, height })
-        .resize(REFERENCE_PANEL.width, REFERENCE_PANEL.height, { fit: 'fill', kernel: 'nearest' })
-        .png()
-        .toBuffer();
-      return { image, kind: 'picture', description: description('a close-up of the head and shoulders of') };
+      if (method && at) {
+        // Head and shoulders: about three heads wide (a face seen through a
+        // visor reads small, so never under 30% of the picture's height), the
+        // face in the upper part.
+        let width = Math.round(Math.max(at.size * wide, meta.height * 0.3));
+        let height = Math.round((width * REFERENCE_PANEL.height) / REFERENCE_PANEL.width);
+        if (height > meta.height) {
+          height = meta.height;
+          width = Math.round((height * REFERENCE_PANEL.width) / REFERENCE_PANEL.height);
+        }
+        width = Math.min(width, meta.width);
+        const left = Math.round(Math.min(meta.width - width, Math.max(0, at.x - width / 2)));
+        const top = Math.round(Math.min(meta.height - height, Math.max(0, at.y - height * 0.36)));
+        const image = await sharp(head.image)
+          .extract({ left, top, width, height })
+          .resize(REFERENCE_PANEL.width, REFERENCE_PANEL.height, { fit: 'fill', kernel: 'nearest' })
+          .png()
+          .toBuffer();
+        const round = (v: number) => Math.round(v);
+        return {
+          reference: { image, kind: 'picture', description: pictureHeadWords(true) },
+          crop: {
+            method,
+            picture,
+            crop: { left, top, width, height },
+            head: { x: round(at.x), y: round(at.y), size: round(at.size) },
+            figure: found?.figure ?? null,
+          },
+        };
+      }
     }
   } catch {
     // Unreadable here: the step reports it with the original picture.
   }
-  return { ...head, description: description('') };
+  return {
+    reference: { ...head, description: pictureHeadWords(false) },
+    crop: { method: 'whole', picture, crop: null, head: null, figure: null },
+  };
+}
+
+/** `pictureHeadCrop`'s reference alone. */
+export async function pictureReference(head: HeadReference, outfit?: Buffer): Promise<HeadReference> {
+  return (await pictureHeadCrop(head, outfit)).reference;
 }
 
 /** The head description for a key-art reference. */

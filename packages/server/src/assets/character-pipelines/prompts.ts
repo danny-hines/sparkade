@@ -21,6 +21,9 @@
 // and for long hair keep its volume and waves in front of the shoulder as well
 // as down the back (it came back as a flat sheet swept back like a tail).
 // Nothing is said that was not measured; without words the text is unchanged.
+// 2026-12-04, key-art picture: the facial-hair words for a photo ("exactly as
+// light and as full as in the reference") drew a full beard on a clean-shaven
+// key-art face (no-photo w6); a picture's words keep a clean-shaven face so.
 import type { PhotoWords } from './head-tones';
 import type { HeadReference } from './types';
 
@@ -34,10 +37,16 @@ export const FACING =
 export const SMALL_HEAD_PIXELS = 20;
 /** For a head shown only a few pixels across in the game: what survives
  * the reduction is shape and contrast, not fine lines. */
-export function smallHeadWords(headPixels: number, words: PhotoWords = {}): string {
+export function smallHeadWords(
+  headPixels: number,
+  words: PhotoWords = {},
+  picture = false,
+): string {
   const facialHair = words.stubble
     ? 'the short stubble on the jaw, chin and upper lip as one soft, even shade, clearly darker than the skin but far lighter than the outline (not dots, and not a dark band or line along the jaw)'
-    : 'any facial hair as a solid, even shaded area (not dots or lines) exactly as light and as full as in the reference, no heavier';
+    : picture
+      ? 'facial hair only if the face in the picture has it, as a solid, even shaded area (not dots or lines) no fuller than there; a clean-shaven face in the picture stays clean-shaven, with no beard or stubble added'
+      : 'any facial hair as a solid, even shaded area (not dots or lines) exactly as light and as full as in the reference, no heavier';
   const hair = words.hairColour
     ? `the hair ${words.hairColour} as in the reference, the same hue and lightness`
     : 'the hair the same hue and lightness as in the reference';
@@ -75,7 +84,7 @@ export function headEditPrompt(
   const w = words(head);
   const small =
     headPixels !== undefined && headPixels < SMALL_HEAD_PIXELS
-      ? ` ${smallHeadWords(headPixels, likeness)}`
+      ? ` ${smallHeadWords(headPixels, likeness, head.kind === 'picture')}`
       : '';
   return [
     `This image is a sprite sheet for a 2D video game. ${w.intro}${withReference ? ` BELOW THE ${w.upper} is the same person already drawn as this character, in the art style of the game.` : ''} The rest shows ${count} frames of one animated character on a flat green background. In every frame the character's head is a plain magenta ball: a placeholder.`,

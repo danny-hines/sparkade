@@ -1163,6 +1163,28 @@ describe('head-edit tone check within the call budget (four boards, mock stand-i
     expect(lab.characterJson.likeness).toBeUndefined();
     expect(lab.boards[0]!.attempts.every((attempt) => attempt.tone === undefined)).toBe(true);
   }, 120_000);
+
+  it('measures, names, checks and pulls nothing for a key-art picture, whatever its skin tone', async () => {
+    // A dark-skinned, black-haired hero cut from key art: the photo likeness
+    // step is a photo's alone, so no tone is measured, named or pulled toward.
+    const picture = await portrait('#141010', '#5a3825');
+    const prompts: string[] = [];
+    const edit: ImageEditFn = async (request) => {
+      prompts.push(request.prompt);
+      return request.board === 0 && request.attempt === 0 ? offTone(request) : mockHeadEdit(request);
+    };
+    const result = await characterPipeline('head-edit').run(
+      await syntheticInput(
+        { budget: 10, tileFaces: true, photoLikeness: true, head: { image: picture, kind: 'picture' } },
+        FOUR_BOARDS,
+      ),
+      counted(edit).deps,
+    );
+    expect(result.characterJson.likeness).toBeUndefined();
+    expect(result.boards.every((b) => b.attempts.every((attempt) => attempt.tone === undefined))).toBe(true);
+    expect(result.reasons.join('; ')).not.toMatch(/tone/);
+    for (const prompt of prompts) expect(prompt).not.toMatch(/the hair (black|brown|medium brown|blond|red|grey)/);
+  }, 120_000);
 });
 
 // ---------------------------------------------------------------------------

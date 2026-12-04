@@ -360,6 +360,7 @@ const result = {
     fallback: hero.record.fallback.used ? hero.record.fallback.reason : null,
     outcome: hero.record.outcome,
     headReference: hero.record.headReference,
+    headReferenceCrop: hero.record.headReferenceCrop ?? null,
     seconds,
     paidCalls,
     costUsd,

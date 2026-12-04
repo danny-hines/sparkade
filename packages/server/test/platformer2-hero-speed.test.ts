@@ -15,10 +15,12 @@ import {
 } from '../src/assets/character-pipelines/index';
 import {
   PICTURE_HEAD_ONLY,
+  bodyInput,
   PLATFORMER2_HERO_CALL_BUDGET,
   choosePlatformer2Body,
   findPictureFace,
   headDeadline,
+  pictureHeadCrop,
   heroBrief,
   makePlatformer2Hero,
   mockHeroCalls,
@@ -87,8 +89,9 @@ describe('the key-art reference for the head step', () => {
     const image = await keyArt();
     const ref = await pictureReference({ image, kind: 'picture', description: 'the hero of this game, Mara' });
     expect(ref.kind).toBe('picture');
+    // The design's words are left out: the picture alone says what the hero looks like.
     expect(ref.description).toBe(
-      `a close-up of the head and shoulders of the hero of this game, Mara; ${PICTURE_HEAD_ONLY}`,
+      `a close-up of the head and shoulders of the hero of this game, exactly as drawn in this picture; ${PICTURE_HEAD_ONLY}`,
     );
     const meta = await sharp(ref.image).metadata();
     expect([meta.width, meta.height]).toEqual([240, 340]);
@@ -107,7 +110,7 @@ describe('the key-art reference for the head step', () => {
     const image = await keyArt(false);
     const ref = await pictureReference({ image, kind: 'picture', description: 'the hero' });
     expect(ref.image).toBe(image);
-    expect(ref.description).toBe(`the hero; ${PICTURE_HEAD_ONLY}`);
+    expect(ref.description).toBe(`the hero of this game, exactly as drawn in this picture; ${PICTURE_HEAD_ONLY}`);
   });
 
   it('the head step’s boards carry the prepared crop in the reference corner', async () => {
@@ -126,7 +129,9 @@ describe('the key-art reference for the head step', () => {
       },
     });
     expect(hero.record).toMatchObject({ outcome: 'generated', headReference: 'picture' });
-    const crop = await sharp((await pictureReference(head)).image).removeAlpha().raw().toBuffer();
+    expect(hero.record.headReferenceCrop?.method).toMatch(/^(outfit|outfit\+face|face)$/);
+    const sheet = (await bodyInput(pick.entry!)).layers?.[1]?.sheet;
+    const crop = await sharp((await pictureReference(head, sheet)).image).removeAlpha().raw().toBuffer();
     const corner = await sharp(sent[0]!.image)
       .extract({ left: 8, top: 8, width: 240, height: 340 })
       .removeAlpha()
@@ -135,7 +140,98 @@ describe('the key-art reference for the head step', () => {
     let diff = 0;
     for (let i = 0; i < corner.length; i++) diff += Math.abs(corner[i]! - crop[i]!);
     expect(diff / corner.length).toBeLessThan(2);
-    expect(sent[0]!.prompt).toContain('a close-up of the head and shoulders of the hero of this game, Mara');
+    expect(sent[0]!.prompt).toContain('a close-up of the head and shoulders of the hero of this game');
+    expect(sent[0]!.prompt).not.toContain('Mara');
+  });
+});
+
+/** A body sheet stand-in: a white suit with orange stripes on transparency. */
+async function outfitSheet(): Promise<Buffer> {
+  const box = (w: number, h: number, color: string) =>
+    sharp({ create: { width: w, height: h, channels: 4, background: color } }).png().toBuffer();
+  return sharp({ create: { width: 64, height: 96, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite([
+      { input: await box(30, 70, '#f8f8f8'), left: 17, top: 20 },
+      { input: await box(4, 70, '#f85a04'), left: 20, top: 20 },
+      { input: await box(4, 70, '#f85a04'), left: 40, top: 20 },
+      { input: await box(20, 20, '#ff00ff'), left: 22, top: 0 }, // the magenta ball
+    ])
+    .png()
+    .toBuffer();
+}
+
+/** A 480x270 busy key art: scattered scenery blocks in many colours, a bare
+ * skin-coloured hand with dark sparks low in the middle (where the old face
+ * finder looked), and the hero in the outfit with a head of the given skin
+ * and hair at (240, 60). */
+async function busyKeyArt(skin: string, hair: string): Promise<Buffer> {
+  const box = (w: number, h: number, color: string) =>
+    sharp({ create: { width: w, height: h, channels: 3, background: color } }).png().toBuffer();
+  const scenery = ['#2b3a55', '#3f5d4a', '#6b5b3e', '#1e2a2a', '#55606e', '#7a4030', '#28406a', '#4a6a3a'];
+  const layers: { input: Buffer; left: number; top: number }[] = [];
+  let seed = 7;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let i = 0; i < 160; i++)
+    layers.push({
+      input: await box(6 + Math.floor(rand() * 30), 6 + Math.floor(rand() * 24), scenery[i % scenery.length]!),
+      left: Math.floor(rand() * 440),
+      top: Math.floor(rand() * 240),
+    });
+  layers.push(
+    { input: await box(60, 150, '#f6f4f0'), left: 210, top: 92 }, // suit
+    { input: await box(6, 150, '#f45c08'), left: 216, top: 92 }, // stripes
+    { input: await box(6, 150, '#f45c08'), left: 258, top: 92 },
+    { input: await box(30, 10, hair), left: 225, top: 42 }, // hair
+    { input: await box(26, 36, skin), left: 227, top: 50 }, // face
+    { input: await box(4, 3, '#0c0808'), left: 242, top: 62 }, // eye
+    { input: await box(12, 12, '#e0ac8a'), left: 160, top: 170 }, // a bare hand
+    { input: await box(3, 3, '#201010'), left: 164, top: 174 }, // sparks on it
+    { input: await box(3, 3, '#201010'), left: 158, top: 180 },
+  );
+  return sharp({ create: { width: 480, height: 270, channels: 3, background: '#141a2c' } })
+    .composite(layers)
+    .png()
+    .toBuffer();
+}
+
+describe('finding the hero’s head from the outfit, any skin tone', () => {
+  for (const [who, skin, hair] of [
+    ['a dark-skinned hero with black hair', '#5a3825', '#141010'],
+    ['a light-skinned hero with blond hair', '#f0c8a8', '#d8a848'],
+  ] as const)
+    it(`cuts the head and shoulders of ${who} on a busy background`, async () => {
+      const image = await busyKeyArt(skin, hair);
+      const { reference, crop } = await pictureHeadCrop(
+        { image, kind: 'picture', description: 'the hero of this game, a blond astronaut' },
+        await outfitSheet(),
+      );
+      expect(crop.method).toMatch(/^outfit/);
+      expect(Math.abs(crop.head!.x - 240)).toBeLessThan(14);
+      expect(Math.abs(crop.head!.y - 66)).toBeLessThan(16);
+      // The whole head is inside the crop, and the crop is a head and shoulders, not the scene.
+      const c = crop.crop!;
+      expect(c.left).toBeLessThanOrEqual(225);
+      expect(c.left + c.width).toBeGreaterThanOrEqual(255);
+      expect(c.top).toBeLessThanOrEqual(42);
+      expect(c.top + c.height).toBeGreaterThanOrEqual(92);
+      expect(c.width).toBeLessThan(200);
+      expect(crop.figure).not.toBeNull();
+      expect(reference.description).not.toContain('blond');
+      // The reference shows the hero's own skin.
+      const { data } = await sharp(reference.image).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const want = [1, 3, 5].map((i) => parseInt(skin.slice(i, i + 2), 16));
+      let skinPixels = 0;
+      for (let p = 0; p < data.length; p += 3)
+        if (data[p] === want[0] && data[p + 1] === want[1] && data[p + 2] === want[2]) skinPixels++;
+      expect(skinPixels / (data.length / 3)).toBeGreaterThan(0.03);
+    });
+
+  it('without the outfit in the picture falls back to a wider crop, then the whole picture', async () => {
+    const plain = await pictureHeadCrop({ image: await keyArt(), kind: 'picture' }, await outfitSheet());
+    expect(plain.crop.method).toBe('face');
+    const none = await pictureHeadCrop({ image: await keyArt(false), kind: 'picture' }, await outfitSheet());
+    expect(none.crop.method).toBe('whole');
+    expect(none.reference.image).toBeInstanceOf(Buffer);
   });
 });
 

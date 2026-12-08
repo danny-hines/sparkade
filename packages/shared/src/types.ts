@@ -1145,6 +1145,10 @@ export interface Platformer2HeroRecord {
   headReference: 'photo' | 'picture' | null;
   /** With a key-art reference: how the head and shoulders were cut from it. */
   headReferenceCrop?: Platformer2HeadReferenceCrop;
+  /** A hero redrawn whole from a model sheet (`sheet-repaint`): how many
+   * views were found on the sheet (3: front, side and back were cut out; any
+   * other number: the whole sheet was the reference). */
+  characterSheet?: { views: number };
   /** Each board of the head step: tries made and the kept one. */
   boards: { label: string; tries: number; chosen: number }[];
   /** Frames the head step's checks still flagged on the kept tries. */

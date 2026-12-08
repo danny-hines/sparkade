@@ -316,6 +316,9 @@ interface Harvest {
   neckOff: number | null;
   /** Silhouette overlap with the template below the head, after lining up (0 to 1). */
   overlap: number;
+  /** A redrawn figure's pixels on the last two rows of its window, under its
+   * own cell: it runs on below the frame (drawn too large or too low). */
+  cutOff: number;
   /** Share of body pixels away from the head that the model repainted. */
   bodyChanged: number;
   /** Head pixels as a share of the ball's area. */
@@ -586,6 +589,7 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
   const bounds = { left: W, top: H, right: -1, bottom: -1 };
   let count = 0;
   let atHead = 0;
+  let cutOff = 0;
   const colors = new Float32Array(COLOR_BINS);
   let clothed = 0;
   for (let y = y0; y < y1; y++)
@@ -598,6 +602,7 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
       rgba[p + 2] = output.data[q + 2]!;
       rgba[p + 3] = 255;
       count++;
+      if (whole && y >= y1 - 2 && x >= cell.x && x < cell.x + cell.w) cutOff++;
       if ((x - hx) ** 2 + (y - hy) ** 2 < (r * 1.3) ** 2) atHead++;
       if (y > neck) {
         colors[colorBin(output.data[q]!, output.data[q + 1]!, output.data[q + 2]!)]!++;
@@ -642,6 +647,7 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
     fitLimit: FIT_LIMIT,
     neckOff,
     overlap: outline(best.dx, best.dy),
+    cutOff,
     bodyChanged: !whole && bodyPixels ? bodyChanged / bodyPixels : 0,
     size: (whole ? atHead : count) / (Math.PI * r * r),
     ballLeft,
@@ -782,6 +788,17 @@ function toneCheck(
 }
 
 const NO_HEAD = 'no head drawn';
+/** A redrawn figure whose outline shares less than this with the template's
+ * was not drawn on the template: in another pose, at another size or in
+ * another place. On the pirate case (2026-12-08) frames that followed the
+ * template measured 0.54-0.86; a board the model redrew as larger plain
+ * running figures, losing the outstretched arm, measured 0.35-0.47. */
+export const REPOSED_LIMIT = 0.45;
+const REPOSED = 'drawn in a different pose or size than the template';
+/** This many pixels of a redrawn figure on the bottom edge of its window: its
+ * feet are below the frame and would be cut off on the sprite. */
+const CUT_OFF_LIMIT = 12;
+const CUT_OFF = 'runs on below its frame (drawn too large or too low)';
 const MAGENTA_LEFT = 'magenta left';
 
 // ---------------------------------------------------------------------------
@@ -1066,6 +1083,8 @@ export interface RepairFrame {
 export function chooseHeadDonors(
   frames: readonly RepairFrame[],
   share = BORROW_SHARE,
+  /** Lend only within an animation (a whole figure is a pose, not just a head). */
+  sameAnimationOnly = false,
 ): { donors: Map<number, number>; refused: string | null } {
   const donors = new Map<number, number>();
   const needy = frames.flatMap((f, i) => (f.hard.length ? [i] : []));
@@ -1082,21 +1101,23 @@ export function chooseHeadDonors(
     const nearest = (pool: number[], by: (j: number) => number) =>
       pool.sort((a, b) => by(a) - by(b) || frames[a]!.frame - frames[b]!.frame || a - b)[0];
     const wholeAnimation = frames.every((g) => g.animation !== f.animation || g.hard.length);
-    const donor =
-      nearest(
-        lenders.filter((j) => frames[j]!.animation === f.animation),
-        (j) => Math.abs(frames[j]!.frame - f.frame),
-      ) ??
-      nearest(
-        lenders.filter((j) => frames[j]!.board === f.board),
-        (j) => Math.abs(j - i),
-      ) ??
-      (wholeAnimation
-        ? undefined
-        : nearest(
-            lenders.filter((j) => frames[j]!.board === 0),
-            (j) => Math.abs(frames[j]!.frame - f.frame),
-          ));
+    const own = nearest(
+      lenders.filter((j) => frames[j]!.animation === f.animation),
+      (j) => Math.abs(frames[j]!.frame - f.frame),
+    );
+    const donor = sameAnimationOnly
+      ? own
+      : (own ??
+        nearest(
+          lenders.filter((j) => frames[j]!.board === f.board),
+          (j) => Math.abs(j - i),
+        ) ??
+        (wholeAnimation
+          ? undefined
+          : nearest(
+              lenders.filter((j) => frames[j]!.board === 0),
+              (j) => Math.abs(frames[j]!.frame - f.frame),
+            )));
     if (donor === undefined)
       return {
         donors: new Map(),
@@ -1205,7 +1226,14 @@ export async function runCharacterPipeline(
   // together and its head cannot change part-way through. Short ones share a
   // board; the run cycle keeps the first to itself.
   const groups: Frame[][] = [];
-  for (const animation of [...new Set(ordered.map((frame) => frame.animation))]) {
+  const animationOrder = [...new Set(ordered.map((frame) => frame.animation))];
+  const framesOf = (animation: string) => ordered.filter((f) => f.animation === animation).length;
+  // A redrawn figure: single standing frames (idle, shoot) go after the
+  // animations, so they end a board instead of standing in its first cell
+  // beside the reference figures, where the model has left one out as if it
+  // were part of the reference.
+  if (whole) animationOrder.sort((a, b) => Number(framesOf(a) === 1) - Number(framesOf(b) === 1));
+  for (const animation of animationOrder) {
     const mine = ordered.filter((frame) => frame.animation === animation);
     const room = groups.find(
       (group) => group[0]!.animation !== 'run' && group.length + mine.length <= PER_BOARD,
@@ -1308,7 +1336,12 @@ export async function runCharacterPipeline(
     ...(h.fit > h.fitLimit && (h.neckOff === null || h.neckOff > NECK_LIMIT)
       ? ['body does not line up']
       : []),
-    ...(whole && h.overlap < 0.75 ? ['pose does not match the template'] : []),
+    ...(whole && h.overlap < REPOSED_LIMIT
+      ? [REPOSED]
+      : whole && h.overlap < 0.75
+        ? ['pose does not match the template']
+        : []),
+    ...(whole && h.cutOff >= CUT_OFF_LIMIT ? [CUT_OFF] : []),
     ...(whole && h.outfit > outfitLimit ? ['colors the first board does not have'] : []),
     ...(whole && h.undressed > UNDRESSED_LIMIT ? ['template left undressed'] : []),
     ...(h.facing !== null && h.facing < -0.12 ? ['head faces backwards'] : []),
@@ -1318,6 +1351,17 @@ export async function runCharacterPipeline(
     ...(h.size < 0.6 ? [NO_HEAD] : []),
     ...(h.ballLeft > 40 ? [MAGENTA_LEFT] : []),
   ];
+  /** input.retryOn 'failures': what a board is tried again for. */
+  const failuresOnly = input.retryOn === 'failures';
+  const backwards = (h: Harvest) => h.facing !== null && h.facing < -0.12;
+  /** Frames that cannot be used as drawn. */
+  const failed = (kept: readonly Harvest[]) =>
+    kept.filter(
+      (h) =>
+        hardFaults(h).length ||
+        backwards(h) ||
+        (whole && (h.overlap < REPOSED_LIMIT || h.cutOff >= CUT_OFF_LIMIT)),
+    ).length;
   /** Most of a board's frames without a usable head: the board cannot be used
    * and is retried before anything else. Fewer are given a head borrowed from
    * another frame (no call; see `borrowHeads`), so they ask for no retry. */
@@ -1328,6 +1372,11 @@ export async function runCharacterPipeline(
   /** Most paid calls (edits and segmentations) the step makes; see `scheduled`. */
   const budget =
     input.budget === undefined ? Infinity : Math.max(0, Math.floor(Number(input.budget) || 0));
+  /** Most image edits the step makes (first tries are always made). */
+  const editBudget =
+    input.editBudget === undefined
+      ? Infinity
+      : Math.max(0, Math.floor(Number(input.editBudget) || 0));
   const tileFaces = input.tileFaces === true;
   /** The step's calls in rounds (input.budget or input.tileFaces given): the
    * first board, then the first tries of the others together, then retries
@@ -1346,6 +1395,8 @@ export async function runCharacterPipeline(
      * on a board that is not unusable: they are repaired, not retried. A
      * board is retried for this at 1 and over. */
     wants: number;
+    /** With retryOn 'failures': frames that cannot be used as drawn (else 0). */
+    failures: number;
     /** The tone check (input.photoLikeness), else null. */
     tone: ToneCheck | null;
     off: number;
@@ -1406,6 +1457,7 @@ export async function runCharacterPipeline(
         input.head,
         headPixels,
         likenessWords,
+        [...new Set(board.cells.map((cell) => cell.frame.animation))],
       ),
       fitLimit: fitLimitFor(sent, board),
       attempts: [],
@@ -1605,15 +1657,21 @@ export async function runCharacterPipeline(
           const found = faults(h);
           return found.length && found.length === hardFaults(h).length;
         }).length;
-    if (
-      choose === 'pin' ||
-      (choose === 'best' && (!state.chosen || badness < state.chosen.bad))
-    )
+    // With retryOn 'failures' the try with the fewest unusable frames wins,
+    // and the board asks for another try only for those.
+    const failures = failuresOnly ? failed(kept) : 0;
+    const better =
+      !state.chosen ||
+      (failuresOnly && failures !== state.chosen.failures
+        ? failures < state.chosen.failures
+        : badness < state.chosen.bad);
+    if (choose === 'pin' || (choose === 'best' && better))
       state.chosen = {
         output: item.output,
         kept,
         bad: badness,
-        wants: badness - repairable,
+        failures,
+        wants: failuresOnly ? failures : badness - repairable,
         tone,
         off,
         png: item.png,
@@ -1655,7 +1713,8 @@ export async function runCharacterPipeline(
       state.tried++;
       const item = await editTry(state, attempt);
       await segmentItems([item]);
-      if (settle(item) < 1) break;
+      const bad = settle(item);
+      if (failuresOnly ? state.chosen!.failures === 0 : bad < 1) break;
     }
     finishBoard(state);
   }
@@ -1704,10 +1763,15 @@ export async function runCharacterPipeline(
     const lost: Pending[] = [];
     let best = withoutFaces(firstState.chosen!.kept);
     for (;;) {
-      const hard = unusable(firstState.chosen!.kept);
+      // (retryOn 'failures': any frame of the first board that cannot be
+      // used, since every other board is told to match it.)
+      const hard = failuresOnly
+        ? firstState.chosen!.failures > 0
+        : unusable(firstState.chosen!.kept);
       const soft = riding ? best.toneMiss : (firstState.chosen!.tone?.score ?? 0) > 1;
       if (!(hard || soft) || firstState.done || firstState.tried >= tries) break;
       if (spent + (ride ? 1 : roundCost(1)) + reserve + (hard ? 0 : laterRound) > budget) break;
+      if (editCalls + 1 + others > editBudget) break;
       retries.wanted++;
       retries.made++;
       if (!ride) {
@@ -1729,6 +1793,7 @@ export async function runCharacterPipeline(
           output: item.output,
           kept: item.kept,
           bad: score.score,
+          failures: 0,
           wants: score.score,
           tone: null,
           off: 1,
@@ -1754,10 +1819,11 @@ export async function runCharacterPipeline(
   }
   // The reference: head and shoulders from the first board, taken from the
   // frame whose face is most clearly turned the right way.
+  const clearest = (pool: Harvest[]) => pool.sort((a, b) => (b.facing ?? 0) - (a.facing ?? 0))[0];
   const lead =
-    [...first.kept]
-      .filter((h) => !faults(h).length)
-      .sort((a, b) => (b.facing ?? 0) - (a.facing ?? 0))[0] ?? first.kept[0]!;
+    clearest(first.kept.filter((h) => !faults(h).length)) ??
+    clearest(first.kept.filter((h) => !hardFaults(h).length && !backwards(h))) ??
+    first.kept[0]!;
   const { x: lx, y: ly, r: lr } = lead.cell.ball;
   // For a redressed character the whole figure is the reference.
   const crop = whole
@@ -1815,7 +1881,12 @@ export async function runCharacterPipeline(
         );
       if (!wanted.length) break;
       let fit = 0;
-      while (fit < wanted.length && spent + roundCost(fit + 1) <= budget) fit++;
+      while (
+        fit < wanted.length &&
+        spent + roundCost(fit + 1) <= budget &&
+        editCalls + fit + 1 <= editBudget
+      )
+        fit++;
       const picked = wanted.slice(0, fit);
       for (const state of wanted.slice(fit)) passed.add(state);
       retries.wanted += wanted.length;
@@ -1893,7 +1964,11 @@ export async function runCharacterPipeline(
   const borrowedFrom = new Map<Harvest, Harvest>();
   const borrowedHeads: BorrowedHead[] = [];
   let borrowRefused: string | null = null;
-  if (!whole) {
+  // A redrawn figure with no head (the model left the frame out, or drew
+  // nothing usable) is given the whole figure of the nearest usable frame of
+  // its own animation: the pose is held one frame longer. An animation with
+  // no usable frame cannot be repaired, and the sheet is not usable.
+  {
     const repair = chooseHeadDonors(
       chosenBoards.flatMap((result, board) =>
         result.kept.map((h) => ({
@@ -1904,6 +1979,8 @@ export async function runCharacterPipeline(
           backwards: h.facing !== null && h.facing < -0.12,
         })),
       ),
+      BORROW_SHARE,
+      whole,
     );
     borrowRefused = repair.refused;
     for (const [i, j] of repair.donors) {
@@ -1979,12 +2056,15 @@ export async function runCharacterPipeline(
         const native = cell.frame.nativeFor(drawnOn);
         // This frame's canvas (scale 1) -> the canvas of the frame the head was drawn on.
         const neckOf = (f: BodyFrame) => ({ x: f.head!.x, y: f.head!.y + f.head!.r * 0.9 });
-        const to = neckOf(frame);
-        const from = donor ? neckOf(drawnOn) : to;
-        const k = donor
+        // (A whole borrowed figure is drawn exactly as on its own frame.)
+        const moved = donor && !whole;
+        const to = neckOf(moved ? frame : drawnOn);
+        const from = moved ? neckOf(drawnOn) : to;
+        const k = moved
           ? (frame.head!.r * sizeFor(frame)) / (drawnOn.head!.r * sizeFor(drawnOn))
           : 1;
-        const mirror = donor && facingOf(animation) !== facingOf(donor.cell.frame.animation) ? -1 : 1;
+        const mirror =
+          moved && facingOf(animation) !== facingOf(donor.cell.frame.animation) ? -1 : 1;
         const back = (x: number, y: number) => ({
           x: from.x + (mirror * (x - to.x)) / k,
           y: from.y + (y - to.y) / k,

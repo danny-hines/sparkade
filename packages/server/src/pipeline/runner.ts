@@ -2474,6 +2474,7 @@ export class GenerationRunner {
       let heroFromPhotoTask: Promise<Platformer2Hero> | null = null;
       if (libraryHero) {
         const heroKit: HeroKit = {
+          heroConcept: design.heroConcept,
           ...(design.playStyle ? { playStyle: design.playStyle } : {}),
           ...(design.mechanics ? { mechanics: design.mechanics } : {}),
           abilityLoadout: design.abilityLoadout ?? [],
@@ -2615,11 +2616,16 @@ export class GenerationRunner {
         const pickTask = heroPickTask;
         makeHero = async (head) => {
           const pick = await pickTask;
+          const repaint = characterPipeline(pipelineId).needs === 'character-sheet';
           const message = !head
             ? 'Making the hero'
-            : head.kind === 'photo'
-              ? 'Drawing the player’s head on the hero from their photo'
-              : 'Drawing the player’s head on the hero from the key art';
+            : repaint
+              ? head.kind === 'photo'
+                ? 'Drawing the hero’s character sheet from the player’s photo'
+                : 'Drawing the hero’s character sheet from the key art'
+              : head.kind === 'photo'
+                ? 'Drawing the player’s head on the hero from their photo'
+                : 'Drawing the player’s head on the hero from the key art';
           feed('progress', message, undefined, {
             hero: 'start',
             bodyId: pick.entry?.id ?? null,

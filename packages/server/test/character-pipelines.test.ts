@@ -198,8 +198,8 @@ const recording = (edit: ImageEditFn) => {
 };
 
 describe('character pipeline registry', () => {
-  it('lists head-edit and full-edit and rejects unknown ids', () => {
-    expect(CHARACTER_PIPELINE_IDS).toEqual(['head-edit', 'full-edit']);
+  it('lists head-edit, full-edit and sheet-repaint and rejects unknown ids', () => {
+    expect(CHARACTER_PIPELINE_IDS).toEqual(['head-edit', 'full-edit', 'sheet-repaint']);
     expect(characterPipeline().id).toBe('head-edit');
     expect(characterPipeline('full-edit').keeps).toBe('figure');
     expect(() => characterPipeline('nope')).toThrow(/Unknown character pipeline/);

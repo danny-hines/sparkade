@@ -1,0 +1,267 @@
+// The sheet-repaint hero (the platformer2 default): one image call draws the
+// hero's model sheet, then the library's plain mannequin is redrawn as that
+// hero. Everything here runs on the mock painter; no paid calls.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  CHARACTER_SHEET_LABEL,
+  characterPipeline,
+  characterSheetPrompt,
+  characterSheetReference,
+  repaintOutfitWords,
+  type ImageEditRequest,
+} from '../src/assets/character-pipelines/index';
+import {
+  PLATFORMER2_HERO_PROMPT_VERSIONS,
+  PLATFORMER2_SHEET_IMAGE_BUDGET,
+  choosePlatformer2Body,
+  heroBrief,
+  makePlatformer2Hero,
+  mockHeroCalls,
+} from '../src/pipeline/platformer2-hero';
+import {
+  COURIER,
+  writeSyntheticLibrary,
+  type SyntheticBody,
+} from './helpers/synthetic-body-library';
+
+const dirs: string[] = [];
+const tempDir = (prefix: string) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  dirs.push(dir);
+  return dir;
+};
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const MANNEQUIN: SyntheticBody = {
+  id: 'mannequin-01',
+  name: 'Mannequin',
+  keywords: ['mannequin'],
+  outfit: '',
+};
+const GREEN = { r: 0, g: 255, b: 0 };
+const CONCEPT = 'You wear a crimson captain coat with your cutlass at the hip';
+const kit = { heroConcept: CONCEPT, playStyle: 'acrobat' as const };
+const options = (library: string) => ({
+  library,
+  pipelineId: 'sheet-repaint',
+  model: 'mock',
+  seed: 's',
+  mock: false,
+});
+const photo = () =>
+  sharp({ create: { width: 64, height: 64, channels: 3, background: '#8090a0' } })
+    .png()
+    .toBuffer();
+/** A model sheet with `count` plain figures on green. */
+const sheetWith = (count: number) =>
+  sharp({ create: { width: 900, height: 600, channels: 3, background: GREEN } })
+    .composite(
+      Array.from({ length: count }, (_, i) => ({
+        input: { create: { width: 120, height: 400, channels: 3 as const, background: '#7a2f3a' } },
+        left: 100 + i * 280,
+        top: 100,
+      })),
+    )
+    .png()
+    .toBuffer();
+/** The mock painter, with the board's first cell wiped to background on the
+ * tries `wipe` names: that frame comes back with no figure at all. */
+function calls(wipe: (request: ImageEditRequest) => boolean = () => false) {
+  const mock = mockHeroCalls(null);
+  const sent: ImageEditRequest[] = [];
+  return {
+    sent,
+    segment: mock.segment,
+    edit: async (request: ImageEditRequest) => {
+      sent.push(request);
+      if (request.label === CHARACTER_SHEET_LABEL) return sheetWith(3);
+      const png = await mock.edit(request);
+      if (!wipe(request)) return png;
+      const { data } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const background = {
+        r: data[data.length - 3]!,
+        g: data[data.length - 2]!,
+        b: data[data.length - 1]!,
+      };
+      // Board layout (engine.ts): a 256 px panel, then cells 320 x 512.
+      return sharp(png)
+        .composite([
+          {
+            input: { create: { width: 320, height: 512, channels: 3, background } },
+            left: 256,
+            top: 0,
+          },
+        ])
+        .png()
+        .toBuffer();
+    },
+  };
+}
+
+describe('sheet-repaint prompts and reference', () => {
+  it('is a registered pipeline that keeps the whole figure and needs a model sheet', () => {
+    const pipeline = characterPipeline('sheet-repaint');
+    expect(pipeline).toMatchObject({ keeps: 'figure', needs: 'character-sheet' });
+    expect(CHARACTER_SHEET_LABEL.startsWith(`${pipeline.labelPrefix}:`)).toBe(true);
+  });
+
+  it('words the outfit for the sheet, bare-headed and empty-handed', () => {
+    const outfit = repaintOutfitWords(CONCEPT);
+    expect(outfit).toContain('They wear a crimson captain coat with their cutlass at the hip.');
+    expect(outfit).toContain('Bare-headed');
+    expect(outfit).toContain('nothing is held');
+    const fromPhoto = characterSheetPrompt({ source: 'photo', outfit });
+    expect(fromPhoto).toContain('CHARACTER MODEL SHEET');
+    expect(fromPhoto).toContain('the person in the attached photo');
+    expect(fromPhoto).toContain(outfit);
+    expect(characterSheetPrompt({ source: 'picture', outfit })).toContain('key art');
+  });
+
+  it('tells each board what its frames show', async () => {
+    const head = { image: await photo(), kind: 'picture' as const };
+    const prompt = characterPipeline('sheet-repaint').prompt(
+      8,
+      true,
+      'They wear a coat.',
+      head,
+      undefined,
+      undefined,
+      ['run-shoot'],
+    );
+    expect(prompt).toContain('CHARACTER MODEL SHEET');
+    expect(prompt).toContain('running with the near arm stretched straight forward');
+    expect(prompt).toContain('never from the model sheet');
+  });
+
+  it('cuts three views from the sheet, or keeps the whole sheet', async () => {
+    const three = await characterSheetReference(await sheetWith(3));
+    expect(three.views).toBe(3);
+    expect(three.reference.description).toContain('SIDE facing right');
+    expect(await sharp(three.reference.image).metadata()).toMatchObject({
+      width: 480,
+      height: 680,
+    });
+    const two = await characterSheetReference(await sheetWith(2));
+    expect(two.views).toBe(2);
+    expect(two.reference.description).toContain('more than one side');
+  });
+});
+
+describe('the sheet-repaint hero', () => {
+  it('takes the plain mannequin as the pose template, with no text call', async () => {
+    const lib = await writeSyntheticLibrary(tempDir('sparkade-p2sr-'), [COURIER, MANNEQUIN]);
+    let asked = 0;
+    const pick = await choosePlatformer2Body(
+      heroBrief('A rooftop courier delivers a letter', CONCEPT, kit),
+      options(lib),
+      { ask: async () => (asked++, '{}') },
+    );
+    expect(pick.entry?.id).toBe('mannequin-01');
+    expect(pick.choice.method).toBe('pose-template');
+    expect(pick.artDescription).toBeNull();
+    expect(pick.ask.asked).toBe(false);
+    expect(asked).toBe(0);
+  });
+
+  it('falls back to the built-in mannequin when the library has no mannequin', async () => {
+    const lib = await writeSyntheticLibrary(tempDir('sparkade-p2sr-'), [COURIER]);
+    const pick = await choosePlatformer2Body(heroBrief('A courier', CONCEPT, kit), options(lib));
+    expect(pick.entry).toBeNull();
+    expect(pick.builtinReason).toMatch(/needs a plain mannequin body/);
+  });
+
+  it('draws the sheet first, then repaints every board with it', async () => {
+    const lib = await writeSyntheticLibrary(tempDir('sparkade-p2sr-'), [COURIER, MANNEQUIN]);
+    const pick = await choosePlatformer2Body(heroBrief('A courier', CONCEPT, kit), options(lib));
+    const deps = calls();
+    let sheet: Buffer | null = null;
+    const hero = await makePlatformer2Hero(
+      pick,
+      { image: await photo(), kind: 'photo' },
+      kit,
+      options(lib),
+      { ...deps, onSheet: (png) => (sheet = png) },
+    );
+    expect(hero.record).toMatchObject({
+      pipeline: 'sheet-repaint',
+      outcome: 'generated',
+      headReference: 'photo',
+      characterSheet: { views: 3 },
+      body: { id: 'mannequin-01', method: 'pose-template' },
+    });
+    expect(hero.promptVersion).toBe(PLATFORMER2_HERO_PROMPT_VERSIONS.repainted);
+    expect(sheet).not.toBeNull();
+    expect(deps.sent[0]!.label).toBe(CHARACTER_SHEET_LABEL);
+    expect(deps.sent[0]!.prompt).toContain('They wear a crimson captain coat');
+    const boards = deps.sent.slice(1);
+    expect(boards.length).toBeGreaterThanOrEqual(2);
+    for (const board of boards) {
+      expect(board.prompt).toContain('CHARACTER MODEL SHEET');
+      expect(board.prompt).toContain('They wear a crimson captain coat');
+    }
+    // No frame failed, so nothing was tried again.
+    expect(hero.record.retries).toMatchObject({ wanted: 0, made: 0 });
+    expect(hero.sheets.get(1)).toBeInstanceOf(Buffer);
+  });
+
+  it('tries a board again only for a frame that cannot be used, within the image cap', async () => {
+    const lib = await writeSyntheticLibrary(tempDir('sparkade-p2sr-'), [COURIER, MANNEQUIN]);
+    const pick = await choosePlatformer2Body(heroBrief('A courier', CONCEPT, kit), options(lib));
+    // The second board's first try loses its first frame.
+    const deps = calls((request) => request.board === 1 && request.attempt === 0);
+    const hero = await makePlatformer2Hero(
+      pick,
+      { image: await photo(), kind: 'photo' },
+      kit,
+      options(lib),
+      deps,
+    );
+    expect(hero.record.outcome).toBe('generated');
+    expect(hero.record.retries).toMatchObject({ wanted: 1, made: 1, skippedForBudget: 0 });
+    expect(hero.record.boards[1]).toMatchObject({ tries: 2, chosen: 1 });
+    expect(hero.record.borrowedHeads).toEqual([]);
+    expect(deps.sent.length).toBeLessThanOrEqual(PLATFORMER2_SHEET_IMAGE_BUDGET);
+  });
+
+  it('a frame still missing shows its neighbour’s figure and the hero is kept', async () => {
+    const lib = await writeSyntheticLibrary(tempDir('sparkade-p2sr-'), [COURIER, MANNEQUIN]);
+    const pick = await choosePlatformer2Body(heroBrief('A courier', CONCEPT, kit), options(lib));
+    const deps = calls((request) => request.board === 1);
+    const hero = await makePlatformer2Hero(
+      pick,
+      { image: await photo(), kind: 'photo' },
+      kit,
+      { ...options(lib), tries: 1 },
+      deps,
+    );
+    expect(hero.record.outcome).toBe('generated');
+    expect(hero.record.borrowedHeads).toHaveLength(1);
+    const [borrowed] = hero.record.borrowedHeads;
+    expect(borrowed!.fromAnimation).toBe(borrowed!.animation);
+    expect(borrowed!.why).toBe('no head drawn');
+  });
+
+  it('never spends more image calls than the cap', async () => {
+    const lib = await writeSyntheticLibrary(tempDir('sparkade-p2sr-'), [COURIER, MANNEQUIN]);
+    const pick = await choosePlatformer2Body(heroBrief('A courier', CONCEPT, kit), options(lib));
+    // Every try of every board after the first loses a frame.
+    const deps = calls((request) => request.board >= 1);
+    const hero = await makePlatformer2Hero(
+      pick,
+      { image: await photo(), kind: 'photo' },
+      kit,
+      { ...options(lib), callBudget: 5 },
+      deps,
+    );
+    // Sheet, two first tries and their two segmentations: nothing left to retry with.
+    expect(deps.sent).toHaveLength(3);
+    expect(hero.record.retries.made).toBe(0);
+    expect(hero.record.retries.skippedForBudget).toBeGreaterThan(0);
+  });
+});

@@ -12,6 +12,7 @@ export interface SyntheticBody {
   id: string;
   name: string;
   keywords: string[];
+  /** Empty: a body with no outfit (a plain mannequin when its id says so). */
   outfit: string;
   /** Frames per animation; idle, run and jump are required. */
   animations?: Record<string, number>;
@@ -37,7 +38,7 @@ function bodyJson(body: SyntheticBody) {
       keywords: body.keywords,
       build: 'average build',
       style: ['everyday'],
-      outfit: { description: body.outfit, model: 'test' },
+      ...(body.outfit ? { outfit: { description: body.outfit, model: 'test' } } : {}),
     },
     animations: Object.fromEntries(
       Object.entries(animations).map(([name, count], row) => [

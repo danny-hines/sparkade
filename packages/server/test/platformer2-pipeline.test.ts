@@ -72,6 +72,8 @@ beforeEach(() => {
   vi.stubEnv('SPARKADE_MOCK_FAST', '1');
   vi.stubEnv('SPARKADE_PLATFORMER2_GENERATION', '1');
   vi.stubEnv('SPARKADE_BODY_LIBRARY', '');
+  // These tests are about the head-on-a-library-body pipeline.
+  vi.stubEnv('SPARKADE_PLATFORMER2_HEAD_PIPELINE', 'head-edit');
   vi.stubEnv('SPARKADE_MOCK_HERO_FAIL', '');
 });
 afterEach(() => {

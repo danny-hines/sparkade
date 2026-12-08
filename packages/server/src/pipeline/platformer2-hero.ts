@@ -21,6 +21,7 @@
 // A hero is therefore always returned; this module never fails a game.
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import sharp from 'sharp';
 import {
   BUILTIN_PLAIN_HERO,
@@ -44,13 +45,21 @@ import {
   chooseBodyByScore,
   describeBodyForArt,
   loadBodyCatalogue,
+  neededAnimations,
+  poseTemplateBody,
   REQUIRED_BODY_ANIMATIONS,
   type BodyChoice,
   type BodyEntry,
   type HeroBrief,
 } from '../assets/body-library';
 import {
+  CHARACTER_SHEET_LABEL,
+  CHARACTER_SHEET_SIZE,
+  DEFAULT_CHARACTER_PIPELINE,
   characterPipeline,
+  characterSheetPrompt,
+  characterSheetReference,
+  repaintOutfitWords,
   mockFaceSegment,
   mockHeadEdit,
   type BoardReport,
@@ -85,6 +94,11 @@ export const PLATFORMER2_HEAD_TIMEOUT_MS = 6 * 60_000;
  * step's sheet unusable, so the plain-head fallback is used instead. Leaves
  * room for the first try of boards 2-5 and the sheets inside 90 s. */
 export const PLATFORMER2_HEAD_DEADLINE_MS = 70_000;
+/** The same limit for a hero redrawn whole from a model sheet
+ * (`sheet-repaint`), counted from before the sheet's own call: the sheet,
+ * the first board and the other four take about a minute, and a retry is
+ * made only for a frame that cannot be used. */
+export const PLATFORMER2_SHEET_DEADLINE_MS = 90_000;
 /** Image-queue slots of the hero's own (runner.ts `withImageCallSlot`):
  * enough for boards 2-5 and their face segmentations at once. */
 export const HERO_IMAGE_SLOTS = 4;
@@ -98,6 +112,8 @@ export const HERO_IMAGE_SLOTS = 4;
  * per outcome, so it covers both. */
 export const PLATFORMER2_HERO_PROMPT_VERSIONS = {
   generated: 'platformer2-hero-generated-v4',
+  /** A generated hero redrawn whole from a model sheet (`sheet-repaint`). */
+  repainted: 'platformer2-hero-sheet-repaint-v1',
   'plain-head': 'platformer2-hero-plain-head-v2',
   'builtin-plain': 'platformer2-hero-builtin-plain-v1',
 } as const;
@@ -106,6 +122,14 @@ export const PLATFORMER2_HERO_PROMPT_VERSIONS = {
  * head step gets what the body choice left (`budget`); its first tries (five
  * edits and, tiled, two segmentations) always fit. */
 export const PLATFORMER2_HERO_CALL_BUDGET = 10;
+/** A hero redrawn whole from a model sheet (`sheet-repaint`) makes at most
+ * this many image calls: the sheet, the five boards' first tries and two
+ * retries. */
+export const PLATFORMER2_SHEET_IMAGE_BUDGET = 8;
+/** Its paid calls in all: those images and the face segmentations they need
+ * (the first board's, the other boards' in one tiled call, and one for each
+ * round of retries). A body-choice text call is never made for it. */
+export const PLATFORMER2_SHEET_CALL_BUDGET = 12;
 /** The stored hero record; the head step's retries and borrowed heads are
  * always written (`meta.platformer2Hero.retries`, `.borrowedHeads`). */
 export type Platformer2HeroRecordWithRetries = Platformer2HeroRecord &
@@ -147,10 +171,14 @@ export interface Platformer2HeroDeps {
   /** The hero's own paid calls so far (count and cost), read for the record. */
   usage?: () => { paidCalls: number; costUsd: number | null };
   onBoard?: (board: BoardReport) => void;
+  /** Called with the hero's model sheet when one is drawn (`sheet-repaint`). */
+  onSheet?: (sheet: Buffer) => void;
 }
 
 /** What the design says about the hero, for the body choice and the animation plan. */
 export interface HeroKit {
+  /** The design's hero concept: the outfit a hero redrawn whole is given. */
+  heroConcept?: string;
   playStyle?: PlatformerPlayStyle;
   mechanics?: Partial<PlatformerMechanics>;
   abilityLoadout?: readonly Pick<PlatformerAbility, 'kind'>[];
@@ -260,7 +288,8 @@ export function bodyAskNeed(
  * (`deps.ask`) is made only when `bodyAskNeed` says the scorer needs it. */
 export async function choosePlatformer2Body(
   brief: HeroBrief,
-  options: Pick<Platformer2HeroOptions, 'library' | 'seed' | 'forceBodyId'>,
+  options: Pick<Platformer2HeroOptions, 'library' | 'seed' | 'forceBodyId'> &
+    Partial<Pick<Platformer2HeroOptions, 'pipelineId'>>,
   deps: Pick<Platformer2HeroDeps, 'ask'> = {},
 ): Promise<HeroBodyPick> {
   const startedAt = new Date().toISOString();
@@ -299,6 +328,33 @@ export async function choosePlatformer2Body(
         builtinReason: null,
         artDescription: describeBodyForArt(entry),
         ask: notAsked('the body was asked for'),
+        startedAt,
+        chosenAt: new Date().toISOString(),
+      };
+    }
+    // A hero redrawn whole takes its outfit from the design, not from a
+    // body: the body is only the pose template, always a plain mannequin.
+    if (options.pipelineId && characterPipeline(options.pipelineId).needs === 'character-sheet') {
+      const entry = poseTemplateBody(catalogue, neededAnimations(brief));
+      if (!entry)
+        return builtin(
+          `The ${options.pipelineId} pipeline needs a plain mannequin body in the library and found none, so the built-in mannequin is used.`,
+        );
+      const reason = `The hero is redrawn whole from a character sheet, so the plain ${entry.id} body is the pose template.`;
+      return {
+        library: options.library,
+        entry,
+        choice: {
+          bodyId: entry.id,
+          reason,
+          method: 'pose-template',
+          fit: 'good',
+          candidates: [],
+          scorer: { bodyId: entry.id, method: 'pose-template', reason },
+        },
+        builtinReason: null,
+        artDescription: null,
+        ask: notAsked('the body is only a pose template, so there is nothing to choose'),
         startedAt,
         chosenAt: new Date().toISOString(),
       };
@@ -352,7 +408,33 @@ export async function bodyInput(entry: BodyEntry): Promise<CharacterBodyInput> {
       ...(front ? { front: await readFile(front.path) } : {}),
     };
   }
-  return { json: JSON.parse(await readFile(entry.bodyJson, 'utf8')), id: entry.id, layers };
+  const json = JSON.parse(await readFile(entry.bodyJson, 'utf8')) as {
+    animations?: Record<string, { frames?: { sourceFrame?: number; head?: unknown }[] }>;
+  };
+  // The body's own source frames, when it has every one its sheet lists.
+  const frames = new Map<string, Buffer>();
+  let complete = !!entry.frames;
+  if (entry.frames)
+    for (const [animation, { frames: columns = [] }] of Object.entries(json.animations ?? {}))
+      for (const column of columns) {
+        const key = `${animation}-${column.sourceFrame}`;
+        if (!complete || !column.head || frames.has(key)) continue;
+        try {
+          frames.set(key, await readFile(path.join(entry.frames, `${key}.png`)));
+        } catch {
+          complete = false;
+        }
+      }
+  return {
+    json,
+    id: entry.id,
+    layers,
+    ...(complete && frames.size
+      ? {
+          sourceFrame: (animation: string, source: number) => frames.get(`${animation}-${source}`)!,
+        }
+      : {}),
+  };
 }
 
 /** The mock edit/segment with the forced-failure hook applied. */
@@ -501,6 +583,8 @@ export async function makePlatformer2Hero(
   let cut: ReadonlySet<string> = new Set();
   /** How a key-art reference was cut (null for a photo). */
   let referenceCrop: HeadReferenceCrop | null = null;
+  /** Views found on the model sheet, when one was drawn (`sheet-repaint`). */
+  let sheetViews: number | null = null;
   const record = (
     outcome: Platformer2HeroRecord['outcome'],
     fallbackReason: string | null,
@@ -528,6 +612,7 @@ export async function makePlatformer2Hero(
       artDescription: pick.artDescription,
       headReference: result ? (head?.kind ?? null) : null,
       ...(referenceCrop ? { headReferenceCrop: referenceCrop } : {}),
+      ...(sheetViews !== null ? { characterSheet: { views: sheetViews } } : {}),
       boards: (result?.boards ?? []).map((b) => ({
         label: b.label,
         tries: b.attempts.filter((a) => !cut.has(a.label)).length || b.tries,
@@ -604,16 +689,52 @@ export async function makePlatformer2Hero(
     return builtin(`The ${entry.id} body could not be read: ${message(error)}`);
   }
   const pipeline = characterPipeline(options.pipelineId);
+  /** The hero is redrawn whole from a model sheet drawn first. */
+  const repaint = pipeline.needs === 'character-sheet';
 
   // 1. The head step.
   let result: CharacterResult | null = null;
   let why: string | undefined;
   if (!head) why = 'There was no head reference to draw from.';
   else {
-    const limit = headDeadline(deps, options.deadlineMs ?? PLATFORMER2_HEAD_DEADLINE_MS);
+    const limit = headDeadline(
+      deps,
+      options.deadlineMs ??
+        (repaint ? PLATFORMER2_SHEET_DEADLINE_MS : PLATFORMER2_HEAD_DEADLINE_MS),
+    );
     try {
       let reference = head;
-      if (head.kind === 'picture') {
+      /** What the hero wears, for a pipeline that redraws the figure. */
+      let character: string | undefined;
+      const prepare = async (): Promise<void> => {
+        if (!repaint) return;
+        // One image call: the hero's model sheet, from the photo or the key
+        // art. Not sent through the time limit's edit, which counts boards.
+        character = repaintOutfitWords(kit.heroConcept ?? '');
+        // The photo as a PNG, upright and no larger than the sheet.
+        const source = await sharp(head.image)
+          .rotate()
+          .resize(CHARACTER_SHEET_SIZE.width, CHARACTER_SHEET_SIZE.width, {
+            fit: 'inside',
+            withoutEnlargement: true,
+          })
+          .png()
+          .toBuffer();
+        const sheet = await deps.edit({
+          label: CHARACTER_SHEET_LABEL,
+          image: source,
+          prompt: characterSheetPrompt({ source: head.kind, outfit: character }),
+          width: CHARACTER_SHEET_SIZE.width,
+          height: CHARACTER_SHEET_SIZE.height,
+          board: -1,
+          attempt: 0,
+        });
+        deps.onSheet?.(sheet);
+        const cut = await characterSheetReference(sheet);
+        reference = cut.reference;
+        sheetViews = cut.views;
+      };
+      if (!repaint && head.kind === 'picture') {
         // The body's own outfit colours find the hero in the key art.
         const sheet = input.layers?.[1]?.sheet ?? input.layers?.[2]?.sheet;
         const prepared = await pictureHeadCrop(head, sheet);
@@ -621,40 +742,48 @@ export async function makePlatformer2Hero(
         referenceCrop = prepared.crop;
       }
       result = await withTimeout(
-        pipeline.run(
-          {
-            body: input,
-            head: reference,
-            name: 'player',
-            model: options.model,
-            ...(options.tries ? { tries: options.tries } : {}),
-            // What the body choice left of the hero's calls; the step's
-            // first tries always fit (see PLATFORMER2_HERO_CALL_BUDGET).
-            budget: Math.max(
-              0,
-              (options.callBudget ?? PLATFORMER2_HERO_CALL_BUDGET) - (pick.ask.asked ? 1 : 0),
-            ),
-            tileFaces: true,
-            relativeFit: true,
-            // A photo is measured (no call): its hair colour, length and
-            // stubble go in the prompt, and a board whose hair or skin tone
-            // misses the photo's (or the first board's) is retried within
-            // the budget, the first board before the others.
-            photoLikeness: true,
-          },
-          {
-            edit: limit.edit,
-            segment: limit.segment,
-            ...(deps.usage
-              ? {
-                  usage: () => {
-                    const u = deps.usage!();
-                    return { imageCalls: u.paidCalls, segmentCalls: 0, costUsd: u.costUsd ?? 0 };
-                  },
-                }
-              : {}),
-            ...(deps.onBoard ? { onBoard: deps.onBoard } : {}),
-          },
+        prepare().then(() =>
+          pipeline.run(
+            {
+              body: input,
+              head: reference,
+              name: 'player',
+              model: options.model,
+              ...(character ? { character } : {}),
+              ...(options.tries ? { tries: options.tries } : {}),
+              // What the body choice left of the hero's calls; the step's
+              // first tries always fit (see PLATFORMER2_HERO_CALL_BUDGET).
+              // (A repaint's model sheet is one of them.)
+              budget: Math.max(
+                0,
+                (options.callBudget ??
+                  (repaint ? PLATFORMER2_SHEET_CALL_BUDGET : PLATFORMER2_HERO_CALL_BUDGET)) -
+                  (pick.ask.asked ? 1 : 0) -
+                  (repaint ? 1 : 0),
+              ),
+              ...(repaint ? { editBudget: PLATFORMER2_SHEET_IMAGE_BUDGET - 1 } : {}),
+              tileFaces: true,
+              relativeFit: true,
+              // A photo is measured (no call): its hair colour, length and
+              // stubble go in the prompt, and a board whose hair or skin tone
+              // misses the photo's (or the first board's) is retried within
+              // the budget, the first board before the others.
+              photoLikeness: true,
+            },
+            {
+              edit: limit.edit,
+              segment: limit.segment,
+              ...(deps.usage
+                ? {
+                    usage: () => {
+                      const u = deps.usage!();
+                      return { imageCalls: u.paidCalls, segmentCalls: 0, costUsd: u.costUsd ?? 0 };
+                    },
+                  }
+                : {}),
+              ...(deps.onBoard ? { onBoard: deps.onBoard } : {}),
+            },
+          ),
         ),
         options.timeoutMs ?? PLATFORMER2_HEAD_TIMEOUT_MS,
       );
@@ -668,7 +797,9 @@ export async function makePlatformer2Hero(
       return {
         manifest: result.hero.manifest,
         sheets: sheetMap(result.hero.sheets),
-        promptVersion: PLATFORMER2_HERO_PROMPT_VERSIONS.generated,
+        promptVersion: repaint
+          ? PLATFORMER2_HERO_PROMPT_VERSIONS.repainted
+          : PLATFORMER2_HERO_PROMPT_VERSIONS.generated,
         record: record('generated', null, entry.animations, result),
         result,
       };
@@ -683,7 +814,9 @@ export async function makePlatformer2Hero(
   try {
     if (failMode === 'all')
       throw new Error('forced plain-head failure (SPARKADE_MOCK_HERO_FAIL=all)');
-    const plain = await pipeline.run(
+    // Always the head step's own painter: a pipeline that redraws the
+    // figure has no plain form.
+    const plain = await characterPipeline(DEFAULT_CHARACTER_PIPELINE).run(
       {
         body: input,
         head: { image: await placeholderHead(), kind: 'picture' },

@@ -396,7 +396,7 @@ settings control it; all are read only through
 | `config.json` path         | Environment                          | Default     | Meaning |
 | -------------------------- | ------------------------------------ | ----------- | ------- |
 | `platformer2.generation`   | `SPARKADE_PLATFORMER2_GENERATION`    | `false`     | `true` (env `1`/`true`) lets `POST /api/games` accept `requestedArchetype=platformer2`; off, it is an unknown id like any other (HTTP 400). `GET /api/generation/estimate` never accepts it: on or off, `archetype=platformer2` gets the same response as any unknown id. Local generation only: in cloud generation mode the request is refused with a 400 either way. |
-| `platformer2.headPipeline` | `SPARKADE_PLATFORMER2_HEAD_PIPELINE` | `head-edit` | Character pipeline that makes the hero's head; must be an id from `packages/server/src/assets/character-pipelines/index.ts`. |
+| `platformer2.headPipeline` | `SPARKADE_PLATFORMER2_HEAD_PIPELINE` | `sheet-repaint` | Character pipeline that makes the hero (`sheet-repaint`, or `head-edit` for the player's head on a costumed library body); must be an id from `packages/server/src/assets/character-pipelines/index.ts`. |
 | `platformer2.bodyLibrary`  | `SPARKADE_BODY_LIBRARY`              | none        | Player body library folder. None means the built-in mannequin. (`SPARKADE_BODY_LIBRARY` also serves the dev body-library routes, as before.) |
 
 ```bash
@@ -410,7 +410,14 @@ settle the choice itself); the key art, portrait and story scenes show the hero 
 outfit, and the key art is painted as soon as the entities answer; the player's head is drawn
 on the body from the photo, or without one from the key art (`head-edit`: at most 10 paid calls
 for the hero, no new retries after 70 s, given up after 6 minutes); when the head step fails the
-body gets a plain head, and when that fails too the built-in mannequin. A levels answer whose
+body gets a plain head, and when that fails too the built-in mannequin. With the default
+`sheet-repaint` pipeline the body is instead the library's plain mannequin, used only as a pose
+template (it needs one in the library, ideally with its `frames/` folder): one image call draws
+the hero's model sheet (front, side, back) from the photo or the key art in the design's outfit,
+and each board of the mannequin's frames is redrawn as that hero with the sheet beside it. At
+most 8 image calls and 12 paid calls; a board is tried again only for a frame that cannot be
+used (missing, facing backwards, re-posed or cut off), a frame still missing shows its
+neighbour's figure, and no new retries start after 90 s. A levels answer whose
 encounter routes fail only because neighbouring sections share a pattern is repaired without a
 model call (`platformer2-level-repair.ts`). The hero is stored as the game's own sheets, how it
 was made is recorded in `meta.json` (`platformer2Hero`), and the game is never published to the

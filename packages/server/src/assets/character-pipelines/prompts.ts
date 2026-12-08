@@ -107,3 +107,97 @@ export function fullEditPrompt(
     `Art style: ${STYLE}. The background stays the same flat pure green. No magenta remains. The ${w.lower} stays where it is. No text.`,
   ].join('\n\n');
 }
+
+// ---------------------------------------------------------------------------
+// sheet-repaint (2026-12-08): the wording of the character-bible experiment
+// (scripts/character-bible-lab.mts, variant D, the one judged best on the
+// pirate case), with the pirate's own garments taken out of the fixed text:
+// the outfit now arrives only through `character`.
+
+/** The look asked of the model sheet and of every repainted frame. */
+export const PIXEL_STYLE =
+  'polished 16-bit SNES-era platformer pixel art: crisp square pixel clusters, hard edges, a dark one-pixel-style outline around the whole figure, rich shading with three or four tones per colour (light, mid, shadow, deep shadow), visible folds and material detail in the cloth and leather, small metal highlights, expressive readable silhouette, limited palette, no antialiasing, blur, gradients or photorealism';
+
+/** The hero's outfit as the model sheet and the repaint are told it, from the
+ * design's hero concept (a photo job's is written to the player: "You wear a
+ * crimson captain coat…"). The head stays bare and the hands empty: the game
+ * draws shots and swings itself, and a hat or a held blade changes from frame
+ * to frame. */
+export function repaintOutfitWords(heroConcept: string): string {
+  const concept = heroConcept
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^You wear\b/i, 'They wear')
+    .replace(/^You are\b/i, 'They are')
+    .replace(/\byour\b/g, 'their')
+    .replace(/[.\s]+$/, '');
+  return `${concept ? `${concept}. ` : ''}Bare-headed: no hat, helmet, hood or mask, so the face and hair show. Hands empty: any weapon stays sheathed or holstered at the body and nothing is held.`;
+}
+
+/** The one image call that draws the hero's model sheet: front, side and back
+ * on green. `source` is what the attached image is: the player's photo, or a
+ * picture of the hero (the game's key art). */
+export function characterSheetPrompt(input: {
+  source: 'photo' | 'picture';
+  /** `repaintOutfitWords(heroConcept)`. */
+  outfit: string;
+}): string {
+  const who =
+    input.source === 'photo'
+      ? 'The character is the person in the attached photo as the hero of a video game. Keep their likeness from the neck up: apparent adult age, face shape, skin tone, eye colour, hair colour, hair texture, hairstyle and hair length (long hair falls over the shoulders and down the back), no facial hair if the photo has none. The clothes in the photo are not the outfit. Adult proportions, not chibi.'
+      : 'The character is the PLAYER HERO of the attached picture, the key art of a video game: its large central figure, not the villain or anyone else in it. Keep that hero from the neck up exactly as painted: apparent age, face shape, skin tone, hair colour, hairstyle and hair length, and facial hair only if the picture shows it. Adult proportions, not chibi.';
+  return [
+    'Create a CHARACTER MODEL SHEET (turnaround) for a 2D side-scrolling platform game: the same single character drawn three times, side by side in one row, full body from the top of the hair to the soles of the feet, each figure the same height and standing on the same ground line, evenly spaced with a wide gap between them.',
+    'LEFT: FRONT view, facing the viewer. MIDDLE: SIDE view in strict profile facing RIGHT (this is the view used in the game; draw it largest in detail and clearest). RIGHT: BACK view, seen from behind.',
+    'All three in the same neutral standing pose: feet slightly apart, arms relaxed at the sides, hands empty.',
+    who,
+    `Outfit, identical in all three views: ${input.outfit} Every piece shows in every view where it would be visible: each garment's length, cut, collar, cuffs and trim, belts and what hangs from them, and the footwear.`,
+    `Art style: ${PIXEL_STYLE}.`,
+    'Background: perfectly flat solid #00ff00 green everywhere, no floor, shadow, scenery, frame, labels, text, letters, arrows or colour swatches. Do not use bright green in the character.',
+  ].join('\n\n');
+}
+
+/** How the reference panel cut from a model sheet is laid out, for the
+ * repaint prompt (`HeadReference.description`). */
+export const SHEET_PANEL_THREE_VIEWS =
+  'the large figure is the hero from the SIDE facing right (the view to copy in every frame), and the two small figures beside it are the same hero from the front and from the back';
+export const SHEET_PANEL_WHOLE =
+  'the same hero drawn from more than one side; the figure in profile facing right is the view to copy in every frame';
+
+/** What each animation's frames show, so a board is not redrawn as the pose
+ * of the reference beside it: a board of run-and-shoot frames came back as
+ * plain running figures, larger and without the outstretched arm. */
+const ACTION_WORDS: Record<string, string> = {
+  idle: 'standing still, upright, arms at the sides',
+  run: 'running',
+  jump: 'jumping: crouched to leap, stretched upward, and tucked in the air',
+  attack: 'throwing a punch with the near arm',
+  shoot: 'standing upright with the near arm stretched straight forward at shoulder height',
+  'jump-shoot':
+    'jumping with the near arm stretched straight forward at shoulder height in every frame',
+  'run-shoot':
+    'running with the near arm stretched straight forward at shoulder height in every frame; only the legs and the far arm move',
+};
+
+/** The sentence naming what a board's frames show (empty when unknown). */
+export function boardActionWords(animations: readonly string[] = []): string {
+  const known = animations.flatMap((name) => (ACTION_WORDS[name] ? [ACTION_WORDS[name]!] : []));
+  if (!known.length) return '';
+  return ` The frames here show the hero ${known.join('; and ')}. An arm stretched forward in the template stays stretched forward, exactly as long and exactly as high.`;
+}
+
+export function sheetRepaintPrompt(
+  count: number,
+  withReference: boolean,
+  character: string,
+  head: HeadReference,
+  animations: readonly string[] = [],
+): string {
+  const layout = head.description?.trim() || SHEET_PANEL_WHOLE;
+  return [
+    `This image is a sprite sheet for a 2D video game. TOP LEFT is the CHARACTER MODEL SHEET of the hero: ${layout}.${withReference ? ' BELOW IT is the finished hero already drawn in a running pose in the art style of the game.' : ''} The rest shows ${count} frames of one animated character on a flat green background. The character is a pose template: its head is a plain magenta ball and its body is a blank grey mannequin. Its arm and leg farther from the viewer are drawn darker only so that the two sides can be told apart.`,
+    `Redraw the character in every frame as this hero: ${character} Draw exactly the hero of the model sheet in every frame: the same face, hair colour, hairstyle and hair length, skin tone, the same outfit pieces in the same colours and the same places (each garment's length, cut, collar, cuffs and trim; belts and what hangs from them; the footwear), the same proportions and the same pixel-art rendering, outline weight and shading. Copy the side view for the way the hero looks from the side. Replace the whole mannequin, hands, feet, the darker far arm and the darker far leg included, with the hero in their outfit: both arms are dressed alike and both legs are dressed alike, and none of the mannequin's own grey surface is left in any frame.${withReference ? ' Every frame matches the hero drawn below the model sheet exactly.' : ''} The hero looks identical in every frame: same outfit, same colours, same accessories, same head, same proportions. Nothing is added or removed between frames, and nothing new appears: no effects, flames, trails or props.`,
+    `Each frame keeps exactly its pose: every limb, hand and foot stays where it is, at the same angle and the same size. Do not move, resize, rotate or re-pose any figure, and keep each figure in the same place in the image: the poses come from the templates, never from the model sheet or the hero drawn below it.${boardActionWords(animations)} Every one of the ${count} frames is redrawn; none is left out or left as a mannequin. Each head is the same size as the ball it replaces. ${FACING}`,
+    `Art style: ${PIXEL_STYLE}. Every frame is drawn in this same pixel-art rendering, with the same outline weight and the same shading, like the frames of one SNES game's sprite. The background stays the same flat pure green. No magenta remains. The model sheet at the top left stays where it is. No text.`,
+  ].join('\n\n');
+}

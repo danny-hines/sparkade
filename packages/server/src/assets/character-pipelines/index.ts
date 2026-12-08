@@ -11,14 +11,25 @@ import type { SegmentationMaskRecord } from '@meta-sam/parser';
 import { decodeSamMask } from '../platformer-run-rig';
 import { fullEditPipeline } from './full-edit';
 import { headEditPipeline } from './head-edit';
+import { sheetRepaintPipeline } from './sheet-repaint';
 import type { CharacterPipeline, FaceMask } from './types';
 
 export type * from './types';
 export { BOARD_HEIGHT, BOARD_WIDTH, flattenHeroSheets, sheetFile } from './engine';
 export { MOCK_SKIN, mockFaceSegment, mockHeadEdit } from './mock';
 export { DEFAULT_HEAD_FINISH, NO_HEAD_FINISH } from './head-finish';
+export {
+  CHARACTER_SHEET_LABEL,
+  CHARACTER_SHEET_SIZE,
+  characterSheetReference,
+} from './sheet-repaint';
+export { characterSheetPrompt, repaintOutfitWords } from './prompts';
 
-const PIPELINES: readonly CharacterPipeline[] = [headEditPipeline, fullEditPipeline];
+const PIPELINES: readonly CharacterPipeline[] = [
+  headEditPipeline,
+  fullEditPipeline,
+  sheetRepaintPipeline,
+];
 
 export const CHARACTER_PIPELINE_IDS: readonly string[] = PIPELINES.map((entry) => entry.id);
 export const DEFAULT_CHARACTER_PIPELINE = 'head-edit';

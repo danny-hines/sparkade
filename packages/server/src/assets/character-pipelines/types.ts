@@ -121,6 +121,10 @@ export interface CharacterPipelineInput {
    * segmentation. First tries are always made. Absent: no limit, and each
    * board retries on its own as soon as it is flagged (as the lab does). */
   budget?: number;
+  /** Most image edits the step makes, counted apart from the face
+   * segmentations `budget` also counts. A retry is made only while both
+   * allow it; first tries are always made. Absent: no limit of its own. */
+  editBudget?: number;
   /** Segment the heads of every board in a round in one call: a window
    * around each head, cut from the edits at full size, laid out in one
    * mosaic; the faces found are moved back to their boards. Also runs the
@@ -131,6 +135,13 @@ export interface CharacterPipelineInput {
    * astronaut-01 is not flagged where a plainer one would not be. Absent: the
    * fixed limit of 70 for every body. */
   relativeFit?: boolean;
+  /** What a board is tried again for. `faults` (the default): any frame the
+   * checks flag. `failures`: only a frame that cannot be used as drawn (no
+   * figure or head where the template stood, magenta left, or a head facing
+   * backwards); the try with the fewest such frames is kept, and the other
+   * checks only break ties. For a redrawn figure, whose outline never matches
+   * the template's exactly. */
+  retryOn?: 'faults' | 'failures';
   /** Palette size of the character sheet (the pipeline's own default). */
   colors?: number;
   /** full-edit: share of a frame in colours the first board lacks above which it is at fault (0.1). */
@@ -167,7 +178,9 @@ export interface FrameReport {
 }
 
 /** A frame whose head was taken from another frame of the same run (no call):
- * the model drew no usable head for it. */
+ * the model drew no usable head for it. For a pipeline that redraws the whole
+ * figure, the frame shows the other frame's whole figure (always a frame of
+ * the same animation). */
 export interface BorrowedHead {
   animation: string;
   frame: number;
@@ -327,6 +340,10 @@ export interface CharacterPipeline {
   colors: number;
   /** Label prefix for paid calls. */
   labelPrefix: string;
+  /** `character-sheet`: the caller first draws the hero's model sheet (one
+   * image call, `characterSheetPrompt`) and passes the panel cut from it
+   * (`characterSheetReference`) as `head`, on a plain mannequin body. */
+  needs?: 'character-sheet';
   /** `headPixels`: how many pixels across the heads are on the game's
    * sprite at scale 1 (the median head ball's diameter). */
   prompt(
@@ -337,6 +354,8 @@ export interface CharacterPipeline {
     headPixels?: number,
     /** Likeness words measured from a photo (`photoLikeness`). */
     likeness?: PhotoWords,
+    /** The animations whose frames are on this board, in board order. */
+    animations?: readonly string[],
   ): string;
   run(input: CharacterPipelineInput, deps: CharacterPipelineDeps): Promise<CharacterResult>;
 }

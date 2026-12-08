@@ -6,7 +6,7 @@
 // | setting                | config.json path            | environment (wins)                 | default    |
 // | ---------------------- | --------------------------- | ---------------------------------- | ---------- |
 // | generation on/off      | platformer2.generation      | SPARKADE_PLATFORMER2_GENERATION    | off        |
-// | hero head pipeline id  | platformer2.headPipeline    | SPARKADE_PLATFORMER2_HEAD_PIPELINE | head-edit  |
+// | hero pipeline id       | platformer2.headPipeline    | SPARKADE_PLATFORMER2_HEAD_PIPELINE | sheet-repaint |
 // | player body library    | platformer2.bodyLibrary     | SPARKADE_BODY_LIBRARY              | none       |
 //
 // Like SPARKADE_PROVIDER over `stages.*.provider`, a non-empty environment
@@ -20,10 +20,7 @@
 import { resolve } from 'node:path';
 import type { ArchetypeId, RuntimeArchetypeId, SparkadeConfig } from '@sparkade/shared';
 import { ARCHETYPE_IDS } from '@sparkade/shared';
-import {
-  CHARACTER_PIPELINE_IDS,
-  DEFAULT_CHARACTER_PIPELINE,
-} from '../assets/character-pipelines/index';
+import { CHARACTER_PIPELINE_IDS } from '../assets/character-pipelines/index';
 
 type Env = Record<string, string | undefined>;
 type Platformer2Config = Pick<SparkadeConfig, 'platformer2'>;
@@ -33,7 +30,11 @@ export const PLATFORMER2_ARCHETYPE = 'platformer2' as const;
 /** Known hero head pipeline ids. The registry in
  * `assets/character-pipelines/index.ts` is the source of truth. */
 export const HEAD_PIPELINE_IDS: readonly string[] = CHARACTER_PIPELINE_IDS;
-export const DEFAULT_HEAD_PIPELINE: string = DEFAULT_CHARACTER_PIPELINE;
+/** `sheet-repaint` since 2026-12-08: the hero is drawn once as a model sheet
+ * and a plain mannequin body is redrawn as that hero in every frame. The
+ * registry's own default (`head-edit`, the player's head on a costumed
+ * library body) is what the lab scripts use, and stays selectable here. */
+export const DEFAULT_HEAD_PIPELINE: string = 'sheet-repaint';
 
 const nonEmpty = (value: string | undefined): string | undefined =>
   value !== undefined && value.trim() !== '' ? value.trim() : undefined;
@@ -63,11 +64,8 @@ export function platformer2GenerationEnabled(
 
 /** The character pipeline id that makes the platformer2 hero's head.
  * `SPARKADE_PLATFORMER2_HEAD_PIPELINE`, else `platformer2.headPipeline`, else
- * `head-edit`. Throws for an id the registry does not know. */
-export function platformer2HeadPipeline(
-  config: Platformer2Config,
-  env: Env = process.env,
-): string {
+ * `sheet-repaint`. Throws for an id the registry does not know. */
+export function platformer2HeadPipeline(config: Platformer2Config, env: Env = process.env): string {
   const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_HEAD_PIPELINE);
   const raw = fromEnv ?? config.platformer2?.headPipeline;
   if (raw === undefined || raw === null) return DEFAULT_HEAD_PIPELINE;

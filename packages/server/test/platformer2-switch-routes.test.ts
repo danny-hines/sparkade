@@ -91,6 +91,8 @@ beforeEach(() => {
   vi.stubEnv('SPARKADE_KIOSK_API_KEY', '');
   vi.stubEnv('SPARKADE_GENERATION_MODE', '');
   vi.stubEnv('SPARKADE_BODY_LIBRARY', '');
+  // These tests are about the head-on-a-library-body pipeline.
+  vi.stubEnv('SPARKADE_PLATFORMER2_HEAD_PIPELINE', 'head-edit');
   // The switch is absent: no environment value at all.
   vi.stubEnv('SPARKADE_PLATFORMER2_GENERATION', undefined);
 });

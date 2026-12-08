@@ -61,6 +61,10 @@ export interface BodyEntry {
   bodyJson: string;
   sheets: BodySheet[];
   front: BodySheet[];
+  /** The body's `frames/` folder when it has one: the source frames its
+   * sheet was cut from (`<animation>-<sourceFrame>.png`, magenta head ball
+   * included), which make sharper boards than the sheet does. */
+  frames?: string | null;
 }
 
 export interface SkippedBody {
@@ -99,6 +103,14 @@ function idWords(id: string): string[] {
 async function exists(file: string): Promise<boolean> {
   try {
     return (await stat(file)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+async function isDirectory(dir: string): Promise<boolean> {
+  try {
+    return (await stat(dir)).isDirectory();
   } catch {
     return false;
   }
@@ -200,6 +212,7 @@ async function toEntry(
     bodyJson,
     sheets,
     front,
+    frames: (await isDirectory(path.join(bodyDir, 'frames'))) ? path.join(bodyDir, 'frames') : null,
   };
 }
 
@@ -334,7 +347,35 @@ export interface HeroBrief {
   abilities?: string[];
 }
 
-export type BodyChoiceMethod = 'model' | 'keywords' | 'nearest' | 'mannequin-fallback' | 'builtin';
+export type BodyChoiceMethod =
+  | 'model'
+  | 'keywords'
+  | 'nearest'
+  | 'mannequin-fallback'
+  | 'builtin'
+  /** A plain mannequin taken as the pose template of a hero redrawn whole. */
+  | 'pose-template';
+
+/** The plain mannequin a redrawn hero is posed on: the one with the most of
+ * the animations the game needs, then with source frames, then first by id.
+ * Null when the library has no mannequin. */
+export function poseTemplateBody(
+  catalogue: Pick<BodyCatalogue, 'entries'>,
+  needed: readonly string[] = [],
+): BodyEntry | null {
+  const missing = (entry: BodyEntry) =>
+    needed.filter((name) => !(entry.animations as readonly string[]).includes(name)).length;
+  return (
+    catalogue.entries
+      .filter((entry) => entry.mannequin)
+      .sort(
+        (a, b) =>
+          missing(a) - missing(b) ||
+          Number(!!b.frames) - Number(!!a.frames) ||
+          a.id.localeCompare(b.id),
+      )[0] ?? null
+  );
+}
 
 export interface BodyCandidate {
   bodyId: string;

@@ -127,6 +127,7 @@ if (problems.length) {
   throw new Error(`The ${playStyle} platformer2 spec does not validate`);
 }
 const kit: HeroKit = {
+  heroConcept: concept,
   playStyle,
   ...(platformerSpec.mechanics ? { mechanics: platformerSpec.mechanics } : {}),
   abilityLoadout: platformerSpec.abilityLoadout ?? [],
@@ -159,6 +160,17 @@ const storedAt = (kind: string, ...parts: (Buffer | string)[]) => {
   for (const part of parts) hash.update(part);
   return join(store!, `${kind}-${hash.digest('hex').slice(0, 20)}`);
 };
+/** When each paid call was asked for and answered, for <out>/hero/calls.json. */
+const calls: { stage: string; startedMs: number; ms: number; cached: boolean }[] = [];
+const clock = Date.now();
+const timed = async <T>(stage: string, cached: boolean, call: () => Promise<T>): Promise<T> => {
+  const startedMs = Date.now() - clock;
+  try {
+    return await call();
+  } finally {
+    calls.push({ stage, startedMs, ms: Date.now() - clock - startedMs, cached });
+  }
+};
 const edit: ImageEditFn = async (request) => {
   const stage = `image:${request.label}`;
   const kept = store && storedAt('edit', request.image, request.prompt, String(request.attempt));
@@ -172,14 +184,14 @@ const edit: ImageEditFn = async (request) => {
     return png;
   }
   try {
-    const result = await images.edit({
+    const result = await timed(stage, false, () => images.edit({
       prompt: request.prompt,
       image: request.image,
       imageMimeType: 'image/png',
       imageFilename: 'reference.png',
       outputFormat: 'png',
       size: `${request.width}x${request.height}`,
-    });
+    }));
     usage.push({ stage, costUsd: imageConfig.pricePerImageUsd * result.imageCount, failed: false });
     if (kept) writeFileSync(`${kept}.png`, result.image);
     return result.image;
@@ -201,7 +213,9 @@ const segment: FaceSegmentFn = async (request) => {
     return masks;
   }
   try {
-    const answer = await sam.segmentImage(request.image, request.concept);
+    const answer = await timed(stage, false, () =>
+      sam.segmentImage(request.image, request.concept),
+    );
     usage.push({ stage, costUsd: META_SAM_PRICE_PER_IMAGE_USD, failed: false });
     if (kept) writeFileSync(`${kept}.json`, JSON.stringify(answer.masks));
     return faceMasksFromSam(answer.masks);
@@ -256,6 +270,7 @@ const hero = await makePlatformer2Hero(pick, head, kit, options, {
   segment,
   usage: totals,
   onBoard: (board) => boards.push(board),
+  onSheet: (sheet) => writeFileSync(join(heroDir, 'character-sheet.png'), sheet),
 });
 const seconds = Math.round((Date.now() - started) / 100) / 10;
 
@@ -263,6 +278,7 @@ const seconds = Math.round((Date.now() - started) / 100) / 10;
 for (const [scale, png] of hero.sheets) writeFileSync(join(heroDir, `sheet-${scale}x.png`), png);
 writeFileSync(join(heroDir, 'manifest.json'), `${JSON.stringify(hero.manifest, null, 2)}\n`);
 writeFileSync(join(heroDir, 'record.json'), `${JSON.stringify(hero.record, null, 2)}\n`);
+writeFileSync(join(heroDir, 'calls.json'), `${JSON.stringify(calls, null, 2)}\n`);
 // The head step's own report (face size, rescale and warnings per frame) and
 // its head-only character sheets, before they are flattened over the body.
 if (hero.result) {
@@ -273,6 +289,19 @@ if (hero.result) {
   for (const sheet of hero.result.sheets)
     writeFileSync(join(heroDir, `character-${sheet.scale}x.png`), sheet.png);
 }
+writeFileSync(
+  join(heroDir, 'attempts.json'),
+  `${JSON.stringify(
+    (hero.result?.boards ?? boards).map(({ label, tries, chosen, attempts }) => ({
+      label,
+      tries,
+      chosen,
+      attempts,
+    })),
+    null,
+    2,
+  )}\n`,
+);
 for (const board of hero.result?.boards ?? boards) {
   writeFileSync(join(heroDir, 'boards', `board-${board.index}-in.png`), board.input);
   writeFileSync(join(heroDir, 'boards', `board-${board.index}-out.png`), board.output);

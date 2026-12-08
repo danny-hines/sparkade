@@ -76,9 +76,9 @@ describe('platformer2 settings', () => {
     ).toThrow(/SPARKADE_PLATFORMER2_GENERATION must be/);
   });
 
-  it('head pipeline defaults to head-edit and is validated against the registry', () => {
-    expect(DEFAULT_HEAD_PIPELINE).toBe('head-edit');
-    expect(platformer2HeadPipeline(defaultConfig(), noEnv)).toBe('head-edit');
+  it('head pipeline defaults to sheet-repaint and is validated against the registry', () => {
+    expect(DEFAULT_HEAD_PIPELINE).toBe('sheet-repaint');
+    expect(platformer2HeadPipeline(defaultConfig(), noEnv)).toBe('sheet-repaint');
     expect(platformer2HeadPipeline(withSwitch({ headPipeline: 'head-edit' }), noEnv)).toBe(
       'head-edit',
     );

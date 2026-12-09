@@ -139,6 +139,7 @@ import {
   stageProvider,
 } from '../providers/index';
 import { MetaImageAdapter, META_IMAGE_DEFAULT_API_KEY_ENV } from '../providers/meta-image';
+import { hedged } from '../providers/hedge';
 import {
   bodyReferenceFrame,
   libraryHeroArt,
@@ -761,6 +762,10 @@ export interface NewJobInputs {
 
 /** The feed's line when a platformer2 hero is made, by outcome (plain words
  * for the kiosk owner; the outcome id is in the event's data). */
+/** How late an image request is before a second copy is sent, and how many
+ * second copies may be out at once (see `imageSecondRequestAfterMs`). */
+export const IMAGE_SECOND_REQUEST_AFTER_MS = 45_000;
+const MAX_SECOND_IMAGE_REQUESTS = 2;
 const HERO_READY_MESSAGES: Record<Platformer2HeroRecord['outcome'], string> = {
   generated: 'The hero is ready',
   'plain-head': 'The hero is ready, with a plain head',
@@ -1334,6 +1339,18 @@ export class GenerationRunner {
     Number(process.env.SPARKADE_HERO_IMAGE_SLOTS ?? HERO_IMAGE_SLOTS) || 0,
   );
   private heroImageCallWaiters: typeof this.imageCallWaiters = [];
+  /** An image request with no answer after this long is sent a second time
+   * beside the first (see providers/hedge.ts). 45 s is past 19 in 20 of the
+   * requests that do answer, so about one request in twenty costs a second
+   * image, and one that hangs costs 45 s instead of its whole time limit.
+   * 0 turns it off. */
+  private readonly imageSecondRequestAfterMs = Math.max(
+    0,
+    Number(process.env.SPARKADE_IMAGE_SECOND_REQUEST_MS ?? IMAGE_SECOND_REQUEST_AFTER_MS) || 0,
+  );
+  /** Second requests in flight, across all jobs. When the provider is slow
+   * for everyone, doubling every request would only load it further. */
+  private activeSecondImageRequests = 0;
   private readonly incidents: IncidentStore | null;
 
   constructor(
@@ -1568,6 +1585,28 @@ export class GenerationRunner {
 
   /** FIFO semaphore shared by every running job. The slot is held only for the
    * provider request itself, never validation, local image work, or backoff. */
+  /** One image request, sent again beside itself if it is late. `onSecond`
+   * is told when the second request goes out. */
+  private secondRequestIfLate<T>(
+    signal: AbortSignal,
+    call: (signal: AbortSignal) => Promise<T>,
+    onSecond?: () => void,
+  ): Promise<T> {
+    let second = false;
+    return hedged(call, {
+      afterMs: this.imageSecondRequestAfterMs,
+      signal,
+      allow: () => this.activeSecondImageRequests < MAX_SECOND_IMAGE_REQUESTS,
+      onSecond: () => {
+        second = true;
+        this.activeSecondImageRequests++;
+        onSecond?.();
+      },
+    }).finally(() => {
+      if (second) this.activeSecondImageRequests--;
+    });
+  }
+
   private async withImageCallSlot<T>(
     signal: AbortSignal,
     call: () => Promise<T>,
@@ -1905,37 +1944,72 @@ export class GenerationRunner {
       lane?: 'hero';
     }): Promise<Buffer> => {
       let attempt = 0;
+      // The request was late and a second copy was sent beside it.
+      let sentTwice = false;
+      /** The copy that was not used. It was cancelled, and whether the
+       * provider charges for a cancelled request is not known: it is counted
+       * as paid, so a job's recorded cost is never under what was spent. */
+      const recordSecondRequest = () => {
+        if (!sentTwice) return;
+        sentTwice = false;
+        this.db.insertUsage({
+          jobId,
+          gameId,
+          stage: `image:${opts.role}/second-request`,
+          model: imageModel,
+          provider: 'meta-image',
+          inputTokens: 0,
+          outputTokens: 0,
+          costUsd: imagePrice,
+          failed: false,
+          repair: false,
+        });
+      };
       for (;;) {
         if (abort.signal.aborted) {
           throw new PipelineError('timeout', 'generation hit the time limit', 'building-assets');
         }
         try {
           const adapter = getImageAdapter();
+          const reference = opts.reference;
+          sentTwice = false;
           const localImageCall = () =>
             this.withImageCallSlot(abort.signal, async () =>
               adapter
-                ? opts.reference
-                  ? adapter.edit(
-                      {
-                        prompt: opts.prompt,
-                        image: opts.reference,
-                        imageMimeType: 'image/png',
-                        imageFilename: 'reference.png',
-                        outputFormat: 'png',
-                        size: opts.size ?? imageConfig.size,
-                        user: gameId,
-                      },
-                      { signal: abort.signal },
-                    )
-                  : adapter.generate(
-                      {
-                        prompt: opts.prompt,
-                        outputFormat: 'png',
-                        size: opts.size ?? imageConfig.size,
-                        user: gameId,
-                      },
-                      { signal: abort.signal },
-                    )
+                ? this.secondRequestIfLate(
+                    abort.signal,
+                    (signal) =>
+                      reference
+                        ? adapter.edit(
+                            {
+                              prompt: opts.prompt,
+                              image: reference,
+                              imageMimeType: 'image/png',
+                              imageFilename: 'reference.png',
+                              outputFormat: 'png',
+                              size: opts.size ?? imageConfig.size,
+                              user: gameId,
+                            },
+                            { signal },
+                          )
+                        : adapter.generate(
+                            {
+                              prompt: opts.prompt,
+                              outputFormat: 'png',
+                              size: opts.size ?? imageConfig.size,
+                              user: gameId,
+                            },
+                            { signal },
+                          ),
+                    () => {
+                      sentTwice = true;
+                      if (!opts.quiet)
+                        emit(
+                          'building-assets',
+                          `Still waiting on ${opts.label.toLowerCase()}; asking a second time…`,
+                        );
+                    },
+                  )
                 : Promise.resolve({
                     image: await mockGeneratedImage(dumpMockImageCall(opts)),
                     imageCount: 1,
@@ -1963,10 +2037,12 @@ export class GenerationRunner {
             failed: false,
             repair: false,
           });
+          recordSecondRequest();
           if (!opts.quiet) emit('building-assets', opts.label);
           return result.image;
         } catch (error) {
           throwIfSuspended(error);
+          recordSecondRequest();
           if (abort.signal.aborted) {
             throw new PipelineError('timeout', 'generation hit the time limit', 'building-assets');
           }

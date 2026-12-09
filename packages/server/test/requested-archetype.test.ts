@@ -27,7 +27,8 @@ async function apiHarness(): Promise<{
   registerRoutes(app, {
     db: {} as never,
     files: {} as never,
-    configStore: {} as never,
+    // A Platformer request reads the platformer2 settings (absent here: off).
+    configStore: { get: () => ({}) } as never,
     runner: {
       createJob(input: Record<string, unknown>) {
         calls.push(input);

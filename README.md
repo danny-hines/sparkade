@@ -388,7 +388,7 @@ live in `packages/server/src/providers/meta.ts` (text/audio) and
 ## platformer2 generation (experimental, off by default)
 
 `platformer2` is today's platformer with a hero built from a player body library. It is never in
-`ARCHETYPE_IDS`, so the kiosk wizard, "surprise me" and the website never offer it. Three server
+`ARCHETYPE_IDS`, so the kiosk wizard, "surprise me" and the website never offer it. Four server
 settings control it; all are read only through
 `packages/server/src/pipeline/platformer2-settings.ts`, a non-empty environment variable wins over
 `config.json` (as `SPARKADE_PROVIDER` does), and a malformed value stops the server at start:
@@ -396,6 +396,7 @@ settings control it; all are read only through
 | `config.json` path         | Environment                          | Default     | Meaning |
 | -------------------------- | ------------------------------------ | ----------- | ------- |
 | `platformer2.generation`   | `SPARKADE_PLATFORMER2_GENERATION`    | `false`     | `true` (env `1`/`true`) lets `POST /api/games` accept `requestedArchetype=platformer2`; off, it is an unknown id like any other (HTTP 400). `GET /api/generation/estimate` never accepts it: on or off, `archetype=platformer2` gets the same response as any unknown id. Local generation only: in cloud generation mode the request is refused with a 400 either way. |
+| `platformer2.replacePlatformer` | `SPARKADE_PLATFORMER2_REPLACE_PLATFORMER` | `false` | With `generation` on too, a local `POST /api/games` asking for `platformer` (the wizard's Platformer card, or "surprise me" landing on it) is made as a platformer2 game, and `GET /api/generation/estimate?archetype=platformer` prices it as one. No client changes and nothing new is offered; the other game types are untouched. Does nothing while `generation` is off or in cloud generation mode. |
 | `platformer2.headPipeline` | `SPARKADE_PLATFORMER2_HEAD_PIPELINE` | `sheet-repaint` | Character pipeline that makes the hero (`sheet-repaint`, or `head-edit` for the player's head on a costumed library body); must be an id from `packages/server/src/assets/character-pipelines/index.ts`. |
 | `platformer2.bodyLibrary`  | `SPARKADE_BODY_LIBRARY`              | none        | Player body library folder. None means the built-in mannequin. (`SPARKADE_BODY_LIBRARY` also serves the dev body-library routes, as before.) |
 

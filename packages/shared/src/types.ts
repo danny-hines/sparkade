@@ -1535,7 +1535,10 @@ export interface SparkadeConfig {
   platformer2?: {
     /** Accept `requestedArchetype=platformer2` (local generation only). Default false. */
     generation?: boolean;
-    /** Character pipeline id for the hero's head. Default `head-edit`. */
+    /** With `generation` on, make a local request for `platformer` as a
+     * platformer2 game. Default false. */
+    replacePlatformer?: boolean;
+    /** Character pipeline id for the hero's head. Default `sheet-repaint`. */
     headPipeline?: string;
     /** Player body library folder. Default none (built-in mannequin). */
     bodyLibrary?: string | null;

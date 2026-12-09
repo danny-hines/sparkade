@@ -1,11 +1,13 @@
-// The platformer2 switch: three server settings, each read through ONE
+// The platformer2 switch: four server settings, each read through ONE
 // function here so every check (POST /api/games, the runner, startup
 // validation, scripts/platformer2-hero-lab.mts) agrees. The estimate route
-// reads none of them: it never accepts platformer2.
+// never accepts the id `platformer2`; it reads only `replacePlatformer`, to
+// price a Platformer request as the platformer2 job it will become.
 //
 // | setting                | config.json path            | environment (wins)                 | default    |
 // | ---------------------- | --------------------------- | ---------------------------------- | ---------- |
 // | generation on/off      | platformer2.generation      | SPARKADE_PLATFORMER2_GENERATION    | off        |
+// | Platformer makes one   | platformer2.replacePlatformer | SPARKADE_PLATFORMER2_REPLACE_PLATFORMER | off   |
 // | hero pipeline id       | platformer2.headPipeline    | SPARKADE_PLATFORMER2_HEAD_PIPELINE | sheet-repaint |
 // | player body library    | platformer2.bodyLibrary     | SPARKADE_BODY_LIBRARY              | none       |
 //
@@ -17,6 +19,10 @@
 // id everywhere. With it ON, local generation accepts `requestedArchetype=
 // platformer2`; cloud generation still refuses it. `platformer2` never joins
 // ARCHETYPE_IDS, so the kiosk wizard, "surprise me" and the website never offer it.
+// With `replacePlatformer` ON as well, a local request for `platformer` (the
+// wizard's Platformer card, "surprise me" landing on it) is made as a
+// platformer2 game; nothing a client sends or shows changes. It does nothing
+// while generation is off, and nothing in cloud generation mode.
 import { resolve } from 'node:path';
 import type { ArchetypeId, RuntimeArchetypeId, SparkadeConfig } from '@sparkade/shared';
 import { ARCHETYPE_IDS } from '@sparkade/shared';
@@ -39,6 +45,27 @@ export const DEFAULT_HEAD_PIPELINE: string = 'sheet-repaint';
 const nonEmpty = (value: string | undefined): string | undefined =>
   value !== undefined && value.trim() !== '' ? value.trim() : undefined;
 
+/** One on/off setting: a non-empty environment value (1/0/true/false) wins,
+ * else the config value (a boolean), else off. Throws on anything else. */
+function onOff(
+  fromEnvRaw: string | undefined,
+  envName: string,
+  value: unknown,
+  configPath: string,
+): boolean {
+  const fromEnv = nonEmpty(fromEnvRaw);
+  if (fromEnv !== undefined) {
+    const v = fromEnv.toLowerCase();
+    if (v === '1' || v === 'true') return true;
+    if (v === '0' || v === 'false') return false;
+    throw new Error(`${envName} must be 1, 0, true or false (got "${fromEnv}")`);
+  }
+  if (value === undefined || value === null) return false;
+  if (typeof value !== 'boolean')
+    throw new Error(`${configPath} must be true or false (got ${JSON.stringify(value)})`);
+  return value;
+}
+
 /** Whether this server may generate `platformer2` games. Off unless
  * `SPARKADE_PLATFORMER2_GENERATION` is 1/true, or it is unset and
  * `platformer2.generation` is `true`. Throws on a value that is neither. */
@@ -46,20 +73,30 @@ export function platformer2GenerationEnabled(
   config: Platformer2Config,
   env: Env = process.env,
 ): boolean {
-  const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_GENERATION);
-  if (fromEnv !== undefined) {
-    const v = fromEnv.toLowerCase();
-    if (v === '1' || v === 'true') return true;
-    if (v === '0' || v === 'false') return false;
-    throw new Error(
-      `SPARKADE_PLATFORMER2_GENERATION must be 1, 0, true or false (got "${fromEnv}")`,
-    );
-  }
-  const value = config.platformer2?.generation;
-  if (value === undefined || value === null) return false;
-  if (typeof value !== 'boolean')
-    throw new Error(`platformer2.generation must be true or false (got ${JSON.stringify(value)})`);
-  return value;
+  return onOff(
+    env.SPARKADE_PLATFORMER2_GENERATION,
+    'SPARKADE_PLATFORMER2_GENERATION',
+    config.platformer2?.generation,
+    'platformer2.generation',
+  );
+}
+
+/** Whether a local request for `platformer` is made as a platformer2 game.
+ * Needs both `platformer2.replacePlatformer` (env
+ * `SPARKADE_PLATFORMER2_REPLACE_PLATFORMER`) and generation on; either one off
+ * leaves a Platformer request exactly as it is today. Throws on a bad value
+ * of either setting. */
+export function platformer2ReplacesPlatformer(
+  config: Platformer2Config,
+  env: Env = process.env,
+): boolean {
+  const replace = onOff(
+    env.SPARKADE_PLATFORMER2_REPLACE_PLATFORMER,
+    'SPARKADE_PLATFORMER2_REPLACE_PLATFORMER',
+    config.platformer2?.replacePlatformer,
+    'platformer2.replacePlatformer',
+  );
+  return platformer2GenerationEnabled(config, env) && replace;
 }
 
 /** The character pipeline id that makes the platformer2 hero's head.
@@ -93,10 +130,10 @@ export function platformer2BodyLibrary(
   return raw.trim() ? resolve(raw.trim()) : null;
 }
 
-/** Reads all three settings once so a bad value stops the server at start
+/** Reads all four settings once so a bad value stops the server at start
  * with a clear message instead of failing a request later. */
 export function assertPlatformer2Settings(config: Platformer2Config, env: Env = process.env): void {
-  platformer2GenerationEnabled(config, env);
+  platformer2ReplacesPlatformer(config, env);
   platformer2HeadPipeline(config, env);
   platformer2BodyLibrary(config, env);
 }

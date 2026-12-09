@@ -101,6 +101,8 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
 - input: saved control mappings (managed by the remap wizard; keys are KeyboardEvent codes or b<n>/a<n>+/-).
 - platformer2 (optional, absent by default): experimental library-hero platformer. generation
   (default false; env SPARKADE_PLATFORMER2_GENERATION wins) lets local generation accept it;
+  replacePlatformer (default false; env SPARKADE_PLATFORMER2_REPLACE_PLATFORMER) makes a local
+  Platformer request a platformer2 game while generation is on;
   headPipeline (default "sheet-repaint"; also "head-edit"; env SPARKADE_PLATFORMER2_HEAD_PIPELINE); bodyLibrary
   (default none = built-in mannequin; env SPARKADE_BODY_LIBRARY). See README "platformer2 generation".
 `;

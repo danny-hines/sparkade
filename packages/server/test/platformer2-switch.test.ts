@@ -20,8 +20,10 @@ import {
   platformer2BodyLibrary,
   platformer2GenerationEnabled,
   platformer2HeadPipeline,
+  platformer2ReplacesPlatformer,
   wantsLibraryHero,
 } from '../src/pipeline/platformer2-settings';
+import { platformer2GenerationEstimate } from '../src/pipeline/generation-estimate';
 import { GenerationRunner } from '../src/pipeline/runner';
 import { SseHub } from '../src/pipeline/sse';
 import { ConfigStore, defaultConfig } from '../src/storage/config';
@@ -91,9 +93,9 @@ describe('platformer2 settings', () => {
           SPARKADE_PLATFORMER2_HEAD_PIPELINE: other,
         }),
       ).toBe(other);
-    expect(() =>
-      platformer2HeadPipeline(withSwitch({ headPipeline: 'face-swap' }), noEnv),
-    ).toThrow(/platformer2\.headPipeline must be one of .*head-edit/);
+    expect(() => platformer2HeadPipeline(withSwitch({ headPipeline: 'face-swap' }), noEnv)).toThrow(
+      /platformer2\.headPipeline must be one of .*head-edit/,
+    );
     expect(() => platformer2HeadPipeline(withSwitch({ headPipeline: 7 as never }), noEnv)).toThrow(
       /headPipeline/,
     );
@@ -120,12 +122,44 @@ describe('platformer2 settings', () => {
     );
   });
 
-  it('startup validation reads all three settings', () => {
-    expect(() => assertPlatformer2Settings(defaultConfig(), noEnv)).not.toThrow();
+  it('replacing the platformer is off by default and needs generation on too', () => {
+    expect(platformer2ReplacesPlatformer(defaultConfig(), noEnv)).toBe(false);
+    expect(platformer2ReplacesPlatformer(withSwitch({ generation: true }), noEnv)).toBe(false);
+    expect(platformer2ReplacesPlatformer(withSwitch({ replacePlatformer: true }), noEnv)).toBe(
+      false,
+    );
+    const both = withSwitch({ generation: true, replacePlatformer: true });
+    expect(platformer2ReplacesPlatformer(both, noEnv)).toBe(true);
+    // The environment wins over the config, for either setting.
+    expect(
+      platformer2ReplacesPlatformer(both, { SPARKADE_PLATFORMER2_REPLACE_PLATFORMER: '0' }),
+    ).toBe(false);
+    expect(platformer2ReplacesPlatformer(both, { SPARKADE_PLATFORMER2_GENERATION: '0' })).toBe(
+      false,
+    );
+    expect(
+      platformer2ReplacesPlatformer(defaultConfig(), {
+        SPARKADE_PLATFORMER2_GENERATION: '1',
+        SPARKADE_PLATFORMER2_REPLACE_PLATFORMER: 'true',
+      }),
+    ).toBe(true);
     expect(() =>
-      assertPlatformer2Settings(withSwitch({ headPipeline: 'bogus' }), noEnv),
+      platformer2ReplacesPlatformer(withSwitch({ replacePlatformer: 'yes' as never }), noEnv),
+    ).toThrow(/platformer2\.replacePlatformer must be true or false/);
+    expect(() =>
+      platformer2ReplacesPlatformer(both, { SPARKADE_PLATFORMER2_REPLACE_PLATFORMER: 'maybe' }),
+    ).toThrow(/SPARKADE_PLATFORMER2_REPLACE_PLATFORMER must be 1, 0, true or false/);
+  });
+
+  it('startup validation reads all four settings', () => {
+    expect(() =>
+      assertPlatformer2Settings(withSwitch({ replacePlatformer: 'x' as never }), noEnv),
     ).toThrow();
-    expect(() => assertPlatformer2Settings(withSwitch({ generation: 'x' as never }), noEnv)).toThrow();
+    expect(() => assertPlatformer2Settings(defaultConfig(), noEnv)).not.toThrow();
+    expect(() => assertPlatformer2Settings(withSwitch({ headPipeline: 'bogus' }), noEnv)).toThrow();
+    expect(() =>
+      assertPlatformer2Settings(withSwitch({ generation: 'x' as never }), noEnv),
+    ).toThrow();
   });
 
   it('the config file round-trips the section and the defaults never mention it', () => {
@@ -293,6 +327,56 @@ describe('POST /api/games with platformer2', () => {
   });
 });
 
+describe('POST /api/games with platformer2 replacing the platformer', () => {
+  const both = { generation: true, replacePlatformer: true };
+
+  it('both settings on: a Platformer request is made as platformer2; the brief and game row say platformer', async () => {
+    const { db, create } = await apiHarness({ platformer2: both });
+    const response = await create('platformer');
+    expect(response.statusCode).toBe(202);
+    const { jobId, gameId } = response.json();
+    const job = db.getJob(jobId)!;
+    expect(job.requestedArchetype).toBe('platformer2');
+    expect(job.creationBrief).toMatchObject({ version: 1, archetype: 'platformer' });
+    expect(wantsLibraryHero(job)).toBe(true);
+    expect(db.getGame(gameId)?.archetype).toBe('platformer');
+  });
+
+  it('both settings on: every other game type, and unknown ids, are as before', async () => {
+    const { db, create } = await apiHarness({ platformer2: both });
+    for (const id of ARCHETYPE_IDS.filter((a) => a !== 'platformer')) {
+      const response = await create(id);
+      expect(response.statusCode, id).toBe(202);
+      expect(db.getJob(response.json().jobId)?.requestedArchetype, id).toBe(id);
+    }
+    expect((await create('kart-racer')).json()).toEqual({ error: 'requestedArchetype is invalid' });
+  });
+
+  it('without generation on, the replace setting changes nothing', async () => {
+    const { db, create } = await apiHarness({ platformer2: { replacePlatformer: true } });
+    const job = db.getJob((await create('platformer')).json().jobId)!;
+    expect(job.requestedArchetype).toBe('platformer');
+    expect(wantsLibraryHero(job)).toBe(false);
+    expect((await create('platformer2')).statusCode).toBe(400);
+  });
+
+  it('switched off by environment over a config that has it on', async () => {
+    vi.stubEnv('SPARKADE_PLATFORMER2_REPLACE_PLATFORMER', '0');
+    const { db, create } = await apiHarness({ platformer2: both });
+    expect(db.getJob((await create('platformer')).json().jobId)?.requestedArchetype).toBe(
+      'platformer',
+    );
+  });
+
+  it('cloud mode: a Platformer request goes to the cloud unchanged', async () => {
+    const { db, create, cloudCalls } = await apiHarness({ platformer2: both, cloud: true });
+    expect((await create('platformer')).statusCode).toBe(202);
+    expect(cloudCalls).toHaveLength(1);
+    expect(cloudCalls[0]).toMatchObject({ requestedArchetype: 'platformer' });
+    expect(db.listJobs()).toEqual([]);
+  });
+});
+
 describe('GET /api/generation/estimate with platformer2', () => {
   const estimate = async (app: Awaited<ReturnType<typeof apiHarness>>['app'], query: string) =>
     (await app.inject({ method: 'GET', url: `/api/generation/estimate?${query}` })).body;
@@ -326,6 +410,27 @@ describe('GET /api/generation/estimate with platformer2', () => {
       const platformer = await estimate(on.app, `archetype=platformer&photo=${photo}`);
       expect(platformer).toBe(await estimate(off.app, `archetype=platformer&photo=${photo}`));
       expect(platformer).not.toBe(await estimate(on.app, `archetype=nonsense&photo=${photo}`));
+    }
+  });
+});
+
+describe('GET /api/generation/estimate with platformer2 replacing the platformer', () => {
+  const body = async (app: Awaited<ReturnType<typeof apiHarness>>['app'], query: string) =>
+    (await app.inject({ method: 'GET', url: `/api/generation/estimate?${query}` })).json();
+
+  it('prices a Platformer request as the platformer2 job it becomes; other ids are as before', async () => {
+    const on = await apiHarness({ platformer2: { generation: true, replacePlatformer: true } });
+    const off = await apiHarness({});
+    for (const photo of [false, true]) {
+      const q = `photo=${photo ? '1' : '0'}`;
+      const config = new ConfigStore(directory()).get();
+      expect(await body(on.app, `archetype=platformer&${q}`)).toEqual(
+        platformer2GenerationEstimate(config, photo, false),
+      );
+      for (const id of ['fighter', 'racing', 'platformer2', 'nonsense'])
+        expect(await body(on.app, `archetype=${id}&${q}`), id).toEqual(
+          await body(off.app, `archetype=${id}&${q}`),
+        );
     }
   });
 });
@@ -427,10 +532,10 @@ describe('a platformer2 job in mock mode', () => {
       creationBrief: { version: 1, archetype: 'platformer' },
       idempotencyKey: 'p2-mock',
     });
-    await vi.waitFor(
-      () => expect(['done', 'failed']).toContain(db.getJob(jobId)?.status),
-      { timeout: 120_000, interval: 100 },
-    );
+    await vi.waitFor(() => expect(['done', 'failed']).toContain(db.getJob(jobId)?.status), {
+      timeout: 120_000,
+      interval: 100,
+    });
     expect(db.getJob(jobId)?.error).toBeUndefined();
     expect(db.getJob(jobId)?.status).toBe('done');
     expect(db.getJob(jobId)?.requestedArchetype).toBe('platformer2');

@@ -22,11 +22,12 @@ import {
 } from '../assets/manifest';
 import { fighterArenaPresentationIsBaked } from '../assets/fighter-arena';
 import { costOf } from '../pipeline/cost';
-import { generationEstimate } from '../pipeline/generation-estimate';
+import { generationEstimate, platformer2GenerationEstimate } from '../pipeline/generation-estimate';
 import {
   PLATFORMER2_ARCHETYPE,
   designArchetypeFor,
   isRequestableArchetype,
+  platformer2ReplacesPlatformer,
 } from '../pipeline/platformer2-settings';
 import { ProviderHttpError, ProviderNetworkError, stageProvider } from '../providers/index';
 import type { GenerationRunner } from '../pipeline/runner';
@@ -233,10 +234,16 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     if (!promptText.trim()) return reply.code(400).send({ error: 'promptText is required' });
     if (!idempotencyKey) return reply.code(400).send({ error: 'idempotencyKey is required' });
     // platformer2 is requestable only while the switch is on; otherwise it is
-    // as unknown as any other id. The config is read only for that one id.
+    // as unknown as any other id. The config is read only for that id and
+    // for `platformer`.
+    // With `platformer2.replacePlatformer` on as well, a local Platformer
+    // request is made as a platformer2 game (cloud generation keeps it as it is).
     const requestedPlatformer2 =
-      requestedArchetype === PLATFORMER2_ARCHETYPE &&
-      isRequestableArchetype(requestedArchetype, configStore.get());
+      (requestedArchetype === PLATFORMER2_ARCHETYPE &&
+        isRequestableArchetype(requestedArchetype, configStore.get())) ||
+      (requestedArchetype === 'platformer' &&
+        !cloudGeneration &&
+        platformer2ReplacesPlatformer(configStore.get()));
     if (
       requestedArchetype !== undefined &&
       !isArchetypeId(requestedArchetype) &&
@@ -622,6 +629,9 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     // is priced exactly like any unknown id.
     const archetype =
       query.archetype && isArchetypeId(query.archetype) ? query.archetype : undefined;
+    // A Platformer request that will be made as platformer2 is priced as one.
+    if (archetype === 'platformer' && platformer2ReplacesPlatformer(c))
+      return platformer2GenerationEstimate(c, hasPhoto, runner.isBusy());
     return generationEstimate(c, hasPhoto, archetype, runner.isBusy());
   });
 

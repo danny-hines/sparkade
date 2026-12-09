@@ -428,6 +428,30 @@ describe('the head step’s time limit', () => {
     limit.stop();
   });
 
+  it('judged by the usual edit, one hung edit does not stop a retry that would fit', async () => {
+    const first = await png('#ff0000');
+    const second = await png('#00ff00');
+    const board = await png('#808080');
+    // Boards 0 and 1 answer in ~10 ms, board 2 hangs for ~200 ms; limit 400 ms.
+    const edit: ImageEditFn = async (r) => {
+      await new Promise((resolve) => setTimeout(resolve, r.board === 2 && r.attempt === 0 ? 200 : 10));
+      return r.attempt === 0 ? first : second;
+    };
+    const firstTries = (limit: ReturnType<typeof headDeadline>) =>
+      Promise.all([0, 1, 2].map((b) => limit.edit(request(b, 0, board))));
+    // By the slowest edit a retry at ~200 ms would answer at ~400 ms: not started.
+    const slowest = headDeadline({ edit, segment: async () => [] }, 400);
+    await firstTries(slowest);
+    expect(await slowest.edit(request(0, 1, board))).toBe(first);
+    slowest.stop();
+    // By the usual edit (~10 ms) it fits, and is made.
+    const usual = headDeadline({ edit, segment: async () => [] }, 400, 'usual');
+    await firstTries(usual);
+    expect(await usual.edit(request(0, 1, board))).toBe(second);
+    expect([...usual.cut]).toEqual([]);
+    usual.stop();
+  });
+
   const setup = async () => {
     const lib = await writeSyntheticLibrary(tempDir('sparkade-p2s-lib-'));
     const options = { library: lib, pipelineId: 'head-edit', model: 'mock', seed: 's', mock: false };

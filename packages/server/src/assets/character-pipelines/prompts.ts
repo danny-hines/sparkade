@@ -118,19 +118,36 @@ export function fullEditPrompt(
 export const PIXEL_STYLE =
   'polished 16-bit SNES-era platformer pixel art: crisp square pixel clusters, hard edges, a dark one-pixel-style outline around the whole figure, rich shading with three or four tones per colour (light, mid, shadow, deep shadow), visible folds and material detail in the cloth and leather, small metal highlights, expressive readable silhouette, limited palette, no antialiasing, blur, gradients or photorealism';
 
+/** Words in a design's hero concept that describe the head, not the outfit. */
+const HEAD_WORDS =
+  /\b(hair|haired|ponytail|pigtails?|braids?|braided|bun|bangs|fringe|beard|bearded|moustache|mustache|stubble|goatee)\b/i;
+
 /** The hero's outfit as the model sheet and the repaint are told it, from the
  * design's hero concept (a photo job's is written to the player: "You wear a
  * crimson captain coat…"). The head stays bare and the hands empty: the game
  * draws shots and swings itself, and a hat or a held blade changes from frame
  * to frame. */
-export function repaintOutfitWords(heroConcept: string): string {
-  const concept = heroConcept
+export function repaintOutfitWords(
+  heroConcept: string,
+  /** `headFromPhoto`: the head is the player's own, so the parts of the
+   * concept that describe hair or a beard are dropped. A gardener's concept
+   * ended "a straw sun hat worn over tied-back hair", and a player with short
+   * hair was drawn with a ponytail in every frame. */
+  options: { headFromPhoto?: boolean } = {},
+): string {
+  let concept = heroConcept
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^You wear\b/i, 'They wear')
     .replace(/^You are\b/i, 'They are')
     .replace(/\byour\b/g, 'their')
     .replace(/[.\s]+$/, '');
+  if (options.headFromPhoto) {
+    const parts = concept.split(/,\s*(?:and\s+)?/);
+    const kept = parts.filter((part) => !HEAD_WORDS.test(part));
+    // Nothing but head words would leave no outfit at all: keep the text then.
+    if (kept.length && kept.length < parts.length) concept = kept.join(', ');
+  }
   return `${concept ? `${concept}. ` : ''}Bare-headed: no hat, helmet, hood or mask, so the face and hair show. Hands empty: any weapon stays sheathed or holstered at the body and nothing is held.`;
 }
 
@@ -144,7 +161,7 @@ export function characterSheetPrompt(input: {
 }): string {
   const who =
     input.source === 'photo'
-      ? 'The character is the person in the attached photo as the hero of a video game. Keep their likeness from the neck up: apparent adult age, face shape, skin tone, eye colour, hair colour, hair texture, hairstyle and hair length (long hair falls over the shoulders and down the back), no facial hair if the photo has none. The clothes in the photo are not the outfit. Adult proportions, not chibi.'
+      ? 'The character is the person in the attached photo as the hero of a video game. Keep their likeness from the neck up exactly as the photo shows it: apparent adult age, face shape, skin tone, eye colour, hair colour, hair texture, hairstyle and hair length, and facial hair. Short hair stays just as short and cut the same way, and is not lengthened, tied back or restyled; long hair stays as long and falls over the shoulders and down the back. A beard, moustache or stubble in the photo stays; none is added when the photo has none. The head comes only from the photo: where the outfit text below mentions hair, a face or anything worn on the head, ignore that part. The clothes in the photo are not the outfit. Adult proportions, not chibi.'
       : 'The character is the PLAYER HERO of the attached picture, the key art of a video game: its large central figure, not the villain or anyone else in it. Keep that hero from the neck up exactly as painted: apparent age, face shape, skin tone, hair colour, hairstyle and hair length, and facial hair only if the picture shows it. Adult proportions, not chibi.';
   return [
     'Create a CHARACTER MODEL SHEET (turnaround) for a 2D side-scrolling platform game: the same single character drawn three times, side by side in one row, full body from the top of the hair to the soles of the feet, each figure the same height and standing on the same ground line, evenly spaced with a wide gap between them.',

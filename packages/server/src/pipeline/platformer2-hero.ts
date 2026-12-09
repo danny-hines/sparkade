@@ -95,10 +95,15 @@ export const PLATFORMER2_HEAD_TIMEOUT_MS = 6 * 60_000;
  * room for the first try of boards 2-5 and the sheets inside 90 s. */
 export const PLATFORMER2_HEAD_DEADLINE_MS = 70_000;
 /** The same limit for a hero redrawn whole from a model sheet
- * (`sheet-repaint`), counted from before the sheet's own call: the sheet,
- * the first board and the other four take about a minute, and a retry is
- * made only for a frame that cannot be used. */
-export const PLATFORMER2_SHEET_DEADLINE_MS = 90_000;
+ * (`sheet-repaint`), counted from before the sheet's own call. Alone, the
+ * sheet, the first board and the other four take about a minute; inside a
+ * whole generation, beside the game's other image calls, three live games
+ * had those first tries back 65 to 105 s in, and at 90 s none of the retries
+ * their boards wanted was made (a board redrawn as three rows of figures, a
+ * jump drawn half as large again). The rest of a game's art was still being
+ * made 115 to 145 s into those jobs, so retries up to here seldom make the
+ * player wait longer. */
+export const PLATFORMER2_SHEET_DEADLINE_MS = 150_000;
 /** Image-queue slots of the hero's own (runner.ts `withImageCallSlot`):
  * enough for boards 2-5 and their face segmentations at once. */
 export const HERO_IMAGE_SLOTS = 4;
@@ -113,7 +118,7 @@ export const HERO_IMAGE_SLOTS = 4;
 export const PLATFORMER2_HERO_PROMPT_VERSIONS = {
   generated: 'platformer2-hero-generated-v4',
   /** A generated hero redrawn whole from a model sheet (`sheet-repaint`). */
-  repainted: 'platformer2-hero-sheet-repaint-v1',
+  repainted: 'platformer2-hero-sheet-repaint-v2',
   'plain-head': 'platformer2-hero-plain-head-v2',
   'builtin-plain': 'platformer2-hero-builtin-plain-v1',
 } as const;
@@ -493,6 +498,12 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 export function headDeadline(
   deps: Pick<Platformer2HeroDeps, 'edit' | 'segment'>,
   ms: number,
+  /** How long a retry is expected to take: the slowest edit so far, or the
+   * usual one (the median). The usual one lets a retry start after one edit
+   * that hung at the provider (60 to 78 s, against 12 to 16 s for the rest,
+   * twice in five live heroes); a retry that guess gets wrong is paid for
+   * and left behind at the limit. */
+  expect: 'slowest' | 'usual' = 'slowest',
 ): { edit: ImageEditFn; segment: FaceSegmentFn; cut: ReadonlySet<string>; stop: () => void } {
   const until = Date.now() + ms;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -506,11 +517,16 @@ export function headDeadline(
   /** The slowest edit answered so far: a retry is only started when one that
    * slow would still answer before the limit (otherwise it is paid for and
    * left behind). */
-  let slowest = 0;
+  const took: number[] = [];
+  const expected = () => {
+    if (!took.length) return 0;
+    const sorted = [...took].sort((a, b) => a - b);
+    return expect === 'usual' ? sorted[sorted.length >> 1]! : sorted[sorted.length - 1]!;
+  };
   const timed = async (request: Parameters<ImageEditFn>[0]) => {
     const started = Date.now();
     const png = await deps.edit(request);
-    slowest = Math.max(slowest, Date.now() - started);
+    took.push(Date.now() - started);
     return png;
   };
   /** Boards whose first try has been asked for. */
@@ -524,7 +540,7 @@ export function headDeadline(
       // whose heads the others copy) holds those first tries back: it is
       // made only when they could still answer before the limit after it.
       const early = begun.size === 1 && begun.has(request.board);
-      if (Date.now() + slowest * (early ? 2 : 1) < until) {
+      if (Date.now() + expected() * (early ? 2 : 1) < until) {
         const call = timed(request).then((png) => ({ png }));
         void call.catch(() => {}); // a retry left behind may still fail
         answer = await Promise.race([call, reached]);
@@ -701,6 +717,7 @@ export async function makePlatformer2Hero(
       deps,
       options.deadlineMs ??
         (repaint ? PLATFORMER2_SHEET_DEADLINE_MS : PLATFORMER2_HEAD_DEADLINE_MS),
+      repaint ? 'usual' : 'slowest',
     );
     try {
       let reference = head;
@@ -710,7 +727,9 @@ export async function makePlatformer2Hero(
         if (!repaint) return;
         // One image call: the hero's model sheet, from the photo or the key
         // art. Not sent through the time limit's edit, which counts boards.
-        character = repaintOutfitWords(kit.heroConcept ?? '');
+        character = repaintOutfitWords(kit.heroConcept ?? '', {
+          headFromPhoto: head.kind === 'photo',
+        });
         // The photo as a PNG, upright and no larger than the sheet.
         const source = await sharp(head.image)
           .rotate()

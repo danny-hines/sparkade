@@ -130,6 +130,23 @@ describe('sheet-repaint prompts and reference', () => {
     expect(characterSheetPrompt({ source: 'picture', outfit })).toContain('key art');
   });
 
+  it('takes the head from the photo alone: short hair stays short and the concept’s hair is dropped', () => {
+    const fromPhoto = characterSheetPrompt({ source: 'photo', outfit: 'They wear a coat.' });
+    expect(fromPhoto).toContain('Short hair stays just as short');
+    expect(fromPhoto).toContain('A beard, moustache or stubble in the photo stays');
+    const concept =
+      'A moss-green apron over a mustard sweater, brown work trousers, and a straw sun hat worn over tied-back hair.';
+    const outfit = repaintOutfitWords(concept, { headFromPhoto: true });
+    expect(outfit).toContain('A moss-green apron over a mustard sweater, brown work trousers.');
+    expect(outfit).not.toMatch(/tied-back|sun hat/);
+    // A hero drawn from the key art keeps what the design says of the head.
+    expect(repaintOutfitWords(concept)).toContain('tied-back hair');
+    // A concept that is all head words is left alone rather than emptied.
+    expect(repaintOutfitWords('Long silver hair', { headFromPhoto: true })).toContain(
+      'Long silver hair',
+    );
+  });
+
   it('tells each board what its frames show', async () => {
     const head = { image: await photo(), kind: 'picture' as const };
     const prompt = characterPipeline('sheet-repaint').prompt(

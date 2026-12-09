@@ -117,6 +117,49 @@ const load = async (input: Buffer, size?: [number, number]): Promise<Raw> => {
 };
 export const isGreen = (d: Buffer, p: number) => d[p + 1]! - Math.max(d[p]!, d[p + 2]!) > 40;
 export const isBall = (d: Buffer, p: number) => Math.min(d[p]!, d[p + 2]!) - d[p + 1]! > 50;
+/** The ball's own colour and little else: how a ball the model left on a
+ * redrawn figure is told from pink clothes. `isBall` takes a rose-pink shirt
+ * for the ball (a gardener's shoulder beside the head, in a crouched jump),
+ * which called 24 good frames unusable and cost a live game its hero. */
+export const isBallColour = (d: Buffer, p: number) =>
+  d[p]! > 170 && d[p + 2]! > 170 && d[p + 1]! < 90;
+/** A returned board's background, for a figure redrawn whole: 1 where the
+ * pixel is the green screen. `isGreen` also takes mint and sage cloth (green
+ * 45 above red and blue, against the screen's 220 or more): a gardener's
+ * apron came back full of holes, and a punch frame lost its legs where the
+ * apron was cut from under the body. So the screen is only strong green,
+ * plus the weaker green within two pixels of it, which is the blend the
+ * model draws along a figure's edge. */
+const SCREEN_GREEN = 150;
+const screens = new WeakMap<Raw, Uint8Array>();
+function screenOf(board: Raw): Uint8Array {
+  const held = screens.get(board);
+  if (held) return held;
+  const { data, width, height } = board;
+  const screen = new Uint8Array(width * height);
+  for (let i = 0; i < screen.length; i++) {
+    const p = i * 3;
+    if (data[p + 1]! - Math.max(data[p]!, data[p + 2]!) > SCREEN_GREEN) screen[i] = 1;
+  }
+  for (let round = 0; round < 2; round++) {
+    const edge: number[] = [];
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        if (screen[i] || !isGreen(data, i * 3)) continue;
+        if (
+          (x > 0 && screen[i - 1]) ||
+          (x < width - 1 && screen[i + 1]) ||
+          (y > 0 && screen[i - width]) ||
+          (y < height - 1 && screen[i + width])
+        )
+          edge.push(i);
+      }
+    for (const i of edge) screen[i] = 1;
+  }
+  screens.set(board, screen);
+  return screen;
+}
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
 const difference = (a: Buffer, p: number, b: Buffer, q: number) =>
   Math.abs(a[p]! - b[q]!) + Math.abs(a[p + 1]! - b[q + 1]!) + Math.abs(a[p + 2]! - b[q + 2]!);
@@ -401,7 +444,8 @@ function neckOffset(
     for (let i = 0; i < pixels.length; i += 2) {
       const x = pixels[i]!;
       const y = pixels[i + 1]!;
-      const q = (Math.min(H - 1, Math.max(0, y + dy)) * W + Math.min(W - 1, Math.max(0, x + dx))) * 3;
+      const q =
+        (Math.min(H - 1, Math.max(0, y + dy)) * W + Math.min(W - 1, Math.max(0, x + dx))) * 3;
       // Capped, so hair lying over a shoulder does not decide it.
       sum += Math.min(200, difference(input.data, (y * W + x) * 3, output.data, q));
     }
@@ -418,6 +462,9 @@ function neckOffset(
 }
 
 function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
+  // The returned board's background at byte offset `q`.
+  const screen = whole ? screenOf(output) : null;
+  const background = (q: number) => (screen ? !!screen[q / 3] : isGreen(output.data, q));
   const { x: hx, y: hy, r } = cell.ball;
   // Long hair streams well clear of the figure, so the window is generous.
   const x0 = Math.max(PANEL, Math.floor(Math.min(cell.x, hx - r * 6)));
@@ -435,7 +482,7 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
         const mine = !isGreen(input.data, (y * W + x) * 3);
         const ox = Math.min(W - 1, Math.max(0, x + dx));
         const oy = Math.min(H - 1, Math.max(0, y + dy));
-        const theirs = !isGreen(output.data, (oy * W + ox) * 3);
+        const theirs = !background((oy * W + ox) * 3);
         if (mine && theirs) both++;
         if (mine || theirs) either++;
       }
@@ -472,7 +519,11 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
   // A figure the model moved further than that (ninja-02's boards come back
   // up to 24 pixels off) is followed out past the edge of the first search,
   // rather than lined up at the edge and its head carried a pixel off the neck.
-  for (let more = 0; more < 3 && Math.max(Math.abs(best.dx), Math.abs(best.dy)) >= 18 + more * 12; more++)
+  for (
+    let more = 0;
+    more < 3 && Math.max(Math.abs(best.dx), Math.abs(best.dy)) >= 18 + more * 12;
+    more++
+  )
     search(best.dx, best.dy, 12, 3);
   search(best.dx, best.dy, 2, 1);
   const at = (x: number, y: number) =>
@@ -508,8 +559,8 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
       const p = (y * W + x) * 3;
       const q = at(x, y);
       const k = (y - y0) * cw + (x - x0);
-      if (isBall(output.data, q) && nearHead(x, y)) ballLeft++;
-      if (isGreen(output.data, q)) continue;
+      if ((whole ? isBallColour : isBall)(output.data, q) && nearHead(x, y)) ballLeft++;
+      if (background(q)) continue;
       // Redressed: the whole figure is new.
       if (whole || isGreen(input.data, p) || isBall(input.data, p)) open[k] = 1;
       else if (x >= cell.x && x < cell.x + cell.w && y >= cell.y && y < cell.y + cell.h) {
@@ -826,7 +877,10 @@ function fitDetail(sent: Raw, cell: Cell): number {
       const p = (y * W + x) * 3;
       if (isGreen(sent.data, p) || isBall(sent.data, p)) continue;
       if ((x - hx) ** 2 + (y - hy) ** 2 < (r * 1.7) ** 2) continue;
-      sum += (difference(sent.data, p, sent.data, p + 3) + difference(sent.data, p, sent.data, p + W * 3)) / 2;
+      sum +=
+        (difference(sent.data, p, sent.data, p + 3) +
+          difference(sent.data, p, sent.data, p + W * 3)) /
+        2;
       n++;
     }
   return n ? sum / n : 0;
@@ -1142,10 +1196,14 @@ export function clearBallPixels(
   const reach = ball.r * 1.1;
   const height = rgba.length / 4 / width;
   for (let y = Math.max(0, Math.floor(ball.y - reach)); y < Math.min(height, ball.y + reach); y++)
-    for (let x = Math.max(0, Math.floor(ball.x - reach)); x < Math.min(width, ball.x + reach); x++) {
+    for (
+      let x = Math.max(0, Math.floor(ball.x - reach));
+      x < Math.min(width, ball.x + reach);
+      x++
+    ) {
       if ((x - ball.x) ** 2 + (y - ball.y) ** 2 > reach ** 2) continue;
       const p = (y * width + x) * 4;
-      if (rgba[p + 3] && rgba[p]! > 170 && rgba[p + 2]! > 170 && rgba[p + 1]! < 90) {
+      if (rgba[p + 3] && isBallColour(rgba, p)) {
         rgba[p + 3] = 0;
         cleared++;
       }
@@ -1620,8 +1678,7 @@ export async function runCharacterPipeline(
     const off = drawn ? Math.max(drawn / FACE_SHARE, FACE_SHARE / drawn) : 1;
     // (A head that is part of a whole redrawn figure cannot be resized alone.)
     for (const h of kept)
-      h.rescale =
-        drawn && !whole ? Math.min(1.4, Math.max(0.7, Math.sqrt(FACE_SHARE / drawn))) : 1;
+      h.rescale = drawn && !whole ? Math.min(1.4, Math.max(0.7, Math.sqrt(FACE_SHARE / drawn))) : 1;
     // Frames at fault, then how bare they are: of two tries that fail every
     // frame, the half-dressed one is the better.
     // With the photo measured: the first board's hair and skin against the

@@ -234,6 +234,68 @@ describe('the sheet-repaint hero', () => {
     expect(hero.sheets.get(1)).toBeInstanceOf(Buffer);
   });
 
+  /** The mock painter with the figure's body (all but its head) in one colour. */
+  const dressedIn =
+    (deps: ReturnType<typeof calls>, colour: [number, number, number]) =>
+    async (request: ImageEditRequest) => {
+      const png = await deps.edit(request);
+      if (request.label === CHARACTER_SHEET_LABEL) return png;
+      const { data, info } = await sharp(png)
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      for (let p = 0; p < data.length; p += 3) {
+        const screen = data[p + 1]! - Math.max(data[p]!, data[p + 2]!) > 40;
+        const skin = Math.abs(data[p]! - 224) <= 2 && Math.abs(data[p + 1]! - 172) <= 2;
+        if (!screen && !skin) data.set(colour, p);
+      }
+      return sharp(data, { raw: { width: info.width, height: info.height, channels: 3 } })
+        .png()
+        .toBuffer();
+    };
+
+  it('does not take pink clothes beside the head for the mannequin’s magenta', async () => {
+    const lib = await writeSyntheticLibrary(tempDir('sparkade-p2sr-'), [COURIER, MANNEQUIN]);
+    const pick = await choosePlatformer2Body(heroBrief('A courier', CONCEPT, kit), options(lib));
+    const deps = calls();
+    const hero = await makePlatformer2Hero(
+      pick,
+      { image: await photo(), kind: 'photo' },
+      kit,
+      options(lib),
+      { ...deps, edit: dressedIn(deps, [235, 110, 175]) },
+    );
+    expect(hero.record.outcome).toBe('generated');
+    expect(hero.record.reasons.join(' ')).not.toContain('magenta left');
+    expect(hero.record.retries).toMatchObject({ wanted: 0, made: 0 });
+  });
+
+  it('keeps mint-green clothes, which are not the green screen', async () => {
+    const lib = await writeSyntheticLibrary(tempDir('sparkade-p2sr-'), [COURIER, MANNEQUIN]);
+    const pick = await choosePlatformer2Body(heroBrief('A courier', CONCEPT, kit), options(lib));
+    const deps = calls();
+    const mint: [number, number, number] = [161, 229, 182];
+    const hero = await makePlatformer2Hero(
+      pick,
+      { image: await photo(), kind: 'photo' },
+      kit,
+      options(lib),
+      { ...deps, edit: dressedIn(deps, mint) },
+    );
+    expect(hero.record.outcome).toBe('generated');
+    expect(hero.record.retries).toMatchObject({ wanted: 0, made: 0 });
+    // The clothes are on the finished sheet.
+    const { data } = await sharp(hero.sheets.get(1)!)
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let kept = 0;
+    for (let p = 0; p < data.length; p += 4)
+      if (data[p + 3] && data[p] === mint[0] && data[p + 1] === mint[1] && data[p + 2] === mint[2])
+        kept++;
+    expect(kept).toBeGreaterThan(1000);
+  });
+
   it('tries a board again only for a frame that cannot be used, within the image cap', async () => {
     const lib = await writeSyntheticLibrary(tempDir('sparkade-p2sr-'), [COURIER, MANNEQUIN]);
     const pick = await choosePlatformer2Body(heroBrief('A courier', CONCEPT, kit), options(lib));

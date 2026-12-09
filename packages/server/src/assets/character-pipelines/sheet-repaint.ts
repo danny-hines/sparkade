@@ -26,6 +26,7 @@ const definition: PipelineDefinition = {
   keeps: 'figure',
   colors: 48,
   labelPrefix: 'hero-repaint',
+  fillBoards: true,
   prompt: (count, withReference, character, head, _headPixels, _likeness, animations) =>
     sheetRepaintPrompt(count, withReference, character, head, animations),
 };

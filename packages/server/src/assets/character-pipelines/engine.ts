@@ -1241,9 +1241,16 @@ export async function runCharacterPipeline(
     if (room) room.push(...mine);
     else for (let i = 0; i < mine.length; i += PER_BOARD) groups.push(mine.slice(i, i + PER_BOARD));
   }
+  // pipeline.fillBoards: a board's empty cells repeat its frames from the
+  // first on, so the model is sent a full grid (see `bestCopies`).
+  const filled = (group: Frame[]): Frame[] =>
+    pipeline.fillBoards && group.length < PER_BOARD
+      ? Array.from({ length: PER_BOARD }, (_, i) => group[i % group.length]!)
+      : group;
   const boards: Board[] = [];
   const labelsUsed = new Map<string, number>();
-  for (const group of groups) {
+  for (const unfilled of groups) {
+    const group = filled(unfilled);
     const margin = 6;
     const pad = 14;
     const scale = Math.min(
@@ -1354,14 +1361,30 @@ export async function runCharacterPipeline(
   /** input.retryOn 'failures': what a board is tried again for. */
   const failuresOnly = input.retryOn === 'failures';
   const backwards = (h: Harvest) => h.facing !== null && h.facing < -0.12;
-  /** Frames that cannot be used as drawn. */
-  const failed = (kept: readonly Harvest[]) =>
-    kept.filter(
-      (h) =>
-        hardFaults(h).length ||
-        backwards(h) ||
-        (whole && (h.overlap < REPOSED_LIMIT || h.cutOff >= CUT_OFF_LIMIT)),
-    ).length;
+  /** A frame that cannot be used as drawn. */
+  const cannotUse = (h: Harvest) =>
+    !!hardFaults(h).length ||
+    backwards(h) ||
+    (whole && (h.overlap < REPOSED_LIMIT || h.cutOff >= CUT_OFF_LIMIT));
+  const failed = (kept: readonly Harvest[]) => kept.filter((h) => cannotUse(h)).length;
+  /** One harvest per frame: of a frame drawn in several cells
+   * (pipeline.fillBoards), the copy that can be used, then the one with the
+   * fewest faults, then the one nearest the template's pose. */
+  const bestCopies = (all: Harvest[]): Harvest[] => {
+    const best = new Map<Frame, Harvest>();
+    const rank = (h: Harvest) => [Number(cannotUse(h)), faults(h).length, -h.overlap];
+    for (const h of all) {
+      const held = best.get(h.cell.frame);
+      if (!held) {
+        best.set(h.cell.frame, h);
+        continue;
+      }
+      const [a, b] = [rank(h), rank(held)];
+      const at = a.findIndex((value, i) => value !== b[i]);
+      if (at >= 0 && a[at]! < b[at]!) best.set(h.cell.frame, h);
+    }
+    return [...best.values()];
+  };
   /** Most of a board's frames without a usable head: the board cannot be used
    * and is retried before anything else. Fewer are given a head borrowed from
    * another frame (no call; see `borrowHeads`), so they ask for no retry. */
@@ -1583,12 +1606,13 @@ export async function runCharacterPipeline(
    * 'best'), always ('pin': it was already chosen without its faces), or never
    * ('never': it lost before its faces were found and is only reported). */
   function settle(item: Pending, choose: 'best' | 'pin' | 'never' = 'best'): number {
-    const { state, kept } = item;
-    applyFaces(kept, item.masks);
-    for (const h of kept) {
+    const { state } = item;
+    applyFaces(item.kept, item.masks);
+    for (const h of item.kept) {
       h.outfit = outfitGap(h.colors);
       if (!whole) h.tones = rawTones(h);
     }
+    const kept = bestCopies(item.kept);
     // Each board comes back with its own idea of how big a head is. One far
     // from the target is tried again; what is left is evened out when the
     // head is carried to the sheet.
@@ -1688,9 +1712,9 @@ export async function runCharacterPipeline(
       index: board.index,
       label: board.label,
       animations: [...new Set(board.cells.map((cell) => cell.frame.animation))],
-      frames: board.cells.map((cell) => ({
-        animation: cell.frame.animation,
-        sourceFrame: cell.frame.source,
+      frames: [...new Set(board.cells.map((cell) => cell.frame))].map((frame) => ({
+        animation: frame.animation,
+        sourceFrame: frame.source,
       })),
       tries: state.attempts.length,
       chosen: chosen.attempt,

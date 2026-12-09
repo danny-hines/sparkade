@@ -344,6 +344,11 @@ export interface CharacterPipeline {
    * image call, `characterSheetPrompt`) and passes the panel cut from it
    * (`characterSheetReference`) as `head`, on a plain mannequin body. */
   needs?: 'character-sheet';
+  /** A board with empty cells has them filled with repeats of its own frames,
+   * and each frame keeps the better of its copies. The model re-arranges a
+   * half-empty board (five punches on a board of eight came back moved,
+   * enlarged or drawn as the reference's run), and holds a full grid. */
+  fillBoards?: boolean;
   /** `headPixels`: how many pixels across the heads are on the game's
    * sprite at scale 1 (the median head ball's diameter). */
   prompt(

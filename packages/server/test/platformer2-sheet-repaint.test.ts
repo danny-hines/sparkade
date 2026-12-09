@@ -70,9 +70,16 @@ const sheetWith = (count: number) =>
     )
     .png()
     .toBuffer();
-/** The mock painter, with the board's first cell wiped to background on the
- * tries `wipe` names: that frame comes back with no figure at all. */
-function calls(wipe: (request: ImageEditRequest) => boolean = () => false) {
+/** Board 1 of the synthetic mannequin holds three frames (jump, jump, idle),
+ * repeated to fill its eight cells: the first frame stands in these. */
+const FIRST_FRAME_CELLS = [0, 3, 6];
+/** The mock painter, with the cells `cells` wiped to background on the tries
+ * `wipe` names: by default every copy of the board's first frame, which then
+ * comes back with no figure at all. */
+function calls(
+  wipe: (request: ImageEditRequest) => boolean = () => false,
+  cells: readonly number[] = FIRST_FRAME_CELLS,
+) {
   const mock = mockHeroCalls(null);
   const sent: ImageEditRequest[] = [];
   return {
@@ -89,15 +96,15 @@ function calls(wipe: (request: ImageEditRequest) => boolean = () => false) {
         g: data[data.length - 2]!,
         b: data[data.length - 1]!,
       };
-      // Board layout (engine.ts): a 256 px panel, then cells 320 x 512.
+      // Board layout (engine.ts): a 256 px panel, then four cells of 320 x 512 a row.
       return sharp(png)
-        .composite([
-          {
-            input: { create: { width: 320, height: 512, channels: 3, background } },
-            left: 256,
-            top: 0,
-          },
-        ])
+        .composite(
+          cells.map((cell) => ({
+            input: { create: { width: 320, height: 512, channels: 3 as const, background } },
+            left: 256 + (cell % 4) * 320,
+            top: Math.floor(cell / 4) * 512,
+          })),
+        )
         .png()
         .toBuffer();
     },
@@ -227,6 +234,25 @@ describe('the sheet-repaint hero', () => {
     expect(hero.record.boards[1]).toMatchObject({ tries: 2, chosen: 1 });
     expect(hero.record.borrowedHeads).toEqual([]);
     expect(deps.sent.length).toBeLessThanOrEqual(PLATFORMER2_SHEET_IMAGE_BUDGET);
+  });
+
+  it('fills a board’s empty cells with repeats, and a frame lost in one cell is kept from another', async () => {
+    const lib = await writeSyntheticLibrary(tempDir('sparkade-p2sr-'), [COURIER, MANNEQUIN]);
+    const pick = await choosePlatformer2Body(heroBrief('A courier', CONCEPT, kit), options(lib));
+    // Only the first cell of the second board is lost; the frame stands in two more.
+    const deps = calls((request) => request.board === 1, [0]);
+    const hero = await makePlatformer2Hero(
+      pick,
+      { image: await photo(), kind: 'photo' },
+      kit,
+      options(lib),
+      deps,
+    );
+    expect(hero.record.outcome).toBe('generated');
+    for (const board of deps.sent.slice(1)) expect(board.prompt).toContain('shows 8 frames');
+    expect(hero.record.boards[1]).toMatchObject({ tries: 1, chosen: 0 });
+    expect(hero.record.retries).toMatchObject({ wanted: 0, made: 0 });
+    expect(hero.record.borrowedHeads).toEqual([]);
   });
 
   it('a frame still missing shows its neighbour’s figure and the hero is kept', async () => {

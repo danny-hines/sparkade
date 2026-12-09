@@ -414,7 +414,8 @@ body gets a plain head, and when that fails too the built-in mannequin. With the
 `sheet-repaint` pipeline the body is instead the library's plain mannequin, used only as a pose
 template (it needs one in the library, ideally with its `frames/` folder): one image call draws
 the hero's model sheet (front, side, back) from the photo or the key art in the design's outfit,
-and each board of the mannequin's frames is redrawn as that hero with the sheet beside it. At
+and each board of the mannequin's frames is redrawn as that hero with the sheet beside it. A
+board with empty cells repeats its frames to fill them, and each frame keeps its better copy. At
 most 8 image calls and 12 paid calls; a board is tried again only for a frame that cannot be
 used (missing, facing backwards, re-posed or cut off), a frame still missing shows its
 neighbour's figure, and no new retries start after 90 s. A levels answer whose

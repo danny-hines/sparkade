@@ -8,7 +8,8 @@
 //   npx tsx scripts/platformer2-hero-lab.mts --out <dir> --prompt "..." \
 //     [--concept "hero concept text"] [--photo <file> | --picture <file>] \
 //     [--body <id>] [--play-style acrobat|runAndGun|towerClimber|meleeAction|armedClimber] \
-//     [--library <dir>] [--live] [--store <dir>]
+//     [--library <dir>] [--live] [--store <dir>] [--image-model <openrouter id>]
+//     [--image-size 1K|2K|4K]
 //
 // Without --live the head step uses the mock painter and segmentation (no paid
 // calls; SPARKADE_MOCK_HERO_FAIL=head|all forces the fallbacks). With --live it
@@ -19,10 +20,16 @@
 // Writes <out>/data/ (the game), <out>/result.json and <out>/hero/ (flat
 // sheets, the manifest, and each board's input and output PNG).
 //
+// --image-model <id> (with --live) sends the image edits to that OpenRouter
+// image model instead (e.g. google/gemini-nano-banana-3; OPENROUTER_API_KEY),
+// to compare models on the same hero; face segmentation stays as it is. Use a
+// separate --store per model: stored answers are not keyed by model.
+//
 // --store <dir> keeps every image edit and face segmentation the run gets
 // (by what was sent) and answers from it when the same board and prompt are
 // sent again, at no cost: a live run can be replayed without --live after a
 // change to how heads are cut out and carried to the sheet.
+import sharp from 'sharp';
 import { createHash, randomBytes } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -136,7 +143,7 @@ const kit: HeroKit = {
 // The injected calls, with the same usage rows the runner records.
 const usage: { stage: string; costUsd: number | null; failed: boolean }[] = [];
 const imageConfig = config.imageGeneration;
-const imageModel = live ? imageConfig.model : 'mock-image';
+const imageModel = live ? (arg('image-model') ?? imageConfig.model) : 'mock-image';
 const mock = mockHeroCalls(mockFail);
 const images = live
   ? new MetaImageAdapter({
@@ -146,6 +153,81 @@ const images = live
       timeoutMs: imageConfig.timeoutMs,
     })
   : null;
+/** Image edits through an OpenRouter image model (a comparison, lab only). The
+ * answer is resized to the requested size, as the Meta adapter does. */
+const otherImageModel = live ? arg('image-model') : undefined;
+const otherImageSize = arg('image-size') ?? '2K';
+const otherImageCosts: number[] = [];
+async function openRouterEdit(request: {
+  prompt: string;
+  image: Buffer;
+  width: number;
+  height: number;
+}): Promise<{ image: Buffer; costUsd: number | null }> {
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key) throw new Error('--image-model needs OPENROUTER_API_KEY in .env');
+  const ratio = request.width / request.height;
+  const aspect = (
+    [
+      ['1:1', 1],
+      ['3:2', 1.5],
+      ['2:3', 2 / 3],
+      ['4:3', 4 / 3],
+      ['3:4', 0.75],
+      ['16:9', 16 / 9],
+      ['9:16', 9 / 16],
+    ] as const
+  ).reduce((best, next) =>
+    Math.abs(next[1] - ratio) < Math.abs(best[1] - ratio) ? next : best,
+  )[0];
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    signal: AbortSignal.timeout(300_000),
+    body: JSON.stringify({
+      model: otherImageModel,
+      modalities: ['image', 'text'],
+      image_config: { aspect_ratio: aspect, image_size: otherImageSize },
+      usage: { include: true },
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: request.prompt },
+            {
+              type: 'image_url',
+              image_url: { url: `data:image/png;base64,${request.image.toString('base64')}` },
+            },
+          ],
+        },
+      ],
+    }),
+  });
+  const body = (await response.json().catch(() => null)) as {
+    error?: { message?: string };
+    usage?: { cost?: number };
+    choices?: {
+      message?: { content?: string | null; images?: { image_url?: { url?: string } }[] };
+    }[];
+  } | null;
+  if (!response.ok || !body || body.error)
+    throw new Error(
+      `OpenRouter ${otherImageModel}: ${response.status} ${body?.error?.message ?? 'no answer'}`,
+    );
+  const url = body.choices?.[0]?.message?.images?.[0]?.image_url?.url;
+  if (!url)
+    throw new Error(
+      `OpenRouter ${otherImageModel} returned no image: ${String(body.choices?.[0]?.message?.content ?? '').slice(0, 200)}`,
+    );
+  const raw = Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
+  const image = await sharp(raw)
+    .resize(request.width, request.height, { fit: 'fill', kernel: 'lanczos3' })
+    .png()
+    .toBuffer();
+  const costUsd = typeof body.usage?.cost === 'number' ? body.usage.cost : null;
+  if (costUsd !== null) otherImageCosts.push(costUsd);
+  return { image, costUsd };
+}
 const sam = live
   ? new MetaSamAdapter({
       baseUrl: imageConfig.baseUrl,
@@ -163,7 +245,7 @@ const storedAt = (kind: string, ...parts: (Buffer | string)[]) => {
 /** When each paid call was asked for and answered, for <out>/hero/calls.json. */
 const calls: { stage: string; startedMs: number; ms: number; cached: boolean }[] = [];
 const clock = Date.now();
-const timed = async <T>(stage: string, cached: boolean, call: () => Promise<T>): Promise<T> => {
+const timed = async <T,>(stage: string, cached: boolean, call: () => Promise<T>): Promise<T> => {
   const startedMs = Date.now() - clock;
   try {
     return await call();
@@ -183,15 +265,28 @@ const edit: ImageEditFn = async (request) => {
     usage.push({ stage, costUsd: 0, failed: false });
     return png;
   }
+  if (otherImageModel) {
+    try {
+      const result = await timed(stage, false, () => openRouterEdit(request));
+      usage.push({ stage, costUsd: result.costUsd, failed: false });
+      if (kept) writeFileSync(`${kept}.png`, result.image);
+      return result.image;
+    } catch (error) {
+      usage.push({ stage, costUsd: 0, failed: true });
+      throw error;
+    }
+  }
   try {
-    const result = await timed(stage, false, () => images.edit({
-      prompt: request.prompt,
-      image: request.image,
-      imageMimeType: 'image/png',
-      imageFilename: 'reference.png',
-      outputFormat: 'png',
-      size: `${request.width}x${request.height}`,
-    }));
+    const result = await timed(stage, false, () =>
+      images.edit({
+        prompt: request.prompt,
+        image: request.image,
+        imageMimeType: 'image/png',
+        imageFilename: 'reference.png',
+        outputFormat: 'png',
+        size: `${request.width}x${request.height}`,
+      }),
+    );
     usage.push({ stage, costUsd: imageConfig.pricePerImageUsd * result.imageCount, failed: false });
     if (kept) writeFileSync(`${kept}.png`, result.image);
     return result.image;

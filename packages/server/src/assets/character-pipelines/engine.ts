@@ -57,13 +57,17 @@ import {
 
 export type PipelineDefinition = Omit<CharacterPipeline, 'run'>;
 
-export const BOARD_WIDTH = 1536;
-export const BOARD_HEIGHT = 1024;
+// Experiment only (scripts/platformer2-hero-lab.mts): SPARKADE_LAB_BOARD=
+// "<width>x<height>,<columns>x<rows>" tries another board size and grid, e.g.
+// "3072x2048,8x4" for 32 frames on one board. Unset everywhere else.
+const LAB_BOARD = /^(\d+)x(\d+),(\d+)x(\d+)$/.exec(process.env.SPARKADE_LAB_BOARD ?? '');
+export const BOARD_WIDTH = LAB_BOARD ? Number(LAB_BOARD[1]) : 1536;
+export const BOARD_HEIGHT = LAB_BOARD ? Number(LAB_BOARD[2]) : 1024;
 const W = BOARD_WIDTH;
 const H = BOARD_HEIGHT;
 const PANEL = 256;
-const COLUMNS = 4;
-const ROWS = 2;
+const COLUMNS = LAB_BOARD ? Number(LAB_BOARD[3]) : 4;
+const ROWS = LAB_BOARD ? Number(LAB_BOARD[4]) : 2;
 const PER_BOARD = COLUMNS * ROWS;
 const CELL_W = (W - PANEL) / COLUMNS;
 const CELL_H = H / ROWS;

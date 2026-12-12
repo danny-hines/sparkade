@@ -13,7 +13,7 @@
 // art is in, the server has stopped, or the wait has run out, in which case
 // the stand-in art is drawn as it would be for a game that never got it.
 import type { LateArt, LikenessAssets } from '@sparkade/engine';
-import { GENERATED_GAME_ASSET_FILES } from '@sparkade/shared';
+import { GENERATED_GAME_ASSET_FILES, PLATFORMER2_HERO_ROLES } from '@sparkade/shared';
 import type { LateArtState } from './api';
 
 const ROLE_OF_FILE = new Map<string, string>(
@@ -39,6 +39,12 @@ export function versionedAssetUrl(
   const role = ROLE_OF_FILE.get(filename);
   const version = role ? versions[role] : undefined;
   return version ? `${url}?v=${encodeURIComponent(version)}` : url;
+}
+
+/** One value for the stored platformer2 hero (its manifest and sheets): it
+ * changes when the hero is stored again after the game was opened. */
+export function heroArtVersion(versions: Readonly<Record<string, string>>): string {
+  return PLATFORMER2_HERO_ROLES.map((role) => versions[role] ?? '').join('.');
 }
 
 /** The asset roles a platformer level waits for (0-based; 3 is the boss).

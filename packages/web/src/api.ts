@@ -702,3 +702,6 @@ export function subscribePlatformerLevelLab(
   source.onerror = () => onDisconnect?.();
   return () => source.close();
 }
+
+/** The name of a stored game file `api.assetUrl` serves. */
+export type AssetFileName = Parameters<typeof api.assetUrl>[1];

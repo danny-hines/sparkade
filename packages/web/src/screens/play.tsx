@@ -6,15 +6,15 @@ import type { ComponentChildren } from 'preact';
 import { GameHost } from '@sparkade/engine';
 import { archetypes } from '@sparkade/archetypes';
 import type { RuntimeGameSpec } from '@sparkade/shared';
-import { api, type GameDetail, type SettingsPayload } from '../api';
+import { api, type AssetFileName, type GameDetail, type SettingsPayload } from '../api';
 import { shellInput } from '../shell-input';
 import { Btn } from '../icons';
 import { RacingTouch } from '../racing-touch';
 import { adaptiveKioskEnabled } from '../kiosk-viewport';
 import type { Screen } from '../app';
 import { loadLikenessAssets } from '../likeness-assets';
-import { createLateArt, versionedAssetUrl } from '../late-art';
-import { storedPlatformer2Archetype } from '../stored-platformer2';
+import { createLateArt, heroArtVersion, versionedAssetUrl } from '../late-art';
+import { storedPlatformer2 } from '../stored-platformer2';
 
 export function PlayScreen(props: {
   go: (s: Screen) => void;
@@ -58,18 +58,36 @@ export function PlayScreen(props: {
               : undefined,
           );
         const likeness = await loadArt(detail.assets, detail.lateArt?.versions);
+        // platformer2 draws its hero from the game's own sheet, loaded on
+        // demand; a hero stored again while the game runs is loaded again and
+        // shown from the next level start.
+        const urlFor = (versions: Record<string, string>) => (filename: AssetFileName) =>
+          versionedAssetUrl(api.assetUrl(props.id, filename), filename, versions);
+        let heroVersion = heroArtVersion(detail.lateArt?.versions ?? {});
+        const hero =
+          spec.archetype === 'platformer2'
+            ? await storedPlatformer2(
+                props.id,
+                spec,
+                detail.lateArt ? urlFor(detail.lateArt.versions) : undefined,
+              )
+            : null;
         if (detail.lateArt?.finishing && !disposed)
           lateArt = createLateArt({
             initial: detail.lateArt,
             fetchState: () => api.getGame(props.id),
-            load: loadArt,
+            load: async (assets, versions) => {
+              const version = heroArtVersion(versions);
+              if (hero && version !== heroVersion) {
+                await hero.reload(urlFor(versions));
+                heroVersion = version;
+              }
+              return loadArt(assets, versions);
+            },
             adopt: (art) => host?.adoptArt(art),
           });
-        // platformer2 draws its hero from the game's own sheet, loaded on demand.
         const archetype =
-          spec.archetype === 'platformer2'
-            ? await storedPlatformer2Archetype(props.id, spec)
-            : archetypes[spec.archetype];
+          spec.archetype === 'platformer2' ? hero!.archetype : archetypes[spec.archetype];
         if (disposed || !canvasRef.current) return;
 
         // Hand raw input over to the engine for the duration of play.

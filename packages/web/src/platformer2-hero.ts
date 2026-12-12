@@ -27,15 +27,17 @@ import {
   PLATFORMER2_HERO_SHEET_ROLES,
   type Platformer2Spec,
 } from '@sparkade/shared';
-import { api } from './api';
+import { api, type AssetFileName } from './api';
 
-/** Load and check the game's own hero; throws a message naming the file. */
+/** Load and check the game's own hero; throws a message naming the file.
+ * `assetUrlFor` gives a stored file's URL (default: the game's asset URL). */
 export async function loadStoredPlatformer2Hero(
   gameId: string,
   spec: Platformer2Spec,
+  assetUrlFor: (filename: AssetFileName) => string = (filename) => api.assetUrl(gameId, filename),
 ): Promise<HeroCharacter> {
   const manifestFile = GENERATED_GAME_ASSET_FILES[PLATFORMER2_HERO_MANIFEST_ROLE];
-  const response = await fetch(api.assetUrl(gameId, manifestFile)).catch((cause: unknown) => {
+  const response = await fetch(assetUrlFor(manifestFile)).catch((cause: unknown) => {
     throw new Error(
       `Hero manifest ${manifestFile} could not be loaded: ${cause instanceof Error ? cause.message : String(cause)}`,
     );
@@ -56,7 +58,7 @@ export async function loadStoredPlatformer2Hero(
   const role = PLATFORMER2_HERO_SHEET_ROLES[scale];
   if (!role) throw new Error(`Hero ${manifest.id}: no stored sheet role for scale ${scale}`);
   const sheetFile = GENERATED_GAME_ASSET_FILES[role];
-  const sheetUrl = api.assetUrl(gameId, sheetFile);
+  const sheetUrl = assetUrlFor(sheetFile);
   const sheet = await loadHeroImage(sheetUrl).catch(async (cause: unknown) => {
     throw await sheetLoadError(sheetFile, sheetUrl, cause);
   });
@@ -102,6 +104,10 @@ export interface StoredPlatformer2 {
   hero: HeroCharacter;
   /** Why the game's own hero was replaced by the fallback; null when it loaded. */
   error: Error | null;
+  /** Load the stored hero again (its art was finished after the game was
+   * opened) from these URLs. A running game shows it from its next level
+   * start; a hero that cannot be loaded leaves the current one. */
+  reload(assetUrlFor: (filename: AssetFileName) => string): Promise<void>;
 }
 
 /** The archetype for a stored platformer2 game, with its own hero or, when
@@ -110,9 +116,22 @@ export interface StoredPlatformer2 {
 export async function loadStoredPlatformer2(
   gameId: string,
   spec: Platformer2Spec,
+  assetUrlFor?: (filename: AssetFileName) => string,
 ): Promise<StoredPlatformer2> {
-  const loaded = await loadHeroOrBuiltin(() => loadStoredPlatformer2Hero(gameId, spec), {
-    fallback: loadBuiltinPlainHero,
-  });
-  return { archetype: platformer2Archetype(loaded.hero), ...loaded };
+  const loaded = await loadHeroOrBuiltin(
+    () => loadStoredPlatformer2Hero(gameId, spec, assetUrlFor),
+    { fallback: loadBuiltinPlainHero },
+  );
+  let hero = loaded.hero;
+  return {
+    archetype: platformer2Archetype(() => hero),
+    ...loaded,
+    reload: async (urlFor) => {
+      try {
+        hero = await loadStoredPlatformer2Hero(gameId, spec, urlFor);
+      } catch {
+        // Keep the hero the game already draws.
+      }
+    },
+  };
 }

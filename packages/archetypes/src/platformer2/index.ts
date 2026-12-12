@@ -14,7 +14,7 @@ import type { Archetype } from '../types';
 import { platformer } from '../platformer/index';
 import { createPlatformerGame } from '../platformer/game';
 import { platformerPlayerBody, platformerWorldScale } from '../platformer/geometry';
-import { createSheetHeroRenderer } from './renderer';
+import { createSheetHeroRenderer, type SheetHeroRenderer } from './renderer';
 import { BUILTIN_HERO_MANIFEST, BUILTIN_HERO_SHEET } from './builtin-hero.generated';
 import type { HeroCharacter } from './manifest';
 import { loadHeroImage } from './load';
@@ -51,12 +51,45 @@ export function builtinHeroCharacter(): HeroCharacter {
   };
 }
 
+/** The hero to draw, or where to read it: a function is read again at each
+ * level start, so a hero whose art is finished while the game runs (see the
+ * web's late-art.ts) is shown from the next level on. */
+export type HeroSource = HeroCharacter | (() => HeroCharacter);
+
+/** A sheet renderer that starts over with the source's hero when, at a level
+ * start, that is no longer the one it draws. */
+function createHeroRenderer(source: HeroSource): SheetHeroRenderer {
+  if (typeof source !== 'function') return createSheetHeroRenderer(source);
+  let shown = source();
+  let inner = createSheetHeroRenderer(shown);
+  return {
+    step: (state, dt) => inner.step(state, dt),
+    draw: (ctx, state, camX, camY) => inner.draw(ctx, state, camX, camY),
+    muzzle: (state, dt) => inner.muzzle(state, dt),
+    get current() {
+      return inner.current;
+    },
+    get foot() {
+      return inner.foot;
+    },
+    get runCycle() {
+      return inner.runCycle;
+    },
+    refresh() {
+      const next = source();
+      if (next === shown) return;
+      shown = next;
+      inner = createSheetHeroRenderer(next);
+    },
+  };
+}
+
 export function createPlatformer2Game(
   engine: EngineContext,
   spec: RuntimeGameSpec,
-  character: HeroCharacter = builtinHeroCharacter(),
+  character: HeroSource = builtinHeroCharacter(),
 ): GameInstance {
-  const hero = createSheetHeroRenderer(character);
+  const hero = createHeroRenderer(character);
   const game = createPlatformerGame(engine, asPlatformerSpec(spec), { hero });
   // Read-only, for captures (`--trace ...,heroAnim,heroFrame,heroFootX,heroFootY`):
   // the animation and 0-based frame the hero renderer shows now, and in world
@@ -72,7 +105,7 @@ export function createPlatformer2Game(
 }
 
 /** The registry entry, with the built-in hero, or with `character` when given. */
-export function platformer2Archetype(character?: HeroCharacter): Archetype {
+export function platformer2Archetype(character?: HeroSource): Archetype {
   return {
     ...platformer,
     id: 'platformer2',
@@ -86,7 +119,7 @@ export function platformer2Archetype(character?: HeroCharacter): Archetype {
 // Pure, so production bundles that never boot platformer2 drop it and its sheet.
 export const platformer2: Archetype = /* @__PURE__ */ platformer2Archetype();
 
-export { createSheetHeroRenderer } from './renderer';
+export { createSheetHeroRenderer, type SheetHeroRenderer } from './renderer';
 export { BUILTIN_PLAIN_HERO, loadBuiltinPlainHero } from './builtin-plain';
 export {
   checkHeroSheetSize,

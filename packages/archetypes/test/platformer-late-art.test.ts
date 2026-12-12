@@ -8,7 +8,7 @@ import type { EngineContext, GameInstance, LateArt } from '@sparkade/engine';
 import type { PlatformerSpec } from '@sparkade/shared';
 import { BUILTIN_HERO_MANIFEST } from '../src/platformer2/builtin-hero.generated';
 import { createPlatformer2Game } from '../src/platformer2/index';
-import { goldenPlatformerSpec, stubEngine } from './platformer2-fixtures';
+import { goldenPlatformerSpec, input, stubEngine } from './platformer2-fixtures';
 
 vi.mock('@sparkade/engine', async (original) => ({
   ...(await original<typeof import('@sparkade/engine')>()),
@@ -134,5 +134,50 @@ describe('the platformer and late art', () => {
     arrive();
     await settle();
     expect(g.levelIndex).toBe(0);
+  });
+});
+
+describe('a hero stored again while the game runs', () => {
+  function heroGame(lateArt?: LateArt) {
+    const spec = goldenPlatformerSpec();
+    const engine = {
+      ...stubEngine(spec),
+      platformerPoses: null,
+      platformerRunInbetweens: null,
+      ...(lateArt ? { lateArt } : {}),
+    } as EngineContext;
+    let read = 0;
+    const first = { manifest: BUILTIN_HERO_MANIFEST, sheet: SHEET, scale: 1 };
+    // A renderer made for this hero reads its sheet.
+    const second = {
+      manifest: BUILTIN_HERO_MANIFEST,
+      get sheet() {
+        read++;
+        return SHEET;
+      },
+      scale: 1,
+    };
+    let current: typeof first = first;
+    const made = createPlatformer2Game(engine, spec, () => current) as unknown as Game;
+    made.start();
+    return { game: made, store: () => (current = second), drawn: () => read > 0 };
+  }
+
+  it('is drawn from the next level start, not in the middle of a level', () => {
+    const { game: g, store, drawn } = heroGame({ prepareLevel: () => null });
+    store();
+    g.update(1 / 60, input());
+    expect(drawn()).toBe(false);
+    g.levelClear();
+    expect(g.levelIndex).toBe(1);
+    expect(drawn()).toBe(true);
+  });
+
+  it('is not looked for by a game without late art', () => {
+    const { game: g, store, drawn } = heroGame();
+    store();
+    g.levelClear();
+    expect(g.levelIndex).toBe(1);
+    expect(drawn()).toBe(false);
   });
 });

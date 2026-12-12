@@ -614,6 +614,9 @@ export interface PlatformerHeroRenderer {
    * fired before this step's `step`, with `state` already in the shot pose).
    * Must not change the renderer. null (or no method): the game's own point. */
   muzzle?(state: PlatformerHeroState, dt: number): { x: number; y: number } | null;
+  /** Optional: called at each level start. A renderer whose art can be
+   * replaced while the game runs takes up the newest here. */
+  refresh?(): void;
 }
 
 /** Seconds the shot pose shows after a shot or throw. */
@@ -859,6 +862,7 @@ class PlatformerGame implements GameInstance {
    * drawn from that level on.
    */
   private adoptGeneratedArt(): void {
+    this.hero?.refresh?.();
     this.bossAuras.clear();
     this.generatedBoss = this.engine.platformerBoss;
     const bossSprite = this.sprites['boss']!;

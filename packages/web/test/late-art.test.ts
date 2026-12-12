@@ -3,7 +3,12 @@
 import { describe, expect, it } from 'vitest';
 import type { LikenessAssets } from '@sparkade/engine';
 import type { LateArtState } from '../src/api';
-import { createLateArt, rolesBeforeLevel, versionedAssetUrl } from '../src/late-art';
+import {
+  createLateArt,
+  heroArtVersion,
+  rolesBeforeLevel,
+  versionedAssetUrl,
+} from '../src/late-art';
 
 const tick = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -49,6 +54,16 @@ describe('versionedAssetUrl', () => {
       '/api/games/g/assets/key-art.png',
     );
     expect(versionedAssetUrl('/x/head12.png', 'head12.png', versions)).toBe('/x/head12.png');
+  });
+});
+
+describe('heroArtVersion', () => {
+  it('changes when the stored hero changes and not with any other art', () => {
+    const before = heroArtVersion({ platformer2HeroManifest: 'aaa', platformerBoss: 'x' });
+    expect(heroArtVersion({ platformer2HeroManifest: 'aaa', platformerBoss: 'y' })).toBe(before);
+    expect(heroArtVersion({ platformer2HeroManifest: 'bbb', platformerBoss: 'x' })).not.toBe(
+      before,
+    );
   });
 });
 

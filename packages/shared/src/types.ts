@@ -1562,6 +1562,10 @@ export interface SparkadeConfig {
     /** A model id that writes a platformer2 game's levels, entities and
      * composed music in place of those stages' own models. Default none. */
     textModel?: string | null;
+    /** The image model that draws a platformer2 hero, as `<provider>:<model
+     * id>` (for example `google:gemini-nano-banana-3`). Default none: the
+     * server's own image model (`imageGeneration`). */
+    heroImageModel?: string | null;
     /** Character pipeline id for the hero's head. Default `sheet-repaint`. */
     headPipeline?: string;
     /** Player body library folder. Default none (built-in mannequin). */

@@ -1,4 +1,4 @@
-// The platformer2 switch: seven server settings, each read through ONE
+// The platformer2 switch: eight server settings, each read through ONE
 // function here so every check (POST /api/games, the runner, startup
 // validation, scripts/platformer2-hero-lab.mts) agrees. The estimate route
 // never accepts the id `platformer2`; it reads only `replacePlatformer`, to
@@ -12,6 +12,7 @@
 // | music                  | platformer2.music           | SPARKADE_PLATFORMER2_MUSIC         | composed   |
 // | text model             | platformer2.textModel       | SPARKADE_PLATFORMER2_TEXT_MODEL    | none       |
 // | hero pipeline id       | platformer2.headPipeline    | SPARKADE_PLATFORMER2_HEAD_PIPELINE | sheet-repaint |
+// | hero image model       | platformer2.heroImageModel  | SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL | none    |
 // | player body library    | platformer2.bodyLibrary     | SPARKADE_BODY_LIBRARY              | none       |
 //
 // Like SPARKADE_PROVIDER over `stages.*.provider`, a non-empty environment
@@ -36,6 +37,12 @@
 // With `textModel` set to a model id, a platformer2 job writes its levels,
 // entities and composed music with that model, on each stage's own provider;
 // the design, repair and review stages, and every other job, keep `stages.*`.
+//
+// How the hero is drawn is two separate choices, each a registry that takes
+// new entries without touching the other: `headPipeline` is the approach
+// (assets/character-pipelines/index.ts) and `heroImageModel` is the model
+// that makes the approach's image edits (providers/image-edit.ts). With no
+// hero image model the edits go to the server's own image model.
 import { resolve } from 'node:path';
 import type {
   ArchetypeId,
@@ -46,6 +53,7 @@ import type {
 } from '@sparkade/shared';
 import { ARCHETYPE_IDS } from '@sparkade/shared';
 import { CHARACTER_PIPELINE_IDS } from '../assets/character-pipelines/index';
+import { parseImageEditModel, type ImageEditModel } from '../providers/image-edit';
 
 type Env = Record<string, string | undefined>;
 type Platformer2Config = Pick<SparkadeConfig, 'platformer2'>;
@@ -216,6 +224,28 @@ export function platformer2HeadPipeline(config: Platformer2Config, env: Env = pr
   return raw;
 }
 
+/** The image model that makes the platformer2 hero's image edits, or null
+ * for the server's own image model. `SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL`,
+ * else `platformer2.heroImageModel`, written `<provider>:<model id>`. Throws
+ * for a value that is not, or a provider the registry does not know. */
+export function platformer2HeroImageModel(
+  config: Platformer2Config,
+  env: Env = process.env,
+): ImageEditModel | null {
+  const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL);
+  const raw: unknown = fromEnv ?? config.platformer2?.heroImageModel;
+  if (raw === undefined || raw === null || raw === '') return null;
+  const name =
+    fromEnv !== undefined ? 'SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL' : 'platformer2.heroImageModel';
+  if (typeof raw !== 'string')
+    throw new Error(`${name} must be <provider>:<model id> (got ${JSON.stringify(raw)})`);
+  try {
+    return parseImageEditModel(raw);
+  } catch (error) {
+    throw new Error(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 /** The player body library folder (absolute), or null for none, in which case
  * generation uses the built-in mannequin. `SPARKADE_BODY_LIBRARY`, else
  * `platformer2.bodyLibrary`, else null. Throws on a non-string config value. */
@@ -232,7 +262,7 @@ export function platformer2BodyLibrary(
   return raw.trim() ? resolve(raw.trim()) : null;
 }
 
-/** Reads all seven settings once so a bad value stops the server at start
+/** Reads all eight settings once so a bad value stops the server at start
  * with a clear message instead of failing a request later. */
 export function assertPlatformer2Settings(config: Platformer2Config, env: Env = process.env): void {
   platformer2ReplacesPlatformer(config, env);
@@ -240,6 +270,7 @@ export function assertPlatformer2Settings(config: Platformer2Config, env: Env = 
   platformer2Music(config, env);
   platformer2TextModel(config, env);
   platformer2HeadPipeline(config, env);
+  platformer2HeroImageModel(config, env);
   platformer2BodyLibrary(config, env);
 }
 

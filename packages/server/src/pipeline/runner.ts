@@ -51,6 +51,7 @@ import {
   platformer2Music,
   platformer2OpensEarly,
   PLATFORMER2_TEXT_PRICING,
+  platformer2HeroImageModel,
   platformer2TextConfig,
   platformer2TextModel,
   wantsLibraryHero,
@@ -61,6 +62,12 @@ import {
   platformer2MusicIdentity,
 } from './platformer2-music';
 import { FAL_MUSIC_API_KEY_ENV, falMusicKey } from '../providers/fal-music';
+import {
+  IMAGE_EDIT_PROVIDERS,
+  editImageWithRetries,
+  imageEditKeySet,
+  type ImageEditModel,
+} from '../providers/image-edit';
 import {
   HERO_BODY_STAGE,
   HERO_IMAGE_SLOTS,
@@ -2764,10 +2771,27 @@ export class GenerationRunner {
           mockImages && (failEnv === 'head' || failEnv === 'all' || failEnv === 'first-try')
             ? failEnv
             : null;
+        // platformer2.heroImageModel: the hero's image edits go to this model
+        // instead of the server's own. Without its key the server's own is used.
+        let heroImage: ImageEditModel | null = null;
+        try {
+          heroImage = platformer2HeroImageModel(config);
+        } catch (error) {
+          console.warn('platformer2 setting ignored:', error instanceof Error ? error.message : error);
+        }
+        if (heroImage && !mockImages && !imageEditKeySet(heroImage)) {
+          feed(
+            'progress',
+            `Hero image model ${heroImage.id} not used: ${IMAGE_EDIT_PROVIDERS[heroImage.provider]!.keyEnv} is not set, so the server's image model draws the hero`,
+            'building-assets',
+          );
+          heroImage = null;
+        }
+        const heroImageModelName = heroImage ? heroImage.model : imageModel;
         const heroOptions = {
           library,
           pipelineId,
-          model: imageModel,
+          model: heroImageModelName,
           seed: jobId,
           mock: mockImages,
           mockFail,
@@ -2776,7 +2800,16 @@ export class GenerationRunner {
         // a hash of what was sent, so a retried job never pays for them twice.
         const heroCache = new ArtifactCache(join(this.files.checkpointsDir, jobId, 'platformer2-hero'));
         const heroKey = (kind: string, label: string, image: Buffer | string, prompt = '') =>
-          JSON.stringify(['platformer2-hero-v1', kind, pipelineId, label, sha256(image), sha256(prompt)]);
+          JSON.stringify([
+            'platformer2-hero-v1',
+            kind,
+            pipelineId,
+            label,
+            sha256(image),
+            sha256(prompt),
+            // An answer from one image model is never reused for another.
+            ...(heroImage && kind === 'edit' ? [heroImage.id] : []),
+          ]);
         const mockCalls = mockImages ? mockHeroCalls(mockFail) : null;
         const heroUsage = (stage: string, model: string, provider: string, costUsd: number | null, failed = false) =>
           this.db.insertUsage({
@@ -2791,6 +2824,59 @@ export class GenerationRunner {
             failed,
             repair: false,
           });
+        /** One hero image edit by `platformer2.heroImageModel`, in the hero's
+         * place in the image queue, retried as the server's own image calls
+         * are, with a usage row for every call. */
+        const heroModelEdit = async (model: ImageEditModel, request: Parameters<ImageEditFn>[0]) => {
+          try {
+            return await editImageWithRetries(
+              model,
+              {
+                prompt: request.prompt,
+                image: request.image,
+                width: request.width,
+                height: request.height,
+              },
+              {
+                signal: abort.signal,
+                maxRetries: GENERATION.maxTransientRetriesPerCall,
+                timeoutMs: imageConfig.timeoutMs,
+                slot: (call) =>
+                  this.withImageCallSlot(
+                    abort.signal,
+                    call,
+                    this.openedJobs.has(jobId) ? 'later' : 'hero',
+                  ),
+                onAttempt: ({ costUsd, failed }) =>
+                  heroUsage(
+                    `image:${request.label}`,
+                    model.model,
+                    `${model.provider}-image`,
+                    costUsd,
+                    failed,
+                  ),
+              },
+            );
+          } catch (error) {
+            if (abort.signal.aborted)
+              throw new PipelineError('timeout', 'generation hit the time limit', 'building-assets');
+            if (error instanceof ProviderAuthError)
+              throw new PipelineError('auth', error.message, 'building-assets');
+            throw error;
+          }
+        };
+        /** The same edit by the server's own image model. */
+        const serverModelEdit = (request: Parameters<ImageEditFn>[0]) =>
+          callImage({
+            role: request.label,
+            label: 'Drawing the hero’s head',
+            prompt: request.prompt,
+            reference: request.image,
+            size: `${request.width}x${request.height}`,
+            quiet: true,
+            lane: 'hero',
+          });
+        let heroImageGaveUp = false;
         const edit: ImageEditFn = async (request) => {
           const key = heroKey('edit', request.label, request.image, request.prompt);
           const saved = heroCache.read<Uint8Array>(key);
@@ -2798,17 +2884,26 @@ export class GenerationRunner {
           let png: Buffer;
           if (mockCalls) {
             png = await mockCalls.edit(request);
-            heroUsage(`image:${request.label}`, 'mock-image', 'mock', 0);
+            heroUsage(`image:${request.label}`, heroImageModelName, 'mock', 0);
+          } else if (heroImage && !heroImageGaveUp) {
+            try {
+              png = await heroModelEdit(heroImage, request);
+            } catch (error) {
+              if (abort.signal.aborted) throw error;
+              // The chosen model could not answer (its retries are spent, or
+              // the call was refused): the server's own image model draws
+              // this edit and every later one, so the player still gets a hero.
+              if (!heroImageGaveUp)
+                feed(
+                  'progress',
+                  `Hero image model ${heroImage.id} failed (${error instanceof Error ? error.message.slice(0, 160) : String(error)}), so the server's image model draws the hero`,
+                  'building-assets',
+                );
+              heroImageGaveUp = true;
+              png = await serverModelEdit(request);
+            }
           } else {
-            png = await callImage({
-              role: request.label,
-              label: 'Drawing the hero’s head',
-              prompt: request.prompt,
-              reference: request.image,
-              size: `${request.width}x${request.height}`,
-              quiet: true,
-              lane: 'hero',
-            });
+            png = await serverModelEdit(request);
           }
           heroCache.write(key, png);
           return png;

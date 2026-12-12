@@ -1347,10 +1347,13 @@ export interface CoverData {
 export interface GeneratedGameAsset {
   role: GeneratedGameAssetRole;
   filename: string;
-  /** 'application/json' only for the platformer2 hero manifest
-   * (`generatedGameAssetMimeType`); every other role is a PNG. For that JSON
-   * entry `width` and `height` are the scale-1 sheet size it describes. */
-  mimeType: 'image/png' | 'application/json';
+  /** 'application/json' only for the platformer2 hero manifest and
+   * 'audio/wav' only for a platformer2 music track
+   * (`generatedGameAssetMimeType`); every other role is a PNG. For the JSON
+   * entry `width` and `height` are the scale-1 sheet size it describes; for a
+   * music track `width` is its length in milliseconds and `height` its sample
+   * rate in Hz. */
+  mimeType: 'image/png' | 'application/json' | 'audio/wav';
   width: number;
   height: number;
   model: string;
@@ -1553,6 +1556,9 @@ export interface SparkadeConfig {
     /** Mark a platformer2 game ready once its hero and level 1 art exist and
      * finish the rest in the background. Default false. */
     openEarly?: boolean;
+    /** `generated` asks a music model for a recorded level theme and boss
+     * theme; `composed` (the default) plays the spec's note data only. */
+    music?: 'composed' | 'generated';
     /** Character pipeline id for the hero's head. Default `sheet-repaint`. */
     headPipeline?: string;
     /** Player body library folder. Default none (built-in mannequin). */

@@ -1,4 +1,4 @@
-// The platformer2 switch: five server settings, each read through ONE
+// The platformer2 switch: six server settings, each read through ONE
 // function here so every check (POST /api/games, the runner, startup
 // validation, scripts/platformer2-hero-lab.mts) agrees. The estimate route
 // never accepts the id `platformer2`; it reads only `replacePlatformer`, to
@@ -9,6 +9,7 @@
 // | generation on/off      | platformer2.generation      | SPARKADE_PLATFORMER2_GENERATION    | off        |
 // | Platformer makes one   | platformer2.replacePlatformer | SPARKADE_PLATFORMER2_REPLACE_PLATFORMER | off   |
 // | open at level 1        | platformer2.openEarly       | SPARKADE_PLATFORMER2_OPEN_EARLY    | off        |
+// | music                  | platformer2.music           | SPARKADE_PLATFORMER2_MUSIC         | composed   |
 // | hero pipeline id       | platformer2.headPipeline    | SPARKADE_PLATFORMER2_HEAD_PIPELINE | sheet-repaint |
 // | player body library    | platformer2.bodyLibrary     | SPARKADE_BODY_LIBRARY              | none       |
 //
@@ -28,6 +29,9 @@
 // and level 1 art exist; the later levels, the boss, the ending pictures and
 // any art still missing are finished in the background and copied into the
 // stored game as they land (see "open early" in pipeline/runner.ts).
+// With `music` set to `generated`, a platformer2 game also gets a recorded
+// level theme and boss theme from a music model (pipeline/platformer2-music.ts,
+// needs FAL_KEY); `composed` plays the spec's note data only.
 import { resolve } from 'node:path';
 import type { ArchetypeId, RuntimeArchetypeId, SparkadeConfig } from '@sparkade/shared';
 import { ARCHETYPE_IDS } from '@sparkade/shared';
@@ -117,6 +121,28 @@ export function platformer2OpensEarly(config: Platformer2Config, env: Env = proc
   );
 }
 
+export const PLATFORMER2_MUSIC_MODES = ['composed', 'generated'] as const;
+export type Platformer2MusicMode = (typeof PLATFORMER2_MUSIC_MODES)[number];
+
+/** Where a platformer2 game's music comes from: `composed` (the default) is
+ * the spec's note data alone; `generated` adds a recorded level theme and
+ * boss theme from a music model. `SPARKADE_PLATFORMER2_MUSIC`, else
+ * `platformer2.music`. Throws on any other value. */
+export function platformer2Music(
+  config: Platformer2Config,
+  env: Env = process.env,
+): Platformer2MusicMode {
+  const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_MUSIC);
+  const raw: unknown = fromEnv ?? config.platformer2?.music;
+  if (raw === undefined || raw === null) return 'composed';
+  if (!(PLATFORMER2_MUSIC_MODES as readonly unknown[]).includes(raw))
+    throw new Error(
+      `${fromEnv !== undefined ? 'SPARKADE_PLATFORMER2_MUSIC' : 'platformer2.music'} ` +
+        `must be one of ${PLATFORMER2_MUSIC_MODES.join(', ')} (got ${JSON.stringify(raw)})`,
+    );
+  return raw as Platformer2MusicMode;
+}
+
 /** The character pipeline id that makes the platformer2 hero's head.
  * `SPARKADE_PLATFORMER2_HEAD_PIPELINE`, else `platformer2.headPipeline`, else
  * `sheet-repaint`. Throws for an id the registry does not know. */
@@ -148,11 +174,12 @@ export function platformer2BodyLibrary(
   return raw.trim() ? resolve(raw.trim()) : null;
 }
 
-/** Reads all five settings once so a bad value stops the server at start
+/** Reads all six settings once so a bad value stops the server at start
  * with a clear message instead of failing a request later. */
 export function assertPlatformer2Settings(config: Platformer2Config, env: Env = process.env): void {
   platformer2ReplacesPlatformer(config, env);
   platformer2OpensEarly(config, env);
+  platformer2Music(config, env);
   platformer2HeadPipeline(config, env);
   platformer2BodyLibrary(config, env);
 }

@@ -579,6 +579,12 @@ export const GENERATED_GAME_ASSET_FILES = {
   platformer2HeroManifest: 'platformer2-hero.json',
   platformer2HeroSheet1x: 'platformer2-hero-sheet-1x.png',
   platformer2HeroSheet2x: 'platformer2-hero-sheet-2x.png',
+  // platformer2 only (PLATFORMER2_MUSIC_ROLES): recorded music from a music
+  // model, each a 16-bit mono WAV that loops end to start (the two non-image
+  // roles besides the hero manifest). Stored only with `platformer2.music`
+  // set to `generated`; the same kiosk rule as the hero roles applies.
+  platformer2MusicLevel: 'platformer2-music-level.wav',
+  platformer2MusicBoss: 'platformer2-music-boss.wav',
   // Legacy, read-only compatibility: an experimental pipeline emitted these
   // files for a small number of saved games. New generations no longer create
   // them and the runtime intentionally ignores them in favor of curated packs,
@@ -602,10 +608,26 @@ export const PLATFORMER2_HERO_SHEET_ROLES: Readonly<Record<number, GeneratedGame
   1: 'platformer2HeroSheet1x',
   2: 'platformer2HeroSheet2x',
 };
-/** Roles only a platformer2 game may hold. */
+/** The hero's roles: every stored platformer2 game holds all of them. */
 export const PLATFORMER2_HERO_ROLES: readonly GeneratedGameAssetRole[] = [
   PLATFORMER2_HERO_MANIFEST_ROLE,
   ...Object.values(PLATFORMER2_HERO_SHEET_ROLES),
+];
+/** A stored platformer2 game's recorded music, when it has any: `level` plays
+ * for every song but `boss`, `boss` for the boss song. A game without a track
+ * plays that song from its spec's note data, as every other game does. */
+export const PLATFORMER2_MUSIC_ROLES = {
+  level: 'platformer2MusicLevel',
+  boss: 'platformer2MusicBoss',
+} as const satisfies Record<string, GeneratedGameAssetRole>;
+export type Platformer2MusicTrack = keyof typeof PLATFORMER2_MUSIC_ROLES;
+export const PLATFORMER2_MUSIC_TRACKS = Object.keys(
+  PLATFORMER2_MUSIC_ROLES,
+) as Platformer2MusicTrack[];
+/** Roles only a platformer2 game may hold: the hero's and the recorded music. */
+export const PLATFORMER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
+  ...PLATFORMER2_HERO_ROLES,
+  ...Object.values(PLATFORMER2_MUSIC_ROLES),
 ];
 
 /** Runtime and generation contract for each generated Fighter roster atlas. */

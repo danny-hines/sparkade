@@ -8,7 +8,7 @@ import type { MultipartFile } from '@fastify/multipart';
 import {
   ARCHETYPE_IDS,
   GENERATED_GAME_ASSET_FILES,
-  PLATFORMER2_HERO_ROLES,
+  PLATFORMER2_ONLY_ROLES,
   type ArchetypeId,
   type GeneratedGameAssetRole,
   type JobEvent,
@@ -318,8 +318,9 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const hasAsset = (name: keyof typeof LIKENESS_ASSET_FILES): boolean =>
       existsSync(join(assetsDir, LIKENESS_ASSET_FILES[name]));
     const hasGeneratedManifest = existsSync(join(assetsDir, GAME_ASSET_MANIFEST_FILE));
-    // The platformer2 hero's roles are listed only for a stored platformer2
-    // game; every other game's detail is exactly as before they existed.
+    // The platformer2 roles (hero, recorded music) are listed only for a
+    // stored platformer2 game; every other game's detail is exactly as before
+    // they existed.
     const platformer2 = (spec?.archetype as string | undefined) === PLATFORMER2_ARCHETYPE;
     const generatedAssets = Object.fromEntries(
       (
@@ -327,7 +328,7 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
           [GeneratedGameAssetRole, (typeof GENERATED_GAME_ASSET_FILES)[GeneratedGameAssetRole]]
         >
       )
-        .filter(([role]) => platformer2 || !PLATFORMER2_HERO_ROLES.includes(role))
+        .filter(([role]) => platformer2 || !PLATFORMER2_ONLY_ROLES.includes(role))
         .map(([role, filename]) => {
           return [role, generatedAssetForRole(assetsDir, role)?.filename === filename];
         }),

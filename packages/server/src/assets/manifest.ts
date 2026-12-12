@@ -8,6 +8,9 @@ import {
   PLATFORMER2_HERO_MANIFEST_ROLE,
   PLATFORMER2_HERO_ROLES,
   PLATFORMER2_HERO_SHEET_ROLES,
+  PLATFORMER2_MUSIC_ROLES,
+  PLATFORMER2_ONLY_ROLES,
+  type Platformer2MusicTrack,
   generatedGameAssetMimeType,
   isForeignGameAsset,
   isGeneratedGameAsset,
@@ -18,6 +21,7 @@ import {
   type GeneratedGameAssetRole,
 } from '@sparkade/shared';
 import { atomicWriteFile, ensureDir, readJson } from '../util';
+import { storedTrackInfo } from './music-loop';
 
 export const GAME_ASSET_MANIFEST_FILE = 'manifest.json';
 const PRIVATE_GENERATED_ASSET_FILES = {
@@ -348,8 +352,8 @@ export class GameAssetWorkspace {
     promptVersion: string,
     promptSha256: string,
   ): Promise<GeneratedGameAsset> {
-    if ((PLATFORMER2_HERO_ROLES as readonly string[]).includes(role))
-      throw new Error(`${role} is written only with storePlatformer2Hero`);
+    if ((PLATFORMER2_ONLY_ROLES as readonly string[]).includes(role))
+      throw new Error(`${role} is written only with storePlatformer2Hero or storePlatformer2Music`);
     const metadata = await sharp(image).metadata();
     if (metadata.format !== 'png' || !metadata.width || !metadata.height) {
       throw new Error(`generated asset ${role} must be a decodable PNG`);
@@ -496,6 +500,72 @@ export class GameAssetWorkspace {
     for (const stored of entries) this.onStored?.(stored);
     return entries;
   }
+
+  /**
+   * Write one of a platformer2 game's recorded music tracks and its entry in
+   * the asset manifest (an earlier track of the same name is replaced). The
+   * music roles are refused for every archetype but platformer2, and the
+   * file must be a 16-bit mono WAV of at least a second. The entry's `width`
+   * is the track's length in milliseconds and its `height` the sample rate.
+   */
+  async storePlatformer2Music(
+    archetype: string,
+    track: Platformer2MusicTrack,
+    music: Platformer2MusicInput,
+  ): Promise<GeneratedGameAsset> {
+    const role = PLATFORMER2_MUSIC_ROLES[track];
+    const problem = platformer2HeroRoleProblem(archetype, [role]);
+    if (problem) throw new Error(problem);
+    const info = storedTrackInfo(music.wav);
+    if (!info || info.seconds < 1)
+      throw new Error(`Music track ${track} must be a 16-bit mono WAV of at least a second`);
+    const filename = GENERATED_GAME_ASSET_FILES[role];
+    const entry: GeneratedGameAsset = {
+      role,
+      filename,
+      mimeType: generatedGameAssetMimeType(role),
+      width: Math.round(info.seconds * 1000),
+      height: info.sampleRate,
+      model: music.model,
+      promptVersion: music.promptVersion,
+      promptSha256: music.promptSha256,
+      sha256: sha256(music.wav),
+    };
+    const commit = async (): Promise<void> => {
+      // The file first, then one atomic manifest update, as in store().
+      atomicWriteFile(join(this.dir, filename), music.wav);
+      const current = readGameAssetManifest(this.dir) ?? { version: 1 as const, assets: [] };
+      const assets = [...current.assets.filter((asset) => asset.role !== role), entry].sort(
+        (a, b) => a.role.localeCompare(b.role),
+      );
+      atomicWriteFile(
+        join(this.dir, GAME_ASSET_MANIFEST_FILE),
+        `${JSON.stringify({ version: 1, assets: [...assets, ...foreignManifestEntries(this.dir)] }, null, 2)}\n`,
+      );
+    };
+    const pending = this.writeTail.then(commit, commit);
+    this.writeTail = pending.catch(() => {});
+    try {
+      await pending;
+    } catch (error) {
+      throw new GeneratedAssetStorageError(
+        `could not persist music track ${track}: ${error instanceof Error ? error.message : String(error)}`,
+        error,
+      );
+    }
+    this.onStored?.(entry);
+    return entry;
+  }
+}
+
+/** What the generation step hands over for one recorded music track. */
+export interface Platformer2MusicInput {
+  /** A looping 16-bit mono WAV, as `loopTrackFromWav` writes it. */
+  wav: Buffer;
+  /** The music model that made it. */
+  model: string;
+  promptVersion: string;
+  promptSha256: string;
 }
 
 /** promptVersion recorded on hero entries unless the writer gives its own. */

@@ -15,7 +15,7 @@ import {
   type RuntimeGameSpec,
 } from '@sparkade/shared';
 import { AudioSys } from './audio/audio';
-import { ChiptunePlayer } from './audio/music';
+import { ChiptunePlayer, type RecordedTrackName } from './audio/music';
 import { SfxSynth } from './audio/sfx';
 import type { InputBroker } from './input';
 import { GameLoop } from './loop';
@@ -181,6 +181,9 @@ export class GameHost {
       buttonLabels?: ButtonLabels;
       /** A game whose later art is still being made (see `LateArt`). */
       lateArt?: LateArt;
+      /** Recorded music loops (audio file bytes) by track: `boss` replaces the
+       * boss song, `level` every other song. Omitted = the spec's notes. */
+      recordedMusic?: Readonly<Partial<Record<RecordedTrackName, ArrayBuffer>>>;
     },
   ) {
     this.renderer = new Renderer(opts.canvas);
@@ -195,6 +198,19 @@ export class GameHost {
       ...(fadeAttractMusic ? { musicVol: 0 } : {}),
     });
     this.music = new ChiptunePlayer(this.audio, opts.spec.music);
+    for (const [track, bytes] of Object.entries(opts.recordedMusic ?? {})) {
+      if (!bytes) continue;
+      // decodeAudioData detaches its input; the caller keeps its own copy.
+      void this.audio
+        .context()
+        .decodeAudioData(bytes.slice(0))
+        .then((buffer) => {
+          if (!this.disposed) this.music.setRecordedTrack(track as RecordedTrackName, buffer);
+        })
+        .catch(() => {
+          /* an undecodable track leaves that song playing from its notes */
+        });
+    }
     const rng = new Rng(opts.spec.seed);
     this.sfx = new SfxSynth(
       this.audio,

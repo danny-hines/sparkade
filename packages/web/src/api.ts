@@ -54,10 +54,14 @@ export type GameAssetAvailability = {
 } & Record<Exclude<GeneratedGameAssetRole, Platformer2HeroAssetRole>, boolean> &
   Partial<Record<Platformer2HeroAssetRole, boolean>>;
 
-/** The platformer2 hero's roles: listed only in a stored platformer2 game's
- * detail (absent for every other game). */
+/** The platformer2-only roles (the hero's and the recorded music): listed
+ * only in a stored platformer2 game's detail (absent for every other game). */
 export type Platformer2HeroAssetRole =
-  'platformer2HeroManifest' | 'platformer2HeroSheet1x' | 'platformer2HeroSheet2x';
+  | 'platformer2HeroManifest'
+  | 'platformer2HeroSheet1x'
+  | 'platformer2HeroSheet2x'
+  | 'platformer2MusicLevel'
+  | 'platformer2MusicBoss';
 
 export interface LateArtState {
   finishing: boolean;

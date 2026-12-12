@@ -19,7 +19,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
 import { archetypes, heroSheetSizeNeeded, toPlatformer2Spec } from '@sparkade/archetypes';
 import { loadGolden } from '@sparkade/generation';
-import { PLATFORMER2_HERO_ROLES, type PlatformerSpec } from '@sparkade/shared';
+import {
+  PLATFORMER2_HERO_ROLES,
+  PLATFORMER2_MUSIC_ROLES,
+  PLATFORMER2_ONLY_ROLES,
+  type PlatformerSpec,
+} from '@sparkade/shared';
 import { registerRoutes } from '../src/api/routes';
 import { writePlatformer2Hero } from '../src/assets/manifest';
 import { createPublicGamePublisher } from '../src/cloud/public-games';
@@ -278,6 +283,9 @@ describe('routes are unchanged from c2718d6', () => {
     expect(detail.status).toBe(200);
     const assets = (detail.body as { assets: Record<string, boolean> }).assets;
     for (const role of PLATFORMER2_HERO_ROLES) expect(assets[role], role).toBe(true);
+    // The recorded music roles are listed too; this game has no track.
+    for (const role of Object.values(PLATFORMER2_MUSIC_ROLES))
+      expect(assets[role], role).toBe(false);
     // The rest of the roles are listed as for the platformer it was copied from.
     const golden = await send({
       name: 'golden platformer detail',
@@ -285,12 +293,12 @@ describe('routes are unchanged from c2718d6', () => {
       url: '/api/games/golden-platformer',
     });
     const goldenAssets = (golden.body as { assets: Record<string, boolean> }).assets;
-    for (const role of PLATFORMER2_HERO_ROLES)
+    for (const role of PLATFORMER2_ONLY_ROLES)
       expect(Object.hasOwn(goldenAssets, role)).toBe(false);
     expect(
       Object.fromEntries(
         Object.entries(assets).filter(
-          ([role]) => !(PLATFORMER2_HERO_ROLES as string[]).includes(role),
+          ([role]) => !(PLATFORMER2_ONLY_ROLES as string[]).includes(role),
         ),
       ),
     ).toEqual(goldenAssets);

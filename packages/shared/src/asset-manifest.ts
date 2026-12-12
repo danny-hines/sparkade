@@ -6,32 +6,37 @@
 import {
   GENERATED_GAME_ASSET_FILES,
   PLATFORMER2_HERO_MANIFEST_ROLE,
-  PLATFORMER2_HERO_ROLES,
+  PLATFORMER2_MUSIC_ROLES,
+  PLATFORMER2_ONLY_ROLES,
   type GeneratedGameAssetRole,
 } from './constants';
 import type { GeneratedGameAsset } from './types';
 
+const MUSIC_ROLES: readonly string[] = Object.values(PLATFORMER2_MUSIC_ROLES);
+
 /** The one content type an entry for `role` may have: JSON for the platformer2
- * hero manifest, PNG for everything else. */
+ * hero manifest, WAV for a platformer2 music track, PNG for everything else. */
 export function generatedGameAssetMimeType(
   role: GeneratedGameAssetRole,
 ): GeneratedGameAsset['mimeType'] {
-  return role === PLATFORMER2_HERO_MANIFEST_ROLE ? 'application/json' : 'image/png';
+  if (role === PLATFORMER2_HERO_MANIFEST_ROLE) return 'application/json';
+  return MUSIC_ROLES.includes(role) ? 'audio/wav' : 'image/png';
 }
 
 /** Why `roles` may not be stored in a game of `archetype`, or null when they
- * may: the platformer2 hero roles belong to platformer2 games only, because
- * kiosk builds that predate them drop a game's whole art on an unknown role. */
+ * may: the platformer2 roles (hero and recorded music) belong to platformer2
+ * games only, because kiosk builds that predate them drop a game's whole art
+ * on an unknown role. */
 export function platformer2HeroRoleProblem(
   archetype: string,
   roles: Iterable<string>,
 ): string | null {
   if (archetype === 'platformer2') return null;
   const misplaced = [...roles].filter((role) =>
-    (PLATFORMER2_HERO_ROLES as readonly string[]).includes(role),
+    (PLATFORMER2_ONLY_ROLES as readonly string[]).includes(role),
   );
   return misplaced.length
-    ? `platformer2 hero assets (${misplaced.join(', ')}) cannot be stored in a ${archetype} game`
+    ? `platformer2 assets (${misplaced.join(', ')}) cannot be stored in a ${archetype} game`
     : null;
 }
 

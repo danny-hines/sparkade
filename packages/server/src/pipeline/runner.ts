@@ -48,9 +48,16 @@ import {
   designArchetypeFor,
   platformer2BodyLibrary,
   platformer2HeadPipeline,
+  platformer2Music,
   platformer2OpensEarly,
   wantsLibraryHero,
 } from './platformer2-settings';
+import {
+  PLATFORMER2_MUSIC_PROMPT_VERSION,
+  makePlatformer2MusicTrack,
+  platformer2MusicIdentity,
+} from './platformer2-music';
+import { FAL_MUSIC_API_KEY_ENV, falMusicKey } from '../providers/fal-music';
 import {
   HERO_BODY_STAGE,
   HERO_IMAGE_SLOTS,
@@ -120,6 +127,9 @@ import {
   type RuntimeArchetypeId,
   type Platformer2Spec,
   type Platformer2HeroRecord,
+  PLATFORMER2_MUSIC_ROLES,
+  PLATFORMER2_MUSIC_TRACKS,
+  type Platformer2MusicTrack,
 } from '@sparkade/shared';
 import {
   GENERATED_DEFEAT_PORTRAIT_PROMPT_VERSION,
@@ -2620,6 +2630,82 @@ export class GenerationRunner {
       // reads it before then except the platformer2 early key art.
       let assetWorkspace!: GameAssetWorkspace;
       if (libraryHero) assetWorkspace = openAssetWorkspace();
+
+      // ---- platformer2 recorded music (platformer2.music: generated) -------
+      // A level theme and a boss theme from a music model, asked for now, from
+      // the design's music brief alone, beside everything else. Each is cut
+      // into a loop and stored with the game's assets. The composed music is
+      // still written into the spec: a track that cannot be made (no key, a
+      // failed call, a clip that will not loop) leaves that song playing from
+      // its notes. Resolves true when both tracks are stored; never rejects.
+      let recordedMusicTask: Promise<boolean> | null = null;
+      if (libraryHero && platformer2Music(config) === 'generated') {
+        if (!mockImages && !falMusicKey()) {
+          feed(
+            'progress',
+            `No recorded music: ${FAL_MUSIC_API_KEY_ENV} is not set, so this game plays its composed music`,
+            'building-assets',
+          );
+        } else {
+          const brief = design.musicBrief;
+          const recordTrack = async (track: Platformer2MusicTrack): Promise<boolean> => {
+            const role = PLATFORMER2_MUSIC_ROLES[track];
+            const identity = platformer2MusicIdentity(brief, track, mockImages);
+            // A track an earlier attempt of this job stored is kept, unpaid.
+            const kept = generatedAssetForRole(assetWorkspace.dir, role);
+            if (
+              kept?.promptVersion === PLATFORMER2_MUSIC_PROMPT_VERSION &&
+              kept.promptSha256 === identity.promptSha256
+            ) {
+              storedRoles.add(role);
+              return true;
+            }
+            const made = await makePlatformer2MusicTrack({
+              track,
+              brief,
+              mock: mockImages,
+              signal: abort.signal,
+              onAttempt: (attempt) =>
+                this.db.insertUsage({
+                  jobId,
+                  gameId,
+                  stage: `music-track:${track}`,
+                  model: attempt.model,
+                  provider: mockImages ? 'mock' : 'fal',
+                  inputTokens: 0,
+                  outputTokens: 0,
+                  costUsd: attempt.costUsd,
+                  failed: attempt.failed,
+                  repair: false,
+                }),
+            });
+            if (!made) {
+              feed(
+                'progress',
+                `No recorded ${track} music: this game plays its composed ${track} music`,
+                'building-assets',
+              );
+              return false;
+            }
+            await assetWorkspace.storePlatformer2Music(PLATFORMER2_ARCHETYPE, track, {
+              wav: made.wav,
+              model: made.model,
+              promptVersion: PLATFORMER2_MUSIC_PROMPT_VERSION,
+              promptSha256: made.promptSha256,
+            });
+            return true;
+          };
+          recordedMusicTask = Promise.all(
+            PLATFORMER2_MUSIC_TRACKS.map((track) =>
+              recordTrack(track).catch((error: unknown) => {
+                if (!abort.signal.aborted)
+                  console.warn(`could not make the recorded ${track} music:`, error);
+                return false;
+              }),
+            ),
+          ).then((stored) => stored.every(Boolean));
+        }
+      }
       const validationFailure = (role: string): void => {
         this.db.insertUsage({
           jobId,
@@ -10857,13 +10943,19 @@ export class GenerationRunner {
               sleep(openEarlyGraceMs(), abort.signal).catch(() => {}),
             ]),
             // A game opens with its own music: a song still being composed is
-            // waited for (its failure fails the job at the join below).
-            lateMusic
-              ? (lateMusic as Promise<void>).then(
-                  () => true,
-                  () => false,
-                )
-              : true,
+            // waited for (its failure fails the job at the join below), unless
+            // both recorded tracks are stored. Then the game opens with the
+            // built-in notes underneath and the composed music joins the
+            // stored game when it is written.
+            (async (): Promise<boolean> => {
+              if (recordedMusicTask && (await recordedMusicTask)) return true;
+              return lateMusic
+                ? (lateMusic as Promise<void>).then(
+                    () => true,
+                    () => false,
+                  )
+                : true;
+            })(),
           ]);
           if (musicReady && !abort.signal.aborted && !this.canceled.has(jobId)) {
             const opening = {
@@ -10923,8 +11015,11 @@ export class GenerationRunner {
       );
       if (this.canceled.has(jobId)) throw new PipelineError('canceled', 'canceled', 'failed');
       if (finishingFailure && !opened) throw finishingFailure.reason;
-      // Music composed behind the art is in the game before it is stored.
-      if (lateMusic) await lateMusic;
+      // Music composed behind the art is in the game before it is stored. A
+      // game that opened on its recorded tracks alone keeps the built-in
+      // notes if the composed music then fails: nothing fails an opened game.
+      if (lateMusic) await (opened ? (lateMusic as Promise<void>).catch(() => {}) : lateMusic);
+      if (recordedMusicTask) await recordedMusicTask;
       if (opened) {
         // No more copies from the background; wait out one that is running.
         stopSyncing = true;

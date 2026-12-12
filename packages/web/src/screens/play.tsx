@@ -15,6 +15,7 @@ import type { Screen } from '../app';
 import { loadLikenessAssets } from '../likeness-assets';
 import { createLateArt, heroArtVersion, versionedAssetUrl } from '../late-art';
 import { storedPlatformer2 } from '../stored-platformer2';
+import { loadRecordedMusic } from '../recorded-music';
 
 export function PlayScreen(props: {
   go: (s: Screen) => void;
@@ -57,7 +58,9 @@ export function PlayScreen(props: {
                   versionedAssetUrl(api.assetUrl(props.id, filename), filename, versions)
               : undefined,
           );
+        const recordedMusicLoading = loadRecordedMusic(props.id, detail.assets);
         const likeness = await loadArt(detail.assets, detail.lateArt?.versions);
+        const recordedMusic = await recordedMusicLoading;
         // platformer2 draws its hero from the game's own sheet, loaded on
         // demand; a hero stored again while the game runs is loaded again and
         // shown from the next level start.
@@ -100,6 +103,7 @@ export function PlayScreen(props: {
           archetype,
           input: shellInput.broker,
           likeness,
+          recordedMusic,
           ...(lateArt ? { lateArt } : {}),
           volumes: props.settings?.audio ?? { musicVol: 0.7, sfxVol: 0.8, uiVol: 0.4 },
           callbacks: {

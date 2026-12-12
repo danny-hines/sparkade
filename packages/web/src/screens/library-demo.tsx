@@ -12,6 +12,7 @@ import { api } from '../api';
 import { PilotBroker } from '../demo-pilot';
 import { loadLikenessAssets } from '../likeness-assets';
 import { storedPlatformer2Archetype } from '../stored-platformer2';
+import { loadRecordedMusic } from '../recorded-music';
 
 const COVER_SHOWCASE_MS = 4_000;
 const CROSSFADE_MS = 2_400;
@@ -54,7 +55,9 @@ export function LibraryDemo(props: {
           // Load the baked likeness so the demo hero wears the SAME face as the
           // real game (photo games composite it onto the hero head — without it
           // the demo would show a different, faceless sprite).
+          const recordedMusicLoading = loadRecordedMusic(props.gameId, detail.assets);
           const likeness = await loadLikenessAssets(props.gameId, detail.assets);
+          const recordedMusic = await recordedMusicLoading;
           // platformer2: its code and the game's own hero load on demand.
           const archetype =
             spec.archetype === 'platformer2'
@@ -70,6 +73,7 @@ export function LibraryDemo(props: {
               spec.archetype === 'shooter' ? spec.shooterStyle : undefined,
             ),
             likeness,
+            recordedMusic,
             volumes: DEMO_VOLUMES,
             attract: true,
             attractMusicFadeInMs: CROSSFADE_MS,

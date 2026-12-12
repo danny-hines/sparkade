@@ -105,6 +105,8 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   Platformer request a platformer2 game while generation is on;
   openEarly (default false; env SPARKADE_PLATFORMER2_OPEN_EARLY) marks a platformer2 game ready once
   its hero and level 1 art exist and finishes the rest in the background;
+  music (default "composed"; also "generated"; env SPARKADE_PLATFORMER2_MUSIC): "generated" adds a
+  recorded level theme and boss theme from a music model on fal.ai (needs FAL_KEY);
   headPipeline (default "sheet-repaint"; also "head-edit"; env SPARKADE_PLATFORMER2_HEAD_PIPELINE); bodyLibrary
   (default none = built-in mannequin; env SPARKADE_BODY_LIBRARY). See README "platformer2 generation".
 `;

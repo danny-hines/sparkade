@@ -83,7 +83,7 @@ export {
   type MoveResult,
 } from './physics';
 export { AudioSys } from './audio/audio';
-export { ChiptunePlayer } from './audio/music';
+export { ChiptunePlayer, recordedTrackFor, type RecordedTrackName } from './audio/music';
 export {
   noteToFreq,
   parseNoteChannel,

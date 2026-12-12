@@ -274,6 +274,8 @@ const GENERATED_ENEMY_GROUND_OVERLAP = 1;
 const ABILITY_NOTICE_DURATION_S = 1.8;
 const ABILITY_NOTICE_RISE_PX = 18;
 export const GENERATED_PLATFORMER_BACKDROP_DIM_ALPHA = 0.22;
+/** How long the next level's art may be awaited before the notice shows. */
+const BUILDING_LEVEL_NOTICE_DELAY_S = 0.4;
 
 /** Screen-space motion for the world-anchored ability pickup announcement. */
 export function platformerAbilityNoticeFrame(
@@ -643,6 +645,10 @@ class PlatformerGame implements GameInstance {
   result: GameResult | null = null;
 
   private phase: 'cards' | 'play' | 'over' = 'cards';
+  /** Waiting for the next level's art (only with `engine.lateArt`). */
+  private buildingLevel = false;
+  private buildingLevelT = 0;
+  private disposed = false;
   private levelIndex = 0; // 0..2 levels, 3 = boss arena
   private level!: PlatformerLevel;
   private grid!: { cols: number; rows: number; kind(x: number, y: number): TileKind };
@@ -830,6 +836,30 @@ class PlatformerGame implements GameInstance {
         this.runInbetweens = { runMid1: frames.runMid1!, runMid2: frames.runMid2! };
       })
       .catch(() => undefined);
+    this.adoptGeneratedArt();
+    if (this.spec.abilityLoadout?.length) {
+      this.hud.abilities = this.spec.abilityLoadout.map(({ kind, name }) => ({
+        kind,
+        name,
+        active: false,
+      }));
+    }
+  }
+
+  get worldZoom() {
+    if (this.worldScale === 1) return undefined;
+    return { scale: this.worldScale };
+  }
+
+  /**
+   * Take the generated boss, enemies, props and backgrounds from the engine
+   * context. Once, in the constructor, for every ordinary game; a game whose
+   * later art was still being made when play started (`engine.lateArt`)
+   * calls it again at each level start, so art that has arrived since is
+   * drawn from that level on.
+   */
+  private adoptGeneratedArt(): void {
+    this.bossAuras.clear();
     this.generatedBoss = this.engine.platformerBoss;
     const bossSprite = this.sprites['boss']!;
     const bossAuraColor = this.spec.palette[11] ?? '#ef7d57';
@@ -859,18 +889,6 @@ class PlatformerGame implements GameInstance {
       this.projectileSpriteBounds.boss = platformerSpriteBounds(this.generatedBoss);
     this.generatedProps = this.engine.platformerProps;
     this.generatedBackdrops = this.engine.platformerBackdrops;
-    if (this.spec.abilityLoadout?.length) {
-      this.hud.abilities = this.spec.abilityLoadout.map(({ kind, name }) => ({
-        kind,
-        name,
-        active: false,
-      }));
-    }
-  }
-
-  get worldZoom() {
-    if (this.worldScale === 1) return undefined;
-    return { scale: this.worldScale };
   }
 
   start(): void {
@@ -893,12 +911,40 @@ class PlatformerGame implements GameInstance {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.engine.music.stopSong();
+  }
+
+  /** True while the next level's art is still on its way (see `enterLevel`). */
+  get waitingForArt(): boolean {
+    return this.buildingLevel;
   }
 
   // -------------------------------------------------------------- level flow
 
   private enterLevel(ix: number): void {
+    // A game whose later art was still being made when play started asks the
+    // shell first. Art that is already here is adopted at once; otherwise the
+    // finished level stays on screen under a waiting notice until the shell
+    // says the art is in (or it has given up, and the stand-in is drawn).
+    const wait = this.engine.lateArt?.prepareLevel(ix) ?? null;
+    if (wait) {
+      this.buildingLevel = true;
+      this.buildingLevelT = 0;
+      const done = () => {
+        if (this.disposed || !this.buildingLevel) return;
+        this.buildingLevel = false;
+        this.adoptGeneratedArt();
+        this.beginLevel(ix);
+      };
+      void wait.then(done, done);
+      return;
+    }
+    if (this.engine.lateArt) this.adoptGeneratedArt();
+    this.beginLevel(ix);
+  }
+
+  private beginLevel(ix: number): void {
     this.levelIndex = ix;
     if (ix >= 3) {
       this.enterBoss(true);
@@ -1309,6 +1355,7 @@ class PlatformerGame implements GameInstance {
   // ----------------------------------------------------------------- update
 
   update(dt: number, input: InputSnapshot): void {
+    if (this.buildingLevel) this.buildingLevelT += dt;
     if (this.phase !== 'play') return;
     this.playT += dt;
     this.animT += dt;
@@ -3098,6 +3145,28 @@ class PlatformerGame implements GameInstance {
       });
       r.text(notice.text, x, y, r.theme.heading, { align: 'center', scale });
       r.ctx.restore();
+    }
+
+    // Waiting for the next level's art: shown only after a moment, so art
+    // that is a fraction of a second away never flashes a notice.
+    if (this.buildingLevel && this.buildingLevelT > BUILDING_LEVEL_NOTICE_DELAY_S) {
+      const scale = 1 / this.worldScale;
+      const dots = '.'.repeat(1 + (Math.floor(this.buildingLevelT * 2) % 3));
+      r.rect(0, 0, this.viewW, this.viewH, 'rgba(0, 0, 0, 0.62)');
+      r.text(
+        'BUILDING THE NEXT LEVEL',
+        this.viewW / 2,
+        this.viewH / 2 - 8 * scale,
+        r.theme.heading,
+        {
+          align: 'center',
+          scale,
+        },
+      );
+      r.text(dots, this.viewW / 2, this.viewH / 2 + 4 * scale, r.theme.heading, {
+        align: 'center',
+        scale,
+      });
     }
   }
 

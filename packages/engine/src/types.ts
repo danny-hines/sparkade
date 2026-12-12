@@ -162,6 +162,22 @@ export interface HudState {
  * fixed 60 Hz and render once per rAF; it never calls update while paused or
  * while a substrate-owned overlay (pause, initials) is up.
  */
+/**
+ * Art that is still being made when play starts (a game the server opened
+ * once its first level was ready). The shell supplies it; a game that has
+ * levels asks before each one after the first.
+ */
+export interface LateArt {
+  /**
+   * Called when `level` (0-based; one past the last level is the boss) is
+   * about to start. Returns null when everything that level draws is already
+   * in the engine context. Otherwise a promise that settles once it is, or
+   * once the shell has given up waiting; the game shows its own waiting
+   * screen until then and must re-read its art from the context afterwards.
+   */
+  prepareLevel(level: number): Promise<void> | null;
+}
+
 export interface GameInstance {
   start(): void;
   update(dt: number, input: InputSnapshot): void;
@@ -172,6 +188,9 @@ export interface GameInstance {
    * games without it keep the generic HUD unchanged.
    */
   renderHud?(): void;
+  /** True while the game waits for late art; the host does not count this
+   * time as play time. */
+  readonly waitingForArt?: boolean;
   /** Restart from the last checkpoint / current level start (pause-menu Restart). */
   restart(): void;
   /**

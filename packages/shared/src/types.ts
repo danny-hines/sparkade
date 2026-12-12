@@ -1114,6 +1114,18 @@ export interface GameMetaFile {
   /** Present only on a generated platformer2 game: how its hero was made
    * (packages/server/src/pipeline/platformer2-hero.ts). */
   platformer2Hero?: Platformer2HeroRecord;
+  /** Present only on a platformer2 game that was opened early
+   * (`platformer2.openEarly`): how long after the job started it became
+   * playable, how long until all its art was finished (absent while the
+   * background work is still running, or when it was cut short), and the
+   * level 1 pieces that had not arrived when it opened. */
+  earlyOpen?: {
+    playableAfterMs: number;
+    finishedAfterMs?: number;
+    notReadyAtOpen: string[];
+    /** Why the background work stopped before finishing, when it did. */
+    stopped?: string;
+  };
   golden?: boolean;
   failure?: { code: string; message: string; stage: string };
 }
@@ -1538,6 +1550,9 @@ export interface SparkadeConfig {
     /** With `generation` on, make a local request for `platformer` as a
      * platformer2 game. Default false. */
     replacePlatformer?: boolean;
+    /** Mark a platformer2 game ready once its hero and level 1 art exist and
+     * finish the rest in the background. Default false. */
+    openEarly?: boolean;
     /** Character pipeline id for the hero's head. Default `sheet-repaint`. */
     headPipeline?: string;
     /** Player body library folder. Default none (built-in mannequin). */

@@ -388,7 +388,7 @@ live in `packages/server/src/providers/meta.ts` (text/audio) and
 ## platformer2 generation (experimental, off by default)
 
 `platformer2` is today's platformer with a hero built from a player body library. It is never in
-`ARCHETYPE_IDS`, so the kiosk wizard, "surprise me" and the website never offer it. Four server
+`ARCHETYPE_IDS`, so the kiosk wizard, "surprise me" and the website never offer it. Five server
 settings control it; all are read only through
 `packages/server/src/pipeline/platformer2-settings.ts`, a non-empty environment variable wins over
 `config.json` (as `SPARKADE_PROVIDER` does), and a malformed value stops the server at start:
@@ -397,6 +397,7 @@ settings control it; all are read only through
 | -------------------------- | ------------------------------------ | ----------- | ------- |
 | `platformer2.generation`   | `SPARKADE_PLATFORMER2_GENERATION`    | `false`     | `true` (env `1`/`true`) lets `POST /api/games` accept `requestedArchetype=platformer2`; off, it is an unknown id like any other (HTTP 400). `GET /api/generation/estimate` never accepts it: on or off, `archetype=platformer2` gets the same response as any unknown id. Local generation only: in cloud generation mode the request is refused with a 400 either way. |
 | `platformer2.replacePlatformer` | `SPARKADE_PLATFORMER2_REPLACE_PLATFORMER` | `false` | With `generation` on too, a local `POST /api/games` asking for `platformer` (the wizard's Platformer card, or "surprise me" landing on it) is made as a platformer2 game, and `GET /api/generation/estimate?archetype=platformer` prices it as one. No client changes and nothing new is offered; the other game types are untouched. Does nothing while `generation` is off or in cloud generation mode. |
+| `platformer2.openEarly` | `SPARKADE_PLATFORMER2_OPEN_EARLY` | `false` | A platformer2 game is marked ready as soon as its hero and level 1 art exist (level 1 art that is late by more than 25 s opens with stand-in art). The later levels, boss, ending pictures and anything still missing are finished in the background and copied into the stored game as they land; the game picks new art up at each level start and shows a short "building the next level" screen if a level's art is not there yet. A restart during the background work leaves the game playable with the art it has. |
 | `platformer2.headPipeline` | `SPARKADE_PLATFORMER2_HEAD_PIPELINE` | `sheet-repaint` | Character pipeline that makes the hero (`sheet-repaint`, or `head-edit` for the player's head on a costumed library body); must be an id from `packages/server/src/assets/character-pipelines/index.ts`. |
 | `platformer2.bodyLibrary`  | `SPARKADE_BODY_LIBRARY`              | none        | Player body library folder. None means the built-in mannequin. (`SPARKADE_BODY_LIBRARY` also serves the dev body-library routes, as before.) |
 

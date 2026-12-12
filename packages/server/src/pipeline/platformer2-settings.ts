@@ -1,4 +1,4 @@
-// The platformer2 switch: four server settings, each read through ONE
+// The platformer2 switch: five server settings, each read through ONE
 // function here so every check (POST /api/games, the runner, startup
 // validation, scripts/platformer2-hero-lab.mts) agrees. The estimate route
 // never accepts the id `platformer2`; it reads only `replacePlatformer`, to
@@ -8,6 +8,7 @@
 // | ---------------------- | --------------------------- | ---------------------------------- | ---------- |
 // | generation on/off      | platformer2.generation      | SPARKADE_PLATFORMER2_GENERATION    | off        |
 // | Platformer makes one   | platformer2.replacePlatformer | SPARKADE_PLATFORMER2_REPLACE_PLATFORMER | off   |
+// | open at level 1        | platformer2.openEarly       | SPARKADE_PLATFORMER2_OPEN_EARLY    | off        |
 // | hero pipeline id       | platformer2.headPipeline    | SPARKADE_PLATFORMER2_HEAD_PIPELINE | sheet-repaint |
 // | player body library    | platformer2.bodyLibrary     | SPARKADE_BODY_LIBRARY              | none       |
 //
@@ -23,6 +24,10 @@
 // wizard's Platformer card, "surprise me" landing on it) is made as a
 // platformer2 game; nothing a client sends or shows changes. It does nothing
 // while generation is off, and nothing in cloud generation mode.
+// With `openEarly` ON, a platformer2 game is marked ready as soon as its hero
+// and level 1 art exist; the later levels, the boss, the ending pictures and
+// any art still missing are finished in the background and copied into the
+// stored game as they land (see "open early" in pipeline/runner.ts).
 import { resolve } from 'node:path';
 import type { ArchetypeId, RuntimeArchetypeId, SparkadeConfig } from '@sparkade/shared';
 import { ARCHETYPE_IDS } from '@sparkade/shared';
@@ -99,6 +104,19 @@ export function platformer2ReplacesPlatformer(
   return platformer2GenerationEnabled(config, env) && replace;
 }
 
+/** Whether a platformer2 game is marked ready once its hero and level 1 art
+ * exist, with the rest finished in the background. `platformer2.openEarly`
+ * (env `SPARKADE_PLATFORMER2_OPEN_EARLY`), off by default. Only a platformer2
+ * job reads it, so it does nothing while generation is off. */
+export function platformer2OpensEarly(config: Platformer2Config, env: Env = process.env): boolean {
+  return onOff(
+    env.SPARKADE_PLATFORMER2_OPEN_EARLY,
+    'SPARKADE_PLATFORMER2_OPEN_EARLY',
+    config.platformer2?.openEarly,
+    'platformer2.openEarly',
+  );
+}
+
 /** The character pipeline id that makes the platformer2 hero's head.
  * `SPARKADE_PLATFORMER2_HEAD_PIPELINE`, else `platformer2.headPipeline`, else
  * `sheet-repaint`. Throws for an id the registry does not know. */
@@ -130,10 +148,11 @@ export function platformer2BodyLibrary(
   return raw.trim() ? resolve(raw.trim()) : null;
 }
 
-/** Reads all four settings once so a bad value stops the server at start
+/** Reads all five settings once so a bad value stops the server at start
  * with a clear message instead of failing a request later. */
 export function assertPlatformer2Settings(config: Platformer2Config, env: Env = process.env): void {
   platformer2ReplacesPlatformer(config, env);
+  platformer2OpensEarly(config, env);
   platformer2HeadPipeline(config, env);
   platformer2BodyLibrary(config, env);
 }

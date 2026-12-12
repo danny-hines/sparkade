@@ -6,13 +6,14 @@ import type { ComponentChildren } from 'preact';
 import { GameHost } from '@sparkade/engine';
 import { archetypes } from '@sparkade/archetypes';
 import type { RuntimeGameSpec } from '@sparkade/shared';
-import { api, type SettingsPayload } from '../api';
+import { api, type GameDetail, type SettingsPayload } from '../api';
 import { shellInput } from '../shell-input';
 import { Btn } from '../icons';
 import { RacingTouch } from '../racing-touch';
 import { adaptiveKioskEnabled } from '../kiosk-viewport';
 import type { Screen } from '../app';
 import { loadLikenessAssets } from '../likeness-assets';
+import { createLateArt, versionedAssetUrl } from '../late-art';
 import { storedPlatformer2Archetype } from '../stored-platformer2';
 
 export function PlayScreen(props: {
@@ -28,6 +29,7 @@ export function PlayScreen(props: {
 
   useEffect(() => {
     let host: GameHost | null = null;
+    let lateArt: ReturnType<typeof createLateArt<GameDetail['assets']>> | null = null;
     let disposed = false;
 
     void (async () => {
@@ -40,7 +42,29 @@ export function PlayScreen(props: {
           return;
         }
         const scores = await api.getScores(props.id).catch(() => []);
-        const likeness = await loadLikenessAssets(props.id, detail.assets);
+        // A game the server opened once its first level was ready: its art
+        // is fetched by content version, and while the rest is still being
+        // made the running game is kept up to date (late-art.ts).
+        const loadArt = (
+          assets: typeof detail.assets,
+          versions: Record<string, string> | undefined,
+        ) =>
+          loadLikenessAssets(
+            props.id,
+            assets,
+            versions
+              ? (filename) =>
+                  versionedAssetUrl(api.assetUrl(props.id, filename), filename, versions)
+              : undefined,
+          );
+        const likeness = await loadArt(detail.assets, detail.lateArt?.versions);
+        if (detail.lateArt?.finishing && !disposed)
+          lateArt = createLateArt({
+            initial: detail.lateArt,
+            fetchState: () => api.getGame(props.id),
+            load: loadArt,
+            adopt: (art) => host?.adoptArt(art),
+          });
         // platformer2 draws its hero from the game's own sheet, loaded on demand.
         const archetype =
           spec.archetype === 'platformer2'
@@ -58,6 +82,7 @@ export function PlayScreen(props: {
           archetype,
           input: shellInput.broker,
           likeness,
+          ...(lateArt ? { lateArt } : {}),
           volumes: props.settings?.audio ?? { musicVol: 0.7, sfxVol: 0.8, uiVol: 0.4 },
           callbacks: {
             onQuit: () => {
@@ -77,6 +102,9 @@ export function PlayScreen(props: {
         setPlayingSpec(spec);
         setGameHost(host);
         host.start();
+        // Development builds only: the running host, for checks in the console.
+        if (import.meta.env.DEV)
+          (window as Window & { sparkadePlay?: GameHost }).sparkadePlay = host;
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Failed to load the game.');
       }
@@ -84,6 +112,8 @@ export function PlayScreen(props: {
 
     return () => {
       disposed = true;
+      lateArt?.stop();
+      if (import.meta.env.DEV) delete (window as Window & { sparkadePlay?: GameHost }).sparkadePlay;
       host?.dispose();
       shellInput.setSuspended(false);
     };

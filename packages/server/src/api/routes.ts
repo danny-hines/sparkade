@@ -19,6 +19,7 @@ import {
   GAME_ASSET_MANIFEST_FILE,
   generatedAssetForFilename,
   generatedAssetForRole,
+  readGameAssetManifest,
 } from '../assets/manifest';
 import { fighterArenaPresentationIsBaked } from '../assets/fighter-arena';
 import { costOf } from '../pipeline/cost';
@@ -356,12 +357,29 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     };
     const publicGame = cloudForGame(id)?.publicGame ?? publicGames?.linkForGame(id);
     const publication = cloudForGame(id)?.publication ?? publicGames?.publicationForGame(id);
+    // A platformer2 game opened early (platformer2.openEarly): while its
+    // background work runs, the roles still on the way, plus a short content
+    // version per stored file so a client can tell new art from old and fetch
+    // it past its cache (`?v=`). Absent for every other game.
+    const lateArt = meta?.earlyOpen
+      ? {
+          finishing: !!runner.lateArt(id),
+          pending: runner.lateArt(id)?.pending ?? [],
+          versions: Object.fromEntries(
+            (readGameAssetManifest(assetsDir)?.assets ?? []).map((asset) => [
+              asset.role,
+              asset.sha256.slice(0, 12),
+            ]),
+          ),
+        }
+      : null;
     return {
       item: publication ? { ...db.listItem(row), publication } : db.listItem(row),
       spec,
       meta,
       job,
       assets,
+      ...(lateArt ? { lateArt } : {}),
       usage: cloudForGame(id) && meta ? meta.costBreakdown : db.usageForGame(id),
       ...(publicGame ? { publicGame } : {}),
       ...(publication ? { publication } : {}),
@@ -492,8 +510,9 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const send = (event: JobEvent) => {
       reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
     };
-    // Synthesize current state so reloads instantly reflect reality.
-    if (job.status === 'done') {
+    // Synthesize current state so reloads instantly reflect reality. A job
+    // still finishing a game it opened early counts as done: it is playable.
+    if (job.status === 'done' || (job.status === 'running' && runner.lateArt(job.gameId))) {
       send({
         type: 'done',
         jobId,

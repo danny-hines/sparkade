@@ -300,6 +300,21 @@ export class GameAssetWorkspace {
     }
   }
 
+  /**
+   * Run `work` while no asset commit is in flight, so a copy of this folder
+   * is never taken between a file landing and its manifest entry. `work` must
+   * not call back into this workspace.
+   */
+  async whileQuiet<T>(work: () => T): Promise<T> {
+    const run = async (): Promise<T> => work();
+    const pending = this.writeTail.then(run, run);
+    this.writeTail = pending.then(
+      () => {},
+      () => {},
+    );
+    return pending;
+  }
+
   /** Atomically stop declaring a rejected generated set before deleting bytes. */
   async discard(roles: readonly GeneratedGameAssetRole[]): Promise<void> {
     const roleSet = new Set(roles);

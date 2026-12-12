@@ -57,6 +57,13 @@ export class StoryCards {
     return this.queue.length > 0;
   }
 
+  /** Story pictures that arrived after the game started; a role left out or
+   * null keeps the picture it has. */
+  setArt(art: StoryArt): void {
+    for (const role of ['intro', 'boss', 'victory', 'defeat'] as const)
+      if (art[role]) this.art[role] = art[role];
+  }
+
   show(cards: CardContent[], onAllDone?: () => void): void {
     this.queue = [...cards];
     this.pages = new WeakMap();

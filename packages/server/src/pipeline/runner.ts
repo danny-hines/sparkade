@@ -48,6 +48,7 @@ import {
   designArchetypeFor,
   platformer2BodyLibrary,
   platformer2HeadPipeline,
+  platformer2OpensEarly,
   wantsLibraryHero,
 } from './platformer2-settings';
 import {
@@ -803,6 +804,17 @@ const ADVENTURE_PLAYER_ASSET_ROLES = {
   sideSecondary: 'adventurePlayerSideSecondary',
 } as const satisfies Record<GeneratedAdventurePlayerPose, GeneratedGameAssetRole>;
 
+/** platformer2 "open early": how long the open waits for level 1 art that is
+ * not there once the hero and key art are done, and the pause before late
+ * pieces are copied into the stored game. */
+const openEarlyGraceMs = (): number => {
+  const value = Number(process.env.SPARKADE_PLATFORMER2_OPEN_GRACE_MS);
+  return Number.isFinite(value) && value >= 0 && process.env.SPARKADE_PLATFORMER2_OPEN_GRACE_MS
+    ? value
+    : 25_000;
+};
+const OPEN_EARLY_COPY_PAUSE_MS = 500;
+
 const PLATFORMER_ENEMY_ASSET_ROLES = {
   walker: 'platformerEnemyWalker',
   flyer: 'platformerEnemyFlyer',
@@ -1339,6 +1351,13 @@ export class GenerationRunner {
     Number(process.env.SPARKADE_HERO_IMAGE_SLOTS ?? HERO_IMAGE_SLOTS) || 0,
   );
   private heroImageCallWaiters: typeof this.imageCallWaiters = [];
+  /** platformer2 "open early": jobs whose game is already playable while the
+   * rest of its art is painted. Their image calls wait behind every job that
+   * is still working toward a playable game (the `later` lane). */
+  private readonly openedJobs = new Set<string>();
+  private laterImageCallWaiters: typeof this.imageCallWaiters = [];
+  /** Per opened game: the asset roles that may still arrive or change. */
+  private readonly finishing = new Map<string, { pending: string[] }>();
   /** An image request with no answer after this long is sent a second time
    * beside the first (see providers/hedge.ts). 45 s is past 19 in 20 of the
    * requests that do answer, so about one request in twenty costs a second
@@ -1367,13 +1386,24 @@ export class GenerationRunner {
     this.incidents = typeof files.dir === 'string' ? new IncidentStore(files.dir) : null;
   }
 
-  /** Called at boot: interrupted jobs -> failed-retryable (never stuck "Generating"). */
+  /** Called at boot: interrupted jobs -> failed-retryable (never stuck "Generating").
+   * A job cut off after its game was opened early is closed instead: the game
+   * stays playable with the art it has, and its staging (the photo) is dropped. */
   reconcile(): void {
+    for (const jobId of this.db.closeInterruptedOpenJobs()) this.files.discardStaging(jobId);
     this.db.reconcileInterruptedJobs();
   }
 
   isBusy(): boolean {
     return this.active.size > 0;
+  }
+
+  /** For a game that was opened early and is still being finished: the asset
+   * roles that may still arrive. Null for every other game, including one
+   * whose background work has ended (or was cut off by a restart). */
+  lateArt(gameId: string): { finishing: true; pending: string[] } | null {
+    const state = this.finishing.get(gameId);
+    return state ? { finishing: true, pending: [...state.pending] } : null;
   }
 
   private publishFeed(input: {
@@ -1610,11 +1640,13 @@ export class GenerationRunner {
   private async withImageCallSlot<T>(
     signal: AbortSignal,
     call: () => Promise<T>,
-    lane: 'shared' | 'hero' = 'shared',
+    lane: 'shared' | 'hero' | 'later' = 'shared',
   ): Promise<T> {
     const release = await (lane === 'hero'
       ? this.acquireHeroImageCallSlot(signal)
-      : this.acquireImageCallSlot(signal));
+      : lane === 'later'
+        ? this.acquireLaterImageCallSlot(signal)
+        : this.acquireImageCallSlot(signal));
     try {
       return await call();
     } finally {
@@ -1629,6 +1661,21 @@ export class GenerationRunner {
       return Promise.resolve(() => this.releaseImageCallSlot());
     }
     return this.waitForImageCallSlot(signal, this.imageCallWaiters);
+  }
+
+  /** A call of a job whose game is already playable: a free slot when nobody
+   * else is waiting, else behind every hero and shared waiter. */
+  private acquireLaterImageCallSlot(signal: AbortSignal): Promise<() => void> {
+    if (signal.aborted) return Promise.reject(new Error('image request canceled'));
+    if (
+      this.activeImageCalls < this.maxConcurrentImageCalls &&
+      !this.imageCallWaiters.length &&
+      !this.heroImageCallWaiters.length
+    ) {
+      this.activeImageCalls++;
+      return Promise.resolve(() => this.releaseImageCallSlot());
+    }
+    return this.waitForImageCallSlot(signal, this.laterImageCallWaiters);
   }
 
   /** A hero call: its own lane first, then a free shared slot, else first in line. */
@@ -1686,7 +1733,10 @@ export class GenerationRunner {
 
   private releaseImageCallSlot(): void {
     for (;;) {
-      const waiter = this.heroImageCallWaiters.shift() ?? this.imageCallWaiters.shift();
+      const waiter =
+        this.heroImageCallWaiters.shift() ??
+        this.imageCallWaiters.shift() ??
+        this.laterImageCallWaiters.shift();
       if (!waiter) {
         this.activeImageCalls--;
         return;
@@ -1763,6 +1813,9 @@ export class GenerationRunner {
           ...(slow ? { slow: true } : {}),
         });
       }
+      // An opened game's clients have had their `done`; background progress
+      // stays in the job row and the feed and is not sent as a live event.
+      if (this.openedJobs.has(jobId)) return;
       this.hub.emit({
         type: 'progress',
         jobId,
@@ -1931,6 +1984,16 @@ export class GenerationRunner {
       }
       return opts.prompt;
     };
+    // Mock mode only: SPARKADE_MOCK_IMAGE_DELAY="<role pattern>=<ms>;..." holds
+    // the matching image calls back, to try late art without a paid call.
+    const mockImageDelay = async (role: string): Promise<void> => {
+      for (const rule of (process.env.SPARKADE_MOCK_IMAGE_DELAY ?? '').split(';')) {
+        const at = rule.lastIndexOf('=');
+        if (at <= 0 || !new RegExp(rule.slice(0, at)).test(role)) continue;
+        await sleep(Number(rule.slice(at + 1)) || 0, abort.signal).catch(() => {});
+        return;
+      }
+    };
     const callImage = async (opts: {
       optional?: boolean;
       role: string;
@@ -2011,10 +2074,12 @@ export class GenerationRunner {
                     },
                   )
                 : Promise.resolve({
-                    image: await mockGeneratedImage(dumpMockImageCall(opts)),
+                    image: await mockImageDelay(opts.role).then(() =>
+                      mockGeneratedImage(dumpMockImageCall(opts)),
+                    ),
                     imageCount: 1,
                   }),
-              opts.lane === 'hero' ? 'hero' : 'shared',
+              opts.lane === 'hero' ? 'hero' : this.openedJobs.has(jobId) ? 'later' : 'shared',
             );
           const result = this.durable
             ? await this.durable.image({ ...opts, size: opts.size ?? imageConfig.size })
@@ -2516,8 +2581,20 @@ export class GenerationRunner {
       // every other job opens it at the asset stage, as before (a job that
       // fails in the spec passes leaves no staging assets/ folder).
       const staging = this.files.stagingFor(jobId);
+      // Every role stored in this attempt, and who is waiting for one (the
+      // platformer2 "open early" step below reads both).
+      const storedRoles = new Set<string>();
+      const roleWaiters: Array<{ role: string; resolve: () => void }> = [];
+      const roleStored = (role: string): Promise<void> =>
+        storedRoles.has(role)
+          ? Promise.resolve()
+          : new Promise((resolve) => roleWaiters.push({ role, resolve }));
+      let onLateAsset: (() => void) | null = null;
       const openAssetWorkspace = () =>
         new GameAssetWorkspace(ensureDir(join(staging, 'assets')), imageModel, (asset) => {
+          storedRoles.add(asset.role);
+          for (const waiter of roleWaiters) if (waiter.role === asset.role) waiter.resolve();
+          onLateAsset?.();
           const label = asset.role.replace(/([A-Z])/g, ' $1').toLowerCase();
           feed('asset', `Finished ${label}`, 'building-assets', {
             role: asset.role,
@@ -10381,7 +10458,7 @@ export class GenerationRunner {
           })()
         : Promise.resolve();
 
-      const finishingAssets = await Promise.allSettled([
+      const finishingTasks: Promise<unknown>[] = [
         platformer2HeroTask,
         storyTask,
         racingPackTask,
@@ -10408,121 +10485,298 @@ export class GenerationRunner {
         portraitTask,
         portraitDefeatTask,
         playerCraftTask,
-      ]);
+      ];
+
+      // Write the game as it stands into staging: game.json, mechanics.json
+      // and meta.json. Called once for an ordinary job; a platformer2 game
+      // that opens early is written at the open, after each late piece, and
+      // once more at the end.
+      const storeGame = (earlyOpen?: GameMetaFile['earlyOpen']) => {
+        // A platformer2 game is stored as platformer2 (game.json, meta, row);
+        // it was designed, validated and painted as the platformer it plays as.
+        const storedSpec: GameSpec | Platformer2Spec =
+          libraryHero && spec.archetype === 'platformer' ? toPlatformer2Spec(spec) : spec;
+        const storedArchetype = storedSpec.archetype as ArchetypeId;
+        const storedArchetypeVersion =
+          storedSpec.archetype === PLATFORMER2_ARCHETYPE
+            ? platformer2.version
+            : archetypes[archetype].version;
+        if (storedSpec.archetype === PLATFORMER2_ARCHETYPE) {
+          const problems = diagnosticsForSpec(storedSpec);
+          if (problems.length)
+            throw new PipelineError(
+              'validation-failed',
+              `The stored platformer2 game does not validate: ${problems[0]!.path} ${problems[0]!.message}`,
+              'validating',
+            );
+          if (!platformer2HeroRecord)
+            throw new PipelineError('internal', 'The platformer2 hero was not stored', 'building-assets');
+        }
+        writeFileSync(join(staging, 'game.json'), JSON.stringify(storedSpec, null, 1));
+        writeFileSync(
+          join(staging, 'mechanics.json'),
+          JSON.stringify(mechanicalFingerprint(spec), null, 2),
+        );
+        const stageCfg = config.stages.design;
+        const meta: GameMetaFile = {
+          id: gameId,
+          status: 'ready',
+          createdAt: job.createdAt,
+          archetype: storedArchetype,
+          seed: job.seed,
+          engineVersion: ENGINE_VERSION,
+          archetypeVersion: storedArchetypeVersion,
+          specVersion: SPEC_VERSION,
+          title: spec.meta.title,
+          tagline: spec.meta.tagline,
+          sourcePrompt: job.promptText,
+          sourceKind: job.sourceKind,
+          ...(job.presetId ? { presetId: job.presetId } : {}),
+          // Stored games of platformer2 are not in ArchetypeId on purpose.
+          ...(job.requestedArchetype
+            ? { requestedArchetype: job.requestedArchetype as ArchetypeId }
+            : {}),
+          ...(job.creationBrief ? { creationBrief: job.creationBrief } : {}),
+          hadPhoto: !!photo,
+          model: stageCfg.model,
+          provider: process.env.SPARKADE_PROVIDER ?? stageCfg.provider,
+          costUsd: this.db.gameCost(gameId),
+          costBreakdown: this.db.usageForGame(gameId),
+          priceSnapshot: snapshot,
+          imagePriceSnapshot: {
+            model: imageModel,
+            perImageUsd: mockImages ? 0 : imagePrice,
+          },
+          ...(fighterArtStatus ? { fighterArt: fighterArtStatus } : {}),
+          ...(racingArtStatus ? { racingArt: racingArtStatus } : {}),
+          ...(fighterArenaArtStatus ? { fighterArenaArt: fighterArenaArtStatus } : {}),
+          ...(platformerPlayerArtStatus
+            ? {
+                platformerPlayerArt: {
+                  ...platformerPlayerArtStatus,
+                  ...(platformerLeastBadActions.length
+                    ? { leastBadActions: platformerLeastBadActions }
+                    : {}),
+                },
+              }
+            : {}),
+          ...(platformerBossArtStatus ? { platformerBossArt: platformerBossArtStatus } : {}),
+          ...(platformerEnemyArtStatus ? { platformerEnemyArt: platformerEnemyArtStatus } : {}),
+          ...(platformerPropArtStatus ? { platformerPropArt: platformerPropArtStatus } : {}),
+          ...(platformerBackdropArtStatus
+            ? { platformerBackdropArt: platformerBackdropArtStatus }
+            : {}),
+          ...(hshooterBackdropArtStatus ? { hshooterBackdropArt: hshooterBackdropArtStatus } : {}),
+          ...(shooterBackdropArtStatus ? { shooterBackdropArt: shooterBackdropArtStatus } : {}),
+          ...(hshooterBossArtStatus ? { hshooterBossArt: hshooterBossArtStatus } : {}),
+          ...(hshooterEnemyArtStatus ? { hshooterEnemyArt: hshooterEnemyArtStatus } : {}),
+          ...(shooterBossArtStatus ? { shooterBossArt: shooterBossArtStatus } : {}),
+          ...(shooterEnemyArtStatus ? { shooterEnemyArt: shooterEnemyArtStatus } : {}),
+          ...(adventureRoomPlateArtStatus
+            ? { adventureRoomPlateArt: adventureRoomPlateArtStatus }
+            : {}),
+          ...(adventurePlayerArtStatus ? { adventurePlayerArt: adventurePlayerArtStatus } : {}),
+          ...(adventureBossArtStatus ? { adventureBossArt: adventureBossArtStatus } : {}),
+          ...(adventureEnemyArtStatus ? { adventureEnemyArt: adventureEnemyArtStatus } : {}),
+          ...(adventureObjectArtStatus ? { adventureObjectArt: adventureObjectArtStatus } : {}),
+          ...(hshooterPlayerCraftArtStatus
+            ? { hshooterPlayerCraftArt: hshooterPlayerCraftArtStatus }
+            : {}),
+          ...(shooterPlayerCraftArtStatus
+            ? { shooterPlayerCraftArt: shooterPlayerCraftArtStatus }
+            : {}),
+          ...(platformer2HeroRecord
+            ? {
+                platformer2Hero: {
+                  ...platformer2HeroRecord,
+                  ...heroUsageTotals(
+                    this.db.usageForGame(gameId),
+                    characterPipeline(platformer2HeroRecord.pipeline).labelPrefix,
+                  ),
+                },
+              }
+            : {}),
+          ...(earlyOpen ? { earlyOpen } : {}),
+        };
+        writeFileSync(join(staging, 'meta.json'), JSON.stringify(meta, null, 2));
+        return { meta, storedArchetype, storedArchetypeVersion };
+      };
+
+      // ---- platformer2 "open early" (platformer2.openEarly) -------------------
+      // The game is copied into place and marked ready as soon as its hero and
+      // key art are done and the rest of level 1's art (level 1 background,
+      // opening picture, enemies, props, portrait) has either settled or is
+      // more than a grace period late; a late piece opens with the stand-in
+      // the game already draws when that art is missing. Everything else (the
+      // later backgrounds, boss, ending pictures) keeps painting in staging.
+      // Each piece that lands is copied into the stored game with one more
+      // whole-folder swap, and the roles still on the way are kept in
+      // `finishing` for GET /api/games/:id. After the open nothing fails the
+      // game: work that cannot finish leaves the stand-in it already has.
+      const opensEarly = libraryHero && platformer2OpensEarly(config);
+      let opened: { playableAfterMs: number; notReadyAtOpen: string[] } | null = null;
+      let syncing: Promise<void> = Promise.resolve();
+      let syncQueued = false;
+      let stopSyncing = false;
+      const lateWork: Array<{ roles: readonly string[]; settled: boolean }> = [];
+      const pendingRoles = (): string[] =>
+        [
+          ...new Set(lateWork.filter((work) => !work.settled).flatMap((work) => work.roles)),
+        ].filter((role) => !storedRoles.has(role));
+      const scheduleSync = (): void => {
+        if (!opened || stopSyncing || syncQueued) return;
+        syncQueued = true;
+        syncing = syncing.then(async () => {
+          // A short pause so pieces that land together are copied together.
+          await sleep(OPEN_EARLY_COPY_PAUSE_MS, abort.signal).catch(() => {});
+          syncQueued = false;
+          if (!opened || stopSyncing || abort.signal.aborted || this.canceled.has(jobId)) return;
+          try {
+            storeGame(opened);
+            const pending = pendingRoles();
+            await assetWorkspace.whileQuiet(() => this.files.publishCopy(jobId, gameId));
+            this.finishing.set(gameId, { pending });
+            this.db.setGameCost(gameId, this.db.gameCost(gameId));
+          } catch (error) {
+            console.warn('could not copy late art into the opened game:', error);
+          }
+        });
+      };
+      if (opensEarly) {
+        // The job may now stop waiting before the final join, so no task may
+        // be left without a rejection handler.
+        const settled = (task: Promise<unknown>): Promise<void> =>
+          task.then(
+            () => {},
+            () => {},
+          );
+        for (const task of finishingTasks) void settled(task);
+        const late = (task: Promise<unknown>, roles: readonly string[]): void => {
+          const work = { roles, settled: false };
+          lateWork.push(work);
+          void settled(task).then(() => {
+            work.settled = true;
+            scheduleSync();
+          });
+        };
+        late(platformerBackdropTask, Object.values(PLATFORMER_BACKDROP_ASSET_ROLES));
+        late(storyTask, ['storyIntro', 'storyBoss', 'storyVictory', 'storyDefeat']);
+        late(platformerBossTask, ['platformerBoss']);
+        late(platformerEnemyTask, Object.values(PLATFORMER_ENEMY_ASSET_ROLES));
+        late(platformerPropTask, Object.values(PLATFORMER_PROP_ASSET_ROLES));
+        late(portraitTask, ['generatedPortrait']);
+        late(portraitDefeatTask, ['generatedPortraitDefeat']);
+        const level1Art = [
+          {
+            name: 'level 1 background',
+            done: Promise.race([
+              roleStored(PLATFORMER_BACKDROP_ASSET_ROLES.level1),
+              settled(platformerBackdropTask),
+            ]),
+          },
+          { name: 'opening picture', done: settled(storyAssets.intro) },
+          { name: 'enemies', done: settled(platformerEnemyTask) },
+          { name: 'props', done: settled(platformerPropTask) },
+          { name: 'portrait', done: settled(portraitTask) },
+        ];
+        const arrived = new Set<string>();
+        for (const art of level1Art) void art.done.then(() => arrived.add(art.name));
+        // A failed hero or key art fails the job exactly as before, at the join below.
+        const heroAndKeyArt = await Promise.all([platformer2HeroTask, keyArtTask]).then(
+          () => true,
+          () => false,
+        );
+        if (heroAndKeyArt) {
+          await Promise.race([
+            Promise.all(level1Art.map((art) => art.done)),
+            sleep(openEarlyGraceMs(), abort.signal).catch(() => {}),
+          ]);
+          if (!abort.signal.aborted && !this.canceled.has(jobId)) {
+            const opening = {
+              playableAfterMs: Date.now() - startedAt,
+              notReadyAtOpen: level1Art
+                .filter((art) => !arrived.has(art.name))
+                .map((art) => art.name),
+            };
+            const stored = storeGame(opening);
+            const pending = pendingRoles();
+            await assetWorkspace.whileQuiet(() => this.files.publishCopy(jobId, gameId));
+            this.db.upsertGame({
+              id: gameId,
+              title: spec.meta.title,
+              tagline: spec.meta.tagline,
+              archetype: stored.storedArchetype,
+              status: 'ready',
+              createdAt: job.createdAt,
+              golden: false,
+              jobId,
+              costUsd: stored.meta.costUsd,
+              cover: this.files.coverFor(spec, gameId),
+              failure: null,
+              engineVersion: ENGINE_VERSION,
+              archetypeVersion: stored.storedArchetypeVersion,
+            });
+            this.finishing.set(gameId, { pending });
+            this.db.updateJob(jobId, { detail: 'Ready to play; finishing the later levels' });
+            feed('complete', `${spec.meta.title} is ready to play`, 'done', {
+              title: spec.meta.title,
+              tagline: spec.meta.tagline,
+              archetype: stored.storedArchetype,
+              costUsd: stored.meta.costUsd,
+              elapsedMs: opening.playableAfterMs,
+              finishing: true,
+              notReadyAtOpen: opening.notReadyAtOpen,
+            });
+            this.hub.emit({
+              type: 'done',
+              jobId,
+              gameId,
+              elapsedMs: opening.playableAfterMs,
+              costUsd: stored.meta.costUsd,
+            });
+            this.openedJobs.add(jobId);
+            opened = opening;
+            onLateAsset = scheduleSync;
+            scheduleSync();
+          }
+        }
+      }
+
+      const finishingAssets = await Promise.allSettled(finishingTasks);
       if (this.durable?.suspended()) return;
       const finishingFailure = finishingAssets.find(
         (result): result is PromiseRejectedResult => result.status === 'rejected',
       );
-      if (finishingFailure) throw finishingFailure.reason;
-      // A platformer2 game is stored as platformer2 (game.json, meta, row);
-      // it was designed, validated and painted as the platformer it plays as.
-      const storedSpec: GameSpec | Platformer2Spec =
-        libraryHero && spec.archetype === 'platformer' ? toPlatformer2Spec(spec) : spec;
-      const storedArchetype = storedSpec.archetype as ArchetypeId;
-      const storedArchetypeVersion =
-        storedSpec.archetype === PLATFORMER2_ARCHETYPE
-          ? platformer2.version
-          : archetypes[archetype].version;
-      if (storedSpec.archetype === PLATFORMER2_ARCHETYPE) {
-        const problems = diagnosticsForSpec(storedSpec);
-        if (problems.length)
-          throw new PipelineError(
-            'validation-failed',
-            `The stored platformer2 game does not validate: ${problems[0]!.path} ${problems[0]!.message}`,
-            'validating',
-          );
-        if (!platformer2HeroRecord)
-          throw new PipelineError('internal', 'The platformer2 hero was not stored', 'building-assets');
+      if (this.canceled.has(jobId)) throw new PipelineError('canceled', 'canceled', 'failed');
+      if (finishingFailure && !opened) throw finishingFailure.reason;
+      if (opened) {
+        // No more copies from the background; wait out one that is running.
+        stopSyncing = true;
+        onLateAsset = null;
+        await syncing;
       }
-      writeFileSync(join(staging, 'game.json'), JSON.stringify(storedSpec, null, 1));
-      writeFileSync(
-        join(staging, 'mechanics.json'),
-        JSON.stringify(mechanicalFingerprint(spec), null, 2),
+      const { meta, storedArchetype, storedArchetypeVersion } = storeGame(
+        opened
+          ? {
+              ...opened,
+              ...(finishingFailure
+                ? {
+                    stopped: (finishingFailure.reason instanceof Error
+                      ? finishingFailure.reason.message
+                      : String(finishingFailure.reason)
+                    ).slice(0, 300),
+                  }
+                : { finishedAfterMs: Date.now() - startedAt }),
+            }
+          : undefined,
       );
-      const stageCfg = config.stages.design;
-      const meta: GameMetaFile = {
-        id: gameId,
-        status: 'ready',
-        createdAt: job.createdAt,
-        archetype: storedArchetype,
-        seed: job.seed,
-        engineVersion: ENGINE_VERSION,
-        archetypeVersion: storedArchetypeVersion,
-        specVersion: SPEC_VERSION,
-        title: spec.meta.title,
-        tagline: spec.meta.tagline,
-        sourcePrompt: job.promptText,
-        sourceKind: job.sourceKind,
-        ...(job.presetId ? { presetId: job.presetId } : {}),
-        // Stored games of platformer2 are not in ArchetypeId on purpose.
-        ...(job.requestedArchetype
-          ? { requestedArchetype: job.requestedArchetype as ArchetypeId }
-          : {}),
-        ...(job.creationBrief ? { creationBrief: job.creationBrief } : {}),
-        hadPhoto: !!photo,
-        model: stageCfg.model,
-        provider: process.env.SPARKADE_PROVIDER ?? stageCfg.provider,
-        costUsd: this.db.gameCost(gameId),
-        costBreakdown: this.db.usageForGame(gameId),
-        priceSnapshot: snapshot,
-        imagePriceSnapshot: {
-          model: imageModel,
-          perImageUsd: mockImages ? 0 : imagePrice,
-        },
-        ...(fighterArtStatus ? { fighterArt: fighterArtStatus } : {}),
-        ...(racingArtStatus ? { racingArt: racingArtStatus } : {}),
-        ...(fighterArenaArtStatus ? { fighterArenaArt: fighterArenaArtStatus } : {}),
-        ...(platformerPlayerArtStatus
-          ? {
-              platformerPlayerArt: {
-                ...platformerPlayerArtStatus,
-                ...(platformerLeastBadActions.length
-                  ? { leastBadActions: platformerLeastBadActions }
-                  : {}),
-              },
-            }
-          : {}),
-        ...(platformerBossArtStatus ? { platformerBossArt: platformerBossArtStatus } : {}),
-        ...(platformerEnemyArtStatus ? { platformerEnemyArt: platformerEnemyArtStatus } : {}),
-        ...(platformerPropArtStatus ? { platformerPropArt: platformerPropArtStatus } : {}),
-        ...(platformerBackdropArtStatus
-          ? { platformerBackdropArt: platformerBackdropArtStatus }
-          : {}),
-        ...(hshooterBackdropArtStatus ? { hshooterBackdropArt: hshooterBackdropArtStatus } : {}),
-        ...(shooterBackdropArtStatus ? { shooterBackdropArt: shooterBackdropArtStatus } : {}),
-        ...(hshooterBossArtStatus ? { hshooterBossArt: hshooterBossArtStatus } : {}),
-        ...(hshooterEnemyArtStatus ? { hshooterEnemyArt: hshooterEnemyArtStatus } : {}),
-        ...(shooterBossArtStatus ? { shooterBossArt: shooterBossArtStatus } : {}),
-        ...(shooterEnemyArtStatus ? { shooterEnemyArt: shooterEnemyArtStatus } : {}),
-        ...(adventureRoomPlateArtStatus
-          ? { adventureRoomPlateArt: adventureRoomPlateArtStatus }
-          : {}),
-        ...(adventurePlayerArtStatus ? { adventurePlayerArt: adventurePlayerArtStatus } : {}),
-        ...(adventureBossArtStatus ? { adventureBossArt: adventureBossArtStatus } : {}),
-        ...(adventureEnemyArtStatus ? { adventureEnemyArt: adventureEnemyArtStatus } : {}),
-        ...(adventureObjectArtStatus ? { adventureObjectArt: adventureObjectArtStatus } : {}),
-        ...(hshooterPlayerCraftArtStatus
-          ? { hshooterPlayerCraftArt: hshooterPlayerCraftArtStatus }
-          : {}),
-        ...(shooterPlayerCraftArtStatus
-          ? { shooterPlayerCraftArt: shooterPlayerCraftArtStatus }
-          : {}),
-        ...(platformer2HeroRecord
-          ? {
-              platformer2Hero: {
-                ...platformer2HeroRecord,
-                ...heroUsageTotals(
-                  this.db.usageForGame(gameId),
-                  characterPipeline(platformer2HeroRecord.pipeline).labelPrefix,
-                ),
-              },
-            }
-          : {}),
-      };
-      writeFileSync(join(staging, 'meta.json'), JSON.stringify(meta, null, 2));
 
       if (this.canceled.has(jobId)) throw new PipelineError('canceled', 'canceled', 'failed');
-      this.files.publish(jobId, gameId);
+      if (opened) {
+        await assetWorkspace.whileQuiet(() => this.files.publishCopy(jobId, gameId));
+        this.finishing.delete(gameId);
+        this.files.discardStaging(jobId);
+      } else this.files.publish(jobId, gameId);
 
       this.db.upsertGame({
         id: gameId,
@@ -10573,13 +10827,23 @@ export class GenerationRunner {
           console.warn('could not update generation incident retry outcome:', error);
         }
       }
-      feed('complete', `${spec.meta.title} is ready to play`, 'done', {
-        title: spec.meta.title,
-        tagline: spec.meta.tagline,
-        archetype: storedArchetype,
-        costUsd: meta.costUsd,
-        elapsedMs: Date.now() - startedAt,
-      });
+      if (opened)
+        feed(
+          'progress',
+          finishingFailure
+            ? 'Some of the later art could not be finished; the game keeps what it has'
+            : 'All the art is finished',
+          'done',
+          { costUsd: meta.costUsd, elapsedMs: Date.now() - startedAt, finishing: false },
+        );
+      else
+        feed('complete', `${spec.meta.title} is ready to play`, 'done', {
+          title: spec.meta.title,
+          tagline: spec.meta.tagline,
+          archetype: storedArchetype,
+          costUsd: meta.costUsd,
+          elapsedMs: Date.now() - startedAt,
+        });
       this.hub.emit({
         type: 'done',
         jobId,
@@ -10592,6 +10856,45 @@ export class GenerationRunner {
       if (this.durable?.suspended()) return;
       if (this.canceled.has(jobId)) {
         this.db.updateJob(jobId, { status: 'canceled', finishedAt: nowIso() });
+        return;
+      }
+      if (this.openedJobs.has(jobId)) {
+        // The game was opened early and is playable: whatever stopped the
+        // background work, it keeps the art it has and is not marked failed.
+        const reason = (e instanceof Error ? e.message : String(e)).slice(0, 300);
+        console.warn(`background art for ${gameId} stopped early:`, e);
+        try {
+          const stored = this.files.readMeta(gameId);
+          if (stored?.earlyOpen)
+            this.files.writeMeta(gameId, {
+              ...stored,
+              costUsd: this.db.gameCost(gameId),
+              earlyOpen: { ...stored.earlyOpen, stopped: reason },
+            });
+        } catch (error) {
+          console.warn('could not record why background art stopped:', error);
+        }
+        this.db.updateJob(jobId, {
+          status: 'done',
+          stage: 'done',
+          detail: 'Ready to play (some art was not finished)',
+          finishedAt: nowIso(),
+        });
+        this.db.setGameCost(gameId, this.db.gameCost(gameId));
+        feed(
+          'progress',
+          'Some of the later art could not be finished; the game keeps what it has',
+          'done',
+          { finishing: false, elapsedMs: Date.now() - startedAt },
+        );
+        this.files.discardStaging(jobId);
+        this.hub.emit({
+          type: 'done',
+          jobId,
+          gameId,
+          elapsedMs: Date.now() - startedAt,
+          costUsd: this.db.gameCost(gameId),
+        });
         return;
       }
       const err =
@@ -10649,6 +10952,8 @@ export class GenerationRunner {
       clearTimeout(softTimer);
       clearTimeout(hardTimer);
       this.aborts.delete(jobId);
+      this.openedJobs.delete(jobId);
+      this.finishing.delete(gameId);
     }
   }
 

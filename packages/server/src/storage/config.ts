@@ -103,6 +103,8 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   (default false; env SPARKADE_PLATFORMER2_GENERATION wins) lets local generation accept it;
   replacePlatformer (default false; env SPARKADE_PLATFORMER2_REPLACE_PLATFORMER) makes a local
   Platformer request a platformer2 game while generation is on;
+  openEarly (default false; env SPARKADE_PLATFORMER2_OPEN_EARLY) marks a platformer2 game ready once
+  its hero and level 1 art exist and finishes the rest in the background;
   headPipeline (default "sheet-repaint"; also "head-edit"; env SPARKADE_PLATFORMER2_HEAD_PIPELINE); bodyLibrary
   (default none = built-in mannequin; env SPARKADE_BODY_LIBRARY). See README "platformer2 generation".
 `;

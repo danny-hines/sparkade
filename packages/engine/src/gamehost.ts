@@ -35,7 +35,7 @@ import { Rng } from './rng';
 import { SpriteStore } from './sprites';
 import { StoryCards } from './storycard';
 import { Hud } from './hud';
-import type { GameInstance, LikenessAssets, RacingArtBundle } from './types';
+import type { GameInstance, LateArt, LikenessAssets, RacingArtBundle } from './types';
 
 /** Lighting mood → a translucent color wash over the scene. undefined = untinted. */
 const LIGHTING_TINTS: Record<string, { color: string; alpha: number } | undefined> = {
@@ -109,6 +109,8 @@ export interface EngineContext {
   /** True when the host runs as a self-playing library demo — archetypes can
    *  read this to drive themselves (e.g. the fighter runs both sides on AI). */
   attract?: boolean;
+  /** Present only for a game whose later art is still being made. */
+  lateArt?: LateArt;
   shake(ms?: number, magnitude?: number): void;
   hitStop(ms?: number): void;
 }
@@ -177,6 +179,8 @@ export class GameHost {
       attractMusicFadeInMs?: number;
       /** Button names shown in prompts; omitted = gamepad names (A/B/X/Y). */
       buttonLabels?: ButtonLabels;
+      /** A game whose later art is still being made (see `LateArt`). */
+      lateArt?: LateArt;
     },
   ) {
     this.renderer = new Renderer(opts.canvas);
@@ -261,6 +265,7 @@ export class GameHost {
       racingArt: opts.likeness?.racingArt ?? null,
       spec: opts.spec,
       attract: !!opts.attract,
+      ...(opts.lateArt ? { lateArt: opts.lateArt } : {}),
       shake: (ms = FEEL.screenShakeMs, magnitude = 3) => this.renderer.shake(ms, magnitude),
       hitStop: (ms = FEEL.hitStopMs) => {
         this.hitStopMs = Math.max(this.hitStopMs, ms);
@@ -372,7 +377,7 @@ export class GameHost {
           this.hitStopMs -= dt * 1000;
           break; // freeze frames: no update, still renders
         }
-        this.playT += dt;
+        if (!this.instance.waitingForArt) this.playT += dt;
         this.instance.update(dt, input);
         this.engineCtx.particles.update(dt);
         this.weather.update(dt);
@@ -471,6 +476,34 @@ export class GameHost {
       this.sfx.play(k === 'move' ? 'uiMove' : k === 'select' ? 'uiSelect' : 'uiBack'),
     );
     this.state = 'board';
+  }
+
+  /**
+   * Put art that arrived after the game started into the engine context: the
+   * platformer's backgrounds, enemies, props and boss, the story pictures and
+   * the portraits. Only what `likeness` holds replaces what is there, so a
+   * piece that is still missing keeps its stand-in. The running game sees
+   * the new art when it next re-reads the context (a level start).
+   */
+  adoptArt(likeness: LikenessAssets | null): void {
+    if (!likeness) return;
+    const ctx = this.engineCtx;
+    ctx.cards.setArt({
+      intro: likeness.storyIntro,
+      boss: likeness.storyBoss,
+      victory: likeness.storyVictory,
+      defeat: likeness.storyDefeat,
+    });
+    if (likeness.portrait) ctx.portrait = likeness.portrait;
+    if (likeness.portraitDefeat ?? likeness.portrait)
+      ctx.portraitDefeat = likeness.portraitDefeat ?? likeness.portrait ?? null;
+    if (likeness.platformerBoss) ctx.platformerBoss = likeness.platformerBoss;
+    if (likeness.platformerEnemies)
+      ctx.platformerEnemies = { ...ctx.platformerEnemies, ...likeness.platformerEnemies };
+    if (likeness.platformerProps)
+      ctx.platformerProps = { ...ctx.platformerProps, ...likeness.platformerProps };
+    if (likeness.platformerBackdrops)
+      ctx.platformerBackdrops = { ...ctx.platformerBackdrops, ...likeness.platformerBackdrops };
   }
 
   private playAgain(): void {

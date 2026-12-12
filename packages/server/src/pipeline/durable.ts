@@ -27,6 +27,7 @@ export type PipelineStore = Pick<
   | 'setGameCost'
   | 'resetGameForRetry'
   | 'reconcileInterruptedJobs'
+  | 'closeInterruptedOpenJobs'
   | 'jobPriceSnapshot'
   | 'jobImagePriceSnapshot'
   | 'insertUsage'

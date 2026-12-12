@@ -259,6 +259,41 @@ export class GameFiles {
     }
   }
 
+  /**
+   * Publish a COPY of staging/<jobId> as games/<gameId> and leave staging in
+   * place, so a job can keep painting after its game is playable (platformer2
+   * "open early") and call this again as more art lands. Same checks and the
+   * same private-file rules as `publish`. The copy is built beside staging
+   * and swapped in with two renames, so the stored game is always one whole
+   * snapshot; a game folder that is already there is replaced.
+   */
+  publishCopy(jobId: string, gameId: string): void {
+    const staging = join(this.stagingDir, jobId);
+    const archetype = readJson<{ archetype?: unknown }>(join(staging, 'game.json'))?.archetype;
+    const misplaced = gameAssetsArchetypeProblem(join(staging, 'assets'), String(archetype));
+    if (misplaced) throw new Error(misplaced);
+    const next = join(this.stagingDir, `${jobId}.next`);
+    const previous = join(this.stagingDir, `${jobId}.previous`);
+    rmSync(next, { recursive: true, force: true });
+    rmSync(previous, { recursive: true, force: true });
+    const leftOut = new Set([
+      join(staging, 'photo.jpg'),
+      join(staging, 'audio.webm'),
+      join(staging, 'partial.json'),
+      ...[...PRIVATE_GENERATED_ASSET_FILENAMES, ...PRIVATE_MOTION_OUTCOME_FILENAMES].flatMap(
+        (filename) => [
+          join(staging, 'assets', filename),
+          join(staging, 'assets', `${filename}.json`),
+        ],
+      ),
+    ]);
+    cpSync(staging, next, { recursive: true, filter: (source) => !leftOut.has(source) });
+    const target = this.gameDir(gameId);
+    if (existsSync(target)) renameSync(target, previous);
+    renameSync(next, target);
+    rmSync(previous, { recursive: true, force: true });
+  }
+
   discardStaging(jobId: string): void {
     rmSync(join(this.stagingDir, jobId), { recursive: true, force: true });
   }

@@ -59,6 +59,12 @@ export type GameAssetAvailability = {
 export type Platformer2HeroAssetRole =
   'platformer2HeroManifest' | 'platformer2HeroSheet1x' | 'platformer2HeroSheet2x';
 
+export interface LateArtState {
+  finishing: boolean;
+  pending: string[];
+  versions: Record<string, string>;
+}
+
 export interface GameDetail {
   item: GameListItem;
   spec: GameSpec | null;
@@ -67,6 +73,10 @@ export interface GameDetail {
   publicGame?: PublicGameLink;
   publication?: PublicGamePublication;
   assets: GameAssetAvailability;
+  /** Only for a game the server opened once its first level was ready
+   * (see late-art.ts): whether art is still being made, the asset roles
+   * still on the way, and a content version per stored role. */
+  lateArt?: LateArtState;
   usage: {
     stage: string;
     model: string;

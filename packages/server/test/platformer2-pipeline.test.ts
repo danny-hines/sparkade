@@ -448,7 +448,6 @@ describe('platformer2 critical path (mock)', () => {
     const keyArt = at(h.db, gameId, (s) => s === 'image:keyArt');
     const firstHead = at(h.db, gameId, (s) => s.startsWith('image:hero-head:'));
     expect(firstHead).toBeGreaterThanOrEqual(keyArt);
-    expect(firstHead).toBeLessThan(at(h.db, gameId, (s) => s === 'music'));
     const record = h.files.readMeta(gameId)!.platformer2Hero!;
     expect(record).toMatchObject({ headReference: 'picture', outcome: 'generated' });
     expect(Date.parse(record.headStartedAt!)).toBeGreaterThanOrEqual(Date.parse(record.startedAt));
@@ -457,6 +456,10 @@ describe('platformer2 critical path (mock)', () => {
     const bodyStart = events.find((e) => e.payload?.hero === 'body-start');
     const headStart = events.find((e) => e.payload?.hero === 'start');
     expect(bodyStart!.id).toBeLessThan(headStart!.id);
+    // The head step starts without waiting for the music pass. (Its first
+    // image may be stored after the music answers: the level art no longer
+    // waits for the music either, and in mock mode it is drawn on this machine.)
+    expect(headStart!.id).toBeLessThan(events.find((e) => e.message === 'Theme composed')!.id);
     expect(keyArtEvents(h.db, jobId)).toEqual(['early-start', 'early-kept']);
   }, 150_000);
 

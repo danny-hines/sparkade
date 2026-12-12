@@ -1832,8 +1832,20 @@ export class GenerationRunner {
       });
     };
 
+    // Mock mode only: "<pattern>=<ms>;..." rules hold the matching calls back,
+    // to try late work without a paid call. SPARKADE_MOCK_TEXT_DELAY matches a
+    // text stage (music, levels, ...), SPARKADE_MOCK_IMAGE_DELAY an image role.
+    const mockDelay = async (rules: string | undefined, name: string): Promise<void> => {
+      for (const rule of (rules ?? '').split(';')) {
+        const at = rule.lastIndexOf('=');
+        if (at <= 0 || !new RegExp(rule.slice(0, at)).test(name)) continue;
+        await sleep(Number(rule.slice(at + 1)) || 0, abort.signal).catch(() => {});
+        return;
+      }
+    };
     const callLlm: PipelineLlmCall = async (stageName, prompt, opts): Promise<unknown> => {
       const { provider, providerName, model } = stageProvider(config, stageName);
+      if (providerName === 'mock') await mockDelay(process.env.SPARKADE_MOCK_TEXT_DELAY, stageName);
       if (opts.image && !provider.capabilities.imageIn) {
         throw new Error(`provider "${providerName}" does not support image input`);
       }
@@ -1990,14 +2002,8 @@ export class GenerationRunner {
     };
     // Mock mode only: SPARKADE_MOCK_IMAGE_DELAY="<role pattern>=<ms>;..." holds
     // the matching image calls back, to try late art without a paid call.
-    const mockImageDelay = async (role: string): Promise<void> => {
-      for (const rule of (process.env.SPARKADE_MOCK_IMAGE_DELAY ?? '').split(';')) {
-        const at = rule.lastIndexOf('=');
-        if (at <= 0 || !new RegExp(rule.slice(0, at)).test(role)) continue;
-        await sleep(Number(rule.slice(at + 1)) || 0, abort.signal).catch(() => {});
-        return;
-      }
-    };
+    const mockImageDelay = (role: string): Promise<void> =>
+      mockDelay(process.env.SPARKADE_MOCK_IMAGE_DELAY, role);
     const callImage = async (opts: {
       optional?: boolean;
       role: string;
@@ -2948,6 +2954,15 @@ export class GenerationRunner {
 
       let spec: GameSpec;
       let musicPending = false;
+      // platformer2 (local) only: the art does not wait for the music. When
+      // the levels and entities are written first, the game is checked with
+      // the built-in song in its place and the art starts; `musicStillComing`
+      // is the music pass still running, and `lateMusic` checks the composed
+      // music and puts it in the game. The game is not stored (or opened
+      // early) before `lateMusic` is done, and a failed music pass fails the
+      // job as it always did.
+      let musicStillComing: Promise<unknown> | null = null;
+      let lateMusic: Promise<void> | null = null;
       if (resumedValidatedSpec) {
         spec = resumedValidatedSpec;
         pushPartial({ sprites: spec.sprites, music: spec.music });
@@ -3157,6 +3172,42 @@ export class GenerationRunner {
           const roster = isRecord(canonical) ? canonical : null;
           return roster?.['levels'] ?? canonical;
         };
+        const musicBehindArt = libraryHero && !this.durable;
+        const musicState: { arrived: boolean; joined: boolean; failure?: { reason: unknown } } = {
+          arrived: false,
+          joined: false,
+        };
+        const musicPass = (
+          resumedMusic !== undefined
+            ? Promise.resolve(resumedMusic)
+            : callLlm('music', buildMusicPrompt(archetype, design), {
+                stage: 'writing-spec',
+                checkpoint: 'music',
+                label: 'Composing music…',
+                // Composed behind the art, it must not move the visible stage back.
+                ...(musicBehindArt ? { quiet: true } : {}),
+              })
+        ).then((r) => {
+          parts.music = isRecord(r) ? (r['music'] ?? r) : r;
+          musicState.arrived = true;
+          pushPartial({ music: parts.music as PartialSpec['music'] });
+          const music = isRecord(parts.music) ? parts.music : {};
+          feed(
+            'decision',
+            restoredStages.has('music') ? 'Restored the composed soundtrack' : 'Theme composed',
+            'writing-spec',
+            {
+              ...(typeof music['key'] === 'string' ? { key: music['key'] } : {}),
+              ...(typeof music['bpm'] === 'number' ? { bpm: music['bpm'] } : {}),
+            },
+          );
+          if (!musicState.joined) tick(restoredStages.has('music') ? 'Music restored' : 'Music');
+          return parts.music;
+        });
+        if (musicBehindArt)
+          musicPass.catch((reason: unknown) => {
+            musicState.failure = { reason };
+          });
         const results = await Promise.allSettled([
           levelsPromise.then((canonical) => {
             parts.levels = canonicalLevelsOf(canonical);
@@ -3196,29 +3247,9 @@ export class GenerationRunner {
             pushPartial({ sprites: parts.entities?.sprites as PartialSpec['sprites'] });
             tick(restoredStages.has('entities') ? 'Entities restored' : 'Entities');
           }),
-          (resumedMusic !== undefined
-            ? Promise.resolve(resumedMusic)
-            : callLlm('music', buildMusicPrompt(archetype, design), {
-                stage: 'writing-spec',
-                checkpoint: 'music',
-                label: 'Composing music…',
-              })
-          ).then((r) => {
-            parts.music = isRecord(r) ? (r['music'] ?? r) : r;
-            pushPartial({ music: parts.music as PartialSpec['music'] });
-            const music = isRecord(parts.music) ? parts.music : {};
-            feed(
-              'decision',
-              restoredStages.has('music') ? 'Restored the composed soundtrack' : 'Theme composed',
-              'writing-spec',
-              {
-                ...(typeof music['key'] === 'string' ? { key: music['key'] } : {}),
-                ...(typeof music['bpm'] === 'number' ? { bpm: music['bpm'] } : {}),
-              },
-            );
-            tick(restoredStages.has('music') ? 'Music restored' : 'Music');
-          }),
+          musicBehindArt ? Promise.resolve() : musicPass,
         ]);
+        musicState.joined = true;
         if (
           this.durable &&
           results[0]?.status === 'fulfilled' &&
@@ -3234,6 +3265,11 @@ export class GenerationRunner {
             r.status === 'rejected' && !(musicPending && index === 2),
         );
         if (firstFailure) throw firstFailure.reason;
+        if (musicState.failure) throw musicState.failure.reason;
+        if (musicBehindArt && !musicState.arrived) {
+          parts.music = structuredClone(loadGolden(archetype).music);
+          musicStillComing = musicPass;
+        }
 
         // ---- Assemble + validate + repair ----------------------------------
         spec = ensurePlatformerImageCharacterFallbacks(
@@ -3319,8 +3355,8 @@ export class GenerationRunner {
         throw new PipelineError('validation-failed', identityProblems[0]!.message, 'validating');
       }
 
-      try {
-        if (!musicPending)
+      const writeValidatedCheckpoint = (): void => {
+        try {
           this.files.writeValidatedSpecCheckpoint(jobId, job.attempt, {
             engineVersion: ENGINE_VERSION,
             specVersion: SPEC_VERSION,
@@ -3328,10 +3364,48 @@ export class GenerationRunner {
             design,
             spec,
           });
-      } catch {
-        // A valid in-memory spec can still publish if checkpoint storage is
-        // unavailable; a future retry will fall back to raw-stage restoration.
-      }
+        } catch {
+          // A valid in-memory spec can still publish if checkpoint storage is
+          // unavailable; a future retry will fall back to raw-stage restoration.
+        }
+      };
+      if (musicStillComing) {
+        // The art is painted from this spec object, so only its music changes.
+        // Music that passes every check goes straight in (no normalizer
+        // touches music); music that does not is repaired or recomposed on a
+        // copy, as the spec passes would have done, and only its music is taken.
+        const validated = spec;
+        const withMusic = (music: unknown): GameSpec => ({ ...validated, music }) as GameSpec;
+        lateMusic = (musicStillComing as Promise<unknown>).then(async (music) => {
+          let checked = music;
+          if (this.collectDiagnostics(withMusic(checked), archetype).length) {
+            checked = (
+              await this.validateAndRepair(
+                withMusic(checked),
+                archetype,
+                design,
+                callLlm,
+                (stage, detail) => feed('progress', detail, stage),
+                !!photo,
+                recentUse,
+                { jobId, gameId, attempt: job.attempt },
+                recentMechanics,
+              )
+            ).music;
+            const problems = this.collectDiagnostics(withMusic(checked), archetype);
+            if (problems.length)
+              throw new PipelineError(
+                'validation-failed',
+                `The composed music does not fit the validated game: ${problems[0]!.path} ${problems[0]!.message}`,
+                'validating',
+              );
+          }
+          validated.music = checked as GameSpec['music'];
+          writeValidatedCheckpoint();
+        });
+        // Joined before the game is stored; no rejection may go unhandled before then.
+        lateMusic.catch(() => {});
+      } else if (!musicPending) writeValidatedCheckpoint();
 
       // ---- Build Muse Image assets + atomic publish -----------------------
       // (A platformer2 job opened the asset workspace before the spec passes,
@@ -10777,11 +10851,21 @@ export class GenerationRunner {
           () => false,
         );
         if (heroAndKeyArt) {
-          await Promise.race([
-            Promise.all(level1Art.map((art) => art.done)),
-            sleep(openEarlyGraceMs(), abort.signal).catch(() => {}),
+          const [, musicReady] = await Promise.all([
+            Promise.race([
+              Promise.all(level1Art.map((art) => art.done)),
+              sleep(openEarlyGraceMs(), abort.signal).catch(() => {}),
+            ]),
+            // A game opens with its own music: a song still being composed is
+            // waited for (its failure fails the job at the join below).
+            lateMusic
+              ? (lateMusic as Promise<void>).then(
+                  () => true,
+                  () => false,
+                )
+              : true,
           ]);
-          if (!abort.signal.aborted && !this.canceled.has(jobId)) {
+          if (musicReady && !abort.signal.aborted && !this.canceled.has(jobId)) {
             const opening = {
               playableAfterMs: Date.now() - startedAt,
               notReadyAtOpen: level1Art
@@ -10839,6 +10923,8 @@ export class GenerationRunner {
       );
       if (this.canceled.has(jobId)) throw new PipelineError('canceled', 'canceled', 'failed');
       if (finishingFailure && !opened) throw finishingFailure.reason;
+      // Music composed behind the art is in the game before it is stored.
+      if (lateMusic) await lateMusic;
       if (opened) {
         // No more copies from the background; wait out one that is running.
         stopSyncing = true;

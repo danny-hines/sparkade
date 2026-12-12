@@ -12,6 +12,7 @@ import { readGameAssetManifest } from '../src/assets/manifest';
 import { platformer2OpensEarly } from '../src/pipeline/platformer2-settings';
 import { GenerationRunner } from '../src/pipeline/runner';
 import { SseHub } from '../src/pipeline/sse';
+import { MockProvider } from '../src/providers/mock';
 import { ConfigStore } from '../src/storage/config';
 import { Db } from '../src/storage/db';
 import { GameFiles } from '../src/storage/files';
@@ -25,6 +26,7 @@ beforeEach(() => {
   vi.stubEnv('SPARKADE_PLATFORMER2_OPEN_EARLY', '1');
   vi.stubEnv('SPARKADE_BODY_LIBRARY', '');
   vi.stubEnv('SPARKADE_MOCK_IMAGE_DELAY', '');
+  vi.stubEnv('SPARKADE_MOCK_TEXT_DELAY', '');
   vi.stubEnv('SPARKADE_PLATFORMER2_OPEN_GRACE_MS', '');
 });
 afterEach(() => {
@@ -295,6 +297,73 @@ describe('a platformer2 job that opens early (mock)', () => {
     expect(existsSync(h.files.gameDir(gameId))).toBe(false);
     expect(h.runner.lateArt(gameId)).toBeNull();
   });
+});
+
+describe('platformer2 music composed behind the art (mock)', () => {
+  it('starts the art before a slow music pass and opens only with the music in', async () => {
+    vi.stubEnv('SPARKADE_MOCK_TEXT_DELAY', '^music$=4000');
+    const h = harness();
+    const { jobId, gameId } = await start(h, 'music-behind-art');
+
+    await until(() => expect(h.db.getGame(gameId)?.status).toBe('ready'));
+    // The music call had answered before the game opened, and level art was
+    // being painted before it answered.
+    const stages = h.db.usageForGame(gameId).map((u) => u.stage);
+    expect(stages).toContain('music');
+    expect(stages.indexOf('image:platformerBackdropLevel1')).toBeGreaterThan(-1);
+    expect(stages.indexOf('image:platformerBackdropLevel1')).toBeLessThan(stages.indexOf('music'));
+    const game = JSON.parse(readFileSync(join(h.files.gameDir(gameId), 'game.json'), 'utf8'));
+    expect(Object.keys(game.music.songs).length).toBeGreaterThan(0);
+
+    expect((await finished(h.db, jobId)).status).toBe('done');
+    expect(h.db.getGame(gameId)?.status).toBe('ready');
+  }, 180_000);
+
+  it('a late song that fails its checks is composed again before the game opens', async () => {
+    const original = MockProvider.prototype.complete;
+    let musicCalls = 0;
+    vi.spyOn(MockProvider.prototype, 'complete').mockImplementation(async function (
+      this: MockProvider,
+      req,
+    ) {
+      const res = await original.call(this, req);
+      if (!/music stage/i.test(req.system.slice(0, 400)) || musicCalls++ > 0) return res;
+      // The first music answer is late and has no songs.
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      const answer = JSON.parse(res.text) as { music: { songs?: unknown } };
+      delete answer.music.songs;
+      return { ...res, text: JSON.stringify(answer) };
+    });
+    const h = harness();
+    const { jobId, gameId } = await start(h, 'music-behind-art-repair');
+
+    await until(() => expect(h.db.getGame(gameId)?.status).toBe('ready'));
+    expect(musicCalls).toBeGreaterThan(1);
+    const game = JSON.parse(readFileSync(join(h.files.gameDir(gameId), 'game.json'), 'utf8'));
+    expect(Object.keys(game.music.songs).length).toBeGreaterThan(0);
+    expect(h.db.repairEventsForGame(gameId).some((event) => event.owner === 'music')).toBe(true);
+    expect((await finished(h.db, jobId)).status).toBe('done');
+  }, 180_000);
+
+  it('with open early off, the art still starts before a slow music pass', async () => {
+    vi.stubEnv('SPARKADE_PLATFORMER2_OPEN_EARLY', '0');
+    vi.stubEnv('SPARKADE_MOCK_TEXT_DELAY', '^music$=4000');
+    const h = harness();
+    const { jobId, gameId } = await start(h, 'music-behind-art-plain');
+
+    expect((await finished(h.db, jobId)).status).toBe('done');
+    const stages = h.db.usageForGame(gameId).map((u) => u.stage);
+    expect(stages.indexOf('image:platformerBackdropLevel1')).toBeGreaterThan(-1);
+    expect(stages.indexOf('image:platformerBackdropLevel1')).toBeLessThan(stages.indexOf('music'));
+    const game = JSON.parse(readFileSync(join(h.files.gameDir(gameId), 'game.json'), 'utf8'));
+    expect(Object.keys(game.music.songs).length).toBeGreaterThan(0);
+    // The job's stage was not moved back to the spec passes by the late music.
+    const progress = h.db
+      .generationEventsForJob(jobId)
+      .filter((event) => event.kind === 'progress')
+      .map((event) => event.stage);
+    expect(progress.lastIndexOf('writing-spec')).toBeLessThan(progress.indexOf('building-assets'));
+  }, 180_000);
 });
 
 describe('a restart while an opened game is being finished', () => {

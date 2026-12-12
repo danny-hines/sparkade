@@ -1,4 +1,4 @@
-// The platformer2 switch: six server settings, each read through ONE
+// The platformer2 switch: seven server settings, each read through ONE
 // function here so every check (POST /api/games, the runner, startup
 // validation, scripts/platformer2-hero-lab.mts) agrees. The estimate route
 // never accepts the id `platformer2`; it reads only `replacePlatformer`, to
@@ -10,6 +10,7 @@
 // | Platformer makes one   | platformer2.replacePlatformer | SPARKADE_PLATFORMER2_REPLACE_PLATFORMER | off   |
 // | open at level 1        | platformer2.openEarly       | SPARKADE_PLATFORMER2_OPEN_EARLY    | off        |
 // | music                  | platformer2.music           | SPARKADE_PLATFORMER2_MUSIC         | composed   |
+// | text model             | platformer2.textModel       | SPARKADE_PLATFORMER2_TEXT_MODEL    | none       |
 // | hero pipeline id       | platformer2.headPipeline    | SPARKADE_PLATFORMER2_HEAD_PIPELINE | sheet-repaint |
 // | player body library    | platformer2.bodyLibrary     | SPARKADE_BODY_LIBRARY              | none       |
 //
@@ -32,8 +33,17 @@
 // With `music` set to `generated`, a platformer2 game also gets a recorded
 // level theme and boss theme from a music model (pipeline/platformer2-music.ts,
 // needs FAL_KEY); `composed` plays the spec's note data only.
+// With `textModel` set to a model id, a platformer2 job writes its levels,
+// entities and composed music with that model, on each stage's own provider;
+// the design, repair and review stages, and every other job, keep `stages.*`.
 import { resolve } from 'node:path';
-import type { ArchetypeId, RuntimeArchetypeId, SparkadeConfig } from '@sparkade/shared';
+import type {
+  ArchetypeId,
+  PriceRow,
+  RuntimeArchetypeId,
+  SparkadeConfig,
+  StageName,
+} from '@sparkade/shared';
 import { ARCHETYPE_IDS } from '@sparkade/shared';
 import { CHARACTER_PIPELINE_IDS } from '../assets/character-pipelines/index';
 
@@ -143,6 +153,54 @@ export function platformer2Music(
   return raw as Platformer2MusicMode;
 }
 
+/** The text stages `platformer2.textModel` replaces the model of: the three
+ * that were measured with a faster model on saved games (scripts/
+ * text-model-lab.mts). The design keeps its own model (it writes what the
+ * player reads); repair and review were not measured. */
+export const PLATFORMER2_TEXT_STAGES: readonly StageName[] = ['levels', 'entities', 'music'];
+
+/** The model id a platformer2 job uses for PLATFORMER2_TEXT_STAGES, or null
+ * for each stage's own model. `SPARKADE_PLATFORMER2_TEXT_MODEL`, else
+ * `platformer2.textModel`. Throws on a config value that is not a string. */
+export function platformer2TextModel(
+  config: Platformer2Config,
+  env: Env = process.env,
+): string | null {
+  const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_TEXT_MODEL);
+  if (fromEnv !== undefined) return fromEnv;
+  const raw: unknown = config.platformer2?.textModel;
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string')
+    throw new Error(`platformer2.textModel must be a model id (got ${JSON.stringify(raw)})`);
+  return raw.trim() || null;
+}
+
+/** The config a platformer2 job runs its text stages with: `config` itself
+ * when no text model is set, else a copy whose PLATFORMER2_TEXT_STAGES rows
+ * name that model (provider and reasoning effort unchanged). */
+export function platformer2TextConfig(
+  config: SparkadeConfig,
+  env: Env = process.env,
+): SparkadeConfig {
+  const model = platformer2TextModel(config, env);
+  if (model === null) return config;
+  const stages = { ...config.stages };
+  for (const stage of PLATFORMER2_TEXT_STAGES) stages[stage] = { ...stages[stage], model };
+  return { ...config, stages };
+}
+
+/** Meta's published prices (USD per million tokens, 2026-12-12) for the models
+ * `platformer2.textModel` is expected to name. They are not in the shared
+ * DEFAULT_PRICING table, which every server's settings response lists; a
+ * platformer2 job with a text model adds them under its own price snapshot,
+ * so a `pricing` row in config.json for the same model wins. */
+export const PLATFORMER2_TEXT_PRICING: Readonly<Record<string, PriceRow>> = {
+  // List price; Meta served it free from 2026-12-08 through 2026-12-15.
+  'muse-ember-1.1': { inputPerM: 0.07, outputPerM: 0.35, cachedInputPerM: 0.002 },
+  // Requests up to 200K input tokens (every pipeline prompt is far below that).
+  'muse-ember-1.0': { inputPerM: 0.1, outputPerM: 0.5, cachedInputPerM: 0.004 },
+};
+
 /** The character pipeline id that makes the platformer2 hero's head.
  * `SPARKADE_PLATFORMER2_HEAD_PIPELINE`, else `platformer2.headPipeline`, else
  * `sheet-repaint`. Throws for an id the registry does not know. */
@@ -174,12 +232,13 @@ export function platformer2BodyLibrary(
   return raw.trim() ? resolve(raw.trim()) : null;
 }
 
-/** Reads all six settings once so a bad value stops the server at start
+/** Reads all seven settings once so a bad value stops the server at start
  * with a clear message instead of failing a request later. */
 export function assertPlatformer2Settings(config: Platformer2Config, env: Env = process.env): void {
   platformer2ReplacesPlatformer(config, env);
   platformer2OpensEarly(config, env);
   platformer2Music(config, env);
+  platformer2TextModel(config, env);
   platformer2HeadPipeline(config, env);
   platformer2BodyLibrary(config, env);
 }

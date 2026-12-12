@@ -50,6 +50,9 @@ import {
   platformer2HeadPipeline,
   platformer2Music,
   platformer2OpensEarly,
+  PLATFORMER2_TEXT_PRICING,
+  platformer2TextConfig,
+  platformer2TextModel,
   wantsLibraryHero,
 } from './platformer2-settings';
 import {
@@ -1772,8 +1775,17 @@ export class GenerationRunner {
     const job = this.db.getJob(jobId);
     if (!job || this.canceled.has(jobId)) return;
     const gameId = job.gameId;
-    const config = this.configStore.get();
-    const snapshot = this.db.jobPriceSnapshot(jobId);
+    // platformer2.textModel: a local platformer2 job writes its levels,
+    // entities and composed music with that model; every other job, and
+    // every other stage, reads the stage table as it is.
+    const usesTextModel =
+      wantsLibraryHero(job) && !this.durable && platformer2TextModel(this.configStore.get()) !== null;
+    const config = usesTextModel
+      ? platformer2TextConfig(this.configStore.get())
+      : this.configStore.get();
+    const snapshot = usesTextModel
+      ? { ...PLATFORMER2_TEXT_PRICING, ...this.db.jobPriceSnapshot(jobId) }
+      : this.db.jobPriceSnapshot(jobId);
     const imageSnapshot = this.db.jobImagePriceSnapshot(jobId) ?? {
       model: config.imageGeneration.model,
       perImageUsd: Number.isFinite(config.imageGeneration.pricePerImageUsd)

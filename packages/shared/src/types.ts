@@ -1559,6 +1559,9 @@ export interface SparkadeConfig {
     /** `generated` asks a music model for a recorded level theme and boss
      * theme; `composed` (the default) plays the spec's note data only. */
     music?: 'composed' | 'generated';
+    /** A model id that writes a platformer2 game's levels, entities and
+     * composed music in place of those stages' own models. Default none. */
+    textModel?: string | null;
     /** Character pipeline id for the hero's head. Default `sheet-repaint`. */
     headPipeline?: string;
     /** Player body library folder. Default none (built-in mannequin). */

@@ -107,6 +107,9 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   its hero and level 1 art exist and finishes the rest in the background;
   music (default "composed"; also "generated"; env SPARKADE_PLATFORMER2_MUSIC): "generated" adds a
   recorded level theme and boss theme from a music model on fal.ai (needs FAL_KEY);
+  textModel (default none; env SPARKADE_PLATFORMER2_TEXT_MODEL): a model id, such as
+  muse-ember-1.1, that writes a platformer2 game's levels, entities and composed music in place of
+  those stages' models (same provider);
   headPipeline (default "sheet-repaint"; also "head-edit"; env SPARKADE_PLATFORMER2_HEAD_PIPELINE); bodyLibrary
   (default none = built-in mannequin; env SPARKADE_BODY_LIBRARY). See README "platformer2 generation".
 `;

@@ -105,15 +105,17 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   Platformer request a platformer2 game while generation is on;
   openEarly (default false; env SPARKADE_PLATFORMER2_OPEN_EARLY) marks a platformer2 game ready once
   its hero and level 1 art exist and finishes the rest in the background;
-  music (default "composed"; also "generated"; env SPARKADE_PLATFORMER2_MUSIC): "generated" adds a
-  recorded level theme and boss theme from a music model on fal.ai (needs FAL_KEY);
+  music (default "generated"; also "composed"; env SPARKADE_PLATFORMER2_MUSIC): "generated" adds a
+  recorded level theme and boss theme from a music model on fal.ai (needs FAL_KEY; without the key
+  the game plays its composed music);
   textModel (default none; env SPARKADE_PLATFORMER2_TEXT_MODEL): a model id, such as
   muse-ember-1.1, that writes a platformer2 game's levels, entities and composed music in place of
   those stages' models (same provider);
   headPipeline (default "sheet-repaint"; also "head-edit"; env SPARKADE_PLATFORMER2_HEAD_PIPELINE);
-  heroImageModel (default none; env SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL): the image model that
-  draws the hero, as <provider>:<model id>, e.g. google:gemini-nano-banana-3 (needs GEMINI_API_KEY)
-  or openrouter:<id> (needs OPENROUTER_API_KEY); the player's photo is sent to that provider; bodyLibrary
+  heroImageModel (default google:gemini-nano-banana-3; env SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL):
+  the image model that draws the hero, as <provider>:<model id>: google:<id> (needs GEMINI_API_KEY),
+  openrouter:<id> (needs OPENROUTER_API_KEY), or "server" for the server's own image model, which
+  also draws the hero when the key is missing; the player's photo is sent to that provider; bodyLibrary
   (default none = built-in mannequin; env SPARKADE_BODY_LIBRARY). See README "platformer2 generation".
 `;
 

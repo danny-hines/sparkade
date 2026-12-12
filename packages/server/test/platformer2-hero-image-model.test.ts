@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JobRecord } from '@sparkade/shared';
+import { platformer2GenerationEstimate } from '../src/pipeline/generation-estimate';
 import {
+  DEFAULT_HERO_IMAGE_MODEL,
   assertPlatformer2Settings,
   platformer2HeroImageModel,
 } from '../src/pipeline/platformer2-settings';
@@ -107,10 +109,13 @@ describe('an image model name', () => {
 });
 
 describe('the platformer2.heroImageModel setting', () => {
-  it('is unset by default, and the environment wins over the config', () => {
-    expect(platformer2HeroImageModel({}, {})).toBeNull();
-    expect(platformer2HeroImageModel({ platformer2: { heroImageModel: null } }, {})).toBeNull();
-    expect(platformer2HeroImageModel({ platformer2: { heroImageModel: NB3.id } }, {})).toEqual(NB3);
+  it('is Nano Banana 3 from Google by default, and the environment wins over the config', () => {
+    expect(DEFAULT_HERO_IMAGE_MODEL).toBe('google:gemini-nano-banana-3');
+    expect(platformer2HeroImageModel({}, {})).toEqual(NB3);
+    expect(platformer2HeroImageModel({ platformer2: { heroImageModel: null } }, {})).toEqual(NB3);
+    expect(
+      platformer2HeroImageModel({ platformer2: { heroImageModel: 'openrouter:a/b' } }, {})?.id,
+    ).toBe('openrouter:a/b');
     expect(
       platformer2HeroImageModel(
         { platformer2: { heroImageModel: NB3.id } },
@@ -119,10 +124,17 @@ describe('the platformer2.heroImageModel setting', () => {
     ).toBe('openrouter:a/b');
     expect(
       platformer2HeroImageModel(
-        { platformer2: { heroImageModel: NB3.id } },
+        { platformer2: { heroImageModel: 'openrouter:a/b' } },
         { SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL: '' },
-      ),
-    ).toEqual(NB3);
+      )?.id,
+    ).toBe('openrouter:a/b');
+  });
+
+  it('keeps the hero on the server image model with "server"', () => {
+    expect(platformer2HeroImageModel({ platformer2: { heroImageModel: 'server' } }, {})).toBeNull();
+    expect(
+      platformer2HeroImageModel({}, { SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL: 'server' }),
+    ).toBeNull();
   });
 
   it('refuses a value that names no known provider, at server start too', () => {
@@ -415,18 +427,49 @@ async function heroImageModels(h: ReturnType<typeof harness>, key: string) {
   return { hero: models(hero), other: models(other), heroCalls: hero.length };
 }
 
-describe('a platformer2 job with platformer2.heroImageModel set (mock)', () => {
-  it("names the model on the hero's image edits and on no other picture", async () => {
-    vi.stubEnv('SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL', NB3.id);
+describe('a platformer2 job and its hero image model (mock)', () => {
+  it("names the default model on the hero's image edits and on no other picture", async () => {
     const made = await heroImageModels(harness(), 'hero-image-on');
     expect(made.heroCalls).toBeGreaterThan(0);
     expect(made.hero).toEqual(['gemini-nano-banana-3']);
     expect(made.other).toEqual(['mock-image']);
   }, 180_000);
 
-  it('leaves the hero on the server image model without it', async () => {
+  it('leaves the hero on the server image model with "server"', async () => {
+    vi.stubEnv('SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL', 'server');
     const made = await heroImageModels(harness(), 'hero-image-off');
     expect(made.heroCalls).toBeGreaterThan(0);
     expect(made.hero).toEqual(['mock-image']);
   }, 180_000);
+});
+
+describe('the cost shown before a platformer2 game is made', () => {
+  const estimate = (env: Record<string, string>) => {
+    const root = mkdtempSync(join(tmpdir(), 'sparkade-p2-estimate-'));
+    cleanup.push(() => rmSync(root, { recursive: true, force: true }));
+    return platformer2GenerationEstimate(new ConfigStore(root).get(), true, false, env).usd!;
+  };
+
+  it('adds the hero model and the two music tracks only when their keys are set', () => {
+    const plain = estimate({});
+    // No key: the server's image model draws the hero and no track is made.
+    expect(estimate({ SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL: 'server' })).toBeCloseTo(plain, 10);
+    const music = estimate({ FAL_KEY: 'k' });
+    expect(music - plain).toBeCloseTo(2 * 0.0376, 10);
+    expect(estimate({ FAL_KEY: 'k', SPARKADE_PLATFORMER2_MUSIC: 'composed' })).toBeCloseTo(
+      plain,
+      10,
+    );
+    // Six hero pictures by Nano Banana 3 in place of five by the server's model.
+    const hero = estimate({ GEMINI_API_KEY: 'k' });
+    expect(hero - plain).toBeCloseTo(6 * (0.0504 + 0.0125) - 5 * 0.01, 10);
+    expect(
+      estimate({ GEMINI_API_KEY: 'k', SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL: 'server' }),
+    ).toBeCloseTo(plain, 10);
+    // In mock mode nothing is paid.
+    expect(estimate({ GEMINI_API_KEY: 'k', FAL_KEY: 'k', SPARKADE_PROVIDER: 'mock' })).toBeCloseTo(
+      plain,
+      10,
+    );
+  });
 });

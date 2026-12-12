@@ -1,4 +1,6 @@
 import { GENERATION, type ArchetypeId, type SparkadeConfig } from '@sparkade/shared';
+import { FAL_MUSIC_CLIP_USD, falMusicKey } from '../providers/fal-music';
+import { imageEditExpectedCost, imageEditKeySet } from '../providers/image-edit';
 import { META_SAM_PRICE_PER_IMAGE_USD } from '../providers/meta-sam';
 import {
   PLATFORMER2_HEAD_BOARDS,
@@ -7,6 +9,13 @@ import {
   estimatePlatformer2ImageCount,
   formatUsd,
 } from './cost';
+import {
+  PLATFORMER2_TEXT_PRICING,
+  platformer2HeroImageModel,
+  platformer2Music,
+  platformer2TextConfig,
+  platformer2TextModel,
+} from './platformer2-settings';
 
 /** One estimate contract for local development and the cloud worker. */
 export function generationEstimate(
@@ -59,11 +68,38 @@ export function generationEstimate(
 
 /** The platformer2 estimate: today's platformer without its generated player
  * art and pose judges, plus the body-choice text call and the head step's
- * image edits and face segmentations. Same shape as `generationEstimate`. */
-export function platformer2GenerationEstimate(c: SparkadeConfig, hasPhoto: boolean, busy: boolean) {
+ * image edits and face segmentations, priced with the platformer2 settings
+ * as a job would use them (text model, hero image model, recorded music; a
+ * setting whose key is missing costs nothing, as in the job). Same shape as
+ * `generationEstimate`. */
+export function platformer2GenerationEstimate(
+  server: SparkadeConfig,
+  hasPhoto: boolean,
+  busy: boolean,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const mock = env.SPARKADE_PROVIDER === 'mock';
+  const c = platformer2TextConfig(server, env);
+  const pricing =
+    platformer2TextModel(server, env) === null
+      ? c.pricing
+      : { ...PLATFORMER2_TEXT_PRICING, ...c.pricing };
   const model = c.stages.design.model;
   const stageModel = (stage: 'levels' | 'entities' | 'music' | 'review') =>
     (c.stages[stage] ?? c.stages.design).model;
+  // The hero's edits (its boards and its model sheet) by another image model.
+  const heroImage = mock ? null : platformer2HeroImageModel(server, env);
+  const heroEdit =
+    heroImage && imageEditKeySet(heroImage, env) ? imageEditExpectedCost(heroImage) : null;
+  const serverImage = Math.max(0, c.imageGeneration.pricePerImageUsd);
+  const heroUsd =
+    heroEdit === null
+      ? 0
+      : (PLATFORMER2_HEAD_BOARDS + 1) * heroEdit - PLATFORMER2_HEAD_BOARDS * serverImage;
+  const musicUsd =
+    !mock && platformer2Music(server, env) === 'generated' && falMusicKey(env)
+      ? 2 * FAL_MUSIC_CLIP_USD
+      : 0;
   const textUsd = estimateGenerationCost(
     {
       design: model,
@@ -72,7 +108,7 @@ export function platformer2GenerationEstimate(c: SparkadeConfig, hasPhoto: boole
       music: stageModel('music'),
       review: stageModel('review'),
     },
-    c.pricing,
+    pricing,
     {
       platformerBossJudge: true,
       platformerEnemyJudge: true,
@@ -80,8 +116,10 @@ export function platformer2GenerationEstimate(c: SparkadeConfig, hasPhoto: boole
     },
   );
   const imageUsd =
-    estimatePlatformer2ImageCount(hasPhoto) * Math.max(0, c.imageGeneration.pricePerImageUsd) +
-    PLATFORMER2_HEAD_BOARDS * META_SAM_PRICE_PER_IMAGE_USD;
+    estimatePlatformer2ImageCount(hasPhoto) * serverImage +
+    PLATFORMER2_HEAD_BOARDS * META_SAM_PRICE_PER_IMAGE_USD +
+    heroUsd +
+    musicUsd;
   const usd = textUsd === null ? null : textUsd + imageUsd;
   return {
     usd,

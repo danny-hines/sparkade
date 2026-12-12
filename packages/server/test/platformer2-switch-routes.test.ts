@@ -100,6 +100,9 @@ beforeEach(() => {
   vi.stubEnv('SPARKADE_PLATFORMER2_HEAD_PIPELINE', 'head-edit');
   // The switch is absent: no environment value at all.
   vi.stubEnv('SPARKADE_PLATFORMER2_GENERATION', undefined);
+  // These tests are about the routes; a job they start skips the recorded
+  // music (on by default), which is covered in platformer2-recorded-music.
+  vi.stubEnv('SPARKADE_PLATFORMER2_MUSIC', 'composed');
 });
 afterEach(async () => {
   while (cleanup.length) await cleanup.pop()!();

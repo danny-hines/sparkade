@@ -334,6 +334,16 @@ export function imageEditKeySet(
   return !!env[IMAGE_EDIT_PROVIDERS[model.provider]!.keyEnv]?.trim();
 }
 
+/** What one hero image edit by the model is expected to cost, for an
+ * estimate shown before a game is made, or null when nothing is known. For a
+ * Google model: the listed price of the picture plus what the picture sent
+ * and the model's thinking added on average in a live game (2026-12-12). */
+export function imageEditExpectedCost(model: ImageEditModel): number | null {
+  if (model.provider !== 'google') return null;
+  const perImage = GOOGLE_IMAGE_PRICING[model.model]?.perImage[IMAGE_EDIT_SIZE];
+  return perImage === undefined ? null : perImage + 0.0125;
+}
+
 /** One image edit by the named model. */
 export function editImageWith(
   model: ImageEditModel,

@@ -1556,15 +1556,15 @@ export interface SparkadeConfig {
     /** Mark a platformer2 game ready once its hero and level 1 art exist and
      * finish the rest in the background. Default false. */
     openEarly?: boolean;
-    /** `generated` asks a music model for a recorded level theme and boss
-     * theme; `composed` (the default) plays the spec's note data only. */
+    /** `generated` (the default) asks a music model for a recorded level
+     * theme and boss theme; `composed` plays the spec's note data only. */
     music?: 'composed' | 'generated';
     /** A model id that writes a platformer2 game's levels, entities and
      * composed music in place of those stages' own models. Default none. */
     textModel?: string | null;
     /** The image model that draws a platformer2 hero, as `<provider>:<model
-     * id>` (for example `google:gemini-nano-banana-3`). Default none: the
-     * server's own image model (`imageGeneration`). */
+     * id>`. Default `google:gemini-nano-banana-3`; `server` keeps the hero
+     * on the server's own image model (`imageGeneration`). */
     heroImageModel?: string | null;
     /** Character pipeline id for the hero's head. Default `sheet-repaint`. */
     headPipeline?: string;

@@ -356,7 +356,16 @@ function checkNothingPaidTwice(run: Awaited<ReturnType<typeof interruptedThenRet
   // of the distinct answered calls.
   const answered = run.calls.filter((c) => c.answered);
   const distinct = new Map(answered.map((c) => [`${c.attempt}:${c.key}`, c]));
-  const paidRows = run.rows.filter((r) => !r.failed);
+  const allPaidRows = run.rows.filter((r) => !r.failed);
+  // The two recorded music tracks (platformer2.music, on by default) come from
+  // the music model, outside the spies: each is paid once, whatever the retry.
+  const trackRows = allPaidRows.filter((r) => r.stage.startsWith('music-track:'));
+  expect(trackRows.map((r) => r.stage).sort()).toEqual(
+    (run.db.getGame(run.gameId)?.archetype as string) === 'platformer2'
+      ? ['music-track:boss', 'music-track:level']
+      : [],
+  );
+  const paidRows = allPaidRows.filter((r) => !trackRows.includes(r));
   expect(paidRows.length).toBe(answered.length);
   const ledger = paidRows.reduce((sum, r) => sum + (r.costUsd ?? NaN), 0);
   const expected = [...distinct.values()].reduce((sum, c) => sum + c.costUsd, 0);

@@ -9,10 +9,10 @@
 // | generation on/off      | platformer2.generation      | SPARKADE_PLATFORMER2_GENERATION    | off        |
 // | Platformer makes one   | platformer2.replacePlatformer | SPARKADE_PLATFORMER2_REPLACE_PLATFORMER | off   |
 // | open at level 1        | platformer2.openEarly       | SPARKADE_PLATFORMER2_OPEN_EARLY    | off        |
-// | music                  | platformer2.music           | SPARKADE_PLATFORMER2_MUSIC         | composed   |
+// | music                  | platformer2.music           | SPARKADE_PLATFORMER2_MUSIC         | generated  |
 // | text model             | platformer2.textModel       | SPARKADE_PLATFORMER2_TEXT_MODEL    | none       |
 // | hero pipeline id       | platformer2.headPipeline    | SPARKADE_PLATFORMER2_HEAD_PIPELINE | sheet-repaint |
-// | hero image model       | platformer2.heroImageModel  | SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL | none    |
+// | hero image model       | platformer2.heroImageModel  | SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL | google:gemini-nano-banana-3 |
 // | player body library    | platformer2.bodyLibrary     | SPARKADE_BODY_LIBRARY              | none       |
 //
 // Like SPARKADE_PROVIDER over `stages.*.provider`, a non-empty environment
@@ -31,9 +31,10 @@
 // and level 1 art exist; the later levels, the boss, the ending pictures and
 // any art still missing are finished in the background and copied into the
 // stored game as they land (see "open early" in pipeline/runner.ts).
-// With `music` set to `generated`, a platformer2 game also gets a recorded
-// level theme and boss theme from a music model (pipeline/platformer2-music.ts,
-// needs FAL_KEY); `composed` plays the spec's note data only.
+// With `music` at `generated` (the default since 2026-12-12), a platformer2
+// game also gets a recorded level theme and boss theme from a music model
+// (pipeline/platformer2-music.ts, needs FAL_KEY); `composed` plays the spec's
+// note data only. Without FAL_KEY the game plays its composed music.
 // With `textModel` set to a model id, a platformer2 job writes its levels,
 // entities and composed music with that model, on each stage's own provider;
 // the design, repair and review stages, and every other job, keep `stages.*`.
@@ -41,8 +42,10 @@
 // How the hero is drawn is two separate choices, each a registry that takes
 // new entries without touching the other: `headPipeline` is the approach
 // (assets/character-pipelines/index.ts) and `heroImageModel` is the model
-// that makes the approach's image edits (providers/image-edit.ts). With no
-// hero image model the edits go to the server's own image model.
+// that makes the approach's image edits (providers/image-edit.ts): Nano
+// Banana 3 from Google by default since 2026-12-12 (needs GEMINI_API_KEY; the
+// player's photo is sent to Google), or `server` for the server's own image
+// model, which also draws the hero when the key is missing.
 import { resolve } from 'node:path';
 import type {
   ArchetypeId,
@@ -142,9 +145,13 @@ export function platformer2OpensEarly(config: Platformer2Config, env: Env = proc
 export const PLATFORMER2_MUSIC_MODES = ['composed', 'generated'] as const;
 export type Platformer2MusicMode = (typeof PLATFORMER2_MUSIC_MODES)[number];
 
-/** Where a platformer2 game's music comes from: `composed` (the default) is
- * the spec's note data alone; `generated` adds a recorded level theme and
- * boss theme from a music model. `SPARKADE_PLATFORMER2_MUSIC`, else
+/** `generated` since 2026-12-12, when the recorded tracks were heard in a
+ * live game and preferred. */
+export const DEFAULT_PLATFORMER2_MUSIC: Platformer2MusicMode = 'generated';
+
+/** Where a platformer2 game's music comes from: `generated` (the default)
+ * adds a recorded level theme and boss theme from a music model; `composed`
+ * is the spec's note data alone. `SPARKADE_PLATFORMER2_MUSIC`, else
  * `platformer2.music`. Throws on any other value. */
 export function platformer2Music(
   config: Platformer2Config,
@@ -152,7 +159,7 @@ export function platformer2Music(
 ): Platformer2MusicMode {
   const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_MUSIC);
   const raw: unknown = fromEnv ?? config.platformer2?.music;
-  if (raw === undefined || raw === null) return 'composed';
+  if (raw === undefined || raw === null) return DEFAULT_PLATFORMER2_MUSIC;
   if (!(PLATFORMER2_MUSIC_MODES as readonly unknown[]).includes(raw))
     throw new Error(
       `${fromEnv !== undefined ? 'SPARKADE_PLATFORMER2_MUSIC' : 'platformer2.music'} ` +
@@ -224,21 +231,33 @@ export function platformer2HeadPipeline(config: Platformer2Config, env: Env = pr
   return raw;
 }
 
+/** Nano Banana 3, called at Google directly, since 2026-12-12: its animation
+ * frames held the hero's outfit and face better than the server's own model
+ * in live games. */
+export const DEFAULT_HERO_IMAGE_MODEL = 'google:gemini-nano-banana-3';
+/** The value that keeps the hero on the server's own image model. */
+export const SERVER_HERO_IMAGE_MODEL = 'server';
+
 /** The image model that makes the platformer2 hero's image edits, or null
  * for the server's own image model. `SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL`,
- * else `platformer2.heroImageModel`, written `<provider>:<model id>`. Throws
- * for a value that is not, or a provider the registry does not know. */
+ * else `platformer2.heroImageModel`, else DEFAULT_HERO_IMAGE_MODEL; written
+ * `<provider>:<model id>`, or `server` for the server's own. Throws for a
+ * value that is neither, or a provider the registry does not know. */
 export function platformer2HeroImageModel(
   config: Platformer2Config,
   env: Env = process.env,
 ): ImageEditModel | null {
   const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL);
   const raw: unknown = fromEnv ?? config.platformer2?.heroImageModel;
-  if (raw === undefined || raw === null || raw === '') return null;
+  if (raw === undefined || raw === null || raw === '')
+    return parseImageEditModel(DEFAULT_HERO_IMAGE_MODEL);
+  if (raw === SERVER_HERO_IMAGE_MODEL) return null;
   const name =
     fromEnv !== undefined ? 'SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL' : 'platformer2.heroImageModel';
   if (typeof raw !== 'string')
-    throw new Error(`${name} must be <provider>:<model id> (got ${JSON.stringify(raw)})`);
+    throw new Error(
+      `${name} must be <provider>:<model id> or "server" (got ${JSON.stringify(raw)})`,
+    );
   try {
     return parseImageEditModel(raw);
   } catch (error) {

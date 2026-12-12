@@ -140,8 +140,10 @@ export const PLATFORMER2_SHEET_CALL_BUDGET = 12;
 export type Platformer2HeroRecordWithRetries = Platformer2HeroRecord &
   Required<Pick<Platformer2HeroRecord, 'retries' | 'borrowedHeads'>>;
 /** Mock-mode test hook: `head` makes the head step fail (plain-head fallback),
- * `all` also makes the plain head fail (built-in mannequin). */
-export type MockHeroFail = 'head' | 'all';
+ * `all` also makes the plain head fail (built-in mannequin), and `first-try`
+ * blanks three frames of the second board's first try, so that board wants
+ * one retry (the hero is usable with or without it). */
+export type MockHeroFail = 'head' | 'all' | 'first-try';
 const WEBSITE_REASON =
   'platformer2 games stay on this cabinet: the website and cloud generation cannot run them';
 
@@ -456,7 +458,25 @@ export function mockHeroCalls(fail: MockHeroFail | null | undefined): {
           .resize(request.width, request.height, { fit: 'fill' })
           .png()
           .toBuffer();
-      return mockHeadEdit(request);
+      const png = await mockHeadEdit(request);
+      if (fail !== 'first-try' || request.board !== 1 || request.attempt !== 0) return png;
+      // Board layout (engine.ts): a 256 px panel, then four cells of 320 x 512 a row.
+      const { data } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const background = {
+        r: data[data.length - 3]!,
+        g: data[data.length - 2]!,
+        b: data[data.length - 1]!,
+      };
+      return sharp(png)
+        .composite(
+          [0, 3, 6].map((cell) => ({
+            input: { create: { width: 320, height: 512, channels: 3 as const, background } },
+            left: 256 + (cell % 4) * 320,
+            top: Math.floor(cell / 4) * 512,
+          })),
+        )
+        .png()
+        .toBuffer();
     },
     segment: mockFaceSegment,
   };

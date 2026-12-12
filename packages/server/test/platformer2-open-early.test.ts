@@ -15,6 +15,7 @@ import { SseHub } from '../src/pipeline/sse';
 import { ConfigStore } from '../src/storage/config';
 import { Db } from '../src/storage/db';
 import { GameFiles } from '../src/storage/files';
+import { COURIER, writeSyntheticLibrary } from './helpers/synthetic-body-library';
 
 const cleanup: (() => void)[] = [];
 beforeEach(() => {
@@ -41,6 +42,17 @@ function harness() {
   const hub = new SseHub();
   const runner = new GenerationRunner(db, files, new ConfigStore(root), hub);
   return { root, db, files, runner, hub };
+}
+
+/** A body library, so the hero is drawn (not the built-in mannequin). */
+async function library(): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), 'sparkade-p2-early-library-'));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  // The default hero method redraws a plain mannequin body.
+  return writeSyntheticLibrary(dir, [
+    COURIER,
+    { id: 'mannequin-01', name: 'Mannequin', keywords: ['mannequin'], outfit: '' },
+  ]);
 }
 
 /** A stand-in photo (flat colours, never a real person). */
@@ -160,7 +172,7 @@ describe('a platformer2 job that opens early (mock)', () => {
 
   it('opens with stand-in art when level 1 art is later than the grace period', async () => {
     vi.stubEnv('SPARKADE_PLATFORMER2_OPEN_GRACE_MS', '2500');
-    vi.stubEnv('SPARKADE_MOCK_IMAGE_DELAY', 'platformer-enemy=9000');
+    vi.stubEnv('SPARKADE_MOCK_IMAGE_DELAY', 'platformer-enemy-[a-z]+-[A-Z]=9000');
     const h = harness();
     const { jobId, gameId } = await start(h, 'open-early-stand-in');
     await until(() => expect(h.db.getGame(gameId)?.status).toBe('ready'));
@@ -188,6 +200,68 @@ describe('a platformer2 job that opens early (mock)', () => {
     );
     expect(h.runner.lateArt(gameId)?.pending).toContain('platformerBackdropLevel3');
     await finished(h.db, jobId);
+  });
+
+  it('opens on the hero’s first tries and makes the retry they wanted afterwards', async () => {
+    // The second board's first try loses three frames: usable, one retry wanted.
+    vi.stubEnv('SPARKADE_MOCK_HERO_FAIL', 'first-try');
+    vi.stubEnv('SPARKADE_BODY_LIBRARY', await library());
+    const h = harness();
+    const { jobId, gameId } = await start(h, 'open-early-hero-second-pass');
+    await finished(h.db, jobId);
+    const heroEvents = h.db
+      .generationEventsForJob(jobId)
+      .map((e) => e.payload?.hero)
+      .filter((tag) =>
+        ['made', 'written', 'repair-start', 'repair-made', 'rewritten'].includes(String(tag)),
+      );
+    // First pass made and stored before the second pass begins.
+    expect(heroEvents).toEqual(['made', 'written', 'repair-start', 'repair-made', 'rewritten']);
+    const hero = meta(h.files, gameId).platformer2Hero!;
+    expect(hero.outcome).toBe('generated');
+    expect(hero.retries).toMatchObject({ wanted: 1, made: 1, skippedForTime: 0 });
+    expect(h.db.getGame(gameId)?.status).toBe('ready');
+    // The second pass made one more edit and none of the first tries again:
+    // the sheet, this library's two boards and the one retry.
+    const edits = h.db.usageForGame(gameId).filter((u) => /^image:hero-repaint:/.test(u.stage));
+    expect(edits.map((u) => u.stage.replace('image:hero-repaint:', ''))).toEqual([
+      'character-sheet',
+      'run/try-0',
+      'jump+idle/try-0',
+      'jump+idle/try-1',
+    ]);
+  });
+
+  it('with the setting off the same hero makes its retry before the game is ready', async () => {
+    vi.stubEnv('SPARKADE_PLATFORMER2_OPEN_EARLY', '');
+    vi.stubEnv('SPARKADE_MOCK_HERO_FAIL', 'first-try');
+    vi.stubEnv('SPARKADE_BODY_LIBRARY', await library());
+    const h = harness();
+    const { jobId, gameId } = await start(h, 'open-early-off-hero');
+    await finished(h.db, jobId);
+    const tags = h.db.generationEventsForJob(jobId).map((e) => e.payload?.hero);
+    expect(tags).not.toContain('repair-start');
+    expect(meta(h.files, gameId).platformer2Hero!.retries).toMatchObject({ wanted: 1, made: 1 });
+  });
+
+  it('stores the enemies before their judge answers, so level 1 has them at the open', async () => {
+    vi.stubEnv('SPARKADE_MOCK_IMAGE_DELAY', 'platformer-enemy-judge=8000');
+    const h = harness();
+    const { jobId, gameId } = await start(h, 'open-early-enemy-judge');
+    await until(() => expect(h.db.getGame(gameId)?.status).toBe('ready'));
+    expect(h.db.getJob(jobId)?.status).toBe('running');
+    expect(meta(h.files, gameId).earlyOpen?.notReadyAtOpen).toEqual([]);
+    expect(roles(h.files, gameId)).toEqual(
+      expect.arrayContaining([
+        'platformerEnemyWalker',
+        'platformerEnemyChaser',
+        'platformerEnemyFlyer',
+        'platformerEnemyShooter',
+      ]),
+    );
+    expect(h.runner.lateArt(gameId)?.pending).not.toContain('platformerEnemyWalker');
+    await finished(h.db, jobId);
+    expect(meta(h.files, gameId).platformerEnemyArt).toMatchObject({ mode: 'generated' });
   });
 
   it('with the setting off the game is ready only when the job is done', async () => {

@@ -2079,7 +2079,7 @@ export class GenerationRunner {
                     ),
                     imageCount: 1,
                   }),
-              opts.lane === 'hero' ? 'hero' : this.openedJobs.has(jobId) ? 'later' : 'shared',
+              this.openedJobs.has(jobId) ? 'later' : opts.lane === 'hero' ? 'hero' : 'shared',
             );
           const result = this.durable
             ? await this.durable.image({ ...opts, size: opts.size ?? imageConfig.size })
@@ -2576,6 +2576,9 @@ export class GenerationRunner {
       // until the game is stored. Local generation only.
       const libraryHero =
         wantsLibraryHero(job) && !this.durable && design.archetype === 'platformer';
+      // platformer2.openEarly: the game opens on first results (see the
+      // "open early" section near the end of this method).
+      const opensEarly = libraryHero && platformer2OpensEarly(config);
       // The game's asset workspace (staging). A platformer2 job opens it here,
       // before the spec passes, so its early key art can be stored in it;
       // every other job opens it at the asset stage, as before (a job that
@@ -2623,7 +2626,15 @@ export class GenerationRunner {
       };
 
       let heroPickTask: Promise<HeroBodyPick> | null = null;
-      let makeHero: ((head: HeadReference | null) => Promise<Platformer2Hero>) | null = null;
+      /** `first`: first tries only (a retry is answered, unpaid, with the
+       * board's first try). `repair`: the whole step again after a `first`
+       * one; its first tries come from the job's cache, its retries are made. */
+      type HeroPass = 'whole' | 'first' | 'repair';
+      let makeHero:
+        | ((head: HeadReference | null, pass?: HeroPass) => Promise<Platformer2Hero>)
+        | null = null;
+      /** The reference each hero was made from, for its second pass. */
+      const heroHeads = new WeakMap<Platformer2Hero, HeadReference | null>();
       let heroFromPhotoTask: Promise<Platformer2Hero> | null = null;
       if (libraryHero) {
         const heroKit: HeroKit = {
@@ -2642,7 +2653,9 @@ export class GenerationRunner {
         }
         const failEnv = process.env.SPARKADE_MOCK_HERO_FAIL;
         const mockFail: MockHeroFail | null =
-          mockImages && (failEnv === 'head' || failEnv === 'all') ? failEnv : null;
+          mockImages && (failEnv === 'head' || failEnv === 'all' || failEnv === 'first-try')
+            ? failEnv
+            : null;
         const heroOptions = {
           library,
           pipelineId,
@@ -2713,7 +2726,7 @@ export class GenerationRunner {
               const answer = await this.withImageCallSlot(
                 abort.signal,
                 () => sam.segmentImage(request.image, request.concept, { signal: abort.signal }),
-                'hero',
+                this.openedJobs.has(jobId) ? 'later' : 'hero',
               );
               masks = faceMasksFromSam(answer.masks);
             } catch (error) {
@@ -2767,7 +2780,7 @@ export class GenerationRunner {
           return pick;
         });
         const pickTask = heroPickTask;
-        makeHero = async (head) => {
+        makeHero = async (head, pass = opensEarly ? 'first' : 'whole') => {
           const pick = await pickTask;
           const repaint = characterPipeline(pipelineId).needs === 'character-sheet';
           const message = !head
@@ -2779,21 +2792,30 @@ export class GenerationRunner {
               : head.kind === 'photo'
                 ? 'Drawing the player’s head on the hero from their photo'
                 : 'Drawing the player’s head on the hero from the key art';
-          feed('progress', message, undefined, {
-            hero: 'start',
+          const again = pass === 'repair';
+          feed('progress', again ? 'Trying the hero’s weaker boards again' : message, undefined, {
+            hero: again ? 'repair-start' : 'start',
             bodyId: pick.entry?.id ?? null,
             headReference: head?.kind ?? null,
           });
-          const hero = await makePlatformer2Hero(pick, head, heroKit, heroOptions, {
-            edit,
-            segment,
-            usage,
-          });
-          feed('progress', HERO_READY_MESSAGES[hero.record.outcome], undefined, {
-            hero: 'made',
-            outcome: hero.record.outcome,
-            fallbackReason: hero.record.fallback.reason,
-          });
+          const hero = await makePlatformer2Hero(
+            pick,
+            head,
+            heroKit,
+            pass === 'first' ? { ...heroOptions, deadlineMs: 0 } : heroOptions,
+            { edit, segment, usage },
+          );
+          feed(
+            'progress',
+            again ? 'The hero’s second pass is done' : HERO_READY_MESSAGES[hero.record.outcome],
+            undefined,
+            {
+              hero: again ? 'repair-made' : 'made',
+              outcome: hero.record.outcome,
+              fallbackReason: hero.record.fallback.reason,
+            },
+          );
+          heroHeads.set(hero, head);
           return hero;
         };
         // With a photo the head needs nothing else: start now, alongside the
@@ -8550,6 +8572,30 @@ export class GenerationRunner {
                     }),
                   };
                   let rawDecision: unknown = localDecision;
+                  // Open early: each role's first valid candidate is stored
+                  // now, so level 1 has its enemies without waiting for the
+                  // judge; where the judge prefers the other one it is stored
+                  // over it below.
+                  const storedFirst = new Map<string, string>();
+                  if (opensEarly) {
+                    await settleAll(
+                      localDecision.selections.map(async ({ role, candidateId }) => {
+                        const first = candidates.find(
+                          (candidate) => candidate.role === role && candidate.id === candidateId,
+                        );
+                        if (!first) return;
+                        await assetWorkspace.store(
+                          PLATFORMER_ENEMY_ASSET_ROLES[role],
+                          first.png,
+                          PLATFORMER_ENEMY_PIPELINE_PROMPT_VERSION,
+                          promptHashes[role],
+                        );
+                        storedFirst.set(role, candidateId);
+                        generated.add(role);
+                      }),
+                    );
+                    if (mockImages) await mockImageDelay('platformer-enemy-judge');
+                  }
                   if (!mockImages) {
                     try {
                       rawDecision = await candidateJudge(
@@ -8582,6 +8628,7 @@ export class GenerationRunner {
                         (candidate) => candidate.role === role && candidate.id === candidateId,
                       );
                       if (!selected) return;
+                      if (storedFirst.get(role) === candidateId) return;
                       await assetWorkspace.store(
                         PLATFORMER_ENEMY_ASSET_ROLES[role],
                         selected.png,
@@ -10407,6 +10454,8 @@ export class GenerationRunner {
       // platformer2: the hero made from the photo (started after the design)
       // or, without one, from the key art; stored as the game's own sheets.
       let platformer2HeroRecord: Platformer2HeroRecord | undefined;
+      /** Open early: the tries the first pass left out, made after it is stored. */
+      let platformer2HeroRepair: (() => Promise<void>) | null = null;
       const platformer2HeroTask: Promise<void> = makeHero
         ? (async () => {
             const make = makeHero;
@@ -10422,12 +10471,37 @@ export class GenerationRunner {
               );
             // No photo: the head started from the early key art is kept only
             // with that key art; a repainted key art gets its own head.
-            const hero = await (heroFromPhotoTask ??
+            let hero = await (heroFromPhotoTask ??
               (earlyKeyArtCheck
                 ? earlyKeyArtCheck.then((check) =>
                     check?.kept && check.early.hero ? check.early.hero : fromKeyArt(),
                   )
                 : fromKeyArt()));
+            // Open early made first tries only. A hero those cannot make (it
+            // fell back to the plain head) is made whole now, as without the
+            // setting. One they can make is stored as it is, and the tries
+            // it left out are made after it (platformer2HeroRepairTask).
+            if (opensEarly && hero.record.retries.skippedForTime > 0) {
+              const head = heroHeads.get(hero) ?? null;
+              if (hero.record.outcome !== 'generated') hero = await make(head, 'whole');
+              else
+                platformer2HeroRepair = async () => {
+                  try {
+                    const whole = await make(head, 'repair');
+                    if (whole.record.outcome !== 'generated' || !whole.record.retries.made) return;
+                    await assetWorkspace.storePlatformer2Hero(PLATFORMER2_ARCHETYPE, whole);
+                    platformer2HeroRecord = whole.record;
+                    feed('asset', 'Wrote the hero sheet again after its second pass', 'building-assets', {
+                      hero: 'rewritten',
+                      outcome: whole.record.outcome,
+                      bodyId: whole.record.body.id,
+                    });
+                  } catch (error) {
+                    if (!abort.signal.aborted)
+                      console.warn('the hero’s second pass was not kept:', error);
+                  }
+                };
+            }
             let record = hero.record;
             try {
               await assetWorkspace.storePlatformer2Hero(PLATFORMER2_ARCHETYPE, hero);
@@ -10458,8 +10532,14 @@ export class GenerationRunner {
           })()
         : Promise.resolve();
 
+      const platformer2HeroRepairTask: Promise<void> = platformer2HeroTask.then(
+        () => platformer2HeroRepair?.(),
+        () => {},
+      );
+
       const finishingTasks: Promise<unknown>[] = [
         platformer2HeroTask,
+        platformer2HeroRepairTask,
         storyTask,
         racingPackTask,
         platformerBackdropTask,
@@ -10613,7 +10693,6 @@ export class GenerationRunner {
       // whole-folder swap, and the roles still on the way are kept in
       // `finishing` for GET /api/games/:id. After the open nothing fails the
       // game: work that cannot finish leaves the stand-in it already has.
-      const opensEarly = libraryHero && platformer2OpensEarly(config);
       let opened: { playableAfterMs: number; notReadyAtOpen: string[] } | null = null;
       let syncing: Promise<void> = Promise.resolve();
       let syncQueued = false;
@@ -10666,6 +10745,7 @@ export class GenerationRunner {
         late(platformerPropTask, Object.values(PLATFORMER_PROP_ASSET_ROLES));
         late(portraitTask, ['generatedPortrait']);
         late(portraitDefeatTask, ['generatedPortraitDefeat']);
+        late(platformer2HeroRepairTask, []);
         const level1Art = [
           {
             name: 'level 1 background',
@@ -10675,7 +10755,13 @@ export class GenerationRunner {
             ]),
           },
           { name: 'opening picture', done: settled(storyAssets.intro) },
-          { name: 'enemies', done: settled(platformerEnemyTask) },
+          {
+            name: 'enemies',
+            done: Promise.race([
+              Promise.all(Object.values(PLATFORMER_ENEMY_ASSET_ROLES).map(roleStored)),
+              settled(platformerEnemyTask),
+            ]),
+          },
           { name: 'props', done: settled(platformerPropTask) },
           { name: 'portrait', done: settled(portraitTask) },
         ];

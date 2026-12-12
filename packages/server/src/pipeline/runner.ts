@@ -806,12 +806,16 @@ const ADVENTURE_PLAYER_ASSET_ROLES = {
 
 /** platformer2 "open early": how long the open waits for level 1 art that is
  * not there once the hero and key art are done, and the pause before late
- * pieces are copied into the stored game. */
+ * pieces are copied into the stored game. The wait starts about when level
+ * 1's image calls do, so it has to cover a call that is asked a second time
+ * at 45 s (hedge.ts) and then answered: at 25 s one live game opened with
+ * stand-ins for all of level 1, whose art arrived 20 to 51 s after its calls
+ * began. */
 const openEarlyGraceMs = (): number => {
   const value = Number(process.env.SPARKADE_PLATFORMER2_OPEN_GRACE_MS);
   return Number.isFinite(value) && value >= 0 && process.env.SPARKADE_PLATFORMER2_OPEN_GRACE_MS
     ? value
-    : 25_000;
+    : 75_000;
 };
 const OPEN_EARLY_COPY_PAUSE_MS = 500;
 

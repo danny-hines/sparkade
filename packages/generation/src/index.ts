@@ -28,6 +28,21 @@ function generationRoot(): string {
   throw new Error('Generation prompt templates are missing from the deployment');
 }
 
+/** The player body library shipped with this package: `body-library/bodies/
+ * mannequin-01`, the plain mannequin the default platformer2 hero method
+ * redraws as the game's hero. A host with no body library of its own (the
+ * website) points `platformer2.bodyLibrary` here. Null when the deployment
+ * left the folder out. */
+export function packagedBodyLibrary(): string | null {
+  try {
+    const library = join(generationRoot(), 'body-library');
+    readdirSync(join(library, 'bodies'));
+    return library;
+  } catch {
+    return null;
+  }
+}
+
 export type TemplateName =
   | 'design'
   | 'levels-platformer'

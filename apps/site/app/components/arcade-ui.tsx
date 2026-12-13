@@ -41,6 +41,8 @@ export function gameTypeLabel(type: string | null): string {
     case 'hshooter':
       return 'Horizontal shooter';
     case 'platformer':
+    // A platformer with its own animated hero: the same game type to a visitor.
+    case 'platformer2':
       return 'Platformer';
     case 'shooter':
       return 'Shooter';

@@ -21,12 +21,16 @@
 //
 // With generation OFF (the default) `platformer2` is just an unknown archetype
 // id everywhere. With it ON, local generation accepts `requestedArchetype=
-// platformer2`; cloud generation still refuses it. `platformer2` never joins
-// ARCHETYPE_IDS, so the kiosk wizard, "surprise me" and the website never offer it.
+// platformer2`; a kiosk's request to cloud generation is still refused.
+// `platformer2` never joins ARCHETYPE_IDS, so the kiosk wizard, "surprise me"
+// and the website never offer it.
 // With `replacePlatformer` ON as well, a local request for `platformer` (the
 // wizard's Platformer card, "surprise me" landing on it) is made as a
 // platformer2 game; nothing a client sends or shows changes. It does nothing
-// while generation is off, and nothing in cloud generation mode.
+// while generation is off, and nothing for a kiosk in cloud generation mode.
+// The website reads the same two switches from its own environment: with
+// both on, a Platformer game created there is made as a platformer2 game by
+// cloud generation (apps/site/lib/website-platformer2.ts).
 // With `openEarly` ON, a platformer2 game is marked ready as soon as its hero
 // and level 1 art exist; the later levels, the boss, the ending pictures and
 // any art still missing are finished in the background and copied into the

@@ -65,9 +65,10 @@ export default function PrivacyPage() {
       <h2>Game generation and optional photos</h2>
       <p>
         Game creation sends the ideas and optional photos you submit to configured AI providers,
-        including Meta, to generate and review game content. Connected arcade cabinets may also send
-        recorded ideas to a transcription provider. These submissions are separate from the Google
-        account information used for sign-in.
+        including Meta and Google, to generate and review game content. A description of the
+        game&apos;s music, without your photo or your words, may be sent to a music provider (fal).
+        Connected arcade cabinets may also send recorded ideas to a transcription provider. These
+        submissions are separate from the Google account information used for sign-in.
       </p>
       <p>
         Some configured Meta model tiers may use submitted inputs and generated responses for model

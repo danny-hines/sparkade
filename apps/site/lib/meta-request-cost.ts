@@ -1,10 +1,79 @@
 import type { PipelineState } from '@sparkade/server/pipeline/job-state';
 import { costOf } from '@sparkade/server/pipeline/cost';
 import { META_SAM_MODEL, META_SAM_PRICE_PER_IMAGE_USD } from '@sparkade/server/providers/meta-sam';
+import {
+  GOOGLE_IMAGE_PRICING,
+  GOOGLE_IMAGE_URL,
+  IMAGE_EDIT_SIZE,
+  googleImageCost,
+} from '@sparkade/server/providers/image-edit';
+import {
+  FAL_MUSIC_BASE_URL,
+  FAL_MUSIC_CLIP_USD,
+  FAL_MUSIC_DEFAULT_MODEL,
+} from '@sparkade/server/providers/fal-music';
 import { ArcadeError } from './arcade';
 export type MetaPricing = Pick<PipelineState, 'config' | 'pricing' | 'imagePricing'>;
 
 const money = (n: number) => Math.ceil(n * 1_000_000) / 1_000_000;
+
+/** What one Google image edit reserves, as a multiple of the picture's list
+ * price. A picture is billed by its size; what is sent and the model's
+ * thinking are billed by the token, and the request cannot cap them. In a
+ * live game (2026-12-12) six edits cost $0.058 to $0.071 against a picture
+ * price of $0.0504, so 2.5 times that leaves room for four times the tokens
+ * seen. An answer billed above it stops website creation, like any other. */
+export const GOOGLE_IMAGE_RESERVE_FACTOR = 2.5;
+
+/** The two providers a platformer2 game calls besides Meta: Google for the
+ * hero's image edits and fal for the recorded music. Null for any other
+ * address. Only the exact requests the pipeline makes are priced. */
+function otherProviderAllowance(endpoint: URL, body: string | FormData | undefined) {
+  if (endpoint.href === GOOGLE_IMAGE_URL) {
+    const request = typeof body === 'string' ? (JSON.parse(body) as Record<string, unknown>) : {};
+    const model = String(request.model ?? '');
+    const format = request.response_format as { type?: unknown; image_size?: unknown } | undefined;
+    const perImage = GOOGLE_IMAGE_PRICING[model]?.perImage[IMAGE_EDIT_SIZE];
+    if (perImage === undefined || format?.type !== 'image' || format.image_size !== IMAGE_EDIT_SIZE)
+      throw new ArcadeError('Image pricing is unavailable.');
+    return {
+      model,
+      operation: 'image',
+      reserved: money(perImage * GOOGLE_IMAGE_RESERVE_FACTOR),
+      // Without a usage report the reservation stands as the charge.
+      actual: (response: unknown) => {
+        const usage = (response as { usage?: Parameters<typeof googleImageCost>[1] } | null)?.usage;
+        const cost = usage ? googleImageCost(model, usage) : null;
+        return cost === null ? null : money(cost);
+      },
+    };
+  }
+  if (endpoint.origin === FAL_MUSIC_BASE_URL) {
+    if (endpoint.pathname !== `/${FAL_MUSIC_DEFAULT_MODEL}` || typeof body !== 'string')
+      throw new ArcadeError('Music pricing is unavailable.');
+    return {
+      model: FAL_MUSIC_DEFAULT_MODEL,
+      operation: 'music',
+      reserved: money(FAL_MUSIC_CLIP_USD),
+      // fal bills a clip at a flat price and reports no usage.
+      actual: (response: unknown) =>
+        (response as { audio?: unknown } | null)?.audio ? money(FAL_MUSIC_CLIP_USD) : null,
+    };
+  }
+  return null;
+}
+
+/** One face or figure cutout by Meta's segmentation model: a flat price. */
+function segmentationAllowance(request: Record<string, unknown>) {
+  const images = ((request.input ?? []) as { content?: { type: string }[] }[])
+    .flatMap((item) => item.content ?? [])
+    .filter((item) => item.type === 'input_image').length;
+  if (images !== 1) throw new ArcadeError('Segmentation pricing requires one image.');
+  return {
+    reserved: META_SAM_PRICE_PER_IMAGE_USD,
+    actual: (_response: unknown) => META_SAM_PRICE_PER_IMAGE_USD,
+  };
+}
 /** Deliberately conservative: UTF-8 bytes bound text tokens; output includes reasoning.
  * Vision bytes over-reserve rather than guessing provider-specific image tokenization. */
 export function requestAllowance(
@@ -13,6 +82,8 @@ export function requestAllowance(
   state: MetaPricing,
 ) {
   const endpoint = new URL(url);
+  const other = otherProviderAllowance(endpoint, body);
+  if (other) return { reserved: other.reserved, actual: other.actual };
   if (endpoint.protocol !== 'https:' || endpoint.hostname !== 'api.meta.ai')
     throw new ArcadeError('Website generation requires a priced provider endpoint.');
   const request =
@@ -20,6 +91,9 @@ export function requestAllowance(
       ? (JSON.parse(body) as Record<string, unknown>)
       : Object.fromEntries(body?.entries() ?? []);
   const model = String(request.model ?? '');
+  // The platformer2 hero step cuts the player's face out of the photo.
+  if (endpoint.pathname.endsWith('/responses') && model === META_SAM_MODEL)
+    return segmentationAllowance(request);
   if (
     endpoint.pathname.endsWith('/images/generations') ||
     endpoint.pathname.endsWith('/images/edits')
@@ -140,18 +214,8 @@ export async function metaRequestAllowance(
   const request =
     typeof body === 'string' ? JSON.parse(body) : Object.fromEntries(body?.entries() ?? []);
   const model = String(request.model ?? '');
-  if (path.endsWith('/responses') && model === META_SAM_MODEL) {
-    const images = (request.input ?? [])
-      .flatMap((item: { content?: { type: string }[] }) => item.content ?? [])
-      .filter((item: { type: string }) => item.type === 'input_image').length;
-    if (images !== 1) throw new ArcadeError('Segmentation pricing requires one image.');
-    return {
-      model,
-      operation: 'segmentation',
-      reserved: META_SAM_PRICE_PER_IMAGE_USD,
-      actual: (_response: unknown) => META_SAM_PRICE_PER_IMAGE_USD,
-    };
-  }
+  if (path.endsWith('/responses') && model === META_SAM_MODEL)
+    return { model, operation: 'segmentation', ...segmentationAllowance(request) };
   return {
     ...requestAllowance(url, body, state),
     model,

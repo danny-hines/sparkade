@@ -1189,8 +1189,10 @@ export interface Platformer2HeroRecord {
    * segmentations), every attempt of the job. */
   paidCalls: number;
   costUsd: number | null;
-  /** Website/cloud publishing is never done for platformer2. */
-  website: { published: false; reason: string };
+  /** Whether the game goes to the website: never from a local server, whose
+   * platformer2 games stay on their cabinet; true for a game cloud generation
+   * made, which its host publishes. */
+  website: { published: boolean; reason: string };
   /** The head step's retries (absent on games stored by older builds). */
   retries?: Platformer2HeroRetries;
   /** Frames of a generated hero carrying another frame's head (empty with a

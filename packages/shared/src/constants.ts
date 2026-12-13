@@ -356,7 +356,9 @@ export type ArchetypeId = (typeof ARCHETYPE_IDS)[number];
  * and the website offer. A local server generates platformer2 only while its
  * platformer2 generation setting is on (README, "platformer2 generation"), and
  * a game stored as platformer2 plays on its cabinet (docs/platformer2-hero-manifest.md, "Stored platformer2
- * games"); the cloud and the Portal refuse it. */
+ * games"). The website makes and plays one only while the same setting is on
+ * in its environment; kiosk requests to the cloud, and every installed kiosk,
+ * still refuse it. */
 export const DEV_ARCHETYPE_IDS = ['platformer2'] as const;
 export type DevArchetypeId = (typeof DEV_ARCHETYPE_IDS)[number];
 /** Every archetype id the engine registry holds. */

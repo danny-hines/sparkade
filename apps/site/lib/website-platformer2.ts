@@ -1,0 +1,80 @@
+// When a website Platformer request is made as a platformer2 game, and the
+// settings that game is made with.
+//
+// The switch is the local server's own, read from this deployment's
+// environment: SPARKADE_PLATFORMER2_GENERATION and
+// SPARKADE_PLATFORMER2_REPLACE_PLATFORMER both on. Off (the default), a
+// website Platformer game is made exactly as before. Nothing a visitor sends
+// or picks changes: the create form still offers "Platformer".
+//
+// The settings are resolved once, when the job is admitted, and stored in the
+// job's own config, so every pass of that job decides the same whatever is
+// deployed meanwhile (see resolvedPlatformer2Settings). Two of them are
+// fitted to this host first:
+//   - a hero image model or recorded music whose key is not set here is
+//     switched to the fallback now (the host's own image model, composed
+//     music) instead of being asked for and refused at every step;
+//   - open early is off: a website game is published whole.
+// The body library is not stored: each pass points it at the mannequin
+// shipped with this deployment (withBodyLibrary).
+//
+// Kiosk jobs (the /v1 generation API) are not touched: no installed kiosk
+// accepts a platformer2 game yet.
+import type { SparkadeConfig } from '@sparkade/shared';
+import { packagedBodyLibrary } from '@sparkade/generation';
+import { defaultConfig } from '@sparkade/server/storage/config';
+import {
+  resolvedPlatformer2Settings,
+  SERVER_HERO_IMAGE_MODEL,
+} from '@sparkade/server/pipeline/platformer2-settings';
+import { imageEditKeySet, parseImageEditModel } from '@sparkade/server/providers/image-edit';
+import { falMusicKey } from '@sparkade/server/providers/fal-music';
+
+type Env = Record<string, string | undefined>;
+
+/** The config a website Platformer job runs with when it is made as a
+ * platformer2 game, or null when the switch is off. A setting this host does
+ * not understand turns the switch off (and is logged) rather than stopping
+ * every website game from being created. */
+export function websitePlatformer2Config(env: Env = process.env): SparkadeConfig | null {
+  const config = defaultConfig();
+  let settings: ReturnType<typeof resolvedPlatformer2Settings>;
+  try {
+    settings = resolvedPlatformer2Settings(config, env);
+  } catch (error) {
+    console.error(
+      'platformer2 is off for website games: a setting is not valid:',
+      error instanceof Error ? error.message : error,
+    );
+    return null;
+  }
+  if (!settings.replacePlatformer) return null;
+  // With the mock provider (local, no-spend testing) no key is needed.
+  const mock = env.SPARKADE_PROVIDER === 'mock';
+  const heroImageModel =
+    settings.heroImageModel === SERVER_HERO_IMAGE_MODEL ||
+    mock ||
+    imageEditKeySet(parseImageEditModel(settings.heroImageModel!), env)
+      ? settings.heroImageModel
+      : SERVER_HERO_IMAGE_MODEL;
+  return {
+    ...config,
+    platformer2: {
+      ...settings,
+      openEarly: false,
+      music:
+        settings.music === 'generated' && (mock || falMusicKey(env)) ? 'generated' : 'composed',
+      heroImageModel,
+      bodyLibrary: null,
+    },
+  };
+}
+
+/** A job's config for one pass: a platformer2 job's body library is the one
+ * this deployment ships (or SPARKADE_BODY_LIBRARY, for a local run with its
+ * own). Every other config is returned as it is. */
+export function withBodyLibrary(config: SparkadeConfig, env: Env = process.env): SparkadeConfig {
+  if (!config.platformer2?.generation) return config;
+  const bodyLibrary = env.SPARKADE_BODY_LIBRARY?.trim() || packagedBodyLibrary();
+  return { ...config, platformer2: { ...config.platformer2, bodyLibrary } };
+}

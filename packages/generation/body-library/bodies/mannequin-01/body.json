@@ -1,0 +1,1049 @@
+{
+  "version": "body-library-lab-v1",
+  "id": "mannequin-01",
+  "standingHeight": 116,
+  "canvas": {
+    "width": 156,
+    "height": 119,
+    "anchorX": 78,
+    "baseline": 118
+  },
+  "scales": {
+    "sheet.png": 1,
+    "sheet@2x.png": 2
+  },
+  "front": {
+    "sheet-front.png": 1,
+    "sheet-front@2x.png": 2
+  },
+  "facing": "right",
+  "palette": [
+    {
+      "rgb": [
+        3,
+        3,
+        4
+      ],
+      "region": "neutral",
+      "share": 0.33
+    },
+    {
+      "rgb": [
+        12,
+        12,
+        17
+      ],
+      "region": "neutral",
+      "share": 1.12
+    },
+    {
+      "rgb": [
+        23,
+        22,
+        27
+      ],
+      "region": "neutral",
+      "share": 1.78
+    },
+    {
+      "rgb": [
+        32,
+        31,
+        37
+      ],
+      "region": "neutral",
+      "share": 2.14
+    },
+    {
+      "rgb": [
+        41,
+        39,
+        46
+      ],
+      "region": "neutral",
+      "share": 2.35
+    },
+    {
+      "rgb": [
+        52,
+        50,
+        57
+      ],
+      "region": "neutral",
+      "share": 2.76
+    },
+    {
+      "rgb": [
+        63,
+        61,
+        67
+      ],
+      "region": "neutral",
+      "share": 2.99
+    },
+    {
+      "rgb": [
+        74,
+        73,
+        80
+      ],
+      "region": "neutral",
+      "share": 4.93
+    },
+    {
+      "rgb": [
+        82,
+        75,
+        93
+      ],
+      "region": "neutral",
+      "share": 3.23
+    },
+    {
+      "rgb": [
+        82,
+        82,
+        86
+      ],
+      "region": "neutral",
+      "share": 6.75
+    },
+    {
+      "rgb": [
+        90,
+        89,
+        92
+      ],
+      "region": "neutral",
+      "share": 5.59
+    },
+    {
+      "rgb": [
+        98,
+        96,
+        103
+      ],
+      "region": "neutral",
+      "share": 1.35
+    },
+    {
+      "rgb": [
+        107,
+        105,
+        111
+      ],
+      "region": "neutral",
+      "share": 1.04
+    },
+    {
+      "rgb": [
+        115,
+        113,
+        119
+      ],
+      "region": "neutral",
+      "share": 0.88
+    },
+    {
+      "rgb": [
+        123,
+        121,
+        127
+      ],
+      "region": "neutral",
+      "share": 0.85
+    },
+    {
+      "rgb": [
+        131,
+        129,
+        135
+      ],
+      "region": "neutral",
+      "share": 0.8
+    },
+    {
+      "rgb": [
+        139,
+        137,
+        143
+      ],
+      "region": "neutral",
+      "share": 0.77
+    },
+    {
+      "rgb": [
+        147,
+        145,
+        151
+      ],
+      "region": "neutral",
+      "share": 0.87
+    },
+    {
+      "rgb": [
+        156,
+        154,
+        161
+      ],
+      "region": "neutral",
+      "share": 1.08
+    },
+    {
+      "rgb": [
+        167,
+        165,
+        171
+      ],
+      "region": "neutral",
+      "share": 1.34
+    },
+    {
+      "rgb": [
+        178,
+        176,
+        183
+      ],
+      "region": "neutral",
+      "share": 1.56
+    },
+    {
+      "rgb": [
+        189,
+        188,
+        192
+      ],
+      "region": "neutral",
+      "share": 5.14
+    },
+    {
+      "rgb": [
+        195,
+        194,
+        197
+      ],
+      "region": "neutral",
+      "share": 34.73
+    },
+    {
+      "rgb": [
+        201,
+        192,
+        211
+      ],
+      "region": "neutral",
+      "share": 3.6
+    },
+    {
+      "rgb": [
+        203,
+        202,
+        206
+      ],
+      "region": "neutral",
+      "share": 6.68
+    },
+    {
+      "rgb": [
+        213,
+        200,
+        225
+      ],
+      "region": "neutral",
+      "share": 0.86
+    },
+    {
+      "rgb": [
+        209,
+        208,
+        214
+      ],
+      "region": "neutral",
+      "share": 3.94
+    },
+    {
+      "rgb": [
+        218,
+        214,
+        226
+      ],
+      "region": "neutral",
+      "share": 0.53
+    }
+  ],
+  "regions": {
+    "primary": 0,
+    "secondary": 0,
+    "skin": 0,
+    "neutral": 100,
+    "other": 0
+  },
+  "animations": {
+    "idle": {
+      "row": 0,
+      "file": "idle.mp4",
+      "kind": "hold",
+      "strideMatch": null,
+      "loop": true,
+      "frameMs": 83,
+      "seam": null,
+      "headTravel": null,
+      "sourceFrames": 48,
+      "key": "green",
+      "frames": [
+        {
+          "column": 0,
+          "sourceFrame": 10,
+          "lift": 0,
+          "front": false,
+          "native": {
+            "x": 608,
+            "y": 610,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 76.06,
+            "y": 10.54,
+            "r": 8.39
+          },
+          "tip": null
+        }
+      ]
+    },
+    "run": {
+      "row": 1,
+      "file": "run.mp4",
+      "kind": "cycle",
+      "strideMatch": null,
+      "loop": true,
+      "frameMs": 83,
+      "seam": 0.984,
+      "headTravel": null,
+      "sourceFrames": 240,
+      "key": "green",
+      "frames": [
+        {
+          "column": 0,
+          "sourceFrame": 123,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 612,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 108.69,
+            "y": 26.99,
+            "r": 8.54
+          },
+          "tip": null
+        },
+        {
+          "column": 1,
+          "sourceFrame": 125,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 612,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 109.45,
+            "y": 28.53,
+            "r": 8.56
+          },
+          "tip": null
+        },
+        {
+          "column": 2,
+          "sourceFrame": 127,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 612,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 108.94,
+            "y": 27.5,
+            "r": 8.54
+          },
+          "tip": null
+        },
+        {
+          "column": 3,
+          "sourceFrame": 129,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 612,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 108.46,
+            "y": 25.69,
+            "r": 8.58
+          },
+          "tip": null
+        },
+        {
+          "column": 4,
+          "sourceFrame": 131,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 612,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 108.93,
+            "y": 26.97,
+            "r": 8.56
+          },
+          "tip": null
+        },
+        {
+          "column": 5,
+          "sourceFrame": 133,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 612,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 109.41,
+            "y": 28.41,
+            "r": 8.59
+          },
+          "tip": null
+        },
+        {
+          "column": 6,
+          "sourceFrame": 135,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 612,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 108.93,
+            "y": 27.25,
+            "r": 8.56
+          },
+          "tip": null
+        },
+        {
+          "column": 7,
+          "sourceFrame": 137,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 612,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 108.45,
+            "y": 25.69,
+            "r": 8.57
+          },
+          "tip": null
+        }
+      ]
+    },
+    "jump": {
+      "row": 2,
+      "file": "jump.mp4",
+      "kind": "jump",
+      "strideMatch": null,
+      "loop": false,
+      "frameMs": 219,
+      "seam": null,
+      "headTravel": null,
+      "sourceFrames": 240,
+      "key": "green",
+      "frames": [
+        {
+          "column": 0,
+          "sourceFrame": 62,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 628.5,
+            "y": 597,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 103.45,
+            "y": 63.24,
+            "r": 8.69
+          },
+          "tip": null
+        },
+        {
+          "column": 1,
+          "sourceFrame": 78,
+          "lift": 62.92,
+          "front": true,
+          "native": {
+            "x": 628.5,
+            "y": 354,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 102.24,
+            "y": 41.1,
+            "r": 8.64
+          },
+          "tip": null
+        },
+        {
+          "column": 2,
+          "sourceFrame": 82,
+          "lift": 85.71,
+          "front": true,
+          "native": {
+            "x": 628.5,
+            "y": 266,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 103.43,
+            "y": 60.91,
+            "r": 8.65
+          },
+          "tip": null
+        },
+        {
+          "column": 3,
+          "sourceFrame": 88,
+          "lift": 55.67,
+          "front": true,
+          "native": {
+            "x": 628.5,
+            "y": 382,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 102.71,
+            "y": 39.93,
+            "r": 8.69
+          },
+          "tip": null
+        },
+        {
+          "column": 4,
+          "sourceFrame": 100,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 628.5,
+            "y": 597,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 104.67,
+            "y": 65.05,
+            "r": 8.67
+          },
+          "tip": null
+        },
+        {
+          "column": 5,
+          "sourceFrame": 104,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 628.5,
+            "y": 598,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 102.76,
+            "y": 50.81,
+            "r": 8.64
+          },
+          "tip": null
+        }
+      ]
+    },
+    "attack": {
+      "row": 3,
+      "file": "attack.mp4",
+      "kind": "action",
+      "strideMatch": null,
+      "loop": false,
+      "frameMs": 208,
+      "seam": null,
+      "headTravel": null,
+      "sourceFrames": 240,
+      "key": "green",
+      "frames": [
+        {
+          "column": 0,
+          "sourceFrame": 16,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 781.5,
+            "y": 592,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 82.92,
+            "y": 35.89,
+            "r": 8.54
+          },
+          "tip": {
+            "x": 119.3,
+            "y": 47.68
+          }
+        },
+        {
+          "column": 1,
+          "sourceFrame": 22,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 781.5,
+            "y": 592,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 68.61,
+            "y": 28.53,
+            "r": 8.55
+          },
+          "tip": {
+            "x": 85.64,
+            "y": 46.69
+          }
+        },
+        {
+          "column": 2,
+          "sourceFrame": 29,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 781.5,
+            "y": 592,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 50.17,
+            "y": 29.54,
+            "r": 8.65
+          },
+          "tip": {
+            "x": 65.96,
+            "y": 58.44
+          }
+        },
+        {
+          "column": 3,
+          "sourceFrame": 35,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 781.5,
+            "y": 592,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 46.72,
+            "y": 29.83,
+            "r": 8.66
+          },
+          "tip": {
+            "x": 91.33,
+            "y": 38.64
+          }
+        },
+        {
+          "column": 4,
+          "sourceFrame": 41,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 781.5,
+            "y": 592,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 59.36,
+            "y": 30.61,
+            "r": 8.29
+          },
+          "tip": {
+            "x": 100.14,
+            "y": 41.43
+          }
+        }
+      ]
+    },
+    "jump-shoot": {
+      "row": 4,
+      "file": "jump-shoot.mp4",
+      "kind": "jump",
+      "strideMatch": null,
+      "loop": false,
+      "frameMs": 83,
+      "seam": null,
+      "headTravel": null,
+      "sourceFrames": 240,
+      "key": "green",
+      "frames": [
+        {
+          "column": 0,
+          "sourceFrame": 116,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 586,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 86.93,
+            "y": 11.19,
+            "r": 8.77
+          },
+          "tip": {
+            "x": 129.27,
+            "y": 23.88
+          }
+        },
+        {
+          "column": 1,
+          "sourceFrame": 118,
+          "lift": 16.05,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 524,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 91.85,
+            "y": 16.53,
+            "r": 8.45
+          },
+          "tip": {
+            "x": 131.86,
+            "y": 28.73
+          }
+        },
+        {
+          "column": 2,
+          "sourceFrame": 126,
+          "lift": 69.13,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 319,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 97.81,
+            "y": 50.25,
+            "r": 8.35
+          },
+          "tip": {
+            "x": 137.29,
+            "y": 60.08
+          }
+        },
+        {
+          "column": 3,
+          "sourceFrame": 132,
+          "lift": 76.13,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 292,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 97.81,
+            "y": 53.55,
+            "r": 8.35
+          },
+          "tip": {
+            "x": 137.55,
+            "y": 63.02
+          }
+        },
+        {
+          "column": 4,
+          "sourceFrame": 134,
+          "lift": 75.61,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 294,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 97.81,
+            "y": 53.34,
+            "r": 8.35
+          },
+          "tip": {
+            "x": 137.29,
+            "y": 62.82
+          }
+        },
+        {
+          "column": 5,
+          "sourceFrame": 150,
+          "lift": 1.55,
+          "front": true,
+          "native": {
+            "x": 621,
+            "y": 580,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 91.59,
+            "y": 16.73,
+            "r": 8.35
+          },
+          "tip": {
+            "x": 131.86,
+            "y": 27.92
+          }
+        }
+      ]
+    },
+    "run-shoot": {
+      "row": 5,
+      "file": "run-shoot.mp4",
+      "kind": "cycle",
+      "strideMatch": 0.525,
+      "loop": true,
+      "frameMs": 83,
+      "seam": 0.984,
+      "headTravel": null,
+      "sourceFrames": 240,
+      "key": "green",
+      "frames": [
+        {
+          "column": 0,
+          "sourceFrame": 217,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 634.5,
+            "y": 594,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 104.41,
+            "y": 29.27,
+            "r": 8.42
+          },
+          "tip": {
+            "x": 146.49,
+            "y": 39.39
+          }
+        },
+        {
+          "column": 1,
+          "sourceFrame": 219,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 634.5,
+            "y": 594,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 104.93,
+            "y": 30.19,
+            "r": 8.31
+          },
+          "tip": {
+            "x": 145.45,
+            "y": 40.37
+          }
+        },
+        {
+          "column": 2,
+          "sourceFrame": 221,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 634.5,
+            "y": 594,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 105.45,
+            "y": 30.09,
+            "r": 8.31
+          },
+          "tip": {
+            "x": 144.42,
+            "y": 40.15
+          }
+        },
+        {
+          "column": 3,
+          "sourceFrame": 223,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 634.5,
+            "y": 594,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 105.45,
+            "y": 29.27,
+            "r": 8.31
+          },
+          "tip": {
+            "x": 143.9,
+            "y": 39.37
+          }
+        },
+        {
+          "column": 4,
+          "sourceFrame": 225,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 634.5,
+            "y": 594,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 105.45,
+            "y": 29.53,
+            "r": 8.31
+          },
+          "tip": {
+            "x": 143.9,
+            "y": 39.41
+          }
+        },
+        {
+          "column": 5,
+          "sourceFrame": 227,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 634.5,
+            "y": 594,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 104.93,
+            "y": 30.18,
+            "r": 8.31
+          },
+          "tip": {
+            "x": 144.93,
+            "y": 39.98
+          }
+        },
+        {
+          "column": 6,
+          "sourceFrame": 229,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 634.5,
+            "y": 594,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 104.93,
+            "y": 29.86,
+            "r": 8.31
+          },
+          "tip": {
+            "x": 145.97,
+            "y": 39.83
+          }
+        },
+        {
+          "column": 7,
+          "sourceFrame": 231,
+          "lift": 0,
+          "front": true,
+          "native": {
+            "x": 634.5,
+            "y": 594,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 104.41,
+            "y": 28.93,
+            "r": 8.41
+          },
+          "tip": {
+            "x": 146.49,
+            "y": 39.21
+          }
+        }
+      ]
+    },
+    "shoot": {
+      "row": 6,
+      "file": "shoot.mp4",
+      "kind": "hold",
+      "strideMatch": null,
+      "loop": true,
+      "frameMs": 83,
+      "seam": null,
+      "headTravel": null,
+      "sourceFrames": 48,
+      "key": "green",
+      "frames": [
+        {
+          "column": 0,
+          "sourceFrame": 10,
+          "lift": 0,
+          "front": false,
+          "native": {
+            "x": 611.5,
+            "y": 612,
+            "scale": 0.25892857142857145
+          },
+          "head": {
+            "x": 75.15,
+            "y": 10.8,
+            "r": 8.45
+          },
+          "tip": {
+            "x": 112.83,
+            "y": 26.97
+          }
+        }
+      ]
+    }
+  },
+  "ok": true,
+  "redo": {},
+  "warnings": [
+    "idle: frames picked by hand",
+    "jump: frames chosen from the height of the feet; refine with --pick",
+    "attack: frames are evenly spaced over the first action; refine with --pick",
+    "jump-shoot: frames picked by hand",
+    "jump-shoot: something covers part of the head in 3 frames",
+    "shoot: frames picked by hand",
+    "front layer: 2 frames have no arm masks stored; run with --sam to fetch them"
+  ],
+  "skin": false,
+  "still": true
+}

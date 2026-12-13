@@ -345,6 +345,10 @@ describe('platformer2 retry and timing (mock)', () => {
 
   it('with a photo the head step starts right after the design, before the spec passes finish', async () => {
     vi.stubEnv('SPARKADE_BODY_LIBRARY', await library());
+    // The key art is held back, so a head step that waited for it would
+    // show: every mock call is otherwise instant, and on a busy machine
+    // their order says nothing.
+    vi.stubEnv('SPARKADE_MOCK_IMAGE_DELAY', '^keyArt$=20000');
     const h = harness();
     const { jobId, gameId } = await runP2(h, { key: 'p2-early' });
     const usage = h.db.usageForGame(gameId);
@@ -352,12 +356,7 @@ describe('platformer2 retry and timing (mock)', () => {
     const firstHead = Date.parse(usage.find((r) => r.stage.startsWith('image:hero-head:'))!.at);
     const keyArtAt = Date.parse(usage.find((r) => r.stage === 'image:keyArt')!.at);
     expect(firstHead).toBeGreaterThanOrEqual(designAt);
-    // Rows are in the order they were written; the clock alone can tie on a
-    // busy machine (both within one millisecond).
-    expect(firstHead).toBeLessThanOrEqual(keyArtAt);
-    expect(usage.findIndex((r) => r.stage.startsWith('image:hero-head:'))).toBeLessThan(
-      usage.findIndex((r) => r.stage === 'image:keyArt'),
-    );
+    expect(firstHead).toBeLessThan(keyArtAt);
     // Feed: the hero's start and its written sheet are both on the timeline.
     const events = h.db.generationEventsForJob(jobId);
     const start = events.find((e) => e.payload?.hero === 'start');

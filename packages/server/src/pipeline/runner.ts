@@ -2855,7 +2855,7 @@ export class GenerationRunner {
           // A cloud pass answers from saved steps in no time and may wait any
           // while between passes: the step's clock decides nothing there, so
           // every pass makes the same calls (its call budgets still apply).
-          ...(this.durable ? { deadlineMs: DURABLE_HERO_DEADLINE_MS } : {}),
+          ...(this.durable ? { deadlineMs: DURABLE_HERO_DEADLINE_MS, cloud: true } : {}),
         };
         // Answered paid calls are kept per job, keyed on the call's label and
         // a hash of what was sent, so a retried job never pays for them twice.

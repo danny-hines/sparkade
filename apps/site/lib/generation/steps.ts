@@ -4,6 +4,7 @@ import { MetaBudgetError, MetaCapacityError } from '../kiosk-meta-spend';
 import { reviewWebsiteInput } from '../website-content-review';
 import { ArcadeError } from '../arcade';
 import { websiteSpendPolicy } from '../website-spend';
+import { withBodyLibrary } from '../website-platformer2';
 import {
   assertWebsiteRunnable,
   stageWebsiteResult,
@@ -106,7 +107,8 @@ export async function advanceGeneration(
       }
       return response;
     },
-    row.state.config ?? defaultConfig(),
+    // A platformer2 job draws its hero over the mannequin this deployment ships.
+    withBodyLibrary(row.state.config ?? defaultConfig()),
   );
   const writeStart = performance.now();
   const savedCheckpoint = await writeCheckpoint(

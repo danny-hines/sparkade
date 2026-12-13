@@ -426,8 +426,18 @@ used (missing, facing backwards, re-posed or cut off), a frame still missing sho
 neighbour's figure, and no new retries start after 150 s. A levels answer whose
 encounter routes fail only because neighbouring sections share a pattern is repaired without a
 model call (`platformer2-level-repair.ts`). The hero is stored as the game's own sheets, how it
-was made is recorded in `meta.json` (`platformer2Hero`), and the game is never published to the
-website or cloud. See [docs/platformer2-hero-manifest.md](docs/platformer2-hero-manifest.md).
+was made is recorded in `meta.json` (`platformer2Hero`), and a game a local server made is never
+published to the website or cloud. See [docs/platformer2-hero-manifest.md](docs/platformer2-hero-manifest.md).
+
+The website can make one too. With `SPARKADE_PLATFORMER2_GENERATION` and
+`SPARKADE_PLATFORMER2_REPLACE_PLATFORMER` both on in the site's environment, a Platformer game
+created at the website is made as a platformer2 game by cloud generation
+(`apps/site/lib/website-platformer2.ts`): the hero's image edits and the recorded music are cloud
+steps of their own, counted by the website's spend caps, the hero is drawn over the plain
+mannequin in `packages/generation/body-library`, open early does not apply, and the site's
+player plays the result. It needs `GEMINI_API_KEY` and `FAL_KEY` in the site's environment (without
+one, that part falls back to the host's image model or composed music). Kiosk requests to the
+cloud are still refused: no installed kiosk accepts a platformer2 game yet.
 
 Mock mode only: `SPARKADE_MOCK_HERO_FAIL=head|all` forces the plain-head (`head`) or built-in
 mannequin (`all`) fallback, and `SPARKADE_MOCK_IMAGE_DUMP=<dir>` writes each image call's prompt

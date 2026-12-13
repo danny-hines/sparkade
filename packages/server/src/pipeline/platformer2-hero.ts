@@ -151,11 +151,14 @@ export type Platformer2HeroRecordWithRetries = Platformer2HeroRecord &
  * one retry (the hero is usable with or without it). */
 export type MockHeroFail = 'head' | 'all' | 'first-try';
 const WEBSITE_REASON =
-  'platformer2 games stay on this cabinet: the website and cloud generation cannot run them';
+  'a platformer2 game made by a local server stays on its cabinet: only cloud generation publishes one';
+const CLOUD_WEBSITE_REASON = 'made by cloud generation, whose host publishes the game';
 
 export interface Platformer2HeroOptions {
   /** Player body library folder, or null for none (built-in mannequin). */
   library: string | null;
+  /** The job runs as cloud passes: its host publishes the finished game. */
+  cloud?: boolean;
   /** Character pipeline id (`head-edit`, ...). */
   pipelineId: string;
   /** Image model id, recorded in the head step's character.json. */
@@ -701,7 +704,9 @@ export async function makePlatformer2Hero(
       finishedAt: new Date().toISOString(),
       paidCalls: usage.paidCalls,
       costUsd: usage.costUsd,
-      website: { published: false, reason: WEBSITE_REASON },
+      website: options.cloud
+        ? { published: true, reason: CLOUD_WEBSITE_REASON }
+        : { published: false, reason: WEBSITE_REASON },
       // Retries the time limit answered with the board's last attempt were
       // sent to the step's edit but never made.
       retries: {

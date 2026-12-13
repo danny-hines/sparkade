@@ -8,7 +8,12 @@ const nextConfig: NextConfig = {
     return [{ source: '/v1/:path*', destination: '/api/generation/v1/:path*' }];
   },
   outputFileTracingIncludes: {
-    '/*': ['../../packages/generation/prompts/**/*.md', '../../packages/generation/golden/*.json'],
+    '/*': [
+      '../../packages/generation/prompts/**/*.md',
+      '../../packages/generation/golden/*.json',
+      // The plain mannequin a platformer2 hero is drawn over (about 5 MB).
+      '../../packages/generation/body-library/**/*',
+    ],
     '/api/generation/v1/*': ['../../node_modules/@ffmpeg-installer/**/*'],
   },
   // Next removes its build lock before Vercel packages the traced functions.

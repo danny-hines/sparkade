@@ -130,7 +130,7 @@ export async function browseGames(
         AND ($5::boolean OR p.feed_visibility='listed')))
       AND ($6::text='' OR p.owner_id=$6)
       AND (NOT $5::boolean OR EXISTS(SELECT 1 FROM arcade_favorites f WHERE f.environment=$2 AND f.game_id=p.id AND f.user_id=$3))
-      AND ($7::text='' OR p.spec_json->>'archetype'=$7)
+      AND ($7::text='' OR p.spec_json->>'archetype'=$7 OR ($7::text='platformer' AND p.spec_json->>'archetype'='platformer2'))
       AND ($8::text='' OR strpos(lower(concat_ws(' ',p.title,p.spec_json->'meta'->>'tagline',u.handle)),lower($8))>0)
     ORDER BY ${order} LIMIT $9 OFFSET $10`,
     [

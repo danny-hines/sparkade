@@ -75,6 +75,7 @@ import {
   builtinPlainHero,
   heroBodyAskRequest,
   heroBrief,
+  DURABLE_HERO_DEADLINE_MS,
   makePlatformer2Hero,
   mockHeroCalls,
   pictureDescription,
@@ -1462,7 +1463,14 @@ export class GenerationRunner {
     const jobId = `j-${nanoid(12)}`;
     const seed = randomInt(0, 2147483647);
     const config = this.configStore.get();
-    const snapshot = this.snapshotPricing(config);
+    // A platformer2 job that writes with platformer2.textModel is priced with
+    // that model's rows from the start, so a cloud host's ledger and spend
+    // limits (which read the job's price snapshot) know the model too. A
+    // `pricing` row in the config still wins.
+    const snapshot =
+      wantsLibraryHero(inputs) && platformer2TextModel(config) !== null
+        ? { ...structuredClone(PLATFORMER2_TEXT_PRICING), ...this.snapshotPricing(config) }
+        : this.snapshotPricing(config);
     const title = inputs.promptText.slice(0, 28).trim() || 'New game';
 
     // Persist BEFORE any work: photo to staging, then job + game rows.
@@ -1782,13 +1790,18 @@ export class GenerationRunner {
     const job = this.db.getJob(jobId);
     if (!job || this.canceled.has(jobId)) return;
     const gameId = job.gameId;
-    // platformer2.textModel: a local platformer2 job writes its levels,
-    // entities and composed music with that model; every other job, and
-    // every other stage, reads the stage table as it is.
+    // The platformer2 settings. A cloud pass reads them from the job's own
+    // config alone (its host writes them there when it admits the job), so
+    // every pass of a job decides the same; a local job also reads this
+    // server's environment.
+    const settingsEnv: Record<string, string | undefined> = this.durable ? {} : process.env;
+    // platformer2.textModel: a platformer2 job writes its levels, entities
+    // and composed music with that model; every other job, and every other
+    // stage, reads the stage table as it is.
     const usesTextModel =
-      wantsLibraryHero(job) && !this.durable && platformer2TextModel(this.configStore.get()) !== null;
+      wantsLibraryHero(job) && platformer2TextModel(this.configStore.get(), settingsEnv) !== null;
     const config = usesTextModel
-      ? platformer2TextConfig(this.configStore.get())
+      ? platformer2TextConfig(this.configStore.get(), settingsEnv)
       : this.configStore.get();
     const snapshot = usesTextModel
       ? { ...PLATFORMER2_TEXT_PRICING, ...this.db.jobPriceSnapshot(jobId) }
@@ -2612,12 +2625,14 @@ export class GenerationRunner {
 
       // ---- platformer2 hero (platformer2-hero.ts): body choice now, the head
       // as soon as its reference exists. Everything else stays a platformer
-      // until the game is stored. Local generation only.
-      const libraryHero =
-        wantsLibraryHero(job) && !this.durable && design.archetype === 'platformer';
+      // until the game is stored. A cloud job (durable passes) runs the same
+      // steps: its paid calls are the host's resumable steps, and it never
+      // opens early.
+      const libraryHero = wantsLibraryHero(job) && design.archetype === 'platformer';
       // platformer2.openEarly: the game opens on first results (see the
-      // "open early" section near the end of this method).
-      const opensEarly = libraryHero && platformer2OpensEarly(config);
+      // "open early" section near the end of this method). Local only: a
+      // cloud job is published whole.
+      const opensEarly = libraryHero && !this.durable && platformer2OpensEarly(config, settingsEnv);
       // The game's asset workspace (staging). A platformer2 job opens it here,
       // before the spec passes, so its early key art can be stored in it;
       // every other job opens it at the asset stage, as before (a job that
@@ -2658,11 +2673,16 @@ export class GenerationRunner {
       // failed call, a clip that will not loop) leaves that song playing from
       // its notes. Resolves true when both tracks are stored; never rejects.
       let recordedMusicTask: Promise<boolean> | null = null;
-      if (libraryHero && platformer2Music(config) === 'generated') {
-        if (!mockImages && !falMusicKey()) {
+      if (libraryHero && platformer2Music(config, settingsEnv) === 'generated') {
+        // A cloud job asks its host for each clip; a host without a music
+        // step, like a local server without the key, makes none.
+        const durableMusic = this.durable?.music?.bind(this.durable);
+        if (this.durable ? !durableMusic : !mockImages && !falMusicKey()) {
           feed(
             'progress',
-            `No recorded music: ${FAL_MUSIC_API_KEY_ENV} is not set, so this game plays its composed music`,
+            this.durable
+              ? 'No recorded music: this host makes none, so this game plays its composed music'
+              : `No recorded music: ${FAL_MUSIC_API_KEY_ENV} is not set, so this game plays its composed music`,
             'building-assets',
           );
         } else {
@@ -2679,15 +2699,36 @@ export class GenerationRunner {
               storedRoles.add(role);
               return true;
             }
+            // The cloud step that answered the latest clip, for its usage row.
+            let clipRequestId: string | undefined;
             const made = await makePlatformer2MusicTrack({
               track,
               brief,
               mock: mockImages,
               signal: abort.signal,
-              onAttempt: (attempt) =>
+              ...(durableMusic
+                ? {
+                    generate: async (prompt: string, seconds: number) => {
+                      clipRequestId = undefined;
+                      const clip = await durableMusic({
+                        role: track,
+                        model: identity.model,
+                        prompt,
+                        seconds,
+                      });
+                      clipRequestId = (clip as { durableRequestId?: string }).durableRequestId;
+                      return clip.audio;
+                    },
+                  }
+                : {}),
+              onAttempt: (attempt) => {
+                // A cloud call that failed outright is in the host's ledger
+                // already; a replayed pass must not add it again.
+                if (durableMusic && !clipRequestId) return;
                 this.db.insertUsage({
                   jobId,
                   gameId,
+                  ...(clipRequestId ? { requestId: clipRequestId } : {}),
                   stage: `music-track:${track}`,
                   model: attempt.model,
                   provider: mockImages ? 'mock' : 'fal',
@@ -2696,7 +2737,8 @@ export class GenerationRunner {
                   costUsd: attempt.costUsd,
                   failed: attempt.failed,
                   repair: false,
-                }),
+                });
+              },
             });
             if (!made) {
               feed(
@@ -2717,12 +2759,17 @@ export class GenerationRunner {
           recordedMusicTask = Promise.all(
             PLATFORMER2_MUSIC_TRACKS.map((track) =>
               recordTrack(track).catch((error: unknown) => {
+                // A clip the cloud host has not answered yet: this branch waits.
+                throwIfSuspended(error);
                 if (!abort.signal.aborted)
                   console.warn(`could not make the recorded ${track} music:`, error);
                 return false;
               }),
             ),
           ).then((stored) => stored.every(Boolean));
+          // Read at the end of the job; a cloud pass that is still waiting
+          // for a clip may never get there.
+          recordedMusicTask.catch(() => {});
         }
       }
       const validationFailure = (role: string): void => {
@@ -2761,8 +2808,8 @@ export class GenerationRunner {
         let library: string | null = null;
         let pipelineId = DEFAULT_CHARACTER_PIPELINE;
         try {
-          library = platformer2BodyLibrary(config);
-          pipelineId = platformer2HeadPipeline(config);
+          library = platformer2BodyLibrary(config, settingsEnv);
+          pipelineId = platformer2HeadPipeline(config, settingsEnv);
         } catch (error) {
           console.warn('platformer2 setting ignored:', error instanceof Error ? error.message : error);
         }
@@ -2775,11 +2822,21 @@ export class GenerationRunner {
         // instead of the server's own. Without its key the server's own is used.
         let heroImage: ImageEditModel | null = null;
         try {
-          heroImage = platformer2HeroImageModel(config);
+          heroImage = platformer2HeroImageModel(config, settingsEnv);
         } catch (error) {
           console.warn('platformer2 setting ignored:', error instanceof Error ? error.message : error);
         }
-        if (heroImage && !mockImages && !imageEditKeySet(heroImage)) {
+        // A cloud job's edits by that model are its host's step; a host
+        // without one, like a local server without the key, uses its own.
+        const durableEdit = this.durable?.imageEdit?.bind(this.durable);
+        if (heroImage && this.durable && !durableEdit) {
+          feed(
+            'progress',
+            `Hero image model ${heroImage.id} not used: this host has no step for it, so its own image model draws the hero`,
+            'building-assets',
+          );
+          heroImage = null;
+        } else if (heroImage && !this.durable && !mockImages && !imageEditKeySet(heroImage)) {
           feed(
             'progress',
             `Hero image model ${heroImage.id} not used: ${IMAGE_EDIT_PROVIDERS[heroImage.provider]!.keyEnv} is not set, so the server's image model draws the hero`,
@@ -2795,10 +2852,35 @@ export class GenerationRunner {
           seed: jobId,
           mock: mockImages,
           mockFail,
+          // A cloud pass answers from saved steps in no time and may wait any
+          // while between passes: the step's clock decides nothing there, so
+          // every pass makes the same calls (its call budgets still apply).
+          ...(this.durable ? { deadlineMs: DURABLE_HERO_DEADLINE_MS } : {}),
         };
         // Answered paid calls are kept per job, keyed on the call's label and
         // a hash of what was sent, so a retried job never pays for them twice.
-        const heroCache = new ArtifactCache(join(this.files.checkpointsDir, jobId, 'platformer2-hero'));
+        // A cloud job's answered calls are its host's saved steps instead;
+        // there this folder keeps only each finished hero (see makeHero), so
+        // later passes neither read those answers again nor rebuild it.
+        const heroCacheFiles = new ArtifactCache(join(this.files.checkpointsDir, jobId, 'platformer2-hero'));
+        const heroCache: Pick<ArtifactCache, 'read' | 'write'> = this.durable
+          ? { read: () => undefined, write: () => {} }
+          : heroCacheFiles;
+        // A cloud call that has no answer yet ends its branch of this pass.
+        // The hero's own code treats a failed call as a reason to go on
+        // without it (no face check, the plain head, the keyword scorer), so
+        // once one of its calls is waiting nothing it returns in this pass
+        // is kept and it starts no further call.
+        let heroCallWaiting = false;
+        const heroCall = async <T>(call: () => Promise<T>): Promise<T> => {
+          if (heroCallWaiting) throw new PipelineSuspended();
+          try {
+            return await call();
+          } catch (error) {
+            if (error instanceof PipelineSuspended) heroCallWaiting = true;
+            throw error;
+          }
+        };
         const heroKey = (kind: string, label: string, image: Buffer | string, prompt = '') =>
           JSON.stringify([
             'platformer2-hero-v1',
@@ -2811,10 +2893,18 @@ export class GenerationRunner {
             ...(heroImage && kind === 'edit' ? [heroImage.id] : []),
           ]);
         const mockCalls = mockImages ? mockHeroCalls(mockFail) : null;
-        const heroUsage = (stage: string, model: string, provider: string, costUsd: number | null, failed = false) =>
+        const heroUsage = (
+          stage: string,
+          model: string,
+          provider: string,
+          costUsd: number | null,
+          failed = false,
+          requestId?: string,
+        ) =>
           this.db.insertUsage({
             jobId,
             gameId,
+            ...(requestId ? { requestId } : {}),
             stage,
             model,
             provider,
@@ -2876,19 +2966,47 @@ export class GenerationRunner {
             quiet: true,
             lane: 'hero',
           });
+        /** The same edit as the cloud host's step. */
+        const durableModelEdit = async (model: ImageEditModel, request: Parameters<ImageEditFn>[0]) => {
+          const answer = await durableEdit!({
+            role: request.label,
+            model: model.id,
+            prompt: request.prompt,
+            image: request.image,
+            width: request.width,
+            height: request.height,
+          });
+          heroUsage(
+            `image:${request.label}`,
+            model.model,
+            mockImages ? 'mock' : `${model.provider}-image`,
+            mockImages ? 0 : answer.costUsd,
+            false,
+            (answer as { durableRequestId?: string }).durableRequestId,
+          );
+          return answer.image;
+        };
         let heroImageGaveUp = false;
-        const edit: ImageEditFn = async (request) => {
+        // The mock provider answers the hero's calls here, except a cloud
+        // job's edits by a hero image model: those are its host's steps, as
+        // they are with a real provider (a forced mock failure stays here).
+        const mockEditsHere = !!mockCalls && !(durableEdit && heroImage && !mockFail);
+        const edit: ImageEditFn = (request) => heroCall(async () => {
           const key = heroKey('edit', request.label, request.image, request.prompt);
           const saved = heroCache.read<Uint8Array>(key);
           if (saved) return Buffer.from(saved);
           let png: Buffer;
-          if (mockCalls) {
+          if (mockCalls && mockEditsHere) {
             png = await mockCalls.edit(request);
-            heroUsage(`image:${request.label}`, heroImageModelName, 'mock', 0);
+            // A cloud pass that is replayed must not count the call again.
+            if (!this.durable) heroUsage(`image:${request.label}`, heroImageModelName, 'mock', 0);
           } else if (heroImage && !heroImageGaveUp) {
             try {
-              png = await heroModelEdit(heroImage, request);
+              png = durableEdit
+                ? await durableModelEdit(heroImage, request)
+                : await heroModelEdit(heroImage, request);
             } catch (error) {
+              throwIfSuspended(error);
               if (abort.signal.aborted) throw error;
               // The chosen model could not answer (its retries are spent, or
               // the call was refused): the server's own image model draws
@@ -2907,9 +3025,9 @@ export class GenerationRunner {
           }
           heroCache.write(key, png);
           return png;
-        };
+        });
         let heroSam: MetaSamAdapter | null = null;
-        const segment: FaceSegmentFn = async (request) => {
+        const segment: FaceSegmentFn = (request) => heroCall(async () => {
           const key = heroKey('face', request.label, request.image);
           const saved = heroCache.read<FaceMask[]>(key);
           if (saved) return saved;
@@ -2917,7 +3035,24 @@ export class GenerationRunner {
           let masks: FaceMask[];
           if (mockCalls) {
             masks = [...((await mockCalls.segment(request)) ?? [])];
-            heroUsage(stage, META_SAM_MODEL, 'mock', 0);
+            if (!this.durable) heroUsage(stage, META_SAM_MODEL, 'mock', 0);
+          } else if (this.durable) {
+            // The cloud host's segmentation step, as the run rig's frames use.
+            if (!this.durable.segment) throw new Error('segmentation is unavailable here');
+            const answer = await this.durable.segment({
+              role: request.label,
+              concept: request.concept,
+              image: request.image,
+            });
+            masks = faceMasksFromSam(answer.masks);
+            heroUsage(
+              stage,
+              META_SAM_MODEL,
+              'meta-sam',
+              META_SAM_PRICE_PER_IMAGE_USD,
+              false,
+              (answer as { durableRequestId?: string }).durableRequestId,
+            );
           } else {
             heroSam ??= new MetaSamAdapter({
               baseUrl: imageConfig.baseUrl,
@@ -2940,8 +3075,8 @@ export class GenerationRunner {
           }
           heroCache.write(key, masks);
           return masks;
-        };
-        const ask = async (prompt: string): Promise<string> => {
+        });
+        const ask = (prompt: string): Promise<string> => heroCall(async () => {
           const key = heroKey('ask', HERO_BODY_STAGE, prompt);
           const saved = heroCache.read<string>(key);
           if (saved !== undefined) return saved;
@@ -2961,7 +3096,7 @@ export class GenerationRunner {
           );
           heroCache.write(key, answer);
           return answer;
-        };
+        });
         const labelPrefix = characterPipeline(pipelineId).labelPrefix;
         const usage = () => heroUsageTotals(this.db.usageForGame(gameId), labelPrefix);
         // The hero's own work begins here (the body choice), whatever the head waits for.
@@ -2971,6 +3106,8 @@ export class GenerationRunner {
           heroOptions,
           mockImages ? {} : { ask },
         ).then((pick) => {
+          // Chosen without the answer it asked for: not this job's choice.
+          if (heroCallWaiting) throw new PipelineSuspended();
           feed('decision', `Hero body: ${pick.entry ? pick.entry.name : 'the built-in mannequin'}`, undefined, {
             hero: 'body',
             bodyId: pick.entry?.id ?? null,
@@ -2983,6 +3120,9 @@ export class GenerationRunner {
           return pick;
         });
         const pickTask = heroPickTask;
+        // Read later in the job; a cloud pass still waiting for the body
+        // choice's answer may never get there.
+        pickTask.catch(() => {});
         makeHero = async (head, pass = opensEarly ? 'first' : 'whole') => {
           const pick = await pickTask;
           const repaint = characterPipeline(pipelineId).needs === 'character-sheet';
@@ -2996,18 +3136,42 @@ export class GenerationRunner {
                 ? 'Drawing the player’s head on the hero from their photo'
                 : 'Drawing the player’s head on the hero from the key art';
           const again = pass === 'repair';
+          // A cloud job keeps each finished hero: a later pass takes it from
+          // here instead of reading every answer again and rebuilding it.
+          const madeKey = this.durable
+            ? JSON.stringify([
+                'platformer2-hero-made-v1',
+                pipelineId,
+                heroImageModelName,
+                pick.entry?.id ?? null,
+                head ? [head.kind, sha256(head.image)] : null,
+                heroKit,
+                pass,
+              ])
+            : null;
+          const kept = madeKey ? heroCacheFiles.read<Platformer2Hero>(madeKey) : undefined;
+          if (kept) {
+            heroHeads.set(kept, head);
+            return kept;
+          }
           feed('progress', again ? 'Trying the hero’s weaker boards again' : message, undefined, {
             hero: again ? 'repair-start' : 'start',
             bodyId: pick.entry?.id ?? null,
             headReference: head?.kind ?? null,
           });
-          const hero = await makePlatformer2Hero(
+          const made = await makePlatformer2Hero(
             pick,
             head,
             heroKit,
             pass === 'first' ? { ...heroOptions, deadlineMs: 0 } : heroOptions,
             { edit, segment, usage },
           );
+          // Made while one of its calls was still waiting: not this job's hero.
+          if (heroCallWaiting) throw new PipelineSuspended();
+          // The step's working pictures are for inspection; a cloud job
+          // carries only what the game stores.
+          const hero: Platformer2Hero = madeKey ? { ...made, result: null } : made;
+          if (madeKey) heroCacheFiles.write(madeKey, hero);
           feed(
             'progress',
             again ? 'The hero’s second pass is done' : HERO_READY_MESSAGES[hero.record.outcome],
@@ -3023,7 +3187,12 @@ export class GenerationRunner {
         };
         // With a photo the head needs nothing else: start now, alongside the
         // spec passes. Without one it waits for the key art (assets stage).
-        if (photo) heroFromPhotoTask = makeHero({ image: photo, kind: 'photo' });
+        if (photo) {
+          heroFromPhotoTask = makeHero({ image: photo, kind: 'photo' });
+          // Read at the asset stage; a cloud pass still waiting for one of the
+          // hero's calls may never get there.
+          heroFromPhotoTask.catch(() => {});
+        }
       }
 
       // ---- platformer2 early key art. The key art prompt reads the design
@@ -3111,7 +3280,11 @@ export class GenerationRunner {
               ? image.then(
                   (keyArt) =>
                     make({ image: keyArt, kind: 'picture', description: pictureDescription(canonical) }),
-                  () => make(null),
+                  (error: unknown) => {
+                    // A cloud pass still waiting for the key art: not a failed one.
+                    throwIfSuspended(error);
+                    return make(null);
+                  },
                 )
               : null;
           void hero?.catch(() => {});
@@ -3778,9 +3951,12 @@ export class GenerationRunner {
       // the hero's calls), never in the asset workspace, so a candidate is
       // never a served asset nor in the manifest. Every other job calls
       // through unchanged.
-      const candidateCache = libraryHero
-        ? new ArtifactCache(join(this.files.checkpointsDir, jobId, 'platformer2-candidates'))
-        : null;
+      // A cloud job's answered calls are its host's saved steps, as for every
+      // other cloud job: it calls through too.
+      const candidateCache =
+        libraryHero && !this.durable
+          ? new ArtifactCache(join(this.files.checkpointsDir, jobId, 'platformer2-candidates'))
+          : null;
       const candidateImage = async (opts: Parameters<typeof callImage>[0]): Promise<Buffer> => {
         if (!candidateCache) return callImage(opts);
         const key = JSON.stringify([
@@ -10738,7 +10914,11 @@ export class GenerationRunner {
                     kind: 'picture',
                     description: pictureDescription(canonicalHeroConcept),
                   }),
-                () => make(null),
+                (error: unknown) => {
+                  // A cloud pass still waiting for the key art: not a failed one.
+                  throwIfSuspended(error);
+                  return make(null);
+                },
               );
             // No photo: the head started from the early key art is kept only
             // with that key art; a repainted key art gets its own head.

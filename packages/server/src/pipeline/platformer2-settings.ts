@@ -281,6 +281,28 @@ export function platformer2BodyLibrary(
   return raw.trim() ? resolve(raw.trim()) : null;
 }
 
+/** Every platformer2 setting as this server resolves it now (environment
+ * over config over default), written as a `platformer2` config block. A host
+ * that runs a job in cloud passes stores this in the job's config when it
+ * admits the job: a pass reads the job's config and never the environment, so
+ * every pass of that job decides the same whatever is deployed meanwhile.
+ * Throws as the single readers do on a value they do not know. */
+export function resolvedPlatformer2Settings(
+  config: Platformer2Config,
+  env: Env = process.env,
+): NonNullable<SparkadeConfig['platformer2']> {
+  return {
+    generation: platformer2GenerationEnabled(config, env),
+    replacePlatformer: platformer2ReplacesPlatformer(config, env),
+    openEarly: platformer2OpensEarly(config, env),
+    music: platformer2Music(config, env),
+    textModel: platformer2TextModel(config, env),
+    headPipeline: platformer2HeadPipeline(config, env),
+    heroImageModel: platformer2HeroImageModel(config, env)?.id ?? SERVER_HERO_IMAGE_MODEL,
+    bodyLibrary: platformer2BodyLibrary(config, env),
+  };
+}
+
 /** Reads all eight settings once so a bad value stops the server at start
  * with a clear message instead of failing a request later. */
 export function assertPlatformer2Settings(config: Platformer2Config, env: Env = process.env): void {

@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import type { DesignDoc, Platformer2MusicTrack } from '@sparkade/shared';
 import { loopTrackFromWav, type LoopedTrack } from '../assets/music-loop';
+import { PipelineSuspended } from './durable';
 import {
   FAL_MUSIC_CLIP_USD,
   FAL_MUSIC_DEFAULT_MODEL,
@@ -112,6 +113,8 @@ export async function makePlatformer2MusicTrack(opts: {
       clip = await generate(prompt, PLATFORMER2_MUSIC_SECONDS);
     } catch (error) {
       if (opts.signal?.aborted) throw error;
+      // A cloud job's clip that has no answer yet: not a failed call.
+      if (error instanceof PipelineSuspended) throw error;
       const reason = error instanceof Error ? error.message : String(error);
       // A refused call is not billed.
       opts.onAttempt?.({ track: opts.track, model, costUsd: 0, failed: true, reason });

@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
+import { PipelineSuspended } from './durable';
 import {
   BUILTIN_PLAIN_HERO,
   HERO_ANIMATIONS,
@@ -104,6 +105,11 @@ export const PLATFORMER2_HEAD_DEADLINE_MS = 70_000;
  * made 115 to 145 s into those jobs, so retries up to here seldom make the
  * player wait longer. */
 export const PLATFORMER2_SHEET_DEADLINE_MS = 150_000;
+/** The limit a cloud job's hero is given: none in practice (three weeks).
+ * Its passes answer from saved steps at once and may wait any while between
+ * passes, so a clock would decide differently from one pass to the next; the
+ * step's call budgets bound its retries instead. */
+export const DURABLE_HERO_DEADLINE_MS = 2_000_000_000;
 /** Image-queue slots of the hero's own (runner.ts `withImageCallSlot`):
  * enough for boards 2-5 and their face segmentations at once. */
 export const HERO_IMAGE_SLOTS = 4;
@@ -827,6 +833,8 @@ export async function makePlatformer2Hero(
         options.timeoutMs ?? PLATFORMER2_HEAD_TIMEOUT_MS,
       );
     } catch (error) {
+      // A cloud job's call that has no answer yet: not a failed head step.
+      if (error instanceof PipelineSuspended) throw error;
       why = `The head step failed: ${message(error)}`;
     } finally {
       limit.stop();

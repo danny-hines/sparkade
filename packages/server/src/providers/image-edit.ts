@@ -12,6 +12,7 @@
 // image adapter does, and carries what the call cost when that is known.
 import sharp from 'sharp';
 import { ProviderAuthError, ProviderHttpError, ProviderNetworkError } from './base';
+import { providerRequestPolicy } from './request-policy';
 
 export interface ImageEditRequest {
   prompt: string;
@@ -90,14 +91,39 @@ async function postJson(
   options: ImageEditCallOptions,
 ): Promise<unknown> {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const timeout = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const payload = JSON.stringify(body);
+  // A host's spend policy (cloud generation) sees this request like any
+  // other provider call: it may refuse it before anything is sent.
+  const settle = await providerRequestPolicy.getStore()?.(url, payload, { timeoutMs });
+  let sent = false;
+  try {
+    sent = true;
+    const answer = await sendJson(name, url, headers, payload, timeoutMs, fetchImpl, options);
+    await settle?.(answer);
+    return answer;
+  } finally {
+    await (sent ? settle?.finish?.() : settle?.cancel?.());
+  }
+}
+
+async function sendJson(
+  name: string,
+  url: string,
+  headers: Record<string, string>,
+  payload: string,
+  timeoutMs: number,
+  fetchImpl: typeof fetch,
+  options: ImageEditCallOptions,
+): Promise<unknown> {
+  const timeout = AbortSignal.timeout(timeoutMs);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   let response: Response;
   try {
     response = await fetchImpl(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...headers },
-      body: JSON.stringify(body),
+      body: payload,
       signal,
     });
   } catch (error) {

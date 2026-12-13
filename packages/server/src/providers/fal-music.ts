@@ -5,6 +5,8 @@
 // platformer2 `music: generated` setting uses it (pipeline/platformer2-music.ts).
 // The request carries the prompt alone: no player text, photo or game id.
 
+import { providerRequestPolicy } from './request-policy';
+
 export const FAL_MUSIC_API_KEY_ENV = 'FAL_KEY';
 export const FAL_MUSIC_BASE_URL = 'https://fal.run';
 /** Stable Audio 3 Medium: 3 to 4 seconds a clip in the 2026-12-12 trial, and
@@ -50,26 +52,44 @@ export async function generateFalMusic(request: FalMusicRequest): Promise<Buffer
   const key = falMusicKey(request.env);
   if (!key) throw new FalMusicError(`${FAL_MUSIC_API_KEY_ENV} is not set`, true);
   const fetchImpl = request.fetchImpl ?? fetch;
-  const timeout = AbortSignal.timeout(request.timeoutMs ?? 90_000);
+  const timeoutMs = request.timeoutMs ?? 90_000;
+  const timeout = AbortSignal.timeout(timeoutMs);
   const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
   const model = request.model ?? FAL_MUSIC_DEFAULT_MODEL;
-  const response = await fetchImpl(`${FAL_MUSIC_BASE_URL}/${model}`, {
-    method: 'POST',
-    headers: { Authorization: `Key ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      prompt: request.prompt,
-      duration: request.seconds,
-      output_format: 'wav',
-    }),
-    signal,
+  const endpoint = `${FAL_MUSIC_BASE_URL}/${model}`;
+  const payload = JSON.stringify({
+    prompt: request.prompt,
+    duration: request.seconds,
+    output_format: 'wav',
   });
-  if (response.status === 401 || response.status === 403)
-    throw new FalMusicError(`fal refused ${FAL_MUSIC_API_KEY_ENV} (HTTP ${response.status})`, true);
-  const body: unknown = await response.json().catch(() => null);
-  if (!response.ok)
-    throw new FalMusicError(
-      `fal music call failed (HTTP ${response.status}): ${JSON.stringify(body).slice(0, 200)}`,
-    );
+  // A host's spend policy (cloud generation) sees the billed request like any
+  // other provider call: it may refuse it before anything is sent. Fetching
+  // the finished file below is not billed.
+  const settle = await providerRequestPolicy.getStore()?.(endpoint, payload, { timeoutMs });
+  let sent = false;
+  let body: unknown;
+  try {
+    sent = true;
+    const response = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: { Authorization: `Key ${key}`, 'Content-Type': 'application/json' },
+      body: payload,
+      signal,
+    });
+    if (response.status === 401 || response.status === 403)
+      throw new FalMusicError(
+        `fal refused ${FAL_MUSIC_API_KEY_ENV} (HTTP ${response.status})`,
+        true,
+      );
+    body = await response.json().catch(() => null);
+    if (!response.ok)
+      throw new FalMusicError(
+        `fal music call failed (HTTP ${response.status}): ${JSON.stringify(body).slice(0, 200)}`,
+      );
+    await settle?.(body);
+  } finally {
+    await (sent ? settle?.finish?.() : settle?.cancel?.());
+  }
   const url = audioUrl(body);
   if (!url) throw new FalMusicError('fal music answer has no audio file');
   if (url.startsWith('data:')) return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');

@@ -352,7 +352,12 @@ describe('platformer2 retry and timing (mock)', () => {
     const firstHead = Date.parse(usage.find((r) => r.stage.startsWith('image:hero-head:'))!.at);
     const keyArtAt = Date.parse(usage.find((r) => r.stage === 'image:keyArt')!.at);
     expect(firstHead).toBeGreaterThanOrEqual(designAt);
-    expect(firstHead).toBeLessThan(keyArtAt);
+    // Rows are in the order they were written; the clock alone can tie on a
+    // busy machine (both within one millisecond).
+    expect(firstHead).toBeLessThanOrEqual(keyArtAt);
+    expect(usage.findIndex((r) => r.stage.startsWith('image:hero-head:'))).toBeLessThan(
+      usage.findIndex((r) => r.stage === 'image:keyArt'),
+    );
     // Feed: the hero's start and its written sheet are both on the timeline.
     const events = h.db.generationEventsForJob(jobId);
     const start = events.find((e) => e.payload?.hero === 'start');

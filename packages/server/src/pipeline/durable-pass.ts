@@ -16,7 +16,13 @@ import { GameFiles } from '../storage/files';
 import { SseHub } from './sse';
 import { ProviderAuthError, ProviderHttpError } from '../providers/base';
 import type { SegmentationMaskRecord } from '@meta-sam/parser';
-import { PipelineSuspended, type DurableImageRequest, type DurableSegmentRequest } from './durable';
+import {
+  PipelineSuspended,
+  type DurableImageEditRequest,
+  type DurableImageRequest,
+  type DurableMusicRequest,
+  type DurableSegmentRequest,
+} from './durable';
 
 export type ProviderTask =
   | {
@@ -35,11 +41,20 @@ export type ProviderTask =
       id: string;
       kind: 'segment';
       request: Omit<DurableSegmentRequest, 'image'> & { image: string };
-    };
+    }
+  | {
+      id: string;
+      kind: 'image-edit';
+      request: Omit<DurableImageEditRequest, 'image'> & { image: string };
+    }
+  | { id: string; kind: 'music'; request: DurableMusicRequest };
 export type ProviderResult =
   | { kind: 'text'; response: CompleteResponse }
   | { kind: 'image'; image: string; imageCount: number }
   | { kind: 'segment'; masks: SegmentationMaskRecord[] }
+  /** `costUsd` is what the provider's own answer says the call cost. */
+  | { kind: 'image-edit'; image: string; costUsd: number | null }
+  | { kind: 'music'; audio: string; costUsd: number | null }
   | { kind: 'error'; message: string; status: number };
 export interface PassCheckpoint {
   history?: Array<{ game: GameRow; spec: GameSpec }>;
@@ -96,7 +111,9 @@ export async function advancePipeline(
     task:
       | Omit<Extract<ProviderTask, { kind: 'text' }>, 'id'>
       | Omit<Extract<ProviderTask, { kind: 'image' }>, 'id'>
-      | Omit<Extract<ProviderTask, { kind: 'segment' }>, 'id'>,
+      | Omit<Extract<ProviderTask, { kind: 'segment' }>, 'id'>
+      | Omit<Extract<ProviderTask, { kind: 'image-edit' }>, 'id'>
+      | Omit<Extract<ProviderTask, { kind: 'music' }>, 'id'>,
   ) => {
     const base = createHash('sha256').update(JSON.stringify(task)).digest('hex');
     const count = occurrences.get(base) ?? 0;
@@ -168,6 +185,27 @@ export async function advancePipeline(
           });
           if (result.kind !== 'segment') throw new Error('Unexpected response type');
           return { masks: result.masks, durableRequestId: `${db.state.job!.attempt}:${id}` };
+        },
+        imageEdit: async (req) => {
+          const { id, result } = await request({
+            kind: 'image-edit',
+            request: { ...req, image: req.image.toString('base64') },
+          });
+          if (result.kind !== 'image-edit') throw new Error('Unexpected response type');
+          return {
+            image: Buffer.from(result.image, 'base64'),
+            costUsd: result.costUsd,
+            durableRequestId: `${db.state.job!.attempt}:${id}`,
+          };
+        },
+        music: async (req) => {
+          const { id, result } = await request({ kind: 'music', request: req });
+          if (result.kind !== 'music') throw new Error('Unexpected response type');
+          return {
+            audio: Buffer.from(result.audio, 'base64'),
+            costUsd: result.costUsd,
+            durableRequestId: `${db.state.job!.attempt}:${id}`,
+          };
         },
       },
     );

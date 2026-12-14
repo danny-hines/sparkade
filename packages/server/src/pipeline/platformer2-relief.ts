@@ -1,5 +1,6 @@
 // platformer2 shaped ground (`platformer2.shapedGround`): each section of a
-// horizontal level stands at its own height instead of on one flat floor.
+// horizontal level stands at its own height instead of on one flat floor,
+// and the ground under all of it is PLATFORMER2_SHAPED_FLOOR rows deeper.
 // The level writer still only picks encounters; the heights (`relief`) are
 // chosen here from the job's seed and compiled with the route
 // (compilePlatformerEncounterRoute), so the same job always gets the same
@@ -15,6 +16,13 @@ import {
 } from '@sparkade/archetypes';
 import type { PlatformerSpec } from '@sparkade/shared';
 
+/** Rows of ground added beneath a shaped level. Flat, a level's ground is two
+ * rows deep and the camera, which shows about three rows under the hero's
+ * feet, stops at the level's bottom edge; with two more it always has ground
+ * to show. Two rows cost a 144-column level's painting nothing: at 20 rows
+ * its size is still set by its width. */
+export const PLATFORMER2_SHAPED_FLOOR = 2;
+
 type Level = PlatformerSpec['levels'][number];
 const GEOMETRY = ['tiles', 'legend', 'entities', 'playerSpawn', 'exit', 'encounters'] as const;
 
@@ -26,12 +34,26 @@ const geometry = (level: Pick<Level, (typeof GEOMETRY)[number]>): string =>
  * shaped, or one changed since it was compiled). */
 function shapedLevel(level: Level, seed: number): Level | null {
   const plan = level.encounters;
-  if (!plan || plan.version !== 1 || plan.orientation !== 'horizontal' || plan.relief) return null;
+  if (
+    !plan ||
+    plan.version !== 1 ||
+    plan.orientation !== 'horizontal' ||
+    plan.relief ||
+    plan.floor !== undefined
+  )
+    return null;
   const { version: _version, ...route } = plan;
   try {
     if (geometry(compilePlatformerEncounterRoute(route) as Level) !== geometry(level)) return null;
     const relief = choosePlatformerRelief(seed, route.sections.length);
-    return { ...level, ...(compilePlatformerEncounterRoute({ ...route, relief }) as Level) };
+    return {
+      ...level,
+      ...(compilePlatformerEncounterRoute({
+        ...route,
+        relief,
+        floor: PLATFORMER2_SHAPED_FLOOR,
+      }) as Level),
+    };
   } catch {
     return null;
   }

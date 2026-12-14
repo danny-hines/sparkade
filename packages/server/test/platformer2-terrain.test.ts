@@ -21,7 +21,10 @@ import {
 } from '@sparkade/shared';
 import { GameAssetWorkspace, readGameAssetManifest } from '../src/assets/manifest';
 import { platformer2GenerationEstimate } from '../src/pipeline/generation-estimate';
-import { shapePlatformer2Ground } from '../src/pipeline/platformer2-relief';
+import {
+  shapePlatformer2Ground,
+  PLATFORMER2_SHAPED_FLOOR,
+} from '../src/pipeline/platformer2-relief';
 import {
   assertPlatformer2Settings,
   platformer2ShapedGround,
@@ -688,6 +691,8 @@ describe('shaping the ground of a game', () => {
     expect(ground.shaped).toEqual([0, 2]);
     expect(ground.keptFlat).toEqual([1]);
     expect(ground.spec.levels[1]).toBe(spec.levels[1]);
+    expect(ground.spec.levels[1]!.tiles).toHaveLength(18);
+    expect(ground.spec.levels[0]!.tiles).toHaveLength(18 + PLATFORMER2_SHAPED_FLOOR);
   });
 });
 
@@ -791,6 +796,9 @@ describe('a platformer2 job (mock)', () => {
       const relief = game.levels[index]!.encounters!.relief!;
       expect(relief).toHaveLength(game.levels[index]!.encounters!.sections.length);
       expect(new Set(relief).size).toBeGreaterThan(1);
+      // Two rows of ground deeper than a flat level's 18 rows.
+      expect(game.levels[index]!.encounters!.floor).toBe(PLATFORMER2_SHAPED_FLOOR);
+      expect(game.levels[index]!.tiles).toHaveLength(18 + PLATFORMER2_SHAPED_FLOOR);
     }
     // The stored game still passes every check.
     expect(archetypes.platformer.lint({ ...game, archetype: 'platformer' } as never)).toEqual([]);

@@ -35,10 +35,13 @@ export interface PlatformerEncounterSection {
   /** Omission preserves the exact geometry of saved version-one compositions. */
   modifier?: PlatformerEncounterModifier;
 }
-/** The most rows a section's ground may be raised (see `relief`). */
-export const PLATFORMER_RELIEF_MAX = 4;
+/** The most rows a section's ground may be raised (see `relief`). A flat
+ * route's highest content is on row 8, so the top rows stay clear. */
+export const PLATFORMER_RELIEF_MAX = 5;
 /** The most rows neighbouring sections' ground may differ by. */
-export const PLATFORMER_RELIEF_STEP = 2;
+export const PLATFORMER_RELIEF_STEP = 3;
+/** The most rows of ground that may be added beneath a level (see `floor`). */
+export const PLATFORMER_FLOOR_MAX = 4;
 export interface PlatformerEncounterRoute {
   orientation: 'horizontal' | 'tower';
   direction: 'left' | 'right';
@@ -49,6 +52,11 @@ export interface PlatformerEncounterRoute {
    * PLATFORMER_RELIEF_STEP apart. Chosen by the server, never by the level
    * writer. Omission preserves the exact flat geometry of saved routes. */
   relief?: number[];
+  /** Horizontal routes only: rows of solid ground added beneath the level,
+   * from 0 to PLATFORMER_FLOOR_MAX, so the ground is that much deeper under
+   * foot and the level that many rows taller. Nothing else moves. Chosen by
+   * the server. Omission preserves the exact geometry of saved routes. */
+  floor?: number;
 }
 export interface PlatformerEncounterPlan extends PlatformerEncounterRoute {
   version: 1;

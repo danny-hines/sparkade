@@ -622,7 +622,13 @@
               "type": "array",
               "minItems": 5,
               "maxItems": 6,
-              "items": { "type": "integer", "minimum": 0, "maximum": 4 }
+              "items": { "type": "integer", "minimum": 0, "maximum": 5 }
+            },
+            "floor": {
+              "description": "Horizontal routes only: rows of solid ground added beneath the level. Chosen by the server.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4
             }
           },
           "required": ["version", "orientation", "direction", "sections"],

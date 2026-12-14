@@ -103,6 +103,16 @@ describe('relief in a compiled route', () => {
     expect([102, 103, 104].map((x) => groundTop(shaped.tiles, x))).toEqual([14, 15, 16]);
   });
 
+  it('climbs a three-row change in three single steps', () => {
+    const shaped = compilePlatformerEncounterRoute({
+      ...route('high-low', 0, 'right'),
+      relief: [0, 3, 3, 3, 0, 0],
+    });
+    // The last column before the change and the first after it are the steps.
+    expect([30, 31, 32, 33].map((x) => groundTop(shaped.tiles, x))).toEqual([16, 15, 14, 13]);
+    expect([102, 103, 104, 105].map((x) => groundTop(shaped.tiles, x))).toEqual([13, 14, 15, 16]);
+  });
+
   it('mirrors a shaped route that runs left', () => {
     const relief = [1, 3, 2, 0, 1, 2];
     const right = compilePlatformerEncounterRoute({ ...route('jump-in', 1, 'right'), relief });
@@ -125,12 +135,46 @@ describe('relief in a compiled route', () => {
   it.each([
     ['a tower route', { ...route('wall-ascent', 0, 'right'), relief: [0, 0, 0, 0, 0, 0] }],
     ['the wrong count', { ...route('high-low', 0, 'right'), relief: [0, 1, 0, 1, 0] }],
-    ['a row too many', { ...route('high-low', 0, 'right'), relief: [3, 4, 5, 4, 3, 2] }],
-    ['a three-row change', { ...route('high-low', 0, 'right'), relief: [0, 3, 3, 3, 3, 3] }],
+    ['a row too many', { ...route('high-low', 0, 'right'), relief: [4, 5, 6, 5, 4, 3] }],
+    ['a four-row change', { ...route('high-low', 0, 'right'), relief: [0, 4, 4, 4, 4, 4] }],
     ['a part row', { ...route('high-low', 0, 'right'), relief: [0, 0.5, 1, 1, 1, 1] }],
     ['a negative row', { ...route('high-low', 0, 'right'), relief: [0, -1, 0, 0, 0, 0] }],
   ])('refuses relief with %s', (_name, plan) => {
     expect(() => compilePlatformerEncounterRoute(plan)).toThrow('relief is for horizontal routes');
+  });
+});
+
+describe('a deeper floor in a compiled route', () => {
+  it('adds rows of ground beneath the level and moves nothing else', () => {
+    for (const relief of [undefined, [0, 3, 5, 2, 0, 3]]) {
+      const plain = { ...route('bounce-run', 1, 'right'), ...(relief ? { relief } : {}) };
+      const before = compilePlatformerEncounterRoute(plain);
+      const deeper = compilePlatformerEncounterRoute({ ...plain, floor: 2 });
+      expect(deeper.tiles).toHaveLength(before.tiles.length + 2);
+      expect(deeper.tiles.slice(0, before.tiles.length)).toEqual(before.tiles);
+      // Solid right across, under the pits too.
+      for (const row of deeper.tiles.slice(-2)) expect(row).toBe('#'.repeat(row.length));
+      expect(deeper.entities).toEqual(before.entities);
+      expect(deeper.playerSpawn).toEqual(before.playerSpawn);
+      expect(deeper.exit).toEqual(before.exit);
+      expect(deeper.encounters!.floor).toBe(2);
+    }
+  });
+
+  it('compiles a route with no floor, or a floor of none, as before', () => {
+    const plain = route('bounce-run', 2, 'right');
+    const flat = compilePlatformerEncounterRoute(plain);
+    expect(Object.keys(flat.encounters!)).not.toContain('floor');
+    expect(compilePlatformerEncounterRoute({ ...plain, floor: 0 }).tiles).toEqual(flat.tiles);
+  });
+
+  it.each([
+    ['a tower route', { ...route('wall-ascent', 0, 'right'), floor: 1 }],
+    ['a row too many', { ...route('high-low', 0, 'right'), floor: 5 }],
+    ['a part row', { ...route('high-low', 0, 'right'), floor: 0.5 }],
+    ['a negative row', { ...route('high-low', 0, 'right'), floor: -1 }],
+  ])('refuses a floor with %s', (_name, plan) => {
+    expect(() => compilePlatformerEncounterRoute(plan)).toThrow('floor is for horizontal routes');
   });
 });
 
@@ -190,24 +234,27 @@ describe('a shaped level stays playable', () => {
       ];
       // The steepest climbs and drops by hand, then chosen ones.
       const reliefs = [
+        [0, 3, 5, 2, 0, 3],
+        [5, 2, 0, 3, 5, 2],
         [0, 2, 4, 2, 0, 2],
-        [4, 2, 0, 2, 4, 3],
         [0, 1, 0, 1, 0, 1],
         ...[1, 2, 3, 4, 5, 6].map((seed) => choosePlatformerRelief(seed * 97 + variant, 6)),
       ];
-      for (const relief of reliefs) {
+      for (const [index, relief] of reliefs.entries()) {
+        // Every other one on the deeper floor shaped levels are given.
+        const floor = index % 2 ? 2 : 0;
         const plan = route(pattern, variant, direction);
         plan.sections[0]!.modifier = modifier;
         plan.sections[3]!.modifier = modifier;
         const level = {
           name: 'Shaped',
           musicSong: 'theme',
-          ...compilePlatformerEncounterRoute({ ...plan, relief }),
+          ...compilePlatformerEncounterRoute({ ...plan, relief, ...(floor ? { floor } : {}) }),
         };
         const spec = { ...base, levels: [level] };
         expect(
           lintPlatformer(spec).filter((e) => !ignored.includes(e.code)),
-          `relief ${relief.join()}`,
+          `relief ${relief.join()} floor ${floor}`,
         ).toEqual([]);
       }
     },
@@ -223,6 +270,7 @@ describe('a shaped level stays playable', () => {
       ...compilePlatformerEncounterRoute({
         ...route('high-low', (i % 3) as 0 | 1 | 2, 'right'),
         relief: choosePlatformerRelief(i + 1, 6),
+        floor: 2,
       }),
     }));
     expect(validateGameSchema('platformer', base)).toEqual([]);

@@ -1,5 +1,6 @@
 import {
   PLATFORMER_ENCOUNTERS,
+  PLATFORMER_FLOOR_MAX,
   PLATFORMER_RELIEF_MAX,
   PLATFORMER_RELIEF_STEP,
   encounterModifiers,
@@ -25,9 +26,21 @@ export function compilePlatformerEncounterRoute(value: unknown): Geometry {
     !Array.isArray(route.sections) ||
     route.sections.length < 5 ||
     route.sections.length > 6 ||
-    Object.keys(route).some((k) => !['orientation', 'direction', 'sections', 'relief'].includes(k))
+    Object.keys(route).some(
+      (k) => !['orientation', 'direction', 'sections', 'relief', 'floor'].includes(k),
+    )
   )
     throw new Error('encounterRoute needs an orientation, direction and 5-6 sections');
+  if (
+    route.floor !== undefined &&
+    (route.orientation !== 'horizontal' ||
+      !Number.isInteger(route.floor) ||
+      route.floor < 0 ||
+      route.floor > PLATFORMER_FLOOR_MAX)
+  )
+    throw new Error(
+      `floor is for horizontal routes: a whole number of rows from 0 to ${PLATFORMER_FLOOR_MAX}`,
+    );
   if (
     route.relief !== undefined &&
     (route.orientation !== 'horizontal' ||
@@ -85,9 +98,12 @@ export function compilePlatformerEncounterRoute(value: unknown): Geometry {
 
   const tower = route.orientation === 'tower';
   const width = tower ? 32 : 16 + route.sections.reduce((sum, s) => sum + 24 + s.variant * 2, 0);
-  const height = tower ? 8 + route.sections.reduce((sum, s) => sum + 8 + s.variant, 0) : 18;
+  // A horizontal level is 18 rows with its floor on the last two; `floor`
+  // adds rows of ground beneath those, and every other row keeps its number.
+  const floor = tower ? 0 : (route.floor ?? 0);
+  const height = tower ? 8 + route.sections.reduce((sum, s) => sum + 8 + s.variant, 0) : 18 + floor;
   const cells = Array.from({ length: height }, (_, y) =>
-    Array<string>(width).fill(y >= height - (tower ? 1 : 2) ? '#' : '.'),
+    Array<string>(width).fill(y >= height - (tower ? 1 : 2 + floor) ? '#' : '.'),
   );
   const entities: PlatformerLevel['entities'] = [];
   const tile = (x: number, y: number, ch: string) => {
@@ -254,11 +270,15 @@ export function compilePlatformerEncounterRoute(value: unknown): Geometry {
     });
   }
   if (route.relief) {
-    // A two-row change between sections climbs in two steps: the last column
-    // before it (never part of a platform, block or patrol) stands halfway.
+    // A change of two or three rows between sections climbs a row at a time.
+    // The last column before the change and the first after it are never part
+    // of a platform, block or patrol: for two rows the last column stands
+    // halfway; for three, the first column after stands a row short as well.
+    const sections = [...lift];
     for (let x = 1; x < width; x++) {
-      const change = lift[x]! - lift[x - 1]!;
-      if (Math.abs(change) === 2) lift[x - 1]! += Math.sign(change);
+      const change = sections[x]! - sections[x - 1]!;
+      if (Math.abs(change) >= 2) lift[x - 1]! += Math.sign(change);
+      if (Math.abs(change) === 3) lift[x]! -= Math.sign(change);
     }
     // Raise each column and everything in it; solid ground fills in beneath.
     for (let x = 0; x < width; x++) {
@@ -319,11 +339,12 @@ export function choosePlatformerRelief(seed: number, sections: number): number[]
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const relief = [Math.floor(next() * 3)];
+  const relief = [Math.floor(next() * 4)];
   while (relief.length < sections) {
     const from = relief.at(-1)!;
-    // One-row changes are twice as likely as two-row ones.
-    const changes = [-2, -1, -1, 1, 1, 2].filter(
+    // Two- and three-row changes are twice as likely as one-row ones: a hill
+    // should read as a hill.
+    const changes = [-3, -3, -2, -2, -1, 1, 2, 2, 3, 3].filter(
       (change) => from + change >= 0 && from + change <= PLATFORMER_RELIEF_MAX,
     );
     relief.push(from + changes[Math.floor(next() * changes.length)]!);

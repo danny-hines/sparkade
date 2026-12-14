@@ -25,16 +25,25 @@ const money = (n: number) => Math.ceil(n * 1_000_000) / 1_000_000;
  * seen. An answer billed above it stops website creation, like any other. */
 export const GOOGLE_IMAGE_RESERVE_FACTOR = 2.5;
 
+/** The picture sizes the pipeline asks Google for: the hero's edits and a
+ * level's terrain at IMAGE_EDIT_SIZE, a level's terrain at 4K when
+ * `platformer2.terrainImageSize` says so. */
+const GOOGLE_IMAGE_SIZES: readonly string[] = [IMAGE_EDIT_SIZE, '4K'];
+
 /** The two providers a platformer2 game calls besides Meta: Google for the
- * hero's image edits and fal for the recorded music. Null for any other
- * address. Only the exact requests the pipeline makes are priced. */
+ * hero's image edits and the levels' painted terrain, and fal for the
+ * recorded music. Null for any other address. Only the exact requests the
+ * pipeline makes are priced. */
 function otherProviderAllowance(endpoint: URL, body: string | FormData | undefined) {
   if (endpoint.href === GOOGLE_IMAGE_URL) {
     const request = typeof body === 'string' ? (JSON.parse(body) as Record<string, unknown>) : {};
     const model = String(request.model ?? '');
     const format = request.response_format as { type?: unknown; image_size?: unknown } | undefined;
-    const perImage = GOOGLE_IMAGE_PRICING[model]?.perImage[IMAGE_EDIT_SIZE];
-    if (perImage === undefined || format?.type !== 'image' || format.image_size !== IMAGE_EDIT_SIZE)
+    const size = String(format?.image_size ?? '');
+    const perImage = GOOGLE_IMAGE_SIZES.includes(size)
+      ? GOOGLE_IMAGE_PRICING[model]?.perImage[size]
+      : undefined;
+    if (perImage === undefined || format?.type !== 'image')
       throw new ArcadeError('Image pricing is unavailable.');
     return {
       model,
@@ -43,7 +52,7 @@ function otherProviderAllowance(endpoint: URL, body: string | FormData | undefin
       // Without a usage report the reservation stands as the charge.
       actual: (response: unknown) => {
         const usage = (response as { usage?: Parameters<typeof googleImageCost>[1] } | null)?.usage;
-        const cost = usage ? googleImageCost(model, usage) : null;
+        const cost = usage ? googleImageCost(model, usage, size) : null;
         return cost === null ? null : money(cost);
       },
     };

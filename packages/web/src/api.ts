@@ -61,7 +61,10 @@ export type Platformer2HeroAssetRole =
   | 'platformer2HeroSheet1x'
   | 'platformer2HeroSheet2x'
   | 'platformer2MusicLevel'
-  | 'platformer2MusicBoss';
+  | 'platformer2MusicBoss'
+  | 'platformer2TerrainLevel1'
+  | 'platformer2TerrainLevel2'
+  | 'platformer2TerrainLevel3';
 
 export interface LateArtState {
   finishing: boolean;

@@ -10,6 +10,7 @@ import {
   PLATFORMER2_HERO_SHEET_ROLES,
   PLATFORMER2_MUSIC_ROLES,
   PLATFORMER2_ONLY_ROLES,
+  PLATFORMER2_TERRAIN_ROLES,
   type Platformer2MusicTrack,
   generatedGameAssetMimeType,
   isForeignGameAsset,
@@ -353,7 +354,42 @@ export class GameAssetWorkspace {
     promptSha256: string,
   ): Promise<GeneratedGameAsset> {
     if ((PLATFORMER2_ONLY_ROLES as readonly string[]).includes(role))
-      throw new Error(`${role} is written only with storePlatformer2Hero or storePlatformer2Music`);
+      throw new Error(
+        `${role} is written only with storePlatformer2Hero, storePlatformer2Music or storePlatformer2Terrain`,
+      );
+    return this.storePng(role, image, promptVersion, promptSha256);
+  }
+
+  /**
+   * Write the painted terrain of one level (0-based) of a platformer2 game and
+   * its entry in the asset manifest (an earlier painting of that level is
+   * replaced). The terrain roles are refused for every archetype but
+   * platformer2. The picture must be a PNG of the whole level; the game checks
+   * its shape against the level when it loads and draws tiles if it is wrong.
+   */
+  async storePlatformer2Terrain(
+    archetype: string,
+    levelIndex: number,
+    image: Buffer,
+    promptVersion: string,
+    promptSha256: string,
+    /** The model that painted it, when not this workspace's own. */
+    model?: string,
+  ): Promise<GeneratedGameAsset> {
+    const role = PLATFORMER2_TERRAIN_ROLES[levelIndex];
+    if (!role) throw new Error(`No painted terrain role for level ${levelIndex + 1}`);
+    const problem = platformer2HeroRoleProblem(archetype, [role]);
+    if (problem) throw new Error(problem);
+    return this.storePng(role, image, promptVersion, promptSha256, model);
+  }
+
+  private async storePng(
+    role: GeneratedGameAssetRole,
+    image: Buffer,
+    promptVersion: string,
+    promptSha256: string,
+    model: string = this.model,
+  ): Promise<GeneratedGameAsset> {
     const metadata = await sharp(image).metadata();
     if (metadata.format !== 'png' || !metadata.width || !metadata.height) {
       throw new Error(`generated asset ${role} must be a decodable PNG`);
@@ -365,7 +401,7 @@ export class GameAssetWorkspace {
       mimeType: 'image/png',
       width: metadata.width,
       height: metadata.height,
-      model: this.model,
+      model,
       promptVersion,
       promptSha256,
       sha256: sha256(image),

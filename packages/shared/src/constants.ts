@@ -587,6 +587,14 @@ export const GENERATED_GAME_ASSET_FILES = {
   // set to `generated`; the same kiosk rule as the hero roles applies.
   platformer2MusicLevel: 'platformer2-music-level.wav',
   platformer2MusicBoss: 'platformer2-music-boss.wav',
+  // platformer2 only (PLATFORMER2_TERRAIN_ROLES): a level's ground and
+  // platforms as one painting, a PNG of the whole level (columns x rows of
+  // tiles at any whole number of pixels a tile), transparent where there is
+  // no terrain. A level without one draws its tiles. Nothing generates these
+  // yet; the same kiosk rule as the hero roles applies.
+  platformer2TerrainLevel1: 'platformer2-terrain-level-1.png',
+  platformer2TerrainLevel2: 'platformer2-terrain-level-2.png',
+  platformer2TerrainLevel3: 'platformer2-terrain-level-3.png',
   // Legacy, read-only compatibility: an experimental pipeline emitted these
   // files for a small number of saved games. New generations no longer create
   // them and the runtime intentionally ignores them in favor of curated packs,
@@ -626,10 +634,19 @@ export type Platformer2MusicTrack = keyof typeof PLATFORMER2_MUSIC_ROLES;
 export const PLATFORMER2_MUSIC_TRACKS = Object.keys(
   PLATFORMER2_MUSIC_ROLES,
 ) as Platformer2MusicTrack[];
-/** Roles only a platformer2 game may hold: the hero's and the recorded music. */
+/** A stored platformer2 game's painted terrain, by level (0-based), when it
+ * has any: drawn in place of that level's ground and platform tiles. */
+export const PLATFORMER2_TERRAIN_ROLES = [
+  'platformer2TerrainLevel1',
+  'platformer2TerrainLevel2',
+  'platformer2TerrainLevel3',
+] as const satisfies readonly GeneratedGameAssetRole[];
+/** Roles only a platformer2 game may hold: the hero's, the recorded music and
+ * the painted terrain. */
 export const PLATFORMER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
   ...PLATFORMER2_HERO_ROLES,
   ...Object.values(PLATFORMER2_MUSIC_ROLES),
+  ...PLATFORMER2_TERRAIN_ROLES,
 ];
 
 /** Runtime and generation contract for each generated Fighter roster atlas. */

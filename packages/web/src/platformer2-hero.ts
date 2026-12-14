@@ -20,14 +20,17 @@ import {
   type Archetype,
   type HeroCharacter,
   type HeroManifest,
+  type PaintedTerrainPicture,
+  type PaintedTerrainSource,
 } from '@sparkade/archetypes';
 import {
   GENERATED_GAME_ASSET_FILES,
   PLATFORMER2_HERO_MANIFEST_ROLE,
   PLATFORMER2_HERO_SHEET_ROLES,
+  PLATFORMER2_TERRAIN_ROLES,
   type Platformer2Spec,
 } from '@sparkade/shared';
-import { api, type AssetFileName } from './api';
+import { api, type AssetFileName, type GameAssetAvailability } from './api';
 
 /** Load and check the game's own hero; throws a message naming the file.
  * `assetUrlFor` gives a stored file's URL (default: the game's asset URL). */
@@ -98,6 +101,33 @@ async function httpFailure(response: Response): Promise<string> {
     : `could not be loaded (HTTP ${response.status}${error})`;
 }
 
+/** The game's painted terrain, for the levels whose painting is listed in
+ * `assets` and loads: a level without one (or whose picture fails) draws its
+ * tiles. Every listed painting is loaded before this resolves, so level 1
+ * never opens on tiles and changes to a painting later. */
+export async function loadStoredPlatformer2Terrain(
+  gameId: string,
+  assets: Partial<GameAssetAvailability> | undefined,
+  assetUrlFor: (filename: AssetFileName) => string = (filename) => api.assetUrl(gameId, filename),
+): Promise<PaintedTerrainSource | undefined> {
+  const pictures: (PaintedTerrainPicture | null)[] = await Promise.all(
+    PLATFORMER2_TERRAIN_ROLES.map(async (role) => {
+      if (!assets?.[role]) return null;
+      try {
+        const image = await loadHeroImage(assetUrlFor(GENERATED_GAME_ASSET_FILES[role]));
+        const { width, height } = image as HTMLImageElement;
+        return { image, width, height };
+      } catch (cause) {
+        console.warn(
+          `Painted terrain ${GENERATED_GAME_ASSET_FILES[role]} was not used: ${reason(cause)}`,
+        );
+        return null;
+      }
+    }),
+  );
+  return pictures.some(Boolean) ? (levelIndex) => pictures[levelIndex] ?? null : undefined;
+}
+
 export interface StoredPlatformer2 {
   /** The registry entry to boot, drawing `hero`. */
   archetype: Archetype;
@@ -108,6 +138,13 @@ export interface StoredPlatformer2 {
    * opened) from these URLs. A running game shows it from its next level
    * start; a hero that cannot be loaded leaves the current one. */
   reload(assetUrlFor: (filename: AssetFileName) => string): Promise<void>;
+  /** Load the painted terrain again for these listed assets (a level's
+   * painting was stored after the game was opened). A running game draws
+   * it from that level's start. */
+  reloadTerrain(
+    assets: Partial<GameAssetAvailability> | undefined,
+    assetUrlFor: (filename: AssetFileName) => string,
+  ): Promise<void>;
 }
 
 /** The archetype for a stored platformer2 game, with its own hero or, when
@@ -117,15 +154,26 @@ export async function loadStoredPlatformer2(
   gameId: string,
   spec: Platformer2Spec,
   assetUrlFor?: (filename: AssetFileName) => string,
+  /** The game's listed assets: its painted terrain is loaded when given. */
+  assets?: Partial<GameAssetAvailability>,
 ): Promise<StoredPlatformer2> {
-  const loaded = await loadHeroOrBuiltin(
-    () => loadStoredPlatformer2Hero(gameId, spec, assetUrlFor),
-    { fallback: loadBuiltinPlainHero },
-  );
+  const [loaded, firstTerrain] = await Promise.all([
+    loadHeroOrBuiltin(() => loadStoredPlatformer2Hero(gameId, spec, assetUrlFor), {
+      fallback: loadBuiltinPlainHero,
+    }),
+    loadStoredPlatformer2Terrain(gameId, assets, assetUrlFor),
+  ]);
   let hero = loaded.hero;
+  let terrain = firstTerrain;
   return {
-    archetype: platformer2Archetype(() => hero),
+    archetype: platformer2Archetype(
+      () => hero,
+      (levelIndex) => terrain?.(levelIndex) ?? null,
+    ),
     ...loaded,
+    reloadTerrain: async (listed, urlFor) => {
+      terrain = await loadStoredPlatformer2Terrain(gameId, listed, urlFor);
+    },
     reload: async (urlFor) => {
       try {
         hero = await loadStoredPlatformer2Hero(gameId, spec, urlFor);

@@ -1,6 +1,10 @@
 import { GENERATION, type ArchetypeId, type SparkadeConfig } from '@sparkade/shared';
 import { FAL_MUSIC_CLIP_USD, falMusicKey } from '../providers/fal-music';
-import { imageEditExpectedCost, imageEditKeySet } from '../providers/image-edit';
+import {
+  imageEditExpectedCost,
+  imageEditKeySet,
+  terrainPaintExpectedCost,
+} from '../providers/image-edit';
 import { META_SAM_PRICE_PER_IMAGE_USD } from '../providers/meta-sam';
 import {
   PLATFORMER2_HEAD_BOARDS,
@@ -13,6 +17,9 @@ import {
   PLATFORMER2_TEXT_PRICING,
   platformer2HeroImageModel,
   platformer2Music,
+  platformer2Terrain,
+  platformer2TerrainImageModel,
+  platformer2TerrainImageSize,
   platformer2TextConfig,
   platformer2TextModel,
 } from './platformer2-settings';
@@ -100,6 +107,12 @@ export function platformer2GenerationEstimate(
     !mock && platformer2Music(server, env) === 'generated' && falMusicKey(env)
       ? 2 * FAL_MUSIC_CLIP_USD
       : 0;
+  // One painting for each of the three levels (`platformer2.terrain: painted`).
+  const terrainModel = platformer2TerrainImageModel(server, env);
+  const terrainUsd =
+    !mock && platformer2Terrain(server, env) === 'painted' && imageEditKeySet(terrainModel, env)
+      ? 3 * (terrainPaintExpectedCost(terrainModel, platformer2TerrainImageSize(server, env)) ?? 0)
+      : 0;
   const textUsd = estimateGenerationCost(
     {
       design: model,
@@ -119,7 +132,8 @@ export function platformer2GenerationEstimate(
     estimatePlatformer2ImageCount(hasPhoto) * serverImage +
     PLATFORMER2_HEAD_BOARDS * META_SAM_PRICE_PER_IMAGE_USD +
     heroUsd +
-    musicUsd;
+    musicUsd +
+    terrainUsd;
   const usd = textUsd === null ? null : textUsd + imageUsd;
   return {
     usd,

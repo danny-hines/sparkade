@@ -7,6 +7,7 @@ import {
   createLateArt,
   heroArtVersion,
   rolesBeforeLevel,
+  terrainArtVersion,
   versionedAssetUrl,
 } from '../src/late-art';
 
@@ -67,6 +68,18 @@ describe('heroArtVersion', () => {
   });
 });
 
+describe('terrainArtVersion', () => {
+  it('changes when a level’s painting is stored and not with any other art', () => {
+    const before = terrainArtVersion({ platformer2TerrainLevel1: 'aaa', platformerBoss: 'x' });
+    expect(terrainArtVersion({ platformer2TerrainLevel1: 'aaa', platformerBoss: 'y' })).toBe(
+      before,
+    );
+    expect(
+      terrainArtVersion({ platformer2TerrainLevel1: 'aaa', platformer2TerrainLevel2: 'bbb' }),
+    ).not.toBe(before);
+  });
+});
+
 describe('rolesBeforeLevel', () => {
   it('waits for nothing before the first level', () => {
     expect(rolesBeforeLevel(0)).toEqual([]);
@@ -79,6 +92,12 @@ describe('rolesBeforeLevel', () => {
     expect(level2).not.toContain('platformerBackdropLevel3');
     expect(level2).not.toContain('platformerBoss');
     expect(rolesBeforeLevel(2)).toContain('platformerBackdropLevel3');
+  });
+  it('waits for a level’s own painted terrain, and not for another level’s or the boss', () => {
+    expect(rolesBeforeLevel(1)).toContain('platformer2TerrainLevel2');
+    expect(rolesBeforeLevel(1)).not.toContain('platformer2TerrainLevel3');
+    expect(rolesBeforeLevel(2)).toContain('platformer2TerrainLevel3');
+    expect(rolesBeforeLevel(3).some((role) => role.startsWith('platformer2Terrain'))).toBe(false);
   });
   it('waits for the boss, its arena and its picture before the boss', () => {
     expect(rolesBeforeLevel(3)).toEqual(

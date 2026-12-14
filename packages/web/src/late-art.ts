@@ -13,7 +13,11 @@
 // art is in, the server has stopped, or the wait has run out, in which case
 // the stand-in art is drawn as it would be for a game that never got it.
 import type { LateArt, LikenessAssets } from '@sparkade/engine';
-import { GENERATED_GAME_ASSET_FILES, PLATFORMER2_HERO_ROLES } from '@sparkade/shared';
+import {
+  GENERATED_GAME_ASSET_FILES,
+  PLATFORMER2_HERO_ROLES,
+  PLATFORMER2_TERRAIN_ROLES,
+} from '@sparkade/shared';
 import type { LateArtState } from './api';
 
 const ROLE_OF_FILE = new Map<string, string>(
@@ -47,13 +51,24 @@ export function heroArtVersion(versions: Readonly<Record<string, string>>): stri
   return PLATFORMER2_HERO_ROLES.map((role) => versions[role] ?? '').join('.');
 }
 
+/** One value for a platformer2 game's painted terrain: it changes when a
+ * level's painting is stored after the game was opened. */
+export function terrainArtVersion(versions: Readonly<Record<string, string>>): string {
+  return PLATFORMER2_TERRAIN_ROLES.map((role) => versions[role] ?? '').join('.');
+}
+
 /** The asset roles a platformer level waits for (0-based; 3 is the boss).
- * The first level waits for nothing: the game is not opened without it. */
+ * The first level waits for nothing: the game is not opened without it. A
+ * platformer2 level also waits for its painted terrain, if one is on the way. */
 export function rolesBeforeLevel(level: number): string[] {
   if (level <= 0) return [];
   return level >= 3
     ? [...ENEMIES_AND_PROPS, 'platformerBackdropBoss', 'platformerBoss', 'storyBoss']
-    : [...ENEMIES_AND_PROPS, `platformerBackdropLevel${level + 1}`];
+    : [
+        ...ENEMIES_AND_PROPS,
+        `platformerBackdropLevel${level + 1}`,
+        ...PLATFORMER2_TERRAIN_ROLES.slice(level, level + 1),
+      ];
 }
 
 const sameVersions = (a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>) => {

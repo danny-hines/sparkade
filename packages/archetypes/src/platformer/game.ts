@@ -84,6 +84,12 @@ import {
   platformerWorldScale,
 } from './geometry';
 import { estimatePlatformerDurationS } from './lint';
+import {
+  drawPaintedTerrain,
+  fitPaintedTerrain,
+  type PaintedTerrain,
+  type PaintedTerrainSource,
+} from './painted-terrain';
 
 const GRAV = 860;
 const MAX_FALL = 330;
@@ -625,6 +631,8 @@ const SHOT_POSE_S = 0.18;
 export interface PlatformerGameOptions {
   /** Omitted: today's generated pose drawing, unchanged. */
   hero?: PlatformerHeroRenderer;
+  /** Omitted: every level draws its ground and platforms from tile art. */
+  terrain?: PaintedTerrainSource;
 }
 
 export function createPlatformerGame(
@@ -632,7 +640,7 @@ export function createPlatformerGame(
   spec: PlatformerSpec,
   options: PlatformerGameOptions = {},
 ): GameInstance {
-  return new PlatformerGame(engine, spec, options.hero ?? null);
+  return new PlatformerGame(engine, spec, options.hero ?? null, options.terrain ?? null);
 }
 
 class PlatformerGame implements GameInstance {
@@ -660,6 +668,8 @@ class PlatformerGame implements GameInstance {
   private outlinedMovingPlatforms = new Map<CanvasImageSource, OutlinedMovingPlatformFrame>();
   private platformAutotiles: PlatformerPlatformAutotiles | null = null;
   private solidAutotiles: PlatformerSolidAutotiles | null = null;
+  /** This level's ground and platforms as one painting; null draws tiles. */
+  private paintedTerrain: PaintedTerrain | null = null;
   private highDensitySolidTerrain = false;
   private decorations: Coord[] = [];
   private backdrop!: Backdrop;
@@ -767,6 +777,7 @@ class PlatformerGame implements GameInstance {
     private engine: EngineContext,
     private spec: PlatformerSpec,
     private hero: PlatformerHeroRenderer | null = null,
+    private terrainSource: PaintedTerrainSource | null = null,
   ) {
     this.diff = difficultyScale(this.spec.difficulty);
     this.movement = resolvePlatformerMovement(this.spec.movementProfile, this.spec.feel);
@@ -978,7 +989,15 @@ class PlatformerGame implements GameInstance {
     const level = this.spec.levels[ix]!;
     this.level = level;
     this.buildGrid(level.tiles, level.legend);
-    this.decorations = surfaceDecorations(level, this.spec.seed + ix * 101 + 0xdec0);
+    this.paintedTerrain = fitPaintedTerrain(
+      this.terrainSource?.(ix) ?? null,
+      this.grid.cols,
+      this.grid.rows,
+    );
+    // A painting carries its own surface detail.
+    this.decorations = this.paintedTerrain
+      ? []
+      : surfaceDecorations(level, this.spec.seed + ix * 101 + 0xdec0);
     const generatedBackdrop = this.generatedBackdrops?.[`level${ix + 1}`];
     this.generatedBackdropActive = !!generatedBackdrop;
     this.backdrop = generatedBackdrop
@@ -1049,6 +1068,7 @@ class PlatformerGame implements GameInstance {
     const rows = tiles.length;
     const cols = tiles[0]?.length ?? 34;
     this.buildGrid(tiles, legend);
+    this.paintedTerrain = null;
     this.decorations = [];
     // Boss arena keeps its 'caves' fallback (matching pre-backdrop-field behavior) so
     // published games without a `backdrop` field render identically; an explicit spec
@@ -1239,6 +1259,8 @@ class PlatformerGame implements GameInstance {
   private tileCanvasAt(tx: number, ty: number, frameIx: number): CanvasImageSource | null {
     const kind = this.grid.kind(tx, ty);
     if (kind === 'empty') return null;
+    // The painting stands in for the ground and platform tiles.
+    if (this.paintedTerrain && (isPlatformerFullSolid(kind) || kind === 'platform')) return null;
     if (isPlatformerFullSolid(kind)) {
       const mask = solidNeighborMask((x, y) => isPlatformerFullSolid(this.grid.kind(x, y)), tx, ty);
       return (
@@ -2765,6 +2787,8 @@ class PlatformerGame implements GameInstance {
     }
 
     const frameIx = Math.floor(this.animT * 4) % 2;
+    if (this.paintedTerrain)
+      drawPaintedTerrain(r.ctx, this.paintedTerrain, cam.x, cam.y, this.viewW);
     drawTileLayer(r, cam, this.grid.cols, this.grid.rows, TILE_SIZE, (tx, ty) => {
       return this.tileCanvasAt(tx, ty, frameIx);
     });

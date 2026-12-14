@@ -1,4 +1,4 @@
-// The platformer2 switch: eight server settings, each read through ONE
+// The platformer2 switch: twelve server settings, each read through ONE
 // function here so every check (POST /api/games, the runner, startup
 // validation, scripts/platformer2-hero-lab.mts) agrees. The estimate route
 // never accepts the id `platformer2`; it reads only `replacePlatformer`, to
@@ -14,6 +14,10 @@
 // | hero pipeline id       | platformer2.headPipeline    | SPARKADE_PLATFORMER2_HEAD_PIPELINE | sheet-repaint |
 // | hero image model       | platformer2.heroImageModel  | SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL | google:gemini-nano-banana-3 |
 // | player body library    | platformer2.bodyLibrary     | SPARKADE_BODY_LIBRARY              | none       |
+// | shaped ground          | platformer2.shapedGround    | SPARKADE_PLATFORMER2_SHAPED_GROUND | off        |
+// | terrain                | platformer2.terrain         | SPARKADE_PLATFORMER2_TERRAIN       | tiles      |
+// | terrain image model    | platformer2.terrainImageModel | SPARKADE_PLATFORMER2_TERRAIN_IMAGE_MODEL | google:gemini-nano-banana-3 |
+// | terrain picture size   | platformer2.terrainImageSize | SPARKADE_PLATFORMER2_TERRAIN_IMAGE_SIZE | 2K   |
 //
 // Like SPARKADE_PROVIDER over `stages.*.provider`, a non-empty environment
 // variable overrides the config value; an empty one is ignored. Set the config
@@ -50,6 +54,16 @@
 // Banana 3 from Google by default since 2026-12-12 (needs GEMINI_API_KEY; the
 // player's photo is sent to Google), or `server` for the server's own image
 // model, which also draws the hero when the key is missing.
+// With `shapedGround` ON, each horizontal level's sections stand at different
+// heights (pipeline/platformer2-relief.ts): the same encounters on terraced
+// ground instead of one flat floor. It costs nothing and needs no key.
+// With `terrain` at `painted`, each horizontal level's ground and platforms
+// are also painted as one picture by `terrainImageModel` (one image edit a
+// level, pipeline/platformer2-terrain.ts) and drawn in place of the tile art;
+// a level whose painting fails its checks, a tower level and the boss arena
+// keep their tiles. Without the model's key every level keeps its tiles.
+// `terrainImageSize` is the picture asked for: `2K` (about 7 cents a level,
+// 36 pixels a tile on a 144-tile level) or `4K` (about 13 cents, 72 pixels).
 import { resolve } from 'node:path';
 import type {
   ArchetypeId,
@@ -61,6 +75,7 @@ import type {
 import { ARCHETYPE_IDS } from '@sparkade/shared';
 import { CHARACTER_PIPELINE_IDS } from '../assets/character-pipelines/index';
 import { parseImageEditModel, type ImageEditModel } from '../providers/image-edit';
+import { TERRAIN_SIZE_IDS, type TerrainSize } from './platformer2-terrain';
 
 type Env = Record<string, string | undefined>;
 type Platformer2Config = Pick<SparkadeConfig, 'platformer2'>;
@@ -269,6 +284,94 @@ export function platformer2HeroImageModel(
   }
 }
 
+/** Whether a platformer2 game's horizontal levels get shaped ground: each
+ * section raised to its own height. `platformer2.shapedGround` (env
+ * `SPARKADE_PLATFORMER2_SHAPED_GROUND`), off by default. */
+export function platformer2ShapedGround(
+  config: Platformer2Config,
+  env: Env = process.env,
+): boolean {
+  return onOff(
+    env.SPARKADE_PLATFORMER2_SHAPED_GROUND,
+    'SPARKADE_PLATFORMER2_SHAPED_GROUND',
+    config.platformer2?.shapedGround,
+    'platformer2.shapedGround',
+  );
+}
+
+export const PLATFORMER2_TERRAIN_MODES = ['tiles', 'painted'] as const;
+export type Platformer2TerrainMode = (typeof PLATFORMER2_TERRAIN_MODES)[number];
+export const DEFAULT_PLATFORMER2_TERRAIN: Platformer2TerrainMode = 'tiles';
+
+/** How a platformer2 level's ground and platforms are drawn: `tiles` (the
+ * default) from the tile art, `painted` from one picture a level made by
+ * `terrainImageModel`. `SPARKADE_PLATFORMER2_TERRAIN`, else
+ * `platformer2.terrain`. Throws on any other value. */
+export function platformer2Terrain(
+  config: Platformer2Config,
+  env: Env = process.env,
+): Platformer2TerrainMode {
+  const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_TERRAIN);
+  const raw: unknown = fromEnv ?? config.platformer2?.terrain;
+  if (raw === undefined || raw === null) return DEFAULT_PLATFORMER2_TERRAIN;
+  if (!(PLATFORMER2_TERRAIN_MODES as readonly unknown[]).includes(raw))
+    throw new Error(
+      `${fromEnv !== undefined ? 'SPARKADE_PLATFORMER2_TERRAIN' : 'platformer2.terrain'} ` +
+        `must be one of ${PLATFORMER2_TERRAIN_MODES.join(', ')} (got ${JSON.stringify(raw)})`,
+    );
+  return raw as Platformer2TerrainMode;
+}
+
+/** Nano Banana 3 from Google: the one model that kept a painting to the
+ * level's blocks reliably in the 2026-12-13 trials (one 2K picture a level). */
+export const DEFAULT_TERRAIN_IMAGE_MODEL = 'google:gemini-nano-banana-3';
+
+/** The image model that paints a platformer2 level's terrain.
+ * `SPARKADE_PLATFORMER2_TERRAIN_IMAGE_MODEL`, else
+ * `platformer2.terrainImageModel`, else DEFAULT_TERRAIN_IMAGE_MODEL; written
+ * `<provider>:<model id>`. Throws for any other value. */
+export function platformer2TerrainImageModel(
+  config: Platformer2Config,
+  env: Env = process.env,
+): ImageEditModel {
+  const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_TERRAIN_IMAGE_MODEL);
+  const raw: unknown = fromEnv ?? config.platformer2?.terrainImageModel;
+  if (raw === undefined || raw === null || raw === '')
+    return parseImageEditModel(DEFAULT_TERRAIN_IMAGE_MODEL);
+  const name =
+    fromEnv !== undefined
+      ? 'SPARKADE_PLATFORMER2_TERRAIN_IMAGE_MODEL'
+      : 'platformer2.terrainImageModel';
+  if (typeof raw !== 'string')
+    throw new Error(`${name} must be <provider>:<model id> (got ${JSON.stringify(raw)})`);
+  try {
+    return parseImageEditModel(raw);
+  } catch (error) {
+    throw new Error(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** 2K: chosen 2026-12-13 for its cost (about 21 cents a three-level game). */
+export const DEFAULT_TERRAIN_IMAGE_SIZE: TerrainSize = '2K';
+
+/** The size of the picture a level's terrain is painted in.
+ * `SPARKADE_PLATFORMER2_TERRAIN_IMAGE_SIZE`, else
+ * `platformer2.terrainImageSize`, else 2K. Throws on any other value. */
+export function platformer2TerrainImageSize(
+  config: Platformer2Config,
+  env: Env = process.env,
+): TerrainSize {
+  const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_TERRAIN_IMAGE_SIZE);
+  const raw: unknown = fromEnv ?? config.platformer2?.terrainImageSize;
+  if (raw === undefined || raw === null) return DEFAULT_TERRAIN_IMAGE_SIZE;
+  if (!(TERRAIN_SIZE_IDS as readonly unknown[]).includes(raw))
+    throw new Error(
+      `${fromEnv !== undefined ? 'SPARKADE_PLATFORMER2_TERRAIN_IMAGE_SIZE' : 'platformer2.terrainImageSize'} ` +
+        `must be one of ${TERRAIN_SIZE_IDS.join(', ')} (got ${JSON.stringify(raw)})`,
+    );
+  return raw as TerrainSize;
+}
+
 /** The player body library folder (absolute), or null for none, in which case
  * generation uses the built-in mannequin. `SPARKADE_BODY_LIBRARY`, else
  * `platformer2.bodyLibrary`, else null. Throws on a non-string config value. */
@@ -304,10 +407,14 @@ export function resolvedPlatformer2Settings(
     headPipeline: platformer2HeadPipeline(config, env),
     heroImageModel: platformer2HeroImageModel(config, env)?.id ?? SERVER_HERO_IMAGE_MODEL,
     bodyLibrary: platformer2BodyLibrary(config, env),
+    shapedGround: platformer2ShapedGround(config, env),
+    terrain: platformer2Terrain(config, env),
+    terrainImageModel: platformer2TerrainImageModel(config, env).id,
+    terrainImageSize: platformer2TerrainImageSize(config, env),
   };
 }
 
-/** Reads all eight settings once so a bad value stops the server at start
+/** Reads every setting once so a bad value stops the server at start
  * with a clear message instead of failing a request later. */
 export function assertPlatformer2Settings(config: Platformer2Config, env: Env = process.env): void {
   platformer2ReplacesPlatformer(config, env);
@@ -317,6 +424,10 @@ export function assertPlatformer2Settings(config: Platformer2Config, env: Env = 
   platformer2HeadPipeline(config, env);
   platformer2HeroImageModel(config, env);
   platformer2BodyLibrary(config, env);
+  platformer2ShapedGround(config, env);
+  platformer2Terrain(config, env);
+  platformer2TerrainImageModel(config, env);
+  platformer2TerrainImageSize(config, env);
 }
 
 /** An archetype a generation request may name on this server: one of

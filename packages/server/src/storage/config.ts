@@ -116,7 +116,15 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   the image model that draws the hero, as <provider>:<model id>: google:<id> (needs GEMINI_API_KEY),
   openrouter:<id> (needs OPENROUTER_API_KEY), or "server" for the server's own image model, which
   also draws the hero when the key is missing; the player's photo is sent to that provider; bodyLibrary
-  (default none = built-in mannequin; env SPARKADE_BODY_LIBRARY). See README "platformer2 generation".
+  (default none = built-in mannequin; env SPARKADE_BODY_LIBRARY);
+  shapedGround (default false; env SPARKADE_PLATFORMER2_SHAPED_GROUND) raises each section of a
+  horizontal level to its own height instead of one flat floor;
+  terrain (default "tiles"; also "painted"; env SPARKADE_PLATFORMER2_TERRAIN): "painted" has
+  terrainImageModel (default google:gemini-nano-banana-3; env SPARKADE_PLATFORMER2_TERRAIN_IMAGE_MODEL)
+  paint each horizontal level's ground and platforms as one picture, at terrainImageSize (default
+  "2K", about 7 cents a level; also "4K", about 13; env SPARKADE_PLATFORMER2_TERRAIN_IMAGE_SIZE);
+  only the level's block shapes, title, tagline and level name are sent; a level whose painting
+  fails its checks keeps its tiles. See README "platformer2 generation".
 `;
 
 const HISTORICAL_DEFAULT_TEXT_MODELS = new Set(['muse-spark-1.1', 'muse-spark-1.2-contributor']);

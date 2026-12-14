@@ -13,6 +13,7 @@ import type { EngineContext, GameInstance } from '@sparkade/engine';
 import type { Archetype } from '../types';
 import { platformer } from '../platformer/index';
 import { createPlatformerGame } from '../platformer/game';
+import type { PaintedTerrainSource } from '../platformer/painted-terrain';
 import { platformerPlayerBody, platformerWorldScale } from '../platformer/geometry';
 import { createSheetHeroRenderer, type SheetHeroRenderer } from './renderer';
 import { BUILTIN_HERO_MANIFEST, BUILTIN_HERO_SHEET } from './builtin-hero.generated';
@@ -88,9 +89,13 @@ export function createPlatformer2Game(
   engine: EngineContext,
   spec: RuntimeGameSpec,
   character: HeroSource = builtinHeroCharacter(),
+  terrain?: PaintedTerrainSource,
 ): GameInstance {
   const hero = createHeroRenderer(character);
-  const game = createPlatformerGame(engine, asPlatformerSpec(spec), { hero });
+  const game = createPlatformerGame(engine, asPlatformerSpec(spec), {
+    hero,
+    ...(terrain ? { terrain } : {}),
+  });
   // Read-only, for captures (`--trace ...,heroAnim,heroFrame,heroFootX,heroFootY`):
   // the animation and 0-based frame the hero renderer shows now, and in world
   // units the planted foot's x and the lowest drawn row's bottom edge of that
@@ -104,12 +109,17 @@ export function createPlatformer2Game(
   return game;
 }
 
-/** The registry entry, with the built-in hero, or with `character` when given. */
-export function platformer2Archetype(character?: HeroSource): Archetype {
+/** The registry entry, with the built-in hero, or with `character` when given;
+ * with `terrain`, a level that has a painting draws it in place of its ground
+ * and platform tiles. */
+export function platformer2Archetype(
+  character?: HeroSource,
+  terrain?: PaintedTerrainSource,
+): Archetype {
   return {
     ...platformer,
     id: 'platformer2',
-    create: (engine, spec) => createPlatformer2Game(engine, spec, character),
+    create: (engine, spec) => createPlatformer2Game(engine, spec, character, terrain),
     lint: (spec) => platformer.lint(asPlatformerSpec(spec)),
     estimateDurationS: (spec) => platformer.estimateDurationS(asPlatformerSpec(spec)),
     controlHelpFor: (spec) => platformer.controlHelpFor!(asPlatformerSpec(spec)),

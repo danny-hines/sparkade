@@ -61,7 +61,7 @@ export function LibraryDemo(props: {
           // platformer2: its code and the game's own hero load on demand.
           const archetype =
             spec.archetype === 'platformer2'
-              ? await storedPlatformer2Archetype(props.gameId, spec)
+              ? await storedPlatformer2Archetype(props.gameId, spec, detail.assets)
               : archetypes[spec.archetype];
           if (disposed || !canvasRef.current) return;
           host = new GameHost({

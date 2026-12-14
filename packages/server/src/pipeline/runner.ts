@@ -52,10 +52,23 @@ import {
   platformer2OpensEarly,
   PLATFORMER2_TEXT_PRICING,
   platformer2HeroImageModel,
+  platformer2ShapedGround,
+  platformer2Terrain,
+  platformer2TerrainImageModel,
+  platformer2TerrainImageSize,
   platformer2TextConfig,
   platformer2TextModel,
   wantsLibraryHero,
 } from './platformer2-settings';
+import { shapePlatformer2Ground } from './platformer2-relief';
+import {
+  MOCK_TERRAIN_MODEL,
+  PLATFORMER2_TERRAIN_PROMPT_VERSION,
+  mockTerrainAnswer,
+  paintPlatformer2Terrain,
+  prepareTerrainPainting,
+  terrainCallRole,
+} from './platformer2-terrain';
 import {
   PLATFORMER2_MUSIC_PROMPT_VERSION,
   makePlatformer2MusicTrack,
@@ -139,6 +152,7 @@ import {
   type Platformer2Spec,
   type Platformer2HeroRecord,
   PLATFORMER2_MUSIC_ROLES,
+  PLATFORMER2_TERRAIN_ROLES,
   PLATFORMER2_MUSIC_TRACKS,
   type Platformer2MusicTrack,
 } from '@sparkade/shared';
@@ -3645,6 +3659,31 @@ export class GenerationRunner {
           ),
           recentUse.bosses,
         );
+        // platformer2.shapedGround: each section of a horizontal level is
+        // raised to its own height (platformer2-relief.ts) before the checks
+        // run, so they are checks of the shaped game. A level whose shaped
+        // form fails a check its flat form passed stays flat.
+        if (libraryHero && spec.archetype === 'platformer') {
+          let shapedGround = false;
+          try {
+            shapedGround = platformer2ShapedGround(config, settingsEnv);
+          } catch (error) {
+            console.warn(
+              'platformer2 setting ignored:',
+              error instanceof Error ? error.message : error,
+            );
+          }
+          if (shapedGround) {
+            const ground = shapePlatformer2Ground(spec, job.seed);
+            spec = ground.spec;
+            if (ground.keptFlat.length)
+              feed(
+                'progress',
+                `Level ${ground.keptFlat.map((index) => index + 1).join(', ')} kept flat ground: its shaped form failed a check`,
+                'validating',
+              );
+          }
+        }
         emit('validating', 'Checking every rule…');
         spec = await this.validateAndRepair(
           spec,
@@ -3789,6 +3828,179 @@ export class GenerationRunner {
         'generatedHead16Side',
         'generatedHead16Back',
       ]);
+
+      // ---- platformer2 painted terrain (platformer2.terrain: painted) ------
+      // Each horizontal level's ground and platforms painted as ONE picture
+      // by `platformer2.terrainImageModel` (platformer2-terrain.ts) and stored
+      // with the game's assets; the game draws it in place of the tile art.
+      // Nothing here fails the game: a level with no painting (the setting
+      // off, no key, a tower, a painting that failed its checks twice, a
+      // failed call) keeps its tiles. A painting an earlier attempt of this
+      // job stored for the same level is kept, unpaid; one for a level that
+      // has changed since, or that is no longer wanted, is thrown away, so a
+      // painting never sits over a level it was not made from.
+      const platformer2TerrainTask: Promise<void> = (async () => {
+        if (!libraryHero || spec.archetype !== 'platformer') return;
+        const game = spec;
+        let paint = false;
+        let terrainModel: ImageEditModel | null = null;
+        let terrainSize: ReturnType<typeof platformer2TerrainImageSize> = '2K';
+        try {
+          paint = platformer2Terrain(config, settingsEnv) === 'painted';
+          terrainModel = platformer2TerrainImageModel(config, settingsEnv);
+          terrainSize = platformer2TerrainImageSize(config, settingsEnv);
+        } catch (error) {
+          console.warn(
+            'platformer2 setting ignored:',
+            error instanceof Error ? error.message : error,
+          );
+          paint = false;
+        }
+        // A cloud job's paintings are its host's step; a host without one,
+        // like a local server without the key, paints none.
+        const durableEdit = this.durable?.imageEdit?.bind(this.durable);
+        if (
+          paint &&
+          terrainModel &&
+          (this.durable ? !durableEdit : !mockImages && !imageEditKeySet(terrainModel))
+        ) {
+          feed(
+            'progress',
+            this.durable
+              ? 'No painted ground: this host paints none, so the levels keep their tiles'
+              : `No painted ground: ${IMAGE_EDIT_PROVIDERS[terrainModel.provider]!.keyEnv} is not set, so the levels keep their tiles`,
+            'building-assets',
+          );
+          paint = false;
+        }
+        const model = terrainModel;
+        const paintLevel = async (
+          role: (typeof PLATFORMER2_TERRAIN_ROLES)[number],
+          index: number,
+        ) => {
+          const level = game.levels[index];
+          const prepared =
+            paint && model && level
+              ? await prepareTerrainPainting({
+                  level,
+                  world: {
+                    title: game.meta.title,
+                    tagline: game.meta.tagline,
+                    levelName: level.name,
+                    levelBeat: design.levelPlan[index]?.summary,
+                    ...(game.backdrop ? { backdrop: game.backdrop } : {}),
+                    palette: game.palette,
+                  },
+                  size: terrainSize,
+                  model: mockImages ? MOCK_TERRAIN_MODEL : model.id,
+                })
+              : null;
+          const kept = generatedAssetForRole(assetWorkspace.dir, role);
+          if (
+            prepared &&
+            kept?.promptVersion === PLATFORMER2_TERRAIN_PROMPT_VERSION &&
+            kept.promptSha256 === prepared.promptSha256
+          ) {
+            storedRoles.add(role);
+            return;
+          }
+          if (kept) await assetWorkspace.discard([role]);
+          if (!prepared || !model) return;
+          const callRole = terrainCallRole(index);
+          const usage = (costUsd: number | null, failed: boolean, requestId?: string) =>
+            this.db.insertUsage({
+              jobId,
+              gameId,
+              ...(requestId ? { requestId } : {}),
+              stage: `image:${callRole}`,
+              model: mockImages ? MOCK_TERRAIN_MODEL : model.model,
+              provider: mockImages ? 'mock' : `${model.provider}-image`,
+              inputTokens: 0,
+              outputTokens: 0,
+              costUsd,
+              failed,
+              repair: false,
+            });
+          const painted = await paintPlatformer2Terrain({
+            prepared,
+            edit: async (request) => {
+              if (durableEdit) {
+                const answer = await durableEdit({
+                  role: callRole,
+                  model: model.id,
+                  prompt: request.prompt,
+                  image: request.image,
+                  width: request.width,
+                  height: request.height,
+                  imageSize: terrainSize,
+                });
+                usage(
+                  mockImages ? 0 : answer.costUsd,
+                  false,
+                  (answer as { durableRequestId?: string }).durableRequestId,
+                );
+                return answer.image;
+              }
+              if (mockImages) {
+                usage(0, false);
+                return mockTerrainAnswer(request.image);
+              }
+              return editImageWithRetries(
+                model,
+                {
+                  prompt: request.prompt,
+                  image: request.image,
+                  width: request.width,
+                  height: request.height,
+                  imageSize: terrainSize,
+                },
+                {
+                  signal: abort.signal,
+                  maxRetries: GENERATION.maxTransientRetriesPerCall,
+                  timeoutMs: imageConfig.timeoutMs,
+                  onAttempt: ({ costUsd, failed }) => usage(costUsd, failed),
+                },
+              );
+            },
+            onRejected: (problem, attempt) =>
+              feed(
+                'progress',
+                `${level!.name}: the painted ground ${problem}${attempt ? '; this level keeps its tiles' : '; asking once more'}`,
+                'building-assets',
+              ),
+          });
+          if (!painted) return;
+          await assetWorkspace.storePlatformer2Terrain(
+            PLATFORMER2_ARCHETYPE,
+            index,
+            painted.layer,
+            PLATFORMER2_TERRAIN_PROMPT_VERSION,
+            painted.promptSha256,
+            mockImages ? MOCK_TERRAIN_MODEL : model.model,
+          );
+        };
+        if (paint)
+          feed('progress', 'Painting each level’s ground as one picture…', 'building-assets');
+        await Promise.all(
+          PLATFORMER2_TERRAIN_ROLES.map((role, index) =>
+            paintLevel(role, index).catch((error: unknown) => {
+              // A painting the cloud host has not answered yet: this branch waits.
+              throwIfSuspended(error);
+              if (error instanceof GeneratedAssetStorageError) throw error;
+              if (!abort.signal.aborted) {
+                console.warn(`could not paint the ground of level ${index + 1}:`, error);
+                feed(
+                  'progress',
+                  `Level ${index + 1} keeps its tiles: its ground could not be painted`,
+                  'building-assets',
+                );
+              }
+            }),
+          ),
+        );
+      })();
+      // Joined with the other art below; no rejection may go unhandled before then.
+      platformer2TerrainTask.catch(() => {});
 
       // Production personalization deliberately relies on the models' direct
       // view of the photo instead of squeezing identity through the legacy,
@@ -10991,6 +11203,7 @@ export class GenerationRunner {
       const finishingTasks: Promise<unknown>[] = [
         platformer2HeroTask,
         platformer2HeroRepairTask,
+        platformer2TerrainTask,
         storyTask,
         racingPackTask,
         platformerBackdropTask,
@@ -11197,12 +11410,20 @@ export class GenerationRunner {
         late(portraitTask, ['generatedPortrait']);
         late(portraitDefeatTask, ['generatedPortraitDefeat']);
         late(platformer2HeroRepairTask, []);
+        late(platformer2TerrainTask, PLATFORMER2_TERRAIN_ROLES);
         const level1Art = [
           {
             name: 'level 1 background',
             done: Promise.race([
               roleStored(PLATFORMER_BACKDROP_ASSET_ROLES.level1),
               settled(platformerBackdropTask),
+            ]),
+          },
+          {
+            name: 'level 1 ground',
+            done: Promise.race([
+              roleStored(PLATFORMER2_TERRAIN_ROLES[0]),
+              settled(platformer2TerrainTask),
             ]),
           },
           { name: 'opening picture', done: settled(storyAssets.intro) },

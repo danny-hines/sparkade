@@ -65,6 +65,12 @@ export function websitePlatformer2Config(env: Env = process.env): SparkadeConfig
       music:
         settings.music === 'generated' && (mock || falMusicKey(env)) ? 'generated' : 'composed',
       heroImageModel,
+      // Levels are painted only when this deployment can reach the painter.
+      terrain:
+        settings.terrain === 'painted' &&
+        (mock || imageEditKeySet(parseImageEditModel(settings.terrainImageModel!), env))
+          ? 'painted'
+          : 'tiles',
       bodyLibrary: null,
     },
   };

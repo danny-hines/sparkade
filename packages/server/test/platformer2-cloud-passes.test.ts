@@ -8,7 +8,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PLATFORMER2_HERO_ROLES, PLATFORMER2_MUSIC_ROLES } from '@sparkade/shared';
+import {
+  PLATFORMER2_HERO_ROLES,
+  PLATFORMER2_MUSIC_ROLES,
+  PLATFORMER2_TERRAIN_ROLES,
+} from '@sparkade/shared';
 import type { SparkadeConfig } from '@sparkade/shared';
 import {
   advancePipeline,
@@ -233,6 +237,57 @@ describe('a platformer2 job as cloud passes (mock)', () => {
     expect(
       run.tasks.filter((task) => task.kind === 'image' && /^hero-/.test(task.request.role)).length,
     ).toBeGreaterThanOrEqual(2);
+  }, 240_000);
+
+  it('shapes the ground and paints each horizontal level as one host step when levels are painted', async () => {
+    const config = await hostConfig({ shapedGround: true, terrain: 'painted' });
+    const run = await runAsCloudPasses(config);
+    expect(run.checkpoint.state.job?.status).toBe('done');
+    const game = run.read<{
+      levels: { tiles: string[]; encounters?: { orientation: string; relief?: number[] } }[];
+    }>('game.json');
+    const horizontal = game.levels.flatMap((level, index) =>
+      level.encounters?.orientation === 'horizontal' ? [index] : [],
+    );
+    expect(horizontal.length).toBeGreaterThan(0);
+    for (const index of horizontal) expect(game.levels[index]!.encounters!.relief).toBeDefined();
+
+    // One paint step a horizontal level, by the terrain model, asked once.
+    const paints = run.tasks.filter(
+      (task) => task.kind === 'image-edit' && /^platformer2-terrain-/.test(task.request.role),
+    );
+    expect(paints.map(roleOf).sort()).toEqual(
+      horizontal.map((index) => `platformer2-terrain-level-${index + 1}`),
+    );
+    for (const task of paints)
+      expect(task.kind === 'image-edit' && task.request).toMatchObject({
+        model: 'google:gemini-nano-banana-3',
+        width: 2720,
+        height: 1530,
+        imageSize: '2K',
+      });
+    // Each painting is stored, the whole level at a whole number of pixels a tile.
+    const manifest = run.read<{ assets: { role: string; width: number; height: number }[] }>(
+      'assets/manifest.json',
+    );
+    for (const index of horizontal) {
+      const entry = manifest.assets.find(
+        (asset) => asset.role === PLATFORMER2_TERRAIN_ROLES[index],
+      )!;
+      const tiles = game.levels[index]!.tiles;
+      expect(Number.isInteger(entry.height / tiles.length)).toBe(true);
+      expect(entry.width).toBe(tiles[0]!.length * (entry.height / tiles.length));
+    }
+    // The ledger still has one row for every step, none twice.
+    const usage = run.checkpoint.state.usage;
+    const ids = usage.flatMap((row) => (row.requestId ? [row.requestId] : []));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.length).toBe(run.tasks.length);
+    expect(
+      usage
+        .filter((row) => row.stage.startsWith('image:platformer2-terrain-'))
+        .map((row) => row.model),
+    ).toEqual(paints.map(() => 'gemini-nano-banana-3'));
   }, 240_000);
 
   it('without a photo draws the hero from the key art, still as the host’s steps', async () => {

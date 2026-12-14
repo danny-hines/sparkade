@@ -13,7 +13,7 @@ import { RacingTouch } from '../racing-touch';
 import { adaptiveKioskEnabled } from '../kiosk-viewport';
 import type { Screen } from '../app';
 import { loadLikenessAssets } from '../likeness-assets';
-import { createLateArt, heroArtVersion, versionedAssetUrl } from '../late-art';
+import { createLateArt, heroArtVersion, terrainArtVersion, versionedAssetUrl } from '../late-art';
 import { storedPlatformer2 } from '../stored-platformer2';
 import { loadRecordedMusic } from '../recorded-music';
 
@@ -67,12 +67,14 @@ export function PlayScreen(props: {
         const urlFor = (versions: Record<string, string>) => (filename: AssetFileName) =>
           versionedAssetUrl(api.assetUrl(props.id, filename), filename, versions);
         let heroVersion = heroArtVersion(detail.lateArt?.versions ?? {});
+        let terrainVersion = terrainArtVersion(detail.lateArt?.versions ?? {});
         const hero =
           spec.archetype === 'platformer2'
             ? await storedPlatformer2(
                 props.id,
                 spec,
                 detail.lateArt ? urlFor(detail.lateArt.versions) : undefined,
+                detail.assets,
               )
             : null;
         if (detail.lateArt?.finishing && !disposed)
@@ -84,6 +86,13 @@ export function PlayScreen(props: {
               if (hero && version !== heroVersion) {
                 await hero.reload(urlFor(versions));
                 heroVersion = version;
+              }
+              // A level's painted terrain that landed since: drawn from that
+              // level's start.
+              const painted = terrainArtVersion(versions);
+              if (hero && painted !== terrainVersion) {
+                await hero.reloadTerrain(assets, urlFor(versions));
+                terrainVersion = painted;
               }
               return loadArt(assets, versions);
             },

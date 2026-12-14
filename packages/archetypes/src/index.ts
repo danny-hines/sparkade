@@ -29,7 +29,11 @@ export const runtimeArchetypes: Record<RuntimeArchetypeId, Archetype> = {
 
 export type { Archetype } from './types';
 export { platformerStyleExample, towerExampleLevel } from './platformer/examples';
-export { compilePlatformerEncounterRoute, lintPlatformerEncounters } from './platformer/encounters';
+export {
+  choosePlatformerRelief,
+  compilePlatformerEncounterRoute,
+  lintPlatformerEncounters,
+} from './platformer/encounters';
 export {
   analyzePlatformerTraversal,
   lintPlatformer,
@@ -120,3 +124,13 @@ export {
   type HeroManifest,
 } from './platformer2/index';
 export { HERO_ANIMATIONS, heroAnimationSpec, type HeroAnimation } from './platformer2/index';
+export {
+  PAINTED_TERRAIN_SLICE_PX,
+  drawPaintedTerrain,
+  fitPaintedTerrain,
+  paintedTerrainCuts,
+  paintedTerrainPixelsPerTile,
+  type PaintedTerrain,
+  type PaintedTerrainPicture,
+  type PaintedTerrainSource,
+} from './platformer/painted-terrain';

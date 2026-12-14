@@ -20,6 +20,7 @@ import {
   mockMusicWav,
 } from '../providers/fal-music';
 import { ProviderAuthError } from '../providers/base';
+import { isTerrainRole, mockTerrainAnswer } from './platformer2-terrain';
 
 /** One external request, called only inside a durable workflow step. */
 export async function executeProviderTask(
@@ -49,6 +50,13 @@ export async function executeProviderTask(
   if (task.kind === 'image-edit') {
     const image = Buffer.from(task.request.image, 'base64');
     const { width, height, prompt } = task.request;
+    // A level's terrain: the mock paints the block picture's own shapes.
+    if (process.env.SPARKADE_PROVIDER === 'mock' && isTerrainRole(task.request.role))
+      return {
+        kind: 'image-edit',
+        image: (await mockTerrainAnswer(image)).toString('base64'),
+        costUsd: 0,
+      };
     // The mock answer is the hero step's own: every head ball painted in.
     if (process.env.SPARKADE_PROVIDER === 'mock')
       return {
@@ -71,6 +79,7 @@ export async function executeProviderTask(
       image,
       width,
       height,
+      ...(task.request.imageSize ? { imageSize: task.request.imageSize } : {}),
     });
     return { kind: 'image-edit', image: answer.png.toString('base64'), costUsd: answer.costUsd };
   }

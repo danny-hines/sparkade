@@ -21,6 +21,9 @@ export interface ImageEditRequest {
   /** The size of the answer, in pixels. */
   width: number;
   height: number;
+  /** The named resolution asked of a model that takes one (`2K`, `4K`).
+   * Default IMAGE_EDIT_SIZE. */
+  imageSize?: string;
 }
 
 export interface ImageEditAnswer {
@@ -202,12 +205,16 @@ type GoogleInteraction = {
   usage?: GoogleUsage;
 };
 
-/** The cost of one Google image answer at IMAGE_EDIT_SIZE: the picture, plus
+/** The cost of one Google image answer at `imageSize`: the picture, plus
  * the tokens that were sent, thought and written as text. Null for a model
- * with no listed price. */
-export function googleImageCost(model: string, usage: GoogleUsage | undefined): number | null {
+ * or a size with no listed price. */
+export function googleImageCost(
+  model: string,
+  usage: GoogleUsage | undefined,
+  imageSize: string = IMAGE_EDIT_SIZE,
+): number | null {
   const price = GOOGLE_IMAGE_PRICING[model];
-  const perImage = price?.perImage[IMAGE_EDIT_SIZE];
+  const perImage = price?.perImage[imageSize];
   if (!price || perImage === undefined) return null;
   const count = (value: unknown) =>
     typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
@@ -241,7 +248,7 @@ const google: ImageEditProvider = {
           type: 'image',
           mime_type: 'image/png',
           aspect_ratio: nearestAspect(request.width, request.height, GOOGLE_ASPECTS),
-          image_size: IMAGE_EDIT_SIZE,
+          image_size: request.imageSize ?? IMAGE_EDIT_SIZE,
         },
         // Google keeps a stored interaction for up to 55 days; this one is
         // a player's picture and is never read back, so it is not stored.
@@ -264,7 +271,7 @@ const google: ImageEditProvider = {
     }
     return {
       png: await toRequestedSize(Buffer.from(data, 'base64'), request),
-      costUsd: googleImageCost(model, body?.usage),
+      costUsd: googleImageCost(model, body?.usage, request.imageSize),
     };
   },
 };
@@ -289,7 +296,7 @@ const openrouter: ImageEditProvider = {
         modalities: ['image', 'text'],
         image_config: {
           aspect_ratio: nearestAspect(request.width, request.height, OPENROUTER_ASPECTS),
-          image_size: IMAGE_EDIT_SIZE,
+          image_size: request.imageSize ?? IMAGE_EDIT_SIZE,
         },
         usage: { include: true },
         messages: [
@@ -368,6 +375,16 @@ export function imageEditExpectedCost(model: ImageEditModel): number | null {
   if (model.provider !== 'google') return null;
   const perImage = GOOGLE_IMAGE_PRICING[model.model]?.perImage[IMAGE_EDIT_SIZE];
   return perImage === undefined ? null : perImage + 0.0125;
+}
+
+/** What one level's terrain painting by the model is expected to cost at
+ * `imageSize`, or null when nothing is known. For a Google model: the listed
+ * price of the picture plus what the block picture sent and the model's
+ * thinking added in the 2026-12-13 trials (2 cents). */
+export function terrainPaintExpectedCost(model: ImageEditModel, imageSize: string): number | null {
+  if (model.provider !== 'google') return null;
+  const perImage = GOOGLE_IMAGE_PRICING[model.model]?.perImage[imageSize];
+  return perImage === undefined ? null : perImage + 0.02;
 }
 
 /** One image edit by the named model. */

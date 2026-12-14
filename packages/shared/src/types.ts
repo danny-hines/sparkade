@@ -1572,6 +1572,17 @@ export interface SparkadeConfig {
     headPipeline?: string;
     /** Player body library folder. Default none (built-in mannequin). */
     bodyLibrary?: string | null;
+    /** Raise each section of a horizontal level to its own height instead of
+     * one flat floor. Default false. */
+    shapedGround?: boolean;
+    /** `painted` draws each horizontal level's ground and platforms from one
+     * picture made by `terrainImageModel`; `tiles` (the default) from tile art. */
+    terrain?: 'tiles' | 'painted';
+    /** The image model that paints a level's terrain, as `<provider>:<model
+     * id>`. Default `google:gemini-nano-banana-3`. */
+    terrainImageModel?: string | null;
+    /** The size of the picture a level's terrain is painted in. Default `2K`. */
+    terrainImageSize?: '2K' | '4K';
   };
 }
 

@@ -35,10 +35,20 @@ export interface PlatformerEncounterSection {
   /** Omission preserves the exact geometry of saved version-one compositions. */
   modifier?: PlatformerEncounterModifier;
 }
+/** The most rows a section's ground may be raised (see `relief`). */
+export const PLATFORMER_RELIEF_MAX = 4;
+/** The most rows neighbouring sections' ground may differ by. */
+export const PLATFORMER_RELIEF_STEP = 2;
 export interface PlatformerEncounterRoute {
   orientation: 'horizontal' | 'tower';
   direction: 'left' | 'right';
   sections: PlatformerEncounterSection[];
+  /** Horizontal routes only: how many rows each section's ground (and all
+   * that stands on it) is raised, one whole number from 0 to
+   * PLATFORMER_RELIEF_MAX a section, neighbours at most
+   * PLATFORMER_RELIEF_STEP apart. Chosen by the server, never by the level
+   * writer. Omission preserves the exact flat geometry of saved routes. */
+  relief?: number[];
 }
 export interface PlatformerEncounterPlan extends PlatformerEncounterRoute {
   version: 1;

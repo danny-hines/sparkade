@@ -65,6 +65,9 @@ export interface DurableImageEditRequest {
   /** The size asked for; the answer is resized to it. */
   width: number;
   height: number;
+  /** The named resolution asked of the model (`2K`, `4K`); a host that does
+   * not know the field asks for its usual one. */
+  imageSize?: string;
 }
 
 /** One clip from the music model (`providers/fal-music.ts`): the platformer2

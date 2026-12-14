@@ -64,7 +64,33 @@ describe('the website platformer2 switch', () => {
       headPipeline: 'sheet-repaint',
       heroImageModel: 'google:gemini-nano-banana-3',
       bodyLibrary: null,
+      shapedGround: false,
+      terrain: 'tiles',
+      terrainImageModel: 'google:gemini-nano-banana-3',
+      terrainImageSize: '2K',
     });
+  });
+
+  it('paints levels only when asked to and this host has the painter’s key', () => {
+    const painted = {
+      ...ON,
+      SPARKADE_PLATFORMER2_SHAPED_GROUND: '1',
+      SPARKADE_PLATFORMER2_TERRAIN: 'painted',
+      SPARKADE_PLATFORMER2_TERRAIN_IMAGE_SIZE: '4K',
+    };
+    expect(websitePlatformer2Config({ ...painted, ...KEYS })?.platformer2).toMatchObject({
+      shapedGround: true,
+      terrain: 'painted',
+      terrainImageSize: '4K',
+    });
+    // Shaped ground needs no key; painting does.
+    expect(websitePlatformer2Config(painted)?.platformer2).toMatchObject({
+      shapedGround: true,
+      terrain: 'tiles',
+    });
+    expect(
+      websitePlatformer2Config({ ...painted, SPARKADE_PROVIDER: 'mock' })?.platformer2,
+    ).toMatchObject({ terrain: 'painted' });
   });
 
   it('falls back now, not at every step, for a key this host does not have', () => {
@@ -261,9 +287,13 @@ describe('website spend limits for a platformer2 game', () => {
     const body = (model: string, image_size: string) =>
       JSON.stringify({ model, response_format: { type: 'image', image_size } });
     expect(() => requestAllowance(url, body('some-other-model', '2K'), state())).toThrow('pricing');
-    expect(() => requestAllowance(url, body('gemini-nano-banana-3', '4K'), state())).toThrow(
+    expect(() => requestAllowance(url, body('gemini-nano-banana-3', '8K'), state())).toThrow(
       'pricing',
     );
+    // A level's terrain at 4K is priced at the 4K picture.
+    const big = requestAllowance(url, body('gemini-nano-banana-3', '4K'), state());
+    expect(big.reserved).toBeCloseTo(0.113 * GOOGLE_IMAGE_RESERVE_FACTOR, 6);
+    expect(big.actual({ usage: { total_input_tokens: 2000 } })).toBeCloseTo(0.113 + 0.003, 6);
     expect(() =>
       requestAllowance(
         'https://generativelanguage.googleapis.com/v1beta/models',

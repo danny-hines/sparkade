@@ -1,5 +1,7 @@
 import {
   PLATFORMER_ENCOUNTERS,
+  PLATFORMER_RELIEF_MAX,
+  PLATFORMER_RELIEF_STEP,
   encounterModifiers,
   type EncounterEnemy,
   type PlatformerEncounterRoute,
@@ -23,9 +25,25 @@ export function compilePlatformerEncounterRoute(value: unknown): Geometry {
     !Array.isArray(route.sections) ||
     route.sections.length < 5 ||
     route.sections.length > 6 ||
-    Object.keys(route).some((k) => !['orientation', 'direction', 'sections'].includes(k))
+    Object.keys(route).some((k) => !['orientation', 'direction', 'sections', 'relief'].includes(k))
   )
     throw new Error('encounterRoute needs an orientation, direction and 5-6 sections');
+  if (
+    route.relief !== undefined &&
+    (route.orientation !== 'horizontal' ||
+      !Array.isArray(route.relief) ||
+      route.relief.length !== route.sections.length ||
+      route.relief.some(
+        (rows, i) =>
+          !Number.isInteger(rows) ||
+          rows < 0 ||
+          rows > PLATFORMER_RELIEF_MAX ||
+          (i > 0 && Math.abs(rows - route.relief![i - 1]!) > PLATFORMER_RELIEF_STEP),
+      ))
+  )
+    throw new Error(
+      `relief is for horizontal routes: one whole number from 0 to ${PLATFORMER_RELIEF_MAX} a section, neighbours at most ${PLATFORMER_RELIEF_STEP} apart`,
+    );
   route.sections.forEach((s, i) => {
     const pattern = s && PLATFORMER_ENCOUNTERS[s.pattern];
     const invalid = (reason: string): never => {
@@ -115,11 +133,20 @@ export function compilePlatformerEncounterRoute(value: unknown): Geometry {
   };
   let playerSpawn = { x: 2, y: 15 },
     exit = { x: width - 4, y: 15 };
+  /** Rows each column's ground is raised: its section's relief. */
+  const lift = Array<number>(width).fill(0);
   if (!tower) {
     let start = 8;
     route.sections.forEach((s, index) => {
       const span = 24 + s.variant * 2,
         shift = s.variant;
+      if (route.relief) {
+        const rows = route.relief[index]!;
+        // The lead-in takes the first section's height, the run-out the last's.
+        const from = index === 0 ? 0 : start;
+        const to = index === route.sections.length - 1 ? width : start + span;
+        lift.fill(rows, from, to);
+      }
       let enemyX = start + span - 3,
         enemyY = 15;
       switch (s.pattern) {
@@ -226,6 +253,26 @@ export function compilePlatformerEncounterRoute(value: unknown): Geometry {
       surface = top;
     });
   }
+  if (route.relief) {
+    // A two-row change between sections climbs in two steps: the last column
+    // before it (never part of a platform, block or patrol) stands halfway.
+    for (let x = 1; x < width; x++) {
+      const change = lift[x]! - lift[x - 1]!;
+      if (Math.abs(change) === 2) lift[x - 1]! += Math.sign(change);
+    }
+    // Raise each column and everything in it; solid ground fills in beneath.
+    for (let x = 0; x < width; x++) {
+      const rows = lift[x]!;
+      if (!rows) continue;
+      for (let y = 0; y < rows; y++)
+        if (cells[y]![x] !== '.') throw new Error('encounter terrain out of bounds');
+      for (let y = 0; y < height; y++)
+        cells[y]![x] = y + rows < height ? cells[y + rows]![x]! : '#';
+    }
+    for (const e of entities) e.y -= lift[e.x]!;
+    playerSpawn.y -= lift[playerSpawn.x]!;
+    exit.y -= lift[exit.x]!;
+  }
   if (!tower && route.direction === 'left') {
     cells.forEach((row) => {
       row.reverse();
@@ -257,6 +304,31 @@ export function compilePlatformerEncounterRoute(value: unknown): Geometry {
     exit,
     encounters: { ...structuredClone(route), version: 1 },
   };
+}
+
+/** A relief for a horizontal route of `sections` sections: the same for the
+ * same seed, never flat from one section to the next, and within the
+ * compiler's limits (0 to PLATFORMER_RELIEF_MAX, neighbours at most
+ * PLATFORMER_RELIEF_STEP apart). */
+export function choosePlatformerRelief(seed: number, sections: number): number[] {
+  let state = (Math.trunc(seed) ^ 0x9e3779b9) >>> 0;
+  const next = (): number => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const relief = [Math.floor(next() * 3)];
+  while (relief.length < sections) {
+    const from = relief.at(-1)!;
+    // One-row changes are twice as likely as two-row ones.
+    const changes = [-2, -1, -1, 1, 1, 2].filter(
+      (change) => from + change >= 0 && from + change <= PLATFORMER_RELIEF_MAX,
+    );
+    relief.push(from + changes[Math.floor(next() * changes.length)]!);
+  }
+  return relief;
 }
 
 function geometryKey(level: Geometry): string {

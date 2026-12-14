@@ -56,6 +56,7 @@ export {
   generatedVerticalBackdropProgressSourceRect,
   generatedBackdropSourceRect,
   makeBackdrop,
+  generatedBackdropIsStretched,
   makeGeneratedBackdrop,
   pickVariant,
   type Backdrop,

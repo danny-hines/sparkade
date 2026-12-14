@@ -68,6 +68,7 @@ describe('the website platformer2 switch', () => {
       terrain: 'tiles',
       terrainImageModel: 'google:gemini-nano-banana-3',
       terrainImageSize: '2K',
+      backdrops: 'pixel',
     });
   });
 

@@ -18,6 +18,7 @@
 // | terrain                | platformer2.terrain         | SPARKADE_PLATFORMER2_TERRAIN       | tiles      |
 // | terrain image model    | platformer2.terrainImageModel | SPARKADE_PLATFORMER2_TERRAIN_IMAGE_MODEL | google:gemini-nano-banana-3 |
 // | terrain picture size   | platformer2.terrainImageSize | SPARKADE_PLATFORMER2_TERRAIN_IMAGE_SIZE | 2K   |
+// | backdrops              | platformer2.backdrops       | SPARKADE_PLATFORMER2_BACKDROPS     | pixel      |
 //
 // Like SPARKADE_PROVIDER over `stages.*.provider`, a non-empty environment
 // variable overrides the config value; an empty one is ignored. Set the config
@@ -64,6 +65,11 @@
 // keep their tiles. Without the model's key every level keeps its tiles.
 // `terrainImageSize` is the picture asked for: `2K` (about 7 cents a level,
 // 36 pixels a tile on a 144-tile level) or `4K` (about 13 cents, 72 pixels).
+// With `backdrops` at `painted`, the four background plates are painted (not
+// pixel art) as 4:1 panoramas of far scenery by the server's image model, at
+// the price of the pixel plates, stored at the painted ground's density; the
+// game stretches them, scrolls them over the whole level and does not darken
+// them (assets/platformer-backdrop.ts).
 import { resolve } from 'node:path';
 import type {
   ArchetypeId,
@@ -322,6 +328,29 @@ export function platformer2Terrain(
   return raw as Platformer2TerrainMode;
 }
 
+export const PLATFORMER2_BACKDROP_MODES = ['pixel', 'painted'] as const;
+export type Platformer2BackdropMode = (typeof PLATFORMER2_BACKDROP_MODES)[number];
+export const DEFAULT_PLATFORMER2_BACKDROPS: Platformer2BackdropMode = 'pixel';
+
+/** How a platformer2 game's background plates are made: `pixel` (the default)
+ * as today's pixel-art plates, `painted` as hazy painted panoramas at the
+ * painted ground's density. `SPARKADE_PLATFORMER2_BACKDROPS`, else
+ * `platformer2.backdrops`. Throws on any other value. */
+export function platformer2Backdrops(
+  config: Platformer2Config,
+  env: Env = process.env,
+): Platformer2BackdropMode {
+  const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_BACKDROPS);
+  const raw: unknown = fromEnv ?? config.platformer2?.backdrops;
+  if (raw === undefined || raw === null) return DEFAULT_PLATFORMER2_BACKDROPS;
+  if (!(PLATFORMER2_BACKDROP_MODES as readonly unknown[]).includes(raw))
+    throw new Error(
+      `${fromEnv !== undefined ? 'SPARKADE_PLATFORMER2_BACKDROPS' : 'platformer2.backdrops'} ` +
+        `must be one of ${PLATFORMER2_BACKDROP_MODES.join(', ')} (got ${JSON.stringify(raw)})`,
+    );
+  return raw as Platformer2BackdropMode;
+}
+
 /** Nano Banana 3 from Google: the one model that kept a painting to the
  * level's blocks reliably in the 2026-12-13 trials (one 2K picture a level). */
 export const DEFAULT_TERRAIN_IMAGE_MODEL = 'google:gemini-nano-banana-3';
@@ -411,6 +440,7 @@ export function resolvedPlatformer2Settings(
     terrain: platformer2Terrain(config, env),
     terrainImageModel: platformer2TerrainImageModel(config, env).id,
     terrainImageSize: platformer2TerrainImageSize(config, env),
+    backdrops: platformer2Backdrops(config, env),
   };
 }
 
@@ -428,6 +458,7 @@ export function assertPlatformer2Settings(config: Platformer2Config, env: Env = 
   platformer2Terrain(config, env);
   platformer2TerrainImageModel(config, env);
   platformer2TerrainImageSize(config, env);
+  platformer2Backdrops(config, env);
 }
 
 /** An archetype a generation request may name on this server: one of

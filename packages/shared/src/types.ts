@@ -1583,6 +1583,9 @@ export interface SparkadeConfig {
     terrainImageModel?: string | null;
     /** The size of the picture a level's terrain is painted in. Default `2K`. */
     terrainImageSize?: '2K' | '4K';
+    /** `painted` makes the background plates hazy painted panoramas at the
+     * painted ground's density; `pixel` (the default) today's pixel-art plates. */
+    backdrops?: 'pixel' | 'painted';
   };
 }
 

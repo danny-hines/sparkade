@@ -1,7 +1,12 @@
 // Procedural parallax backdrop generator: gradient + starfield / hills / clouds
 // variants keyed by the game's palette and seed. Rendered once at load time to
 // offscreen canvases; runtime cost is two drawImage calls per layer.
-import { BACKDROP_VARIANTS, INTERNAL_HEIGHT, INTERNAL_WIDTH } from '@sparkade/shared';
+import {
+  BACKDROP_VARIANTS,
+  DISPLAY_SCALE,
+  INTERNAL_HEIGHT,
+  INTERNAL_WIDTH,
+} from '@sparkade/shared';
 import type { BackdropVariantId } from '@sparkade/shared';
 import { Rng } from './rng';
 
@@ -34,6 +39,9 @@ export interface GeneratedBackdropOptions {
   /** Axis of the generated plate travel. Vertical plates advance bottom-to-top
    * so scenery moves downward as a vertical shooter flies upward. */
   panAxis?: 'horizontal' | 'vertical';
+  /** Draw the plate with smoothing, for a painted plate that is stretched to
+   * fill the screen. Pixel-art plates leave this off and keep hard pixels. */
+  smooth?: boolean;
 }
 
 /** Select a viewport-shaped crop from an extra-wide generated plate. Starting
@@ -131,6 +139,13 @@ function imageDimensions(image: CanvasImageSource): { width: number; height: num
   return { width: Number(sized.width) || 1, height: Number(sized.height) || 1 };
 }
 
+/** True for a generated plate shorter than the canvas: one stored at a lower
+ * density than the screen and stretched to fill it, as platformer2's painted
+ * plates are (the pixel-art plates are stored at the canvas's own height). */
+export function generatedBackdropIsStretched(image: CanvasImageSource): boolean {
+  return imageDimensions(image).height < INTERNAL_HEIGHT * DISPLAY_SCALE;
+}
+
 /** Turn one generated panoramic plate into a cheap runtime backdrop. Unlike
  * procedural scenes it pans within a wider source instead of wrapping, so an
  * imperfect model-authored edge can never become a visible tile seam. */
@@ -168,6 +183,12 @@ export function makeGeneratedBackdrop(
               viewportHeight,
               scrollX,
             );
+      const smoothing = ctx.imageSmoothingEnabled;
+      const quality = ctx.imageSmoothingQuality;
+      if (options.smooth) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+      }
       ctx.drawImage(
         image,
         source.sx,
@@ -179,6 +200,10 @@ export function makeGeneratedBackdrop(
         viewportWidth,
         viewportHeight,
       );
+      if (options.smooth) {
+        ctx.imageSmoothingEnabled = smoothing;
+        ctx.imageSmoothingQuality = quality;
+      }
     },
     drawForeground() {},
   };

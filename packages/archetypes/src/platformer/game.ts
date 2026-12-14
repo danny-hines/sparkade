@@ -8,6 +8,7 @@ import {
   drawTileLayer,
   LIBRARY,
   makeBackdrop,
+  generatedBackdropIsStretched,
   makeGeneratedBackdrop,
   moveAABB,
   platformerHdMovingPlatformRef,
@@ -760,7 +761,7 @@ class PlatformerGame implements GameInstance {
   private projectileSpriteBounds: Partial<Record<string, PlatformerSpriteBounds>> = {};
   private generatedProps: Readonly<Record<string, CanvasImageSource>> | null = null;
   private generatedBackdrops: Readonly<Record<string, CanvasImageSource>> | null = null;
-  private generatedBackdropActive = false;
+  private generatedBackdropDimmed = false;
   private diff!: DifficultyScale;
   // Per-game movement is selected from bounded engine-owned profiles. Omitted
   // profiles remain byte-identical to the original physics, while legacy feel
@@ -984,6 +985,24 @@ class PlatformerGame implements GameInstance {
     );
   }
 
+  /** A generated plate as this game draws it, and whether it is darkened.
+   * Today's platformer: the centered drift, hard pixels, darkened so the tile
+   * art stands out. platformer2 travels the whole plate over `travel` world
+   * units (the level's width less one screen), so the scenery never stops
+   * moving partway. A stretched plate (platformer2's painted backdrops, stored
+   * at the painted ground's density) is also drawn smoothed and is not
+   * darkened: it is painted hazy and pale so the ground stands out by itself. */
+  private generatedBackdropFor(image: CanvasImageSource, travel: number): Backdrop {
+    const painted = !!this.hero && generatedBackdropIsStretched(image);
+    this.generatedBackdropDimmed = !painted;
+    return makeGeneratedBackdrop(
+      image,
+      this.viewW,
+      this.viewH,
+      this.hero ? { ...(travel > 0 ? { panAcrossDistance: travel } : {}), smooth: painted } : {},
+    );
+  }
+
   private loadLevel(ix: number): void {
     this.hud.stage = { index: ix + 1, total: this.spec.levels.length };
     const level = this.spec.levels[ix]!;
@@ -999,9 +1018,9 @@ class PlatformerGame implements GameInstance {
       ? []
       : surfaceDecorations(level, this.spec.seed + ix * 101 + 0xdec0);
     const generatedBackdrop = this.generatedBackdrops?.[`level${ix + 1}`];
-    this.generatedBackdropActive = !!generatedBackdrop;
+    this.generatedBackdropDimmed = false;
     this.backdrop = generatedBackdrop
-      ? makeGeneratedBackdrop(generatedBackdrop, this.viewW, this.viewH)
+      ? this.generatedBackdropFor(generatedBackdrop, this.grid.cols * TILE_SIZE - this.viewW)
       : makeBackdrop(this.spec.palette, this.spec.seed + ix * 101, this.spec.backdrop);
     this.ents = level.entities.map((e) => this.makeEnt(e));
     this.boss = null;
@@ -1075,9 +1094,9 @@ class PlatformerGame implements GameInstance {
     // backdrop now carries into the boss fight too. Do NOT drop the fallback to match
     // loadLevel — that would repaint every legacy game's boss arena.
     const generatedBackdrop = this.generatedBackdrops?.boss;
-    this.generatedBackdropActive = !!generatedBackdrop;
+    this.generatedBackdropDimmed = false;
     this.backdrop = generatedBackdrop
-      ? makeGeneratedBackdrop(generatedBackdrop, this.viewW, this.viewH)
+      ? this.generatedBackdropFor(generatedBackdrop, 0)
       : makeBackdrop(this.spec.palette, this.spec.seed + 777, this.spec.backdrop ?? 'caves');
     this.ents = [];
     for (const p of this.projs) p.active = false;
@@ -2776,7 +2795,7 @@ class PlatformerGame implements GameInstance {
     if (this.phase === 'cards' && !this.level && !this.boss) return; // pre-first-level intro
     if (!this.grid) return;
     this.backdrop.draw(r.ctx, cam.x, cam.y);
-    if (this.generatedBackdropActive) {
+    if (this.generatedBackdropDimmed) {
       r.rect(
         0,
         0,

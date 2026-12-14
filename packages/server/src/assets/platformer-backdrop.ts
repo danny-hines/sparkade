@@ -16,6 +16,16 @@ export const PLATFORMER_BACKDROP_HEIGHT = 600;
 export const PLATFORMER_BACKDROP_ASPECT_HINT = '2048x1024';
 export const PLATFORMER_BACKDROP_PROMPT_VERSION = 'platformer-backdrop-v2';
 
+/** A painted plate (platformer2's `backdrops: painted`): one 4:1 panorama,
+ * stored at about the density the painted ground is drawn at (36 pixels a tile
+ * shown at 64, so a 600-pixel screen is 340 pixels of painting). The game
+ * stretches it to the screen's height, which makes it 2.3 screens wide, and
+ * travels its whole width over a level. */
+export const PLATFORMER_PAINTED_BACKDROP_WIDTH = 1360;
+export const PLATFORMER_PAINTED_BACKDROP_HEIGHT = 340;
+export const PLATFORMER_PAINTED_BACKDROP_ASPECT_HINT = '4096x1024';
+export const PLATFORMER_PAINTED_BACKDROP_PROMPT_VERSION = 'platformer-backdrop-painted-v1';
+
 export interface PlatformerBackdropPromptOptions {
   gameTitle: string;
   tagline: string;
@@ -34,7 +44,7 @@ export function buildPlatformerBackdropPrompt(options: PlatformerBackdropPromptO
   const finale = options.role === 'boss';
   return [
     'Create an extra-wide panoramic BACKGROUND PLATE for side-scrolling platform gameplay. This must be a completely empty environment with no foreground subject.',
-    'Use the attached key art only as a visual reference for the environment\'s era, architecture, materials, atmosphere, palette, and crisp pixel-art technique. Ignore every hero, villain, creature, vehicle, face, silhouette, or other subject in the reference. Never copy, repeat, enlarge, memorialize, or allude to one of those subjects in the scenery.',
+    "Use the attached key art only as a visual reference for the environment's era, architecture, materials, atmosphere, palette, and crisp pixel-art technique. Ignore every hero, villain, creature, vehicle, face, silhouette, or other subject in the reference. Never copy, repeat, enlarge, memorialize, or allude to one of those subjects in the scenery.",
     `Game: ${clean(options.gameTitle, 80)} — ${clean(options.tagline, 120)}.`,
     finale
       ? 'Final-stage arena environment. Build the climax entirely from dramatic weather, lighting, architecture, terrain, scale, and atmospheric effects. Do not depict or visually reference the opponent.'
@@ -50,6 +60,63 @@ export function buildPlatformerBackdropPrompt(options: PlatformerBackdropPromptO
     'Environment only. No player hero, face, character, person, creature, enemy, boss, vehicle, detached item, gameplay sprite, shadow-casting foreground subject, text, letters, numbers, title, logo, caption, UI, watermark, signature, frame, border, or checkerboard.',
     'Fill the entire canvas with opaque scenery. This is one panoramic background image, not a sprite sheet, collage, concept-art page, or multi-panel layout.',
   ].join(' ');
+}
+
+const PAINTED_BACKDROP_STYLE =
+  'A richly detailed hand-painted digital illustration at the full resolution of this picture, with fine brushwork and smooth shading. This is NOT pixel art: no visible square pixels, no blocky clusters, no dithering, no retro game look; no photorealism or 3D rendering.';
+
+/** The painted plate's prompt: the far scenery of the place only, hazier with
+ * distance and fading out where the ground will cover it, so the painted
+ * ground and the characters in front stand out without the game darkening
+ * the picture. (Trials 2026-12-13: the stored prompt with only its style
+ * sentence swapped paints near plants and walls that read as ground, and
+ * without the key art the picture loses the game's world.) */
+export function buildPaintedPlatformerBackdropPrompt(
+  options: PlatformerBackdropPromptOptions,
+): string {
+  const finale = options.role === 'boss';
+  return [
+    'Paint a very wide panoramic BACKGROUND PLATE for a side-scrolling platform game: the far scenery of one place, seen from the side, with nobody in it.',
+    'Use the attached key art only as a reference for the world: its era, architecture, materials, mood and colours. Do NOT copy its drawing technique; it is pixel art and this picture is not. Ignore every hero, villain, creature, vehicle, face or other subject in it, and never repeat or allude to one of them in the scenery.',
+    `Game: ${clean(options.gameTitle, 80)} — ${clean(options.tagline, 120)}.`,
+    finale
+      ? 'This is the final arena: build the climax from dramatic weather, light, architecture and scale alone. Do not show or hint at the opponent: no giant figure, eye, face, statue, mural, shadow or shape resembling a living being.'
+      : `Level ${options.role.slice(-1)}: ${clean(options.sceneName, 100)}. Scene direction: ${clean(options.sceneBeat, 360)}. Show this through the place alone, not through characters.`,
+    `Kind of place: ${clean(options.backdrop, 80)}. Colour direction: ${clean(options.colors, 300)}.`,
+    "The game's ground, platforms, hero and enemies are painted separately and drawn IN FRONT of this picture, so paint only what is FAR AWAY. Top to bottom: sky (or ceiling) with weather and light; far landmarks; a middle-distance band of scenery. Nothing near the camera: no close plants, rocks, fences, floor, ledge, platform or anything a player could stand on.",
+    'Use strong atmospheric perspective: the farther a thing is, the paler, hazier and softer it is. Keep the whole picture softer, lower in contrast and less saturated than a foreground painting would be, with no hard dark outlines, so the sharp colourful ground and characters in front stand out against it at a glance.',
+    'The bottom third is mostly hidden behind the ground: let the scenery fade there into simple quiet haze with nothing important in it. The picture scrolls sideways as the player travels: spread the landmarks along its whole width, and keep them away from the far left and right edges.',
+    PAINTED_BACKDROP_STYLE,
+    'Scenery only. No hero, person, creature, enemy, vehicle, item, text, letters, numbers, logo, UI, watermark, signature, frame or border.',
+    'One continuous picture filling the whole canvas edge to edge. Not a sprite sheet, collage or set of panels.',
+  ].join(' ');
+}
+
+/** A painted plate as the game stores it: the picture's middle band at the
+ * plate's 4:1 shape (the whole picture when the model kept to the shape asked
+ * for), in full colour. A painting does not survive the 128-colour palette
+ * the pixel-art plates are saved with. */
+export async function normalizePaintedPlatformerBackdrop(image: Buffer): Promise<Buffer> {
+  const decoded = sharp(image).rotate();
+  const metadata = await decoded.metadata();
+  if (!metadata.width || !metadata.height) {
+    throw new Error('generated platformer backdrop is not a decodable image');
+  }
+  if (metadata.width / metadata.height < 1.2) {
+    throw new Error(
+      `generated platformer backdrop is not landscape (${metadata.width}x${metadata.height})`,
+    );
+  }
+
+  return decoded
+    .resize(PLATFORMER_PAINTED_BACKDROP_WIDTH, PLATFORMER_PAINTED_BACKDROP_HEIGHT, {
+      fit: 'cover',
+      position: 'centre',
+      kernel: sharp.kernel.lanczos3,
+    })
+    .flatten({ background: '#10131f' })
+    .png({ compressionLevel: 9, adaptiveFiltering: true })
+    .toBuffer();
 }
 
 /** Normalize Muse's free-form landscape output into the fixed panoramic plate

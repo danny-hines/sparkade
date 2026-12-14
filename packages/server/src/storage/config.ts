@@ -124,7 +124,11 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   paint each horizontal level's ground and platforms as one picture, at terrainImageSize (default
   "2K", about 7 cents a level; also "4K", about 13; env SPARKADE_PLATFORMER2_TERRAIN_IMAGE_SIZE);
   only the level's block shapes, title, tagline and level name are sent; a level whose painting
-  fails its checks keeps its tiles. See README "platformer2 generation".
+  fails its checks keeps its tiles;
+  backdrops (default "pixel"; also "painted"; env SPARKADE_PLATFORMER2_BACKDROPS): "painted" makes
+  the four background plates hazy painted panoramas of far scenery (same image model and price),
+  stretched to the painted ground's density and scrolled over the whole level.
+  See README "platformer2 generation".
 `;
 
 const HISTORICAL_DEFAULT_TEXT_MODELS = new Set(['muse-spark-1.1', 'muse-spark-1.2-contributor']);

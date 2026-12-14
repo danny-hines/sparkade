@@ -53,6 +53,7 @@ import {
   PLATFORMER2_TEXT_PRICING,
   platformer2HeroImageModel,
   platformer2ShapedGround,
+  platformer2Backdrops,
   platformer2Terrain,
   platformer2TerrainImageModel,
   platformer2TerrainImageSize,
@@ -322,7 +323,11 @@ import {
   PLATFORMER_BACKDROP_ASPECT_HINT,
   PLATFORMER_BACKDROP_ASSET_ROLES,
   PLATFORMER_BACKDROP_PROMPT_VERSION,
+  PLATFORMER_PAINTED_BACKDROP_ASPECT_HINT,
+  PLATFORMER_PAINTED_BACKDROP_PROMPT_VERSION,
+  buildPaintedPlatformerBackdropPrompt,
   buildPlatformerBackdropPrompt,
+  normalizePaintedPlatformerBackdrop,
   normalizePlatformerBackdrop,
   type GeneratedPlatformerBackdrop,
 } from '../assets/platformer-backdrop';
@@ -6724,6 +6729,19 @@ export class GenerationRunner {
               const generationStarted = Date.now();
               const generated = new Set<GeneratedPlatformerBackdrop>();
               const colors = spec.palette.join(', ');
+              // platformer2's `backdrops: painted`: hazy painted panoramas in
+              // place of the pixel-art plates, from the same image model.
+              let painted = false;
+              if (libraryHero) {
+                try {
+                  painted = platformer2Backdrops(config, settingsEnv) === 'painted';
+                } catch (error) {
+                  console.warn(
+                    'platformer2 setting ignored:',
+                    error instanceof Error ? error.message : error,
+                  );
+                }
+              }
               const sceneFor = (role: GeneratedPlatformerBackdrop) => {
                 if (role === 'boss') {
                   return {
@@ -6742,7 +6760,9 @@ export class GenerationRunner {
               await settleAll(
                 GENERATED_PLATFORMER_BACKDROPS.map(async (role) => {
                   const scene = sceneFor(role);
-                  const prompt = buildPlatformerBackdropPrompt({
+                  const prompt = (
+                    painted ? buildPaintedPlatformerBackdropPrompt : buildPlatformerBackdropPrompt
+                  )({
                     gameTitle: spec.meta.title,
                     tagline: spec.meta.tagline,
                     role,
@@ -6753,13 +6773,19 @@ export class GenerationRunner {
                   try {
                     await cachedGeneratedAsset({
                       role: PLATFORMER_BACKDROP_ASSET_ROLES[role],
-                      promptVersion: PLATFORMER_BACKDROP_PROMPT_VERSION,
+                      promptVersion: painted
+                        ? PLATFORMER_PAINTED_BACKDROP_PROMPT_VERSION
+                        : PLATFORMER_BACKDROP_PROMPT_VERSION,
                       prompt,
                       label:
                         role === 'boss' ? 'Boss arena background' : `${scene.sceneName} background`,
                       reference: keyArt,
-                      size: PLATFORMER_BACKDROP_ASPECT_HINT,
-                      normalize: normalizePlatformerBackdrop,
+                      size: painted
+                        ? PLATFORMER_PAINTED_BACKDROP_ASPECT_HINT
+                        : PLATFORMER_BACKDROP_ASPECT_HINT,
+                      normalize: painted
+                        ? normalizePaintedPlatformerBackdrop
+                        : normalizePlatformerBackdrop,
                     });
                     generated.add(role);
                   } catch (error) {

@@ -63,6 +63,7 @@ describe('the website platformer2 switch', () => {
       textModel: 'muse-ember-1.1',
       headPipeline: 'sheet-repaint',
       heroImageModel: 'google:gemini-nano-banana-3',
+      heroStyle: 'pixel',
       bodyLibrary: null,
       shapedGround: false,
       terrain: 'tiles',
@@ -92,6 +93,44 @@ describe('the website platformer2 switch', () => {
     expect(
       websitePlatformer2Config({ ...painted, SPARKADE_PROVIDER: 'mock' })?.platformer2,
     ).toMatchObject({ terrain: 'painted' });
+  });
+
+  it('admits a Meta hero model in the painted style when this host has Meta’s key', () => {
+    const meta = {
+      ...ON,
+      SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL: 'meta:muse-image-2.0',
+      SPARKADE_PLATFORMER2_HERO_STYLE: 'painted',
+    };
+    expect(websitePlatformer2Config({ ...meta, META_API_KEY: 'k' })?.platformer2).toMatchObject({
+      heroImageModel: 'meta:muse-image-2.0',
+      heroStyle: 'painted',
+    });
+    // Without the key the host's own model draws the hero, still painted.
+    expect(websitePlatformer2Config(meta)?.platformer2).toMatchObject({
+      heroImageModel: 'server',
+      heroStyle: 'painted',
+    });
+  });
+
+  it('takes the hero style from the profile of the model that will draw the hero', () => {
+    const meta = { ...ON, SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL: 'meta:muse-image-2.0' };
+    expect(websitePlatformer2Config({ ...meta, META_API_KEY: 'k' })?.platformer2).toMatchObject({
+      heroImageModel: 'meta:muse-image-2.0',
+      heroStyle: 'painted',
+    });
+    // Without the key the host's own model draws it, in that model's style.
+    expect(websitePlatformer2Config(meta)?.platformer2).toMatchObject({
+      heroImageModel: 'server',
+      heroStyle: 'pixel',
+    });
+    // A style that was set overrules the profile.
+    expect(
+      websitePlatformer2Config({
+        ...meta,
+        META_API_KEY: 'k',
+        SPARKADE_PLATFORMER2_HERO_STYLE: 'pixel',
+      })?.platformer2,
+    ).toMatchObject({ heroImageModel: 'meta:muse-image-2.0', heroStyle: 'pixel' });
   });
 
   it('falls back now, not at every step, for a key this host does not have', () => {

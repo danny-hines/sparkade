@@ -1,4 +1,4 @@
-// The platformer2 switch: twelve server settings, each read through ONE
+// The platformer2 switch: fourteen server settings, each read through ONE
 // function here so every check (POST /api/games, the runner, startup
 // validation, scripts/platformer2-hero-lab.mts) agrees. The estimate route
 // never accepts the id `platformer2`; it reads only `replacePlatformer`, to
@@ -13,6 +13,7 @@
 // | text model             | platformer2.textModel       | SPARKADE_PLATFORMER2_TEXT_MODEL    | none       |
 // | hero pipeline id       | platformer2.headPipeline    | SPARKADE_PLATFORMER2_HEAD_PIPELINE | sheet-repaint |
 // | hero image model       | platformer2.heroImageModel  | SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL | google:gemini-nano-banana-3 |
+// | hero style             | platformer2.heroStyle       | SPARKADE_PLATFORMER2_HERO_STYLE    | the model's |
 // | player body library    | platformer2.bodyLibrary     | SPARKADE_BODY_LIBRARY              | none       |
 // | shaped ground          | platformer2.shapedGround    | SPARKADE_PLATFORMER2_SHAPED_GROUND | off        |
 // | terrain                | platformer2.terrain         | SPARKADE_PLATFORMER2_TERRAIN       | tiles      |
@@ -55,6 +56,15 @@
 // Banana 3 from Google by default since 2026-12-12 (needs GEMINI_API_KEY; the
 // player's photo is sent to Google), or `server` for the server's own image
 // model, which also draws the hero when the key is missing.
+// `meta:muse-image-2.0` (Meta's Model API, META_API_KEY, a cent a picture)
+// takes several pictures an edit, so a hero redrawn whole is sent each pose
+// board together with its full model sheet and the player's photo; a model
+// that takes one picture gets the board alone, as before.
+// `heroStyle` is how a hero redrawn whole (`sheet-repaint`) is rendered:
+// `pixel` (16-bit pixel art) or `painted` (a hand-painted illustration, to go
+// with painted ground and backdrops). Left unset, the hero image model's
+// profile decides (pipeline/image-model-profiles.ts): choosing a model brings
+// what was tuned for it, and this setting is there to overrule it.
 // With `shapedGround` ON, each horizontal level's sections stand at different
 // heights (pipeline/platformer2-relief.ts): the same encounters on terraced
 // ground instead of one flat floor. It costs nothing and needs no key.
@@ -70,6 +80,7 @@
 // the price of the pixel plates, stored at the painted ground's density; the
 // game stretches them, scrolls them over the whole level and does not darken
 // them (assets/platformer-backdrop.ts).
+import { DEFAULT_IMAGE_MODEL_PROFILE, imageModelProfile } from './image-model-profiles';
 import { resolve } from 'node:path';
 import type {
   ArchetypeId,
@@ -79,7 +90,11 @@ import type {
   StageName,
 } from '@sparkade/shared';
 import { ARCHETYPE_IDS } from '@sparkade/shared';
-import { CHARACTER_PIPELINE_IDS } from '../assets/character-pipelines/index';
+import {
+  CHARACTER_PIPELINE_IDS,
+  HERO_STYLES,
+  type HeroStyle,
+} from '../assets/character-pipelines/index';
 import { parseImageEditModel, type ImageEditModel } from '../providers/image-edit';
 import { TERRAIN_SIZE_IDS, type TerrainSize } from './platformer2-terrain';
 
@@ -290,6 +305,43 @@ export function platformer2HeroImageModel(
   }
 }
 
+export const DEFAULT_HERO_STYLE: HeroStyle = DEFAULT_IMAGE_MODEL_PROFILE.hero.style;
+
+/** The hero style that was set (`SPARKADE_PLATFORMER2_HERO_STYLE`, else
+ * `platformer2.heroStyle`), or null when neither is: the hero image model's
+ * profile then decides. Throws on a value that is no style. */
+export function platformer2HeroStyleSetting(
+  config: Platformer2Config,
+  env: Env = process.env,
+): HeroStyle | null {
+  const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_HERO_STYLE);
+  const raw: unknown = fromEnv ?? config.platformer2?.heroStyle;
+  if (raw === undefined || raw === null) return null;
+  if (!(HERO_STYLES as readonly unknown[]).includes(raw))
+    throw new Error(
+      `${fromEnv !== undefined ? 'SPARKADE_PLATFORMER2_HERO_STYLE' : 'platformer2.heroStyle'} ` +
+        `must be one of ${HERO_STYLES.join(', ')} (got ${JSON.stringify(raw)})`,
+    );
+  return raw as HeroStyle;
+}
+
+/** How a platformer2 hero redrawn whole from a model sheet is rendered:
+ * `pixel` or `painted`. The setting when there is one, else the style in the
+ * profile of the model that draws the hero (`heroModel`, `<provider>:<model
+ * id>`, or null for the server's own; the configured hero image model unless
+ * given). Throws on a setting that is no style. */
+export function platformer2HeroStyle(
+  config: Platformer2Config,
+  env: Env = process.env,
+  heroModel?: string | null,
+): HeroStyle {
+  const set = platformer2HeroStyleSetting(config, env);
+  if (set) return set;
+  const model =
+    heroModel === undefined ? (platformer2HeroImageModel(config, env)?.id ?? null) : heroModel;
+  return imageModelProfile(model).hero.style;
+}
+
 /** Whether a platformer2 game's horizontal levels get shaped ground: each
  * section raised to its own height. `platformer2.shapedGround` (env
  * `SPARKADE_PLATFORMER2_SHAPED_GROUND`), off by default. */
@@ -435,6 +487,7 @@ export function resolvedPlatformer2Settings(
     textModel: platformer2TextModel(config, env),
     headPipeline: platformer2HeadPipeline(config, env),
     heroImageModel: platformer2HeroImageModel(config, env)?.id ?? SERVER_HERO_IMAGE_MODEL,
+    heroStyle: platformer2HeroStyle(config, env),
     bodyLibrary: platformer2BodyLibrary(config, env),
     shapedGround: platformer2ShapedGround(config, env),
     terrain: platformer2Terrain(config, env),
@@ -453,6 +506,7 @@ export function assertPlatformer2Settings(config: Platformer2Config, env: Env = 
   platformer2TextModel(config, env);
   platformer2HeadPipeline(config, env);
   platformer2HeroImageModel(config, env);
+  platformer2HeroStyle(config, env);
   platformer2BodyLibrary(config, env);
   platformer2ShapedGround(config, env);
   platformer2Terrain(config, env);

@@ -61,6 +61,7 @@ import {
   characterSheetPrompt,
   characterSheetReference,
   repaintOutfitWords,
+  sheetRepaintReferenceWords,
   mockFaceSegment,
   mockHeadEdit,
   type BoardReport,
@@ -69,6 +70,7 @@ import {
   type FaceMask,
   type FaceSegmentFn,
   type HeadReference,
+  type HeroStyle,
   type ImageEditFn,
 } from '../assets/character-pipelines/index';
 
@@ -128,6 +130,18 @@ export const PLATFORMER2_HERO_PROMPT_VERSIONS = {
   'plain-head': 'platformer2-hero-plain-head-v2',
   'builtin-plain': 'platformer2-hero-builtin-plain-v1',
 } as const;
+
+/** The promptVersion of a hero redrawn whole from a model sheet: the plain
+ * label for the pixel style with the board alone, as before; a style other
+ * than `pixel` and reference pictures sent with each board are both part of
+ * what was asked, so each adds its mark. */
+export function repaintedHeroPromptVersion(style: HeroStyle = 'pixel', references = false): string {
+  return (
+    PLATFORMER2_HERO_PROMPT_VERSIONS.repainted +
+    (style === 'pixel' ? '' : `+${style}`) +
+    (references ? '+references' : '')
+  );
+}
 /** Most paid calls the hero's own work makes: the body-choice text call when
  * one is made, and the head step's image edits and face segmentations. The
  * head step gets what the body choice left (`budget`); its first tries (five
@@ -177,6 +191,13 @@ export interface Platformer2HeroOptions {
   tries?: number;
   /** See PLATFORMER2_HERO_CALL_BUDGET (the default); Infinity for no limit. */
   callBudget?: number;
+  /** How a hero redrawn whole is rendered (`platformer2.heroStyle`). Default
+   * `pixel`. */
+  style?: HeroStyle;
+  /** The image model takes further pictures with the one it edits: a hero
+   * redrawn whole sends each board with its full model sheet, and the
+   * player's photo when there is one (`ImageEditRequest.references`). */
+  references?: boolean;
 }
 
 export interface Platformer2HeroDeps {
@@ -754,6 +775,10 @@ export async function makePlatformer2Hero(
       let reference = head;
       /** What the hero wears, for a pipeline that redraws the figure. */
       let character: string | undefined;
+      /** The pictures every board of a repaint is sent with, and whether the
+       * player's photo is one of them (`options.references`). */
+      let boardReferences: Buffer[] | null = null;
+      let photoSent = false;
       const prepare = async (): Promise<void> => {
         if (!repaint) return;
         // One image call: the hero's model sheet, from the photo or the key
@@ -773,7 +798,11 @@ export async function makePlatformer2Hero(
         const sheet = await deps.edit({
           label: CHARACTER_SHEET_LABEL,
           image: source,
-          prompt: characterSheetPrompt({ source: head.kind, outfit: character }),
+          prompt: characterSheetPrompt({
+            source: head.kind,
+            outfit: character,
+            ...(options.style ? { style: options.style } : {}),
+          }),
           width: CHARACTER_SHEET_SIZE.width,
           height: CHARACTER_SHEET_SIZE.height,
           board: -1,
@@ -783,7 +812,28 @@ export async function makePlatformer2Hero(
         const cut = await characterSheetReference(sheet);
         reference = cut.reference;
         sheetViews = cut.views;
+        if (options.references) {
+          // The whole sheet, and the photo it was drawn from: a JPEG, since
+          // it is only looked at and a cloud job carries it with every board.
+          photoSent = head.kind === 'photo';
+          boardReferences = [
+            sheet,
+            ...(photoSent ? [await sharp(source).jpeg({ quality: 90 }).toBuffer()] : []),
+          ];
+        }
       };
+      /** The time limit's edit, each board carrying a repaint's reference
+       * pictures and the words that name them. */
+      const boardEdit: ImageEditFn = (request) =>
+        boardReferences
+          ? limit.edit({
+              ...request,
+              references: {
+                pictures: boardReferences,
+                words: sheetRepaintReferenceWords(photoSent),
+              },
+            })
+          : limit.edit(request);
       if (!repaint && head.kind === 'picture') {
         // The body's own outfit colours find the hero in the key art.
         const sheet = input.layers?.[1]?.sheet ?? input.layers?.[2]?.sheet;
@@ -800,6 +850,7 @@ export async function makePlatformer2Hero(
               name: 'player',
               model: options.model,
               ...(character ? { character } : {}),
+              ...(repaint && options.style ? { style: options.style } : {}),
               ...(options.tries ? { tries: options.tries } : {}),
               // What the body choice left of the hero's calls; the step's
               // first tries always fit (see PLATFORMER2_HERO_CALL_BUDGET).
@@ -821,7 +872,7 @@ export async function makePlatformer2Hero(
               photoLikeness: true,
             },
             {
-              edit: limit.edit,
+              edit: boardEdit,
               segment: limit.segment,
               ...(deps.usage
                 ? {
@@ -850,7 +901,7 @@ export async function makePlatformer2Hero(
         manifest: result.hero.manifest,
         sheets: sheetMap(result.hero.sheets),
         promptVersion: repaint
-          ? PLATFORMER2_HERO_PROMPT_VERSIONS.repainted
+          ? repaintedHeroPromptVersion(options.style, !!options.references)
           : PLATFORMER2_HERO_PROMPT_VERSIONS.generated,
         record: record('generated', null, entry.animations, result),
         result,

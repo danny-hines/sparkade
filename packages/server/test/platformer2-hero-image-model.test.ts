@@ -41,6 +41,7 @@ beforeEach(() => {
   vi.stubEnv('SPARKADE_PLATFORMER2_MUSIC', '');
   vi.stubEnv('SPARKADE_PLATFORMER2_TEXT_MODEL', '');
   vi.stubEnv('SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL', '');
+  vi.stubEnv('SPARKADE_PLATFORMER2_HERO_STYLE', '');
   vi.stubEnv('SPARKADE_BODY_LIBRARY', '');
 });
 afterEach(() => {
@@ -81,7 +82,7 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 
 describe('an image model name', () => {
   it('is <provider>:<model id> with a known provider', () => {
-    expect(IMAGE_EDIT_PROVIDER_IDS).toEqual(['google', 'openrouter']);
+    expect(IMAGE_EDIT_PROVIDER_IDS).toEqual(['google', 'openrouter', 'meta']);
     expect(NB3).toEqual({
       id: 'google:gemini-nano-banana-3',
       provider: 'google',
@@ -93,9 +94,9 @@ describe('an image model name', () => {
       provider: 'openrouter',
       model: 'google/gemini-nano-banana-3:beta',
     });
-    for (const bad of ['gemini-nano-banana-3', 'meta:muse-image-1.0', 'google:', ':x', ''])
+    for (const bad of ['gemini-nano-banana-3', 'fal:some-model', 'google:', ':x', ''])
       expect(() => parseImageEditModel(bad), bad).toThrow(
-        /<provider>:<model id>.*google or openrouter/,
+        /<provider>:<model id>.*google, openrouter or meta/,
       );
   });
 
@@ -141,7 +142,7 @@ describe('the platformer2.heroImageModel setting', () => {
     expect(() =>
       platformer2HeroImageModel({}, { SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL: 'nano-banana' }),
     ).toThrow(/SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL: .*<provider>:<model id>/);
-    const bad = { platformer2: { heroImageModel: 'meta:muse-image-1.0' } };
+    const bad = { platformer2: { heroImageModel: 'fal:some-model' } };
     expect(() => platformer2HeroImageModel(bad, {})).toThrow(/platformer2.heroImageModel: /);
     expect(() => assertPlatformer2Settings(bad, {})).toThrow(/platformer2.heroImageModel/);
     expect(() =>
@@ -432,6 +433,15 @@ describe('a platformer2 job and its hero image model (mock)', () => {
     const made = await heroImageModels(harness(), 'hero-image-on');
     expect(made.heroCalls).toBeGreaterThan(0);
     expect(made.hero).toEqual(['gemini-nano-banana-3']);
+    expect(made.other).toEqual(['mock-image']);
+  }, 180_000);
+
+  it('names a Meta model on the hero’s image edits when one is chosen, in the painted style too', async () => {
+    vi.stubEnv('SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL', 'meta:muse-image-2.0');
+    vi.stubEnv('SPARKADE_PLATFORMER2_HERO_STYLE', 'painted');
+    const made = await heroImageModels(harness(), 'hero-image-meta');
+    expect(made.heroCalls).toBeGreaterThan(0);
+    expect(made.hero).toEqual(['muse-image-2.0']);
     expect(made.other).toEqual(['mock-image']);
   }, 180_000);
 

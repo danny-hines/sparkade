@@ -27,8 +27,8 @@ const definition: PipelineDefinition = {
   colors: 48,
   labelPrefix: 'hero-repaint',
   fillBoards: true,
-  prompt: (count, withReference, character, head, _headPixels, _likeness, animations) =>
-    sheetRepaintPrompt(count, withReference, character, head, animations),
+  prompt: (count, withReference, character, head, _headPixels, _likeness, animations, style) =>
+    sheetRepaintPrompt(count, withReference, character, head, animations, style),
 };
 
 export const sheetRepaintPipeline: CharacterPipeline = {

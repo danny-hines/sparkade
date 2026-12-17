@@ -114,8 +114,12 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   headPipeline (default "sheet-repaint"; also "head-edit"; env SPARKADE_PLATFORMER2_HEAD_PIPELINE);
   heroImageModel (default google:gemini-nano-banana-3; env SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL):
   the image model that draws the hero, as <provider>:<model id>: google:<id> (needs GEMINI_API_KEY),
-  openrouter:<id> (needs OPENROUTER_API_KEY), or "server" for the server's own image model, which
-  also draws the hero when the key is missing; the player's photo is sent to that provider; bodyLibrary
+  openrouter:<id> (needs OPENROUTER_API_KEY), meta:<id> (such as meta:muse-image-2.0, a cent a
+  picture, needs META_API_KEY; it is also sent the hero's whole model sheet and the photo with every
+  pose picture), or "server" for the server's own image model, which also draws the hero when the
+  key is missing; the player's photo is sent to that provider;
+  heroStyle ("pixel" or "painted"; unset, the hero image model's profile decides; env SPARKADE_PLATFORMER2_HERO_STYLE): "painted" draws
+  a sheet-repaint hero as a hand-painted illustration instead of 16-bit pixel art; bodyLibrary
   (default none = built-in mannequin; env SPARKADE_BODY_LIBRARY);
   shapedGround (default false; env SPARKADE_PLATFORMER2_SHAPED_GROUND) raises each section of a
   horizontal level to its own height instead of one flat floor;

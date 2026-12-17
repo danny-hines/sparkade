@@ -5,6 +5,7 @@ import type { heroManifestFromBody } from '@sparkade/archetypes';
 import type { DecodedMask } from '../platformer-run-rig';
 import type { HeadFinish } from './head-finish';
 import type { PhotoWords } from './head-tones';
+import type { HeroStyle } from './prompts';
 
 export type { HeadFinish };
 
@@ -70,6 +71,11 @@ export interface ImageEditRequest {
   height: number;
   board: number;
   attempt: number;
+  /** Further pictures for a model that takes several (PNG or JPEG), and the
+   * words that name them: whoever sends the pictures adds `words` to the end
+   * of `prompt` (after a blank line); an edit sent with the one picture
+   * leaves both out. */
+  references?: { pictures: readonly Buffer[]; words: string };
 }
 /** An image edit: returns the edited image (any size; it is resized to the
  * board). With `budget` or `tileFaces`, a retry answered with the very Buffer
@@ -111,6 +117,9 @@ export interface CharacterPipelineInput {
   model: string;
   /** What the hero looks like; required by pipelines that redraw the figure. */
   character?: string;
+  /** How a redrawn figure is rendered (pipelines that redraw it). Default
+   * `pixel`. */
+  style?: HeroStyle;
   /** Attempts per board before the best is kept (3). */
   tries?: number;
   /** Most paid calls (image edits plus face segmentations) the step makes.
@@ -361,6 +370,8 @@ export interface CharacterPipeline {
     likeness?: PhotoWords,
     /** The animations whose frames are on this board, in board order. */
     animations?: readonly string[],
+    /** `CharacterPipelineInput.style`. */
+    style?: HeroStyle,
   ): string;
   run(input: CharacterPipelineInput, deps: CharacterPipelineDeps): Promise<CharacterResult>;
 }

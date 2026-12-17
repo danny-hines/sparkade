@@ -5,6 +5,7 @@ import {
   GOOGLE_IMAGE_PRICING,
   GOOGLE_IMAGE_URL,
   IMAGE_EDIT_SIZE,
+  META_IMAGE_PRICING,
   googleImageCost,
 } from '@sparkade/server/providers/image-edit';
 import {
@@ -107,14 +108,16 @@ export function requestAllowance(
     endpoint.pathname.endsWith('/images/generations') ||
     endpoint.pathname.endsWith('/images/edits')
   ) {
-    const rate = state.imagePricing?.perImageUsd;
-    if (
-      model !== state.config?.imageGeneration.model ||
-      Number(request.n) !== 1 ||
-      rate == null ||
-      !Number.isFinite(rate) ||
-      rate <= 0
-    )
+    // The host's own image model at its configured price; or, for an edit,
+    // a Meta model named as a platformer2 image model (`meta:<id>`) at Meta's
+    // listed flat price a picture.
+    const rate =
+      model === state.config?.imageGeneration.model
+        ? state.imagePricing?.perImageUsd
+        : endpoint.pathname.endsWith('/images/edits')
+          ? META_IMAGE_PRICING[model]
+          : undefined;
+    if (Number(request.n) !== 1 || rate == null || !Number.isFinite(rate) || rate <= 0)
       throw new ArcadeError('Image pricing is unavailable.');
     return {
       reserved: money(rate),

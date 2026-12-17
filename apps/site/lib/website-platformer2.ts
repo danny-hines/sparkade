@@ -26,6 +26,7 @@ import { defaultConfig } from '@sparkade/server/storage/config';
 import {
   resolvedPlatformer2Settings,
   SERVER_HERO_IMAGE_MODEL,
+  platformer2HeroStyle,
 } from '@sparkade/server/pipeline/platformer2-settings';
 import { imageEditKeySet, parseImageEditModel } from '@sparkade/server/providers/image-edit';
 import { falMusicKey } from '@sparkade/server/providers/fal-music';
@@ -65,6 +66,12 @@ export function websitePlatformer2Config(env: Env = process.env): SparkadeConfig
       music:
         settings.music === 'generated' && (mock || falMusicKey(env)) ? 'generated' : 'composed',
       heroImageModel,
+      // The style of the model that will draw the hero here, unless one is set.
+      heroStyle: platformer2HeroStyle(
+        config,
+        env,
+        heroImageModel === SERVER_HERO_IMAGE_MODEL ? null : heroImageModel,
+      ),
       // Levels are painted only when this deployment can reach the painter.
       terrain:
         settings.terrain === 'painted' &&

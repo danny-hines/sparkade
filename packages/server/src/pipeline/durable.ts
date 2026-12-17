@@ -62,6 +62,9 @@ export interface DurableImageEditRequest {
   prompt: string;
   /** PNG sent to the model. */
   image: Buffer;
+  /** Further pictures the model looks at (PNG or JPEG), named in `prompt`;
+   * only for a model that takes several (`imageEditTakesReferences`). */
+  references?: readonly Buffer[];
   /** The size asked for; the answer is resized to it. */
   width: number;
   height: number;

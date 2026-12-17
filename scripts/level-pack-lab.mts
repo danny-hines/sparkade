@@ -6,7 +6,7 @@
 //
 //   npx tsx scripts/level-pack-lab.mts guide --out <dir>
 //   npx tsx scripts/level-pack-lab.mts paint --out <dir> --name <run> --size 2K|4K
-//       --model google:<model id>|fal:<endpoint id> [--thinking minimal|medium|high]
+//       --model google:<model id>|fal:<endpoint id>|meta:<model id> [--thinking minimal|medium|high]
 //       [--live] [--env-file <.env>] [--spend <spend.jsonl>]
 //   npx tsx scripts/level-pack-lab.mts score --out <dir>
 //
@@ -30,6 +30,7 @@ import {
   GOOGLE_IMAGE_PRICING,
   GOOGLE_IMAGE_URL,
 } from '../packages/server/src/providers/image-edit';
+import { MetaImageAdapter } from '../packages/server/src/providers/meta-image';
 import { repoRoot } from '../packages/server/src/util';
 
 const COLS = 144;
@@ -298,6 +299,27 @@ async function paintWithFal(endpoint: string, image: Buffer, size: Size): Promis
   return { png, costUsd: /seedream\/v5\/flash/.test(endpoint) ? FAL_SEEDREAM_USD : null };
 }
 
+/** Meta's image edit API. `muse-image-2.0` takes its size in exact pixels (up
+ * to 4,608,000) and is billed a flat cent a picture, so a 4K sheet does not
+ * fit: that is asked for at the 2K size. */
+async function paintWithMeta(model: string, image: Buffer, size: Size): Promise<Painted> {
+  const { width, height } =
+    SIZES[size].width * SIZES[size].height > 4_608_000 ? SIZES['2K'] : SIZES[size];
+  const result = await new MetaImageAdapter({ model, timeoutMs: 420_000 }).edit({
+    prompt: PROMPT,
+    image,
+    imageMimeType: 'image/png',
+    imageFilename: 'blocks.png',
+    outputFormat: 'png',
+    size: `${width}x${height}`,
+  });
+  return {
+    png: result.image,
+    costUsd: 0.01 * result.imageCount,
+    ...(result.usage ? { note: `usage ${JSON.stringify(result.usage)}` } : {}),
+  };
+}
+
 // ---- Scoring -----------------------------------------------------------------
 
 const isKey = (r: number, g: number, b: number) =>
@@ -382,7 +404,8 @@ if (step === 'paint') {
     const id = model.slice(at + 1);
     if (provider === 'google') painted = await paintWithGoogle(id, input, size, thinking);
     else if (provider === 'fal') painted = await paintWithFal(id, input, size);
-    else throw new Error('--model is google:<model id> or fal:<endpoint id>');
+    else if (provider === 'meta') painted = await paintWithMeta(id, input, size);
+    else throw new Error('--model is google:<model id>, fal:<endpoint id> or meta:<model id>');
   }
   const seconds = (Date.now() - started) / 1000;
   const raw = await sharp(painted.png).metadata();

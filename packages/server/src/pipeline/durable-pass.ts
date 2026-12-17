@@ -45,7 +45,11 @@ export type ProviderTask =
   | {
       id: string;
       kind: 'image-edit';
-      request: Omit<DurableImageEditRequest, 'image'> & { image: string };
+      request: Omit<DurableImageEditRequest, 'image' | 'references'> & {
+        image: string;
+        /** Base64, as `image` is. Absent when none are sent. */
+        references?: string[];
+      };
     }
   | { id: string; kind: 'music'; request: DurableMusicRequest };
 export type ProviderResult =
@@ -189,7 +193,15 @@ export async function advancePipeline(
         imageEdit: async (req) => {
           const { id, result } = await request({
             kind: 'image-edit',
-            request: { ...req, image: req.image.toString('base64') },
+            request: (({ references, ...rest }) => ({
+              ...rest,
+              image: req.image.toString('base64'),
+              // Left out when there are none, so a job admitted before
+              // references existed asks for exactly the same step.
+              ...(references?.length
+                ? { references: references.map((picture) => picture.toString('base64')) }
+                : {}),
+            }))(req),
           });
           if (result.kind !== 'image-edit') throw new Error('Unexpected response type');
           return {

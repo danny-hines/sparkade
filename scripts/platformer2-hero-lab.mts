@@ -8,8 +8,10 @@
 //   npx tsx scripts/platformer2-hero-lab.mts --out <dir> --prompt "..." \
 //     [--concept "hero concept text"] [--photo <file> | --picture <file>] \
 //     [--body <id>] [--play-style acrobat|runAndGun|towerClimber|meleeAction|armedClimber] \
-//     [--library <dir>] [--live] [--store <dir>] [--image-model <openrouter id>]
-//     [--image-size 1K|2K|4K]
+//     [--library <dir>] [--live] [--store <dir>]
+//     [--image-model <openrouter id> | meta:<Meta image model id>]
+//     [--image-size 1K|2K|4K] [--image-scale <1-3>] [--reference-images]
+//     [--style pixel|painted]
 //
 // Without --live the head step uses the mock painter and segmentation (no paid
 // calls; SPARKADE_MOCK_HERO_FAIL=head|all forces the fallbacks). With --live it
@@ -45,13 +47,16 @@ import {
   type PlatformerSpec,
 } from '@sparkade/shared';
 import {
+  HERO_STYLES,
   characterPipeline,
   faceMasksFromSam,
   type BoardReport,
   type FaceSegmentFn,
   type HeadReference,
+  type HeroStyle,
   type ImageEditFn,
 } from '../packages/server/src/assets/character-pipelines/index';
+import { editImageWith, parseImageEditModel } from '../packages/server/src/providers/image-edit';
 import { GameAssetWorkspace, writePlatformer2Hero } from '../packages/server/src/assets/manifest';
 import {
   HERO_BODY_STAGE,
@@ -143,19 +148,27 @@ const kit: HeroKit = {
 // The injected calls, with the same usage rows the runner records.
 const usage: { stage: string; costUsd: number | null; failed: boolean }[] = [];
 const imageConfig = config.imageGeneration;
-const imageModel = live ? (arg('image-model') ?? imageConfig.model) : 'mock-image';
+// --image-model meta:<id> sends the edits to that Meta image model through
+// generation's own provider (e.g. meta:muse-image-2.0). --image-scale (the
+// server's own model only) asks for a picture that many times the board's
+// size and shrinks the answer.
+const imageModelArg = live ? arg('image-model') : undefined;
+const metaImageModel = imageModelArg?.startsWith('meta:') ? imageModelArg.slice(5) : undefined;
+const imageScale = Number(arg('image-scale') ?? 1);
+if (!(imageScale >= 1 && imageScale <= 3)) throw new Error('--image-scale is 1 to 3');
+const imageModel = live ? (metaImageModel ?? imageModelArg ?? imageConfig.model) : 'mock-image';
 const mock = mockHeroCalls(mockFail);
 const images = live
   ? new MetaImageAdapter({
       baseUrl: imageConfig.baseUrl,
-      model: imageConfig.model,
+      model: metaImageModel ?? imageConfig.model,
       apiKeyEnv: imageConfig.apiKeyEnv,
       timeoutMs: imageConfig.timeoutMs,
     })
   : null;
 /** Image edits through an OpenRouter image model (a comparison, lab only). The
  * answer is resized to the requested size, as the Meta adapter does. */
-const otherImageModel = live ? arg('image-model') : undefined;
+const otherImageModel = metaImageModel ? undefined : imageModelArg;
 const otherImageSize = arg('image-size') ?? '2K';
 const otherImageCosts: number[] = [];
 async function openRouterEdit(request: {
@@ -235,6 +248,12 @@ const sam = live
       timeoutMs: imageConfig.timeoutMs,
     })
   : null;
+/** --reference-images (with --image-model meta:<id>): the hero step sends
+ * every pose board with the full model sheet and the photo, as generation
+ * does for a model that takes several pictures. */
+const referenceImages = args.includes('--reference-images');
+if (referenceImages && !metaImageModel)
+  throw new Error('--reference-images needs --image-model meta:<id>');
 const store = arg('store') && resolve(arg('store')!);
 if (store) mkdirSync(store, { recursive: true });
 const storedAt = (kind: string, ...parts: (Buffer | string)[]) => {
@@ -253,6 +272,9 @@ const timed = async <T,>(stage: string, cached: boolean, call: () => Promise<T>)
     calls.push({ stage, startedMs, ms: Date.now() - clock - startedMs, cached });
   }
 };
+/** --style pixel|painted: `platformer2.heroStyle`. */
+const heroStyle = (arg('style') ?? 'pixel') as HeroStyle;
+if (!HERO_STYLES.includes(heroStyle)) throw new Error('--style is pixel or painted');
 const edit: ImageEditFn = async (request) => {
   const stage = `image:${request.label}`;
   const kept = store && storedAt('edit', request.image, request.prompt, String(request.attempt));
@@ -276,6 +298,28 @@ const edit: ImageEditFn = async (request) => {
       throw error;
     }
   }
+  if (metaImageModel) {
+    // Generation's own Meta provider (providers/image-edit.ts).
+    try {
+      const answer = await timed(stage, false, () =>
+        editImageWith(parseImageEditModel(`meta:${metaImageModel}`), {
+          prompt: request.references
+            ? `${request.prompt}\n\n${request.references.words}`
+            : request.prompt,
+          image: request.image,
+          width: request.width,
+          height: request.height,
+          ...(request.references ? { references: request.references.pictures } : {}),
+        }),
+      );
+      usage.push({ stage, costUsd: answer.costUsd, failed: false });
+      if (kept) writeFileSync(`${kept}.png`, answer.png);
+      return answer.png;
+    } catch (error) {
+      usage.push({ stage, costUsd: 0, failed: true });
+      throw error;
+    }
+  }
   try {
     const result = await timed(stage, false, () =>
       images.edit({
@@ -284,12 +328,19 @@ const edit: ImageEditFn = async (request) => {
         imageMimeType: 'image/png',
         imageFilename: 'reference.png',
         outputFormat: 'png',
-        size: `${request.width}x${request.height}`,
+        size: `${Math.round(request.width * imageScale)}x${Math.round(request.height * imageScale)}`,
       }),
     );
     usage.push({ stage, costUsd: imageConfig.pricePerImageUsd * result.imageCount, failed: false });
-    if (kept) writeFileSync(`${kept}.png`, result.image);
-    return result.image;
+    const image =
+      imageScale === 1
+        ? result.image
+        : await sharp(result.image)
+            .resize(request.width, request.height, { fit: 'fill', kernel: 'lanczos3' })
+            .png()
+            .toBuffer();
+    if (kept) writeFileSync(`${kept}.png`, image);
+    return image;
   } catch (error) {
     usage.push({ stage, costUsd: 0, failed: true });
     throw error;
@@ -343,6 +394,8 @@ const options = {
   seed: `lab-${Date.now()}`,
   mock: !live,
   mockFail,
+  style: heroStyle,
+  references: referenceImages,
   ...(arg('body') ? { forceBodyId: arg('body')! } : {}),
 };
 const started = Date.now();

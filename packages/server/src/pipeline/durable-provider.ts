@@ -80,6 +80,11 @@ export async function executeProviderTask(
       width,
       height,
       ...(task.request.imageSize ? { imageSize: task.request.imageSize } : {}),
+      ...(task.request.references?.length
+        ? {
+            references: task.request.references.map((picture) => Buffer.from(picture, 'base64')),
+          }
+        : {}),
     });
     return { kind: 'image-edit', image: answer.png.toString('base64'), costUsd: answer.costUsd };
   }

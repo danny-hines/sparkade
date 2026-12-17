@@ -826,7 +826,9 @@ export interface DesignDoc {
    *  generation; absent on legacy designs and every other archetype. */
   racingIdentity?: RacingIdentity;
   story: StoryBlock;
-  levelPlan: { name: string; summary: string }[];
+  /** `look` (platformer): what the level's ground and platforms are made of,
+   * for the painter of its terrain. Absent on older designs. */
+  levelPlan: { name: string; summary: string; look?: string }[];
   cast: { role: string; concept: string }[];
   musicBrief: { key: string; bpm: number; themeMood: string; bossMood: string };
   scoring: ScoringBlock;
@@ -1570,6 +1572,9 @@ export interface SparkadeConfig {
     heroImageModel?: string | null;
     /** Character pipeline id for the hero's head. Default `sheet-repaint`. */
     headPipeline?: string;
+    /** How a hero redrawn whole is rendered: `pixel` (the default, 16-bit
+     * pixel art) or `painted` (a hand-painted illustration). */
+    heroStyle?: 'pixel' | 'painted';
     /** Player body library folder. Default none (built-in mannequin). */
     bodyLibrary?: string | null;
     /** Raise each section of a horizontal level to its own height instead of

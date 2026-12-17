@@ -1543,6 +1543,7 @@ export async function runCharacterPipeline(
         headPixels,
         likenessWords,
         [...new Set(board.cells.map((cell) => cell.frame.animation))],
+        input.style,
       ),
       fitLimit: fitLimitFor(sent, board),
       attempts: [],

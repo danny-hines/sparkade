@@ -52,6 +52,7 @@ import {
   platformer2OpensEarly,
   PLATFORMER2_TEXT_PRICING,
   platformer2HeroImageModel,
+  platformer2HeroStyle,
   platformer2ShapedGround,
   platformer2Backdrops,
   platformer2Terrain,
@@ -76,10 +77,12 @@ import {
   platformer2MusicIdentity,
 } from './platformer2-music';
 import { FAL_MUSIC_API_KEY_ENV, falMusicKey } from '../providers/fal-music';
+import { imageModelProfile } from './image-model-profiles';
 import {
   IMAGE_EDIT_PROVIDERS,
   editImageWithRetries,
   imageEditKeySet,
+  imageEditTakesReferences,
   type ImageEditModel,
 } from '../providers/image-edit';
 import {
@@ -109,6 +112,7 @@ import {
   type FaceSegmentFn,
   type HeadReference,
   type ImageEditFn,
+  type HeroStyle,
 } from '../assets/character-pipelines/index';
 import { loadGolden } from '@sparkade/generation';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -2864,6 +2868,15 @@ export class GenerationRunner {
           heroImage = null;
         }
         const heroImageModelName = heroImage ? heroImage.model : imageModel;
+        // platformer2.heroStyle: how a hero redrawn whole is rendered.
+        // Unset, the profile of the model that draws this hero decides.
+        const heroProfile = imageModelProfile(heroImage?.id);
+        let heroStyle: HeroStyle = heroProfile.hero.style;
+        try {
+          heroStyle = platformer2HeroStyle(config, settingsEnv, heroImage?.id ?? null);
+        } catch (error) {
+          console.warn('platformer2 setting ignored:', error instanceof Error ? error.message : error);
+        }
         const heroOptions = {
           library,
           pipelineId,
@@ -2871,6 +2884,11 @@ export class GenerationRunner {
           seed: jobId,
           mock: mockImages,
           mockFail,
+          style: heroStyle,
+          // A model that takes several pictures is sent the model sheet and
+          // the photo with every board (see Platformer2HeroOptions.references).
+          references:
+            !!heroImage && heroProfile.hero.references && imageEditTakesReferences(heroImage),
           // A cloud pass answers from saved steps in no time and may wait any
           // while between passes: the step's clock decides nothing there, so
           // every pass makes the same calls (its call budgets still apply).
@@ -2933,6 +2951,16 @@ export class GenerationRunner {
             failed,
             repair: false,
           });
+        /** The prompt and further pictures of a hero edit sent to a model
+         * that takes several: the words that name the pictures go on the end
+         * of the prompt. The server's own model is sent the board alone. */
+        const withHeroReferences = (request: Parameters<ImageEditFn>[0]) =>
+          request.references
+            ? {
+                prompt: `${request.prompt}\n\n${request.references.words}`,
+                references: request.references.pictures,
+              }
+            : { prompt: request.prompt };
         /** One hero image edit by `platformer2.heroImageModel`, in the hero's
          * place in the image queue, retried as the server's own image calls
          * are, with a usage row for every call. */
@@ -2941,7 +2969,7 @@ export class GenerationRunner {
             return await editImageWithRetries(
               model,
               {
-                prompt: request.prompt,
+                ...withHeroReferences(request),
                 image: request.image,
                 width: request.width,
                 height: request.height,
@@ -2990,7 +3018,7 @@ export class GenerationRunner {
           const answer = await durableEdit!({
             role: request.label,
             model: model.id,
-            prompt: request.prompt,
+            ...withHeroReferences(request),
             image: request.image,
             width: request.width,
             height: request.height,
@@ -3668,8 +3696,8 @@ export class GenerationRunner {
         // raised to its own height (platformer2-relief.ts) before the checks
         // run, so they are checks of the shaped game. A level whose shaped
         // form fails a check its flat form passed stays flat.
+        let shapedGround = false;
         if (libraryHero && spec.archetype === 'platformer') {
-          let shapedGround = false;
           try {
             shapedGround = platformer2ShapedGround(config, settingsEnv);
           } catch (error) {
@@ -3701,6 +3729,23 @@ export class GenerationRunner {
           { jobId, gameId, attempt: job.attempt },
           recentMechanics,
         );
+        // A level a repair rewrote comes back flat: shape it now, the way it
+        // would have been, or it goes to the painter as a thin floor under
+        // an empty sky (measured 2026-12-16: Muse Image 2.0 filled that sky
+        // with earth in 7 of 12 paintings of such a level, and in none of 12
+        // once it was shaped). Shaping keeps a level only if the game has no
+        // more problems for it; the schema is checked here as well.
+        if (shapedGround && spec.archetype === 'platformer') {
+          const ground = shapePlatformer2Ground(spec, job.seed);
+          if (ground.shaped.length && !validateGameSchema(archetype, ground.spec).length) {
+            spec = ground.spec;
+            feed(
+              'progress',
+              `Level ${ground.shaped.map((index) => index + 1).join(', ')}: shaped the rebuilt ground`,
+              'validating',
+            );
+          }
+        }
         spec = ensureLikenessHeroBody(spec, !!photo);
       }
 
@@ -3891,13 +3936,15 @@ export class GenerationRunner {
                   world: {
                     title: game.meta.title,
                     tagline: game.meta.tagline,
-                    levelName: level.name,
-                    levelBeat: design.levelPlan[index]?.summary,
+                    ...(design.levelPlan[index]?.look
+                      ? { levelLook: design.levelPlan[index]!.look }
+                      : {}),
                     ...(game.backdrop ? { backdrop: game.backdrop } : {}),
                     palette: game.palette,
                   },
                   size: terrainSize,
                   model: mockImages ? MOCK_TERRAIN_MODEL : model.id,
+                  limitsOf: model.id,
                 })
               : null;
           const kept = generatedAssetForRole(assetWorkspace.dir, role);
@@ -3967,12 +4014,38 @@ export class GenerationRunner {
                 },
               );
             },
-            onRejected: (problem, attempt) =>
+            // A candidate whose call failed is left out while another of
+            // its round answers; a cloud step not answered yet stops here.
+            onCandidateError: (error) => {
+              throwIfSuspended(error);
+              if (!abort.signal.aborted)
+                console.warn(`a painting of level ${index + 1}'s ground failed:`, error);
+            },
+            onRejected: (problem, attempt, refused) => {
               feed(
                 'progress',
                 `${level!.name}: the painted ground ${problem}${attempt ? '; this level keeps its tiles' : '; asking once more'}`,
                 'building-assets',
-              ),
+              );
+              // The nearest refused painting of each round and its numbers are
+              // kept beside the job's checkpoints, to look at afterwards. Not on a
+              // cloud host, whose passes carry their files with them.
+              if (this.durable || mockImages) return;
+              const dir = join(this.files.checkpointsDir, jobId, 'platformer2-terrain-refused');
+              void Promise.all(
+                refused.slice(0, 1).map(async (painting) => {
+                  const name = `level-${index + 1}-round-${attempt + 1}`;
+                  mkdirSync(dir, { recursive: true });
+                  writeFileSync(join(dir, `${name}.png`), painting.answer);
+                  writeFileSync(
+                    join(dir, `${name}.json`),
+                    `${JSON.stringify({ problem: painting.problem, checks: painting.checks }, null, 1)}\n`,
+                  );
+                }),
+              ).catch(() => {
+                /* best-effort evidence */
+              });
+            },
           });
           if (!painted) return;
           await assetWorkspace.storePlatformer2Terrain(

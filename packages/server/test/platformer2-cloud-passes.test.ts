@@ -27,7 +27,17 @@ import { resolvedPlatformer2Settings } from '../src/pipeline/platformer2-setting
 import { GenerationRunner } from '../src/pipeline/runner';
 import { SseHub } from '../src/pipeline/sse';
 import { generateFalMusic } from '../src/providers/fal-music';
-import { GOOGLE_IMAGE_URL, editImageWith, parseImageEditModel } from '../src/providers/image-edit';
+import {
+  GOOGLE_IMAGE_URL,
+  META_IMAGE_EDIT_URL,
+  editImageWith,
+  parseImageEditModel,
+} from '../src/providers/image-edit';
+import {
+  CHARACTER_SHEET_LABEL,
+  sheetRepaintReferenceWords,
+} from '../src/assets/character-pipelines/index';
+import { PAINTED_STYLE } from '../src/assets/character-pipelines/prompts';
 import {
   withProviderRequestPolicy,
   type ProviderRequestPolicy,
@@ -219,6 +229,49 @@ describe('a platformer2 job as cloud passes (mock)', () => {
     );
   }, 240_000);
 
+  it('sends each pose board with the model sheet and the photo to a hero model that takes further pictures', async () => {
+    // No style is set: the model's profile asks for a painted hero.
+    const config = await hostConfig({ heroImageModel: 'meta:muse-image-2.0' });
+    expect(config.platformer2?.heroStyle).toBe('painted');
+    const run = await runAsCloudPasses(config);
+    expect(run.checkpoint.state.job?.status).toBe('done');
+    const edits = run.tasks.flatMap((task) => (task.kind === 'image-edit' ? [task.request] : []));
+    expect(edits.length).toBeGreaterThanOrEqual(3);
+    for (const request of edits) {
+      expect(request.model).toBe('meta:muse-image-2.0');
+      expect(request.prompt).toContain(PAINTED_STYLE);
+      expect(request.prompt).not.toMatch(/pixel-art|SNES/);
+    }
+    // The model sheet is drawn from the photo alone; every board then goes
+    // with that sheet and the photo, named at the end of its prompt.
+    const sheet = edits.filter((request) => request.role === CHARACTER_SHEET_LABEL);
+    expect(sheet).toHaveLength(1);
+    expect(sheet[0]!.references).toBeUndefined();
+    const boards = edits.filter((request) => request.role !== CHARACTER_SHEET_LABEL);
+    for (const request of boards) {
+      expect(request.references).toHaveLength(2);
+      expect(request.prompt.endsWith(sheetRepaintReferenceWords(true))).toBe(true);
+      const [sheetPicture, photo] = request.references!.map((p) => Buffer.from(p, 'base64'));
+      expect((await sharp(sheetPicture!).metadata()).format).toBe('png');
+      expect((await sharp(photo!).metadata()).format).toBe('jpeg');
+    }
+    // The ledger names the model, and the stored hero what it was asked.
+    expect(
+      run.checkpoint.state.usage
+        .filter((row) => row.stage.startsWith('image:hero-'))
+        .map((row) => row.model),
+    ).toEqual(edits.map(() => 'muse-image-2.0'));
+    const manifest = run.read<{ assets: { role: string; promptVersion?: string }[] }>(
+      'assets/manifest.json',
+    );
+    const hero = manifest.assets.filter((asset) =>
+      (PLATFORMER2_HERO_ROLES as readonly string[]).includes(asset.role),
+    );
+    expect(hero.length).toBeGreaterThan(0);
+    for (const asset of hero)
+      expect(asset.promptVersion).toBe('platformer2-hero-sheet-repaint-v2+painted+references');
+  }, 240_000);
+
   it('draws the hero with the host image model and keeps the composed music when the two new steps fail', async () => {
     const config = await hostConfig();
     const run = await runAsCloudPasses(config, async (task, gameId) =>
@@ -363,6 +416,46 @@ describe('the two new providers under a host spend policy', () => {
       ),
     ).rejects.toThrow('over the limit');
     expect(never).not.toHaveBeenCalled();
+  });
+
+  it('asks the policy before a hero image edit by a Meta model is sent', async () => {
+    const picture = (await png).toString('base64');
+    const seen: { url: string; model: unknown; images: number; ended: string[] }[] = [];
+    const policy: ProviderRequestPolicy = async (url, body) => {
+      const form = body as FormData;
+      const entry = {
+        url,
+        model: form.get('model'),
+        images: form.getAll('image').length,
+        ended: [] as string[],
+      };
+      seen.push(entry);
+      return Object.assign(async () => void entry.ended.push('settled'), {
+        cancel: async () => void entry.ended.push('cancelled'),
+        finish: async () => void entry.ended.push('finished'),
+      });
+    };
+    const board = await png;
+    vi.stubGlobal('fetch', async () => json({ data: [{ b64_json: picture }] }));
+    try {
+      await withProviderRequestPolicy(policy, () =>
+        editImageWith(
+          parseImageEditModel('meta:muse-image-2.0'),
+          { prompt: 'p', image: board, width: 8, height: 8, references: [board] },
+          { env: { META_API_KEY: 'test-key' } },
+        ),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(seen).toEqual([
+      {
+        url: META_IMAGE_EDIT_URL,
+        model: 'muse-image-2.0',
+        images: 2,
+        ended: ['settled', 'finished'],
+      },
+    ]);
   });
 
   it('asks the policy before a music clip is sent, and not for the file it then fetches', async () => {

@@ -39,7 +39,9 @@ import {
   PLATFORMER2_TERRAIN_PROMPT_VERSION,
   TERRAIN_SIZES,
   TERRAIN_STRIP_OVERLAP,
+  TERRAIN_LIMITS,
   cutTerrainLayer,
+  terrainLimits,
   isTerrainRole,
   mockTerrainAnswer,
   paintPlatformer2Terrain,
@@ -104,8 +106,7 @@ const cells = terrainCells(level);
 const world = {
   title: 'Greenhouse Bounce',
   tagline: 'Bounce the giant weeds out of your greenhouse!',
-  levelName: 'Seedling Rows',
-  levelBeat: 'Thistle-crabs patrol the soil beds.',
+  levelLook: 'Rich soil beds under clipped moss; weathered planting shelves.',
   backdrop: 'hills',
   palette: ['#14261c', '#3a6b3e'],
 };
@@ -288,8 +289,17 @@ describe('the paint prompt', () => {
     const prompt = terrainPrompt(world, layout);
     expect(prompt).toContain('TWO SEPARATE STRIPS');
     expect(prompt).toContain('Greenhouse Bounce: Bounce the giant weeds out of your greenhouse!');
-    expect(prompt).toContain('Stage "Seedling Rows".');
-    expect(prompt).toContain('Thistle-crabs patrol the soil beds.');
+    expect(prompt).toContain(
+      'The look of this stage: Rich soil beds under clipped moss; weathered planting shelves.',
+    );
+    // A level's name and its gameplay summary are not sent: one leaves the
+    // painter guessing, the other names things that must not be painted.
+    expect(prompt).not.toContain('Stage "');
+    expect(prompt).not.toContain('What happens there');
+    expect(terrainPrompt({ ...world, levelLook: undefined }, layout)).not.toContain(
+      'The look of this stage',
+    );
+    expect(prompt).toContain('keep the ground cover LOW');
     expect(prompt).toContain('KEEP THE SILHOUETTE EXACTLY');
     expect(prompt).toContain('KEEP ALL EMPTY AIR FLAT PURE MAGENTA');
     const single = terrainPrompt(world, { ...layout, strips: [layout.strips[0]!] });
@@ -320,7 +330,7 @@ describe('the paint prompt', () => {
     const others = await Promise.all([
       make({ model: 'google:b' }),
       make({ size: '4K' }),
-      make({ world: { ...world, levelName: 'Dandelion Loft' } }),
+      make({ world: { ...world, levelLook: 'Dry cracked clay; rusty wire shelves.' } }),
       make({ level: compilePlatformerEncounterRoute(route) }),
     ]);
     expect(new Set([base, ...others].map((p) => p!.promptSha256)).size).toBe(5);
@@ -368,6 +378,9 @@ describe('cutting a painting back into the level', () => {
       blocksBarePct: 0,
       topsLostPct: 0,
       topOffsetMedian64ths: 0,
+      topsLow64ths: 0,
+      topsHigh64ths: 0,
+      platformsRawPct: 0,
     });
     expect(terrainProblem(checks)).toBeNull();
     const { data, info } = await sharp(layer).raw().toBuffer({ resolveWithObject: true });
@@ -481,6 +494,31 @@ describe('cutting a painting back into the level', () => {
     expect(terrainProblem(checks)).toMatch(/painted the air/);
   });
 
+  it('refuses a painting that left a platform as the blockout’s blue slab', async () => {
+    const tile = layout.tile;
+    const strip = layout.strips[0]!;
+    // The first platform cell in the first strip, put back as it was sent.
+    let at: { tx: number; ty: number } | null = null;
+    for (let ty = 0; ty < cells.length && !at; ty++)
+      for (let tx = strip.from; tx < strip.to && !at; tx++)
+        if (cells[ty]![tx] === '=') at = { tx, ty };
+    expect(at).not.toBeNull();
+    const answer = await changed((data, width) => {
+      for (let y = at!.ty * tile; y < at!.ty * tile + Math.round(0.625 * tile); y++)
+        for (let x = (at!.tx - strip.from) * tile; x < (at!.tx - strip.from + 1) * tile; x++) {
+          const i = ((strip.y + y) * width + strip.x + x) * 3;
+          data[i] = 0x2f;
+          data[i + 1] = 0x6b;
+          data[i + 2] = 0xff;
+        }
+    });
+    const { checks } = await cutTerrainLayer(cells, layout, answer);
+    // Painted, as far as the bare check can tell; the game would show a blue bar.
+    expect(checks.blocksBarePct).toBe(0);
+    expect(checks.platformsRawPct).toBeGreaterThan(0);
+    expect(terrainProblem(checks)).toMatch(/left a platform unpainted/);
+  });
+
   it('refuses a painting that left the blocks bare', async () => {
     const answer = await changed((data) => {
       for (let i = 0; i < data.length; i += 3)
@@ -494,6 +532,81 @@ describe('cutting a painting back into the level', () => {
     expect(checks.blocksBarePct).toBe(100);
     expect(terrainProblem(checks)).toMatch(/left blocks unpainted/);
     expect(terrainProblem(checks)).toMatch(/lost walkable tops/);
+  });
+
+  it('keeps tall paint joined to a top with its own outline, as far as the reach, and not paint adrift in the air', async () => {
+    const tile = layout.tile;
+    const strip = layout.strips[0]!;
+    const column = strip.x + 3 * tile + 5;
+    let surface = -1;
+    const answer = await changed((data, width) => {
+      const key = (i: number) => data[i] === 255 && data[i + 1] === 0 && data[i + 2] === 255;
+      const blue = (i: number) => {
+        data[i] = 20;
+        data[i + 1] = 90;
+        data[i + 2] = 200;
+      };
+      // A band a whole tile tall standing on every top of the first strip.
+      for (let x = strip.x; x < strip.x + (strip.to - strip.from) * tile; x++) {
+        let y = strip.y;
+        while (y < strip.y + cells.length * tile && key((y * width + x) * 3)) y++;
+        if (x === column) surface = y;
+        for (let up = 1; up <= tile && y - up >= strip.y; up++) blue(((y - up) * width + x) * 3);
+      }
+      // And a patch on its own, high in the air.
+      for (let y = strip.y + 4; y < strip.y + 4 + tile; y++)
+        for (let x = column; x < column + tile; x++) blue((y * width + x) * 3);
+    });
+    const { layer, checks } = await cutTerrainLayer(cells, layout, answer);
+    const { data, info } = await sharp(layer).raw().toBuffer({ resolveWithObject: true });
+    const at = (up: number) => {
+      const i = ((surface - strip.y - up) * info.width + strip.from * tile + 3 * tile + 5) * 4;
+      return [...data.subarray(i, i + 4)];
+    };
+    // Half a tile up, past the old fringe, the band is kept whole.
+    expect(at(Math.round(tile / 2))).toEqual([20, 90, 200, 255]);
+    // Near the end of the reach it fades, and past it nothing is left.
+    const fading = at(Math.round(0.75 * tile) - 1)[3]!;
+    expect(fading).toBeGreaterThan(0);
+    expect(fading).toBeLessThan(255);
+    expect(at(tile - 1)[3]).toBe(0);
+    // The patch adrift is not kept, and it and the cut part count as painted air.
+    const patch = ((4 + Math.round(tile / 2)) * info.width + strip.from * tile + 3 * tile + 9) * 4;
+    expect(data[patch + 3]).toBe(0);
+    expect(checks.airPaintedPct).toBeGreaterThan(0);
+    expect(checks.blocksBarePct).toBeLessThan(1);
+  });
+
+  it('cuts a platform painted wider than its block clean at the fringe, with no fade', async () => {
+    const tile = layout.tile;
+    const strip = layout.strips[0]!;
+    // A platform's open left end inside the first strip.
+    let at: { tx: number; ty: number } | null = null;
+    for (let ty = 0; ty < cells.length && !at; ty++)
+      for (let tx = strip.from + 1; tx < strip.to - 1 && !at; tx++)
+        if (cells[ty]![tx] === '=' && !/[#=]/.test(cells[ty]![tx - 1]!)) at = { tx, ty };
+    expect(at).not.toBeNull();
+    const left = (at!.tx - strip.from) * tile;
+    const row = at!.ty * tile + Math.round(0.3 * tile);
+    // Wood running half a tile out past that end, at the height of the slab.
+    const answer = await changed((data, width) => {
+      for (let y = at!.ty * tile + 2; y < at!.ty * tile + Math.round(0.6 * tile); y++)
+        for (let x = left - Math.round(tile / 2); x < left; x++) {
+          const i = ((strip.y + y) * width + strip.x + x) * 3;
+          data[i] = 150;
+          data[i + 1] = 104;
+          data[i + 2] = 58;
+        }
+    });
+    const { layer } = await cutTerrainLayer(cells, layout, answer);
+    const { data, info } = await sharp(layer).raw().toBuffer({ resolveWithObject: true });
+    const alpha = (x: number) => data[(row * info.width + strip.from * tile + x) * 4 + 3];
+    const fringe = Math.round(0.125 * tile);
+    // Whole up to the fringe's edge, nothing past it, and no half-kept pixel between.
+    expect(alpha(left - 1)).toBe(255);
+    expect(alpha(left - fringe)).toBe(255);
+    expect(alpha(left - fringe - 1)).toBe(0);
+    expect(alpha(left - Math.round(0.3 * tile))).toBe(0);
   });
 
   it('refuses a painting whose ground sits half a tile low', async () => {
@@ -514,7 +627,47 @@ describe('cutting a painting back into the level', () => {
     const { checks } = await cutTerrainLayer(cells, layout, answer);
     expect(checks.topOffsetMedian64ths).toBeGreaterThanOrEqual(30);
     expect(checks.topOffsetMedian64ths).toBeLessThanOrEqual(34);
+    expect(checks.topsLow64ths).toBe(checks.topOffsetMedian64ths);
+    expect(checks.topsHigh64ths).toBe(0);
     expect(terrainProblem(checks)).toMatch(/moved the walkable tops/);
+    // Ground that sits low leaves the hero floating: no model's profile allows it.
+    expect(terrainProblem(checks, terrainLimits('meta:muse-image-2.0'))).toMatch(
+      /moved the walkable tops/,
+    );
+  });
+
+  it('holds grass standing over the tops to the limit in the painter’s profile', async () => {
+    const tile = layout.tile;
+    const up = Math.round(0.4 * tile);
+    // A surface standing four tenths of a tile over every top, as Muse Image 2.0 paints it.
+    const answer = await changed((data, width) => {
+      const key = (i: number) => data[i] === 255 && data[i + 1] === 0 && data[i + 2] === 255;
+      for (const strip of layout.strips)
+        for (let x = strip.x; x < strip.x + (strip.to - strip.from) * tile; x++)
+          for (let y = strip.y + 1; y < strip.y + cells.length * tile; y++) {
+            const here = (y * width + x) * 3;
+            const above = ((y - 1) * width + x) * 3;
+            if (key(here) || !key(above)) continue;
+            for (let d = 1; d <= up && y - d >= strip.y; d++) {
+              const i = ((y - d) * width + x) * 3;
+              data[i] = 70;
+              data[i + 1] = 150;
+              data[i + 2] = 60;
+            }
+            y += tile;
+          }
+    });
+    const { checks } = await cutTerrainLayer(cells, layout, answer);
+    expect(checks.topsHigh64ths).toBeGreaterThanOrEqual(24);
+    expect(checks.topsHigh64ths).toBeLessThanOrEqual(28);
+    expect(checks.topsLow64ths).toBe(0);
+    expect(checks.airPaintedPct).toBeLessThan(TERRAIN_LIMITS.airPaintedPct);
+    // Refused for a model with no profile of its own, kept for the one that paints this way.
+    expect(terrainProblem(checks)).toMatch(/painted the surface too tall \(2\d\)/);
+    expect(terrainProblem(checks, terrainLimits('google:gemini-nano-banana-3'))).not.toBeNull();
+    expect(terrainProblem(checks, terrainLimits('meta:muse-image-2.0'))).toBeNull();
+    expect(terrainLimits('meta:muse-image-2.0')).toEqual({ ...TERRAIN_LIMITS, topsHigh64ths: 40 });
+    expect(terrainLimits(null)).toEqual(TERRAIN_LIMITS);
   });
 });
 
@@ -555,6 +708,93 @@ describe('painting one level', () => {
     expect(rejected).toHaveLength(1);
     expect(rejected[0]![1]).toBe(0);
     expect(rejected[0]![0]).toMatch(/left blocks unpainted/);
+  });
+
+  it('asks a model whose profile says so for three paintings at once and keeps the closest', async () => {
+    const muse = (await prepareTerrainPainting({
+      level,
+      world,
+      size: '2K',
+      model: 'meta:muse-image-2.0',
+    }))!;
+    expect(muse.candidates).toBe(3);
+    expect((await prepared)!.candidates).toBe(1);
+    // Grass standing 12 pixels over every top: held by Muse's limit, but
+    // further from the blocks than the plain painting.
+    const tall = async (image: Buffer) => {
+      const { data, info } = await sharp(await mockTerrainAnswer(image))
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const out = Buffer.from(data);
+      const key = (i: number) => data[i] === 255 && data[i + 1] === 0 && data[i + 2] === 255;
+      for (let y = 0; y < info.height - 12; y++)
+        for (let x = 0; x < info.width; x++) {
+          const i = (y * info.width + x) * 3;
+          const below = ((y + 12) * info.width + x) * 3;
+          if (key(i) && !key(below) && data[below]! + data[below + 1]! + data[below + 2]! >= 60) {
+            out[i] = 60;
+            out[i + 1] = 140;
+            out[i + 2] = 50;
+          }
+        }
+      return sharp(out, { raw: { width: info.width, height: info.height, channels: 3 } })
+        .png()
+        .toBuffer();
+    };
+    const asked: [number, number][] = [];
+    const painted = await paintPlatformer2Terrain({
+      prepared: muse,
+      edit: async (request) => {
+        asked.push([request.attempt, request.candidate]);
+        if (request.candidate === 0) return bare();
+        return request.candidate === 1 ? tall(request.image) : mockTerrainAnswer(request.image);
+      },
+    });
+    expect(asked).toEqual([
+      [0, 0],
+      [0, 1],
+      [0, 2],
+    ]);
+    expect(painted!.checks.topsHigh64ths).toBe(0);
+  });
+
+  it('leaves out a candidate whose call failed, and hears each round’s refused paintings', async () => {
+    const failed: unknown[] = [];
+    const rounds: [string, number, number][] = [];
+    let calls = 0;
+    const painted = await paintPlatformer2Terrain({
+      prepared: (await prepared)!,
+      candidates: 2,
+      edit: async (request) => {
+        calls++;
+        if (request.candidate === 0) throw new Error('Meta: 502');
+        return request.attempt === 0 ? bare() : mockTerrainAnswer(request.image);
+      },
+      onCandidateError: (error) => failed.push(error),
+      onRejected: (problem, attempt, refused) => rounds.push([problem, attempt, refused.length]),
+    });
+    expect(calls).toBe(4);
+    expect(painted).not.toBeNull();
+    expect(failed).toHaveLength(2);
+    expect(rounds).toHaveLength(1);
+    expect(rounds[0]![0]).toMatch(
+      /held in none of 1 paintings \(the nearest left blocks unpainted/,
+    );
+    expect(rounds[0]!.slice(1)).toEqual([0, 1]);
+    // A candidate error the caller throws on (a cloud step not answered yet) stops the painting.
+    await expect(
+      paintPlatformer2Terrain({
+        prepared: (await prepared)!,
+        candidates: 2,
+        edit: async (request) => {
+          if (request.candidate === 0) throw new Error('suspended');
+          return mockTerrainAnswer(request.image);
+        },
+        onCandidateError: (error) => {
+          throw error;
+        },
+      }),
+    ).rejects.toThrow('suspended');
   });
 
   it('gives the level up after two failed paintings, and lets a failed call through', async () => {
@@ -669,6 +909,19 @@ describe('shaping the ground of a game', () => {
     const again = shapePlatformer2Ground(first.spec, 99);
     expect(again.shaped).toEqual([]);
     expect(again.spec).toBe(first.spec);
+  });
+
+  it('shapes a level a repair rewrote flat, as it would have been, and leaves the shaped ones', () => {
+    const spec = flatGame();
+    const first = shapePlatformer2Ground(spec, 4242).spec;
+    // Level 2 comes back from a repair as a flat compiled route.
+    const repaired = {
+      ...first,
+      levels: first.levels.map((shaped, i) => (i === 1 ? spec.levels[1]! : shaped)),
+    };
+    const again = shapePlatformer2Ground(repaired, 4242);
+    expect(again.shaped).toEqual([1]);
+    expect(JSON.stringify(again.spec)).toBe(JSON.stringify(first));
   });
 
   it('leaves alone a level changed since it was compiled, and a level with no route', () => {

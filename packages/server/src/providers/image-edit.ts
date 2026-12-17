@@ -7,17 +7,31 @@
 // | ------------ | -------------------- | --------------------------------------- |
 // | `google`     | `GEMINI_API_KEY`     | Google's Gemini API, not stored there   |
 // | `openrouter` | `OPENROUTER_API_KEY` | OpenRouter, and the host it routes to   |
+// | `meta`       | `META_API_KEY`       | Meta's Model API, not kept there        |
+//
+// A provider that `takesReferences` can be sent further pictures with the one
+// to edit (`ImageEditRequest.references`); the others are sent only the one.
 //
 // Every answer is resized to the size that was asked for, as the server's own
 // image adapter does, and carries what the call cost when that is known.
 import sharp from 'sharp';
-import { ProviderAuthError, ProviderHttpError, ProviderNetworkError } from './base';
+import {
+  ProviderAuthError,
+  ProviderHttpError,
+  ProviderNetworkError,
+  httpJson,
+  metaApiKeyFor,
+} from './base';
 import { providerRequestPolicy } from './request-policy';
 
 export interface ImageEditRequest {
   prompt: string;
   /** The picture to edit (PNG). */
   image: Buffer;
+  /** Further pictures to look at, not to edit (PNG or JPEG), in the order the
+   * prompt names them (`@Image2`, `@Image3`, ...). Sent only to a provider
+   * that takes them (`imageEditTakesReferences`); dropped otherwise. */
+  references?: readonly Buffer[];
   /** The size of the answer, in pixels. */
   width: number;
   height: number;
@@ -46,6 +60,8 @@ export interface ImageEditProvider {
   keyEnv: string;
   /** Where a picture sent through it goes, for the settings help. */
   sendsTo: string;
+  /** Whether `ImageEditRequest.references` are sent with the picture. */
+  takesReferences?: boolean;
   edit(
     model: string,
     request: ImageEditRequest,
@@ -336,11 +352,101 @@ const openrouter: ImageEditProvider = {
   },
 };
 
+// ---- Meta (the Model API's image edit endpoint) -------------------------------
+// https://dev.meta.ai/docs/muse-image and /docs/pricing-rate-limits, read
+// 2026-12-16. `muse-image-2.0` takes its size in exact pixels and returns
+// exactly that size; up to 10 input pictures, named @Image1... in the prompt.
+
+export const META_IMAGE_EDIT_URL = 'https://api.meta.ai/v1/images/edits';
+/** Meta's published price of one returned picture (USD), whatever its size
+ * or the number of pictures sent. A model that is not listed is not costed
+ * (and a website game cannot use it: its spend policy prices from here). */
+export const META_IMAGE_PRICING: Readonly<Record<string, number>> = {
+  'muse-image-2.0': 0.01,
+};
+/** The most pixels `muse-image-2.0` paints (any shape from 1:4 to 4:1). */
+export const META_IMAGE_MAX_PIXELS = 4_608_000;
+/** How much larger than the asked size a picture is painted when that fits
+ * (it is shrunk back, as another model's 2K answer is): finer drawing at the
+ * same flat price. */
+const META_IMAGE_OVERSAMPLE = 1.5;
+
+/** The size asked of Meta for a `width` x `height` answer: 1.5 times as
+ * large when that fits its limit (never for the `1K` size), the size itself
+ * when only that fits, or the largest size of the same shape that does. */
+export function metaImageEditSize(
+  width: number,
+  height: number,
+  imageSize: string = IMAGE_EDIT_SIZE,
+): { width: number; height: number } {
+  const pixels = width * height;
+  const scale =
+    pixels > META_IMAGE_MAX_PIXELS
+      ? Math.sqrt(META_IMAGE_MAX_PIXELS / pixels)
+      : imageSize !== '1K' &&
+          pixels * META_IMAGE_OVERSAMPLE * META_IMAGE_OVERSAMPLE <= META_IMAGE_MAX_PIXELS
+        ? META_IMAGE_OVERSAMPLE
+        : 1;
+  return scale === 1
+    ? { width, height }
+    : { width: Math.floor(width * scale), height: Math.floor(height * scale) };
+}
+
+const pictureType = (picture: Buffer): { mime: string; extension: string } =>
+  picture[0] === 0xff && picture[1] === 0xd8
+    ? { mime: 'image/jpeg', extension: 'jpg' }
+    : { mime: 'image/png', extension: 'png' };
+
+const meta: ImageEditProvider = {
+  id: 'meta',
+  keyEnv: 'META_API_KEY',
+  sendsTo: "Meta's Model API (which keeps no request data)",
+  takesReferences: true,
+  async edit(model, request, options = {}) {
+    // The key of this request's kiosk when there is one, else the server's.
+    const key = options.env ? requireKey(meta, options) : metaApiKeyFor(meta.keyEnv, 'meta-image');
+    const size = metaImageEditSize(request.width, request.height, request.imageSize);
+    const form = new FormData();
+    form.append('model', model);
+    form.append('prompt', request.prompt);
+    form.append('n', '1');
+    form.append('response_format', 'b64_json');
+    form.append('output_format', 'png');
+    form.append('size', `${size.width}x${size.height}`);
+    [request.image, ...(request.references ?? [])].forEach((picture, index) => {
+      const { mime, extension } = pictureType(picture);
+      form.append(
+        'image',
+        new Blob([new Uint8Array(picture)], { type: mime }),
+        `image${index + 1}.${extension}`,
+      );
+    });
+    // The server's own HTTP helper: a host's spend policy sees the request,
+    // and errors come back as the provider error classes the retries read.
+    const body = await httpJson<{ data?: { b64_json?: unknown }[] }>(META_IMAGE_EDIT_URL, {
+      headers: { Authorization: `Bearer ${key}` },
+      body: form,
+      timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      signal: options.signal,
+    });
+    const data = Array.isArray(body?.data) ? body.data : [];
+    const encoded = data[0]?.b64_json;
+    if (typeof encoded !== 'string' || !encoded)
+      throw new Error(`Meta ${model}: the image response held no image`);
+    const price = META_IMAGE_PRICING[model];
+    return {
+      png: await toRequestedSize(Buffer.from(encoded, 'base64'), request),
+      costUsd: price === undefined ? null : price * data.length,
+    };
+  },
+};
+
 // ---- The registry -------------------------------------------------------------
 
 export const IMAGE_EDIT_PROVIDERS: Readonly<Record<string, ImageEditProvider>> = {
   google,
   openrouter,
+  meta,
 };
 export const IMAGE_EDIT_PROVIDER_IDS: readonly string[] = Object.keys(IMAGE_EDIT_PROVIDERS);
 
@@ -354,7 +460,7 @@ export function parseImageEditModel(value: string): ImageEditModel {
   if (!Object.hasOwn(IMAGE_EDIT_PROVIDERS, provider) || !model)
     throw new Error(
       `an image model is written <provider>:<model id>, with a provider of ` +
-        `${IMAGE_EDIT_PROVIDER_IDS.join(' or ')} (got ${JSON.stringify(value)})`,
+        `${IMAGE_EDIT_PROVIDER_IDS.slice(0, -1).join(', ')} or ${IMAGE_EDIT_PROVIDER_IDS.at(-1)} (got ${JSON.stringify(value)})`,
     );
   return { id: `${provider}:${model}`, provider, model };
 }
@@ -367,11 +473,18 @@ export function imageEditKeySet(
   return !!env[IMAGE_EDIT_PROVIDERS[model.provider]!.keyEnv]?.trim();
 }
 
+/** Whether further pictures can be sent with the one the model edits. */
+export function imageEditTakesReferences(model: ImageEditModel): boolean {
+  return !!IMAGE_EDIT_PROVIDERS[model.provider]!.takesReferences;
+}
+
 /** What one hero image edit by the model is expected to cost, for an
  * estimate shown before a game is made, or null when nothing is known. For a
  * Google model: the listed price of the picture plus what the picture sent
- * and the model's thinking added on average in a live game (2026-12-12). */
+ * and the model's thinking added on average in a live game (2026-12-12). For
+ * a Meta model: its flat price a picture. */
 export function imageEditExpectedCost(model: ImageEditModel): number | null {
+  if (model.provider === 'meta') return META_IMAGE_PRICING[model.model] ?? null;
   if (model.provider !== 'google') return null;
   const perImage = GOOGLE_IMAGE_PRICING[model.model]?.perImage[IMAGE_EDIT_SIZE];
   return perImage === undefined ? null : perImage + 0.0125;
@@ -382,6 +495,7 @@ export function imageEditExpectedCost(model: ImageEditModel): number | null {
  * price of the picture plus what the block picture sent and the model's
  * thinking added in the 2026-12-13 trials (2 cents). */
 export function terrainPaintExpectedCost(model: ImageEditModel, imageSize: string): number | null {
+  if (model.provider === 'meta') return META_IMAGE_PRICING[model.model] ?? null;
   if (model.provider !== 'google') return null;
   const perImage = GOOGLE_IMAGE_PRICING[model.model]?.perImage[imageSize];
   return perImage === undefined ? null : perImage + 0.02;

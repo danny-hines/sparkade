@@ -15,10 +15,11 @@
 // Measured 2026-12-13 with Nano Banana 3 at its default thinking, one try
 // each on a 144 by 18 level: 2K (2720 by 1530, 36 pixels a tile) 7 cents and
 // 18 s; 4K (5440 by 3060, 72 pixels a tile) 13 cents and 27 s.
+import { imageModelProfile } from './image-model-profiles';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 
-export const PLATFORMER2_TERRAIN_PROMPT_VERSION = 'platformer2-terrain-v3';
+export const PLATFORMER2_TERRAIN_PROMPT_VERSION = 'platformer2-terrain-v4';
 
 /** The look asked for. Painted, and expressly not pixel art: asked for pixel
  * art, the model spends the picture on imitation pixels several real pixels
@@ -71,6 +72,18 @@ const SLAB = 0.625;
 /** How far past a block's edge painted detail (grass, roots) is kept, as
  * parts of a tile. */
 const FRINGE = { top: 0.32, side: 0.125, bottom: 0.19 };
+/** Where soft detail standing on a surface (tall grass, leaves) is kept with
+ * the outline it was painted with, as parts of a tile: `top` above a walkable
+ * top, and at a ledge's end `side` out past it over that same height (grass
+ * leaning out over the edge). A painter that draws its surface taller than
+ * the fringe is then not cut along a straight line. Below the level of the
+ * top, the body of the ground and of a platform is still cut clean at its
+ * fringe: wood or earth painted wider than its block would show a ledge
+ * where there is nothing to stand on, and faded out it looks blurred. */
+const REACH = { top: 0.75, side: 0.3 };
+/** Soft detail that runs on past the reach is faded out over this much of a
+ * tile before the cut. */
+const REACH_FADE = 0.125;
 
 /** What a kept painting may do, at most. Nano Banana 3 stayed well inside
  * these in every trial (air 0.3 to 1.7, bare 0.4 to 1.9, no tops lost,
@@ -82,10 +95,24 @@ export const TERRAIN_LIMITS = {
   blocksBarePct: 6,
   /** Percent of the walkable tops with no paint within a tile below. */
   topsLostPct: 3,
-  /** The median distance of a painted top from its block's, in sixty-fourths
-   * of a tile. */
-  topOffsetMedian64ths: 16,
+  /** How far below the line the hero walks on the painted surface may sit
+   * (the hero then floats), as the median over the tops in sixty-fourths of
+   * a tile. */
+  topsLow64ths: 16,
+  /** How far above that line it may stand (the hero then stands in it). The
+   * one limit a model's profile changes: see `terrainLimits`. */
+  topsHigh64ths: 16,
+  /** Percent of the platform cells left as the blockout's own blue slab. The
+   * game would show a flat blue bar there, so none is allowed. */
+  platformsRawPct: 0,
 };
+export type TerrainLimits = typeof TERRAIN_LIMITS;
+
+/** The limits a painting by `model` (`<provider>:<model id>`) is held to:
+ * TERRAIN_LIMITS with what the model's profile says of how tall it paints. */
+export function terrainLimits(model: string | null | undefined): TerrainLimits {
+  return { ...TERRAIN_LIMITS, topsHigh64ths: imageModelProfile(model).terrain.topsHigh64ths };
+}
 
 export interface TerrainLevel {
   tiles: string[];
@@ -96,9 +123,12 @@ export interface TerrainLevel {
 export interface TerrainWorld {
   title: string;
   tagline: string;
-  levelName: string;
-  /** What happens in the level, for its setting. */
-  levelBeat?: string;
+  /** What this level's ground and platforms look like: materials, surface
+   * cover and mood, in one sentence (the design's `levelPlan[].look`). The
+   * level's name and its gameplay summary are deliberately not sent: a name
+   * leaves the painter guessing ("Fern Falls"), and a summary names things
+   * that must not be painted (enemies, moving platforms, springs). */
+  levelLook?: string;
   /** The game's backdrop family, e.g. `hills`. */
   backdrop?: string;
   palette?: readonly string[];
@@ -122,7 +152,17 @@ export interface TerrainChecks {
   airPaintedPct: number;
   blocksBarePct: number;
   topsLostPct: number;
+  /** The median distance of a painted top from its block's, either way, in
+   * sixty-fourths of a tile. Recorded; the two below are what is judged. */
   topOffsetMedian64ths: number;
+  /** The median of how far below its block's top the paint starts (0 for a
+   * top painted at or above it). */
+  topsLow64ths: number;
+  /** The median of how far above its block's top the paint stands (0 for a
+   * top painted at or below it). */
+  topsHigh64ths: number;
+  /** Percent of the platform cells still the blockout's flat blue. */
+  platformsRawPct: number;
 }
 
 const FULL_SOLIDS = new Set(['solid', 'ice', 'conveyorLeft', 'conveyorRight']);
@@ -244,8 +284,9 @@ export function terrainPrompt(world: TerrainWorld, layout: TerrainLayout): strin
   const count = ['', 'ONE STRIP', 'TWO SEPARATE STRIPS', 'THREE SEPARATE STRIPS'][strips]!;
   const where = [
     `${clean(world.title, 80)}: ${clean(world.tagline, 120)}`,
-    `Stage "${clean(world.levelName, 100)}".`,
-    world.levelBeat ? `What happens there: ${clean(world.levelBeat, 300)}` : '',
+    world.levelLook
+      ? `The look of this stage: ${clean(world.levelLook, 240).replace(/[.\s]+$/, '')}.`
+      : '',
     world.backdrop ? `Environment family: ${clean(world.backdrop, 80)}.` : '',
     world.palette?.length ? `The game's colours: ${world.palette.slice(0, 16).join(', ')}.` : '',
   ]
@@ -261,8 +302,8 @@ export function terrainPrompt(world: TerrainWorld, layout: TerrainLayout): strin
       (strips === 1
         ? ''
         : ' Use the same materials, palette and level of detail in every strip. The stretch shown twice is one piece of ground: paint it the same way both times, with the same materials and colours and the same layers at the same depths, and no outline, border or shadow at a strip’s left or right end.'),
-    'KEEP THE SILHOUETTE EXACTLY. Every grey and blue shape stays where it is, at the same size, with the same edges. Every walkable top stays flat and at exactly the same height. Vertical steps stay vertical steps. Do not add ground, platforms, ledges, ramps, bridges, pillars or walls; do not move, shrink, round off, remove or fill anything; do not close or narrow a gap.',
-    'KEEP ALL EMPTY AIR FLAT PURE MAGENTA (#FF00FF): no sky, background, scenery, clouds, light rays, shadow or glow in it. Only small soft detail (grass blades, leaves, moss, short hanging roots) may poke a few pixels past a terrain edge. KEEP ALL BLACK FLAT PURE BLACK: nothing crosses the black border' +
+    'This is a flat, strictly side-on cross-section, like a cut straight down through the level, with no perspective: the top face of the ground and of a platform is never visible. You see only the cut front of each shape, and its painted top edge is exactly the top edge of the shape in the blockout. KEEP THE SILHOUETTE EXACTLY. Every grey and blue shape stays where it is, at the same size, with the same edges. Every walkable top stays flat and at exactly the same height. Vertical steps stay vertical steps. Do not add ground, platforms, ledges, ramps, bridges, pillars or walls; do not move, shrink, round off, remove or fill anything; do not close or narrow a gap.',
+    `KEEP ALL EMPTY AIR FLAT PURE MAGENTA (#FF00FF): no sky, background, scenery, clouds, light rays, shadow or glow in it. The top edge of the pale band is exactly where the hero's feet stand, so keep the ground cover LOW: paint it inside the pale band and downward (clipped turf, moss, packed soil, flat stones, paving or plating, as suits the place), not standing on top of it. Only a few thin blade tips, leaves or short hanging roots may poke a few pixels past a terrain edge; no tall grass, bushes, flowers or plants growing up into the air. KEEP ALL BLACK FLAT PURE BLACK: nothing crosses the black border` +
       (strips === 1 ? '.' : ' or the black dividers.'),
     TERRAIN_STYLE,
     'No characters, creatures, enemies, pickups, doors, signs, text, UI or frame. Same canvas, same framing, same scale.',
@@ -294,6 +335,9 @@ const isKey = (r: number, g: number, b: number): boolean =>
   Math.abs(r - 255) + g + Math.abs(b - 255) < 150 ||
   (r > 150 && b > 150 && g < 90 && Math.abs(r - b) < 70);
 const isBlack = (r: number, g: number, b: number): boolean => r + g + b < 60;
+/** The blockout's platform colour (#2f6bff), near enough. */
+const isSlabBlue = (r: number, g: number, b: number): boolean =>
+  Math.abs(r - 0x2f) < 28 && Math.abs(g - 0x6b) < 28 && b > 227;
 
 /** 1 where a strip's painting should hold terrain. */
 function stripMask(
@@ -345,6 +389,41 @@ function fringeMask(mask: Uint8Array, w: number, h: number, tile: number): Uint8
   return fringe;
 }
 
+/** 1 where soft detail joined to the terrain is kept past the fringe: above
+ * every walkable top, and around the open ends of those tops (see REACH). */
+function softMask(
+  cells: string[],
+  from: number,
+  to: number,
+  tile: number,
+  mask: Uint8Array,
+  w: number,
+  h: number,
+): Uint8Array {
+  const soft = new Uint8Array(w * h);
+  const top = Math.round(REACH.top * tile);
+  const side = Math.round(REACH.side * tile);
+  const solid = (tx: number, ty: number) => {
+    const ch = cells[ty]?.[tx];
+    return ch === '#' || ch === '=';
+  };
+  const mark = (x0: number, x1: number, y0: number, y1: number) => {
+    for (let y = Math.max(0, y0); y < Math.min(h, y1); y++)
+      for (let x = Math.max(0, x0); x < Math.min(w, x1); x++)
+        if (!mask[y * w + x]) soft[y * w + x] = 1;
+  };
+  for (let ty = 0; ty < cells.length; ty++)
+    for (let tx = from; tx < to; tx++) {
+      if (!solid(tx, ty) || solid(tx, ty - 1)) continue;
+      const x = (tx - from) * tile;
+      const y = ty * tile;
+      mark(x, x + tile, y - top, y);
+      if (!solid(tx - 1, ty)) mark(x - side, x, y - top, y);
+      if (!solid(tx + 1, ty)) mark(x + tile, x + tile + side, y - top, y);
+    }
+  return soft;
+}
+
 /** Cuts the model's answer back into the level's terrain: a transparent PNG
  * of `cols * tile` by `rows * tile`, holding what was painted on the blocks
  * and in the fringe around them, and how well the painting held to them. */
@@ -371,11 +450,28 @@ export async function cutTerrainLayer(
   let bare = 0;
   let tops = 0;
   let topsLost = 0;
+  let platforms = 0;
+  let platformsRaw = 0;
   const offsets: number[] = [];
+  const slab = Math.round(tile * SLAB);
   for (const strip of layout.strips) {
     const { mask, w, h } = stripMask(cells, strip.from, strip.to, tile);
     const fringe = fringeMask(mask, w, h, tile);
     const px = (x: number, y: number) => ((strip.y + y) * layout.width + strip.x + x) * 3;
+    // A platform cell the painter left alone is still the slab's flat blue.
+    cells.forEach((row, ty) => {
+      for (let tx = strip.from; tx < strip.to; tx++) {
+        if (row[tx] !== '=') continue;
+        let raw = 0;
+        for (let y = ty * tile; y < ty * tile + slab; y++)
+          for (let x = (tx - strip.from) * tile; x < (tx - strip.from + 1) * tile; x++) {
+            const i = px(x, y);
+            if (isSlabBlue(whole[i]!, whole[i + 1]!, whole[i + 2]!)) raw++;
+          }
+        platforms++;
+        if (raw > 0.6 * tile * slab) platformsRaw++;
+      }
+    });
     const painted = new Uint8Array(w * h);
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
@@ -388,11 +484,60 @@ export async function cutTerrainLayer(
         if (mask[at]) {
           terrain++;
           if (!painted[at]) bare++;
-        } else if (!fringe[at]) {
-          air++;
-          if (painted[at]) airPainted++;
+        } else if (!fringe[at]) air++;
+      }
+    // What is kept: the paint on the blocks and in their fringe, and paint
+    // joined to it as far as the reach. Any other paint is painted air.
+    const soft = softMask(cells, strip.from, strip.to, tile, mask, w, h);
+    const keep = new Uint8Array(w * h);
+    const open: number[] = [];
+    for (let at = 0; at < w * h; at++)
+      if (painted[at] && (mask[at] || fringe[at])) {
+        keep[at] = 1;
+        open.push(at);
+      }
+    while (open.length) {
+      const at = open.pop()!;
+      const x = at % w;
+      for (const next of [
+        x > 0 ? at - 1 : -1,
+        x + 1 < w ? at + 1 : -1,
+        at - w,
+        at + w < w * h ? at + w : -1,
+      ]) {
+        if (next < 0 || keep[next] || !painted[next] || !(soft[next] || fringe[next])) continue;
+        keep[next] = 1;
+        open.push(next);
+      }
+    }
+    // How near each kept pixel is to paint that was cut away (0 when none is
+    // within the fade), so a cut through paint fades out, not ends in a line.
+    const fade = Math.max(1, Math.round(REACH_FADE * tile));
+    const cutNear = new Uint8Array(w * h);
+    let edge: number[] = [];
+    for (let at = 0; at < w * h; at++)
+      if (painted[at] && !keep[at]) {
+        if (!mask[at] && !fringe[at]) airPainted++;
+        edge.push(at);
+      }
+    for (let step = fade; step >= 1 && edge.length; step--) {
+      const further: number[] = [];
+      for (const at of edge) {
+        const x = at % w;
+        for (const next of [
+          x > 0 ? at - 1 : -1,
+          x + 1 < w ? at + 1 : -1,
+          at - w,
+          at + w < w * h ? at + w : -1,
+        ]) {
+          // Only soft detail fades: a solid edge is cut clean.
+          if (next < 0 || !keep[next] || cutNear[next] || !soft[next] || fringe[next]) continue;
+          cutNear[next] = step;
+          further.push(next);
         }
       }
+      edge = further;
+    }
     // Where each walkable top landed, at two places along every top tile.
     for (let ty = 0; ty < rows; ty++)
       for (let tx = strip.from; tx < strip.to; tx++) {
@@ -431,17 +576,28 @@ export async function cutTerrainLayer(
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
         const at = y * w + x;
-        if (!painted[at] || !(mask[at] || fringe[at])) continue;
+        if (!keep[at]) continue;
         const s = px(x, y);
         const r = whole[s]!;
         const g = whole[s + 1]!;
         const b = whole[s + 2]!;
-        if (Math.min(r, b) - g > 45 && airNear(x, y)) continue;
+        // Paint past the fringe is thin detail (grass blades, leaf tips)
+        // mixed with the key colour behind it: the key's share is taken back
+        // out and becomes transparency. On the blocks and in the fringe an
+        // edge pixel that is mostly key is dropped, as before.
+        const spill = Math.min(r, b) - g;
+        const beyond = !mask[at] && !fringe[at];
+        if (beyond ? spill > 150 : spill > 45 && airNear(x, y)) continue;
+        const solid = beyond && spill > 0 ? 1 - spill / 255 : 1;
+        const unmix = (c: number, key: number) =>
+          Math.max(0, Math.min(255, Math.round((c - (1 - solid) * key) / solid)));
         const t = at * 4;
-        paint[t] = r;
-        paint[t + 1] = g;
-        paint[t + 2] = b;
-        paint[t + 3] = 255;
+        paint[t] = unmix(r, 255);
+        paint[t + 1] = unmix(g, 0);
+        paint[t + 2] = unmix(b, 255);
+        paint[t + 3] = Math.round(
+          255 * solid * (cutNear[at] ? (fade + 1 - cutNear[at]!) / (fade + 1) : 1),
+        );
       }
     kept.push(paint);
   }
@@ -480,7 +636,10 @@ export async function cutTerrainLayer(
           layer[t + c] = Math.round(layer[t + c]! * (1 - k) + paint[s + c]! * k);
       }
   });
-  const sorted = offsets.map(Math.abs).sort((a, b) => a - b);
+  const median = (values: number[], none: number): number => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return Math.round(sorted[Math.floor(sorted.length / 2)] ?? none);
+  };
   const pct = (n: number, d: number) => Math.round((1000 * n) / Math.max(1, d)) / 10;
   return {
     layer: await sharp(layer, { raw: { width: layerWidth, height: layerHeight, channels: 4 } })
@@ -490,7 +649,16 @@ export async function cutTerrainLayer(
       airPaintedPct: pct(airPainted, air),
       blocksBarePct: pct(bare, terrain),
       topsLostPct: pct(topsLost, tops),
-      topOffsetMedian64ths: Math.round(sorted[Math.floor(sorted.length / 2)] ?? 64),
+      topOffsetMedian64ths: median(offsets.map(Math.abs), 64),
+      topsLow64ths: median(
+        offsets.map((offset) => Math.max(0, offset)),
+        64,
+      ),
+      topsHigh64ths: median(
+        offsets.map((offset) => Math.max(0, -offset)),
+        0,
+      ),
+      platformsRawPct: pct(platformsRaw, platforms),
     },
   };
 }
@@ -569,16 +737,21 @@ function terrainJoin(
 }
 
 /** Why a painting is not kept, or null when it held to the blocks. */
-export function terrainProblem(checks: TerrainChecks): string | null {
-  const over = (Object.keys(TERRAIN_LIMITS) as (keyof TerrainChecks)[]).filter(
-    (name) => checks[name] > TERRAIN_LIMITS[name],
+export function terrainProblem(
+  checks: TerrainChecks,
+  limits: TerrainLimits = TERRAIN_LIMITS,
+): string | null {
+  const over = (Object.keys(limits) as (keyof TerrainLimits)[]).filter(
+    (name) => checks[name] > limits[name],
   );
   if (!over.length) return null;
-  const words: Record<keyof TerrainChecks, string> = {
+  const words: Record<keyof TerrainLimits, string> = {
     airPaintedPct: 'painted the air',
     blocksBarePct: 'left blocks unpainted',
     topsLostPct: 'lost walkable tops',
-    topOffsetMedian64ths: 'moved the walkable tops',
+    topsLow64ths: 'moved the walkable tops',
+    topsHigh64ths: 'painted the surface too tall',
+    platformsRawPct: 'left a platform unpainted',
   };
   return over.map((name) => `${words[name]} (${checks[name]})`).join(', ');
 }
@@ -629,12 +802,18 @@ export async function prepareTerrainPainting(options: {
   size: TerrainSize;
   /** `<provider>:<model id>`, or the mock's name. */
   model: string;
+  /** The model whose profile sets the limits, when `model` is the mock's
+   * name standing in for it. `model` unless given. */
+  limitsOf?: string;
 }): Promise<{
   cells: string[];
   layout: TerrainLayout;
   blockPicture: Buffer;
   prompt: string;
   promptSha256: string;
+  limits: TerrainLimits;
+  /** Paintings asked for at once (the model's profile). */
+  candidates: number;
 } | null> {
   const cells = terrainCells(options.level);
   const layout = terrainLayout(cells, options.size);
@@ -647,13 +826,34 @@ export async function prepareTerrainPainting(options: {
     blockPicture,
     prompt,
     promptSha256: terrainIdentity(options.model, options.size, prompt, blockPicture),
+    limits: terrainLimits(options.limitsOf ?? options.model),
+    candidates: imageModelProfile(options.limitsOf ?? options.model).terrain.candidates,
   };
 }
 
-/** Paints one level: up to PLATFORMER2_TERRAIN_TRIES calls of `edit`, each
- * answer cut and checked, the first that held to the blocks kept. Null when
- * none did (the level keeps its tiles); `onRejected` hears why each failed.
- * A rejection of `edit` is thrown as it is. */
+/** A painting that was not kept, for whoever wants to look at it. */
+export interface RefusedTerrainPainting {
+  answer: Buffer;
+  checks: TerrainChecks;
+  problem: string;
+}
+
+/** How far a painting is from its blocks, for choosing between paintings
+ * that all held: lower is better. */
+const terrainDistance = (checks: TerrainChecks): number =>
+  checks.topsHigh64ths + checks.topsLow64ths + 4 * checks.airPaintedPct + 4 * checks.blocksBarePct;
+
+/** Paints one level: up to PLATFORMER2_TERRAIN_TRIES rounds, each of
+ * `candidates` calls of `edit` made at once (the model's profile says how
+ * many; one unless it is cheap enough to ask several). Every answer is cut
+ * and checked, and the one that held closest to the blocks is kept. Null when
+ * none held in any round (the level keeps its tiles); `onRejected` hears why
+ * each round failed and is given its paintings.
+ *
+ * A call that fails while another of its round answers is left out
+ * (`onCandidateError` hears of it and may throw to stop the painting, as a
+ * suspended cloud step must); a round whose calls all fail throws the first
+ * failure. */
 export async function paintPlatformer2Terrain(options: {
   prepared: NonNullable<Awaited<ReturnType<typeof prepareTerrainPainting>>>;
   edit: (request: {
@@ -662,23 +862,53 @@ export async function paintPlatformer2Terrain(options: {
     width: number;
     height: number;
     attempt: number;
+    candidate: number;
   }) => Promise<Buffer>;
   tries?: number;
-  onRejected?: (problem: string, attempt: number) => void;
+  candidates?: number;
+  onRejected?: (problem: string, attempt: number, refused: RefusedTerrainPainting[]) => void;
+  onCandidateError?: (error: unknown) => void;
 }): Promise<PaintedTerrainLevel | null> {
-  const { cells, layout, blockPicture, prompt, promptSha256 } = options.prepared;
+  const { cells, layout, blockPicture, prompt, promptSha256, limits } = options.prepared;
+  const candidates = Math.max(1, options.candidates ?? options.prepared.candidates);
   for (let attempt = 0; attempt < (options.tries ?? PLATFORMER2_TERRAIN_TRIES); attempt++) {
-    const answer = await options.edit({
-      prompt,
-      image: blockPicture,
-      width: layout.width,
-      height: layout.height,
+    const answers = await Promise.allSettled(
+      Array.from({ length: candidates }, (_, candidate) =>
+        options.edit({
+          prompt,
+          image: blockPicture,
+          width: layout.width,
+          height: layout.height,
+          attempt,
+          candidate,
+        }),
+      ),
+    );
+    const failures = answers.filter((answer) => answer.status === 'rejected');
+    for (const failure of failures) options.onCandidateError?.(failure.reason);
+    if (failures.length === answers.length) throw failures[0]!.reason;
+    const cut = await Promise.all(
+      answers
+        .filter((answer) => answer.status === 'fulfilled')
+        .map(async ({ value: answer }) => {
+          const { layer, checks } = await cutTerrainLayer(cells, layout, answer);
+          return { answer, layer, checks, problem: terrainProblem(checks, limits) };
+        }),
+    );
+    const held = cut
+      .filter((painting) => !painting.problem)
+      .sort((a, b) => terrainDistance(a.checks) - terrainDistance(b.checks))[0];
+    if (held) return { layer: held.layer, tile: layout.tile, checks: held.checks, promptSha256 };
+    const refused = cut
+      .map(({ answer, checks, problem }) => ({ answer, checks, problem: problem! }))
+      .sort((a, b) => terrainDistance(a.checks) - terrainDistance(b.checks));
+    options.onRejected?.(
+      candidates > 1
+        ? `held in none of ${refused.length} paintings (the nearest ${refused[0]!.problem})`
+        : refused[0]!.problem,
       attempt,
-    });
-    const { layer, checks } = await cutTerrainLayer(cells, layout, answer);
-    const problem = terrainProblem(checks);
-    if (!problem) return { layer, tile: layout.tile, checks, promptSha256 };
-    options.onRejected?.(problem, attempt);
+      refused,
+    );
   }
   return null;
 }

@@ -23,7 +23,13 @@ export {
   CHARACTER_SHEET_SIZE,
   characterSheetReference,
 } from './sheet-repaint';
-export { characterSheetPrompt, repaintOutfitWords } from './prompts';
+export {
+  HERO_STYLES,
+  characterSheetPrompt,
+  repaintOutfitWords,
+  sheetRepaintReferenceWords,
+  type HeroStyle,
+} from './prompts';
 
 const PIPELINES: readonly CharacterPipeline[] = [
   headEditPipeline,

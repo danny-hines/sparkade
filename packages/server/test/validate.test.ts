@@ -1019,6 +1019,19 @@ describe('platformer presentation schema compatibility', () => {
     ).toEqual(expect.arrayContaining([expect.objectContaining({ path: '/presentationFamily' })]));
   });
 
+  it('takes a look line on a level of the plan, and a design written before there was one', () => {
+    const design = validPlatformerDesign() as { levelPlan: { name: string; summary: string }[] };
+    expect(validateDesignSchema(design)).toEqual([]);
+    const withLook = (look: string) => ({
+      ...design,
+      levelPlan: design.levelPlan.map((entry) => ({ ...entry, look })),
+    });
+    expect(
+      validateDesignSchema(withLook('Damp soil under clipped moss; weathered wooden shelves')),
+    ).toEqual([]);
+    expect(validateDesignSchema(withLook(''))).not.toEqual([]);
+  });
+
   it('does not allow presentation families to leak into other archetypes', () => {
     const { abilityLoadout: _abilities, ...design } = validPlatformerDesign();
     for (const presentationFamily of PRESENTATION_FAMILIES) {

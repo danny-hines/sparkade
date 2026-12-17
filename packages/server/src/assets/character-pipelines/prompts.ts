@@ -118,6 +118,31 @@ export function fullEditPrompt(
 export const PIXEL_STYLE =
   'polished 16-bit SNES-era platformer pixel art: crisp square pixel clusters, hard edges, a dark one-pixel-style outline around the whole figure, rich shading with three or four tones per colour (light, mid, shadow, deep shadow), visible folds and material detail in the cloth and leather, small metal highlights, expressive readable silhouette, limited palette, no antialiasing, blur, gradients or photorealism';
 
+/** The same, hand-painted (`platformer2.heroStyle: painted`). The pixel-art
+ * sentence makes a model spend the picture's real pixels on large fake ones
+ * (2026-12-16: Muse Image 2.0 drew blocky figures with it and clean, finely
+ * detailed ones with this). */
+export const PAINTED_STYLE =
+  'a polished hand-painted 2D game character illustration, like the hero of a modern hand-drawn platformer: clean confident linework with a thin dark outline around the whole figure, smooth cel shading with three or four tones per colour (light, mid, shadow, deep shadow), visible folds and material detail in the cloth and leather, small metal highlights, expressive readable silhouette, sharp fine detail at the full resolution of this picture. This is NOT pixel art: no visible square pixels, no blocky clusters, no retro game look; no photorealism or 3D rendering';
+
+/** How a redrawn hero is rendered. */
+export const HERO_STYLES = ['pixel', 'painted'] as const;
+export type HeroStyle = (typeof HERO_STYLES)[number];
+/** Each style's sentence, its name inside a sentence, and what its frames
+ * are likened to. */
+const HERO_STYLE_WORDS: Record<HeroStyle, { look: string; rendering: string; like: string }> = {
+  pixel: {
+    look: PIXEL_STYLE,
+    rendering: 'pixel-art rendering',
+    like: "one SNES game's sprite",
+  },
+  painted: {
+    look: PAINTED_STYLE,
+    rendering: 'painted rendering',
+    like: "one hand-drawn game's animation",
+  },
+};
+
 /** Words in a design's hero concept that describe the head, not the outfit. */
 const HEAD_WORDS =
   /\b(hair|haired|ponytail|pigtails?|braids?|braided|bun|bangs|fringe|beard|bearded|moustache|mustache|stubble|goatee)\b/i;
@@ -158,6 +183,8 @@ export function characterSheetPrompt(input: {
   source: 'photo' | 'picture';
   /** `repaintOutfitWords(heroConcept)`. */
   outfit: string;
+  /** Default `pixel`. */
+  style?: HeroStyle;
 }): string {
   const who =
     input.source === 'photo'
@@ -169,7 +196,7 @@ export function characterSheetPrompt(input: {
     'All three in the same neutral standing pose: feet slightly apart, arms relaxed at the sides, hands empty.',
     who,
     `Outfit, identical in all three views: ${input.outfit} Every piece shows in every view where it would be visible: each garment's length, cut, collar, cuffs and trim, belts and what hangs from them, and the footwear.`,
-    `Art style: ${PIXEL_STYLE}.`,
+    `Art style: ${HERO_STYLE_WORDS[input.style ?? 'pixel'].look}.`,
     'Background: perfectly flat solid #00ff00 green everywhere, no floor, shadow, scenery, frame, labels, text, letters, arrows or colour swatches. Do not use bright green in the character.',
   ].join('\n\n');
 }
@@ -209,12 +236,32 @@ export function sheetRepaintPrompt(
   character: string,
   head: HeadReference,
   animations: readonly string[] = [],
+  style: HeroStyle = 'pixel',
 ): string {
   const layout = head.description?.trim() || SHEET_PANEL_WHOLE;
+  const words = HERO_STYLE_WORDS[style];
   return [
     `This image is a sprite sheet for a 2D video game. TOP LEFT is the CHARACTER MODEL SHEET of the hero: ${layout}.${withReference ? ' BELOW IT is the finished hero already drawn in a running pose in the art style of the game.' : ''} The rest shows ${count} frames of one animated character on a flat green background. The character is a pose template: its head is a plain magenta ball and its body is a blank grey mannequin. Its arm and leg farther from the viewer are drawn darker only so that the two sides can be told apart.`,
-    `Redraw the character in every frame as this hero: ${character} Draw exactly the hero of the model sheet in every frame: the same face, hair colour, hairstyle and hair length, skin tone, the same outfit pieces in the same colours and the same places (each garment's length, cut, collar, cuffs and trim; belts and what hangs from them; the footwear), the same proportions and the same pixel-art rendering, outline weight and shading. Copy the side view for the way the hero looks from the side. Replace the whole mannequin, hands, feet, the darker far arm and the darker far leg included, with the hero in their outfit: both arms are dressed alike and both legs are dressed alike, and none of the mannequin's own grey surface is left in any frame.${withReference ? ' Every frame matches the hero drawn below the model sheet exactly.' : ''} The hero looks identical in every frame: same outfit, same colours, same accessories, same head, same proportions. Nothing is added or removed between frames, and nothing new appears: no effects, flames, trails or props.`,
+    `Redraw the character in every frame as this hero: ${character} Draw exactly the hero of the model sheet in every frame: the same face, hair colour, hairstyle and hair length, skin tone, the same outfit pieces in the same colours and the same places (each garment's length, cut, collar, cuffs and trim; belts and what hangs from them; the footwear), the same proportions and the same ${words.rendering}, outline weight and shading. Copy the side view for the way the hero looks from the side. Replace the whole mannequin, hands, feet, the darker far arm and the darker far leg included, with the hero in their outfit: both arms are dressed alike and both legs are dressed alike, and none of the mannequin's own grey surface is left in any frame.${withReference ? ' Every frame matches the hero drawn below the model sheet exactly.' : ''} The hero looks identical in every frame: same outfit, same colours, same accessories, same head, same proportions. Nothing is added or removed between frames, and nothing new appears: no effects, flames, trails or props.`,
     `Each frame keeps exactly its pose: every limb, hand and foot stays where it is, at the same angle and the same size. Do not move, resize, rotate or re-pose any figure, and keep each figure in the same place in the image: the poses come from the templates, never from the model sheet or the hero drawn below it.${boardActionWords(animations)} Every one of the ${count} frames is redrawn; none is left out or left as a mannequin. Each head is the same size as the ball it replaces. ${FACING}`,
-    `Art style: ${PIXEL_STYLE}. Every frame is drawn in this same pixel-art rendering, with the same outline weight and the same shading, like the frames of one SNES game's sprite. The background stays the same flat pure green. No magenta remains. The model sheet at the top left stays where it is. No text.`,
+    `Art style: ${words.look}. Every frame is drawn in this same ${words.rendering}, with the same outline weight and the same shading, like the frames of ${words.like}. The background stays the same flat pure green. No magenta remains. The model sheet at the top left stays where it is. No text.`,
   ].join('\n\n');
+}
+
+/** The paragraph added to a repaint board's prompt when further pictures go
+ * with it (a model that takes several: `ImageEditRequest.references`): the
+ * hero's whole model sheet, and the player's photo when there is one. The
+ * small sheet in the board's corner alone lost the likeness with Muse Image
+ * 2.0 (2026-12-16: generic faces without these, the photo's with them). */
+export function sheetRepaintReferenceWords(withPhoto: boolean): string {
+  return [
+    'Further pictures are attached as references only: @Image1 is the sprite sheet to repaint, as described above.',
+    '@Image2 is the full-size character model sheet of the hero (front, side and back): every figure is this exact character, with the same face, hair, skin tone, outfit and colours.',
+    withPhoto
+      ? '@Image3 is a photo of the real person the hero is: in every frame the head stays recognisably this person (same face shape, hairstyle, hair colour and facial hair), drawn in the style of the model sheet. Do not invent a different or generic face.'
+      : '',
+    'Do not copy the layout or background of the reference pictures; only the sprite sheet is repainted.',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }

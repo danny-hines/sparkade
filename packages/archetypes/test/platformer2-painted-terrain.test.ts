@@ -196,6 +196,19 @@ describe('the platformer with painted terrain', () => {
     expect(g.tileCanvasAt(...cellOf(g, 'hazard'), 0)).toBe('hazard tile');
   });
 
+  it('draws no hazard tile over a painting that holds the hazards, which still hurt', () => {
+    const g = game(spec, (ix) => (ix === 0 ? { ...fits(0), hazards: true } : null));
+    expect(g.paintedTerrain?.hazards).toBe(true);
+    const tiles = (g as unknown as { tileCanvases: Map<string, unknown[]> }).tileCanvases;
+    tiles.set('hazard', ['hazard tile']);
+    tiles.set('checkpoint', ['checkpoint tile']);
+    const hazard = cellOf(g, 'hazard');
+    expect(g.tileCanvasAt(...hazard, 0)).toBeNull();
+    // The cell is still a hazard to the game: only its picture changed.
+    expect(g.grid.kind(...hazard)).toBe('hazard');
+    expect(g.tileCanvasAt(...cellOf(g, 'checkpoint'), 0)).toBe('checkpoint tile');
+  });
+
   it('reads the painting again at each level start and draws tiles where there is none', () => {
     const asked: number[] = [];
     const g = game(spec, (ix) => {

@@ -15,6 +15,8 @@ import {
 } from '@sparkade/archetypes';
 import {
   PLATFORMER2_TERRAIN_ROLES,
+  paintedTerrainHasHazards,
+  platformer2TerrainPaintsHazards,
   type JobRecord,
   type PlatformerEncounterRoute,
   type PlatformerSpec,
@@ -190,7 +192,7 @@ describe('the shaped ground and painted terrain settings', () => {
 });
 
 describe('laying a level out in one picture', () => {
-  it('reads ground, platforms and air from the level, with hazards and checkpoints as air', () => {
+  it('reads ground, platforms, hazards and air from the level, with checkpoints as air', () => {
     const got = terrainCells({
       tiles: ['..C.', '=..!', '#I><'],
       legend: {
@@ -203,7 +205,14 @@ describe('laying a level out in one picture', () => {
         '<': 'conveyorLeft',
       },
     });
-    expect(got).toEqual(['....', '=...', '####']);
+    expect(got).toEqual(['....', '=..!', '####']);
+    // A hazard is its own cells: the pit's air over it stays air.
+    expect(
+      terrainCells({
+        tiles: ['#...#.', '#...#.', '#.!!#!', '######'],
+        legend: { '#': 'solid', '!': 'hazard' },
+      }),
+    ).toEqual(['#...#.', '#...#.', '#.!!#!', '######']);
   });
 
   it('cuts a long level into two strips that fill a 2K picture, and twice the detail at 4K', () => {
@@ -300,6 +309,11 @@ describe('the paint prompt', () => {
       'The look of this stage',
     );
     expect(prompt).toContain('keep the ground cover LOW');
+    // Hazards are spoken of only for a level that has them.
+    expect(prompt).not.toContain('striped');
+    const withHazards = terrainPrompt(world, layout, true);
+    expect(withHazards).toContain('Blocks striped yellow and black are deadly hazards.');
+    expect(withHazards).toContain('PAINT EACH STRIPED BLOCK AS A SMALL DEADLY HAZARD');
     expect(prompt).toContain('KEEP THE SILHOUETTE EXACTLY');
     expect(prompt).toContain('KEEP ALL EMPTY AIR FLAT PURE MAGENTA');
     const single = terrainPrompt(world, { ...layout, strips: [layout.strips[0]!] });
@@ -346,6 +360,30 @@ describe('the paint prompt', () => {
     ).toBeNull();
   });
 
+  it('says which stored paintings hold their hazards, by the prompt version they were made with', () => {
+    expect(PLATFORMER2_TERRAIN_PROMPT_VERSION).toBe('platformer2-terrain-v5');
+    expect(paintedTerrainHasHazards(PLATFORMER2_TERRAIN_PROMPT_VERSION)).toBe(true);
+    expect(paintedTerrainHasHazards('platformer2-terrain-v4')).toBe(false);
+    expect(paintedTerrainHasHazards('mock')).toBe(false);
+    expect(paintedTerrainHasHazards(undefined)).toBe(false);
+    const painting = (role: string, promptVersion: string) => ({ role, promptVersion });
+    expect(
+      platformer2TerrainPaintsHazards([
+        painting('platformer2TerrainLevel1', 'platformer2-terrain-v5'),
+        painting('platformer2TerrainLevel2', 'platformer2-terrain-v5'),
+        painting('platformerBackdropLevel1', 'anything'),
+      ]),
+    ).toBe(true);
+    // One older painting among them: the game draws its hazard tiles.
+    expect(
+      platformer2TerrainPaintsHazards([
+        painting('platformer2TerrainLevel1', 'platformer2-terrain-v5'),
+        painting('platformer2TerrainLevel2', 'platformer2-terrain-v4'),
+      ]),
+    ).toBe(false);
+    expect(platformer2TerrainPaintsHazards([])).toBe(false);
+  });
+
   it('names its calls by level', () => {
     expect(terrainCallRole(0)).toBe('platformer2-terrain-level-1');
     expect(isTerrainRole(terrainCallRole(2))).toBe(true);
@@ -381,6 +419,9 @@ describe('cutting a painting back into the level', () => {
       topsLow64ths: 0,
       topsHigh64ths: 0,
       platformsRawPct: 0,
+      hazardsUnpaintedPct: 0,
+      hazardPitCutPct: 0,
+      hazardBlendPct: 0,
     });
     expect(terrainProblem(checks)).toBeNull();
     const { data, info } = await sharp(layer).raw().toBuffer({ resolveWithObject: true });
@@ -419,6 +460,9 @@ describe('cutting a painting back into the level', () => {
             const i = (y * width + strip.x + x) * 3;
             const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
             if ((r === 255 && g === 0 && b === 255) || r + g + b < 60) continue;
+            // The mock's hazard keeps its own paint: one painted like the
+            // ground beside it is refused, which is not what is tested here.
+            if (r > 180 && g < 80 && b < 60) continue;
             data[i] = 30;
             data[i + 1] = 60;
             data[i + 2] = 200;
@@ -517,6 +561,122 @@ describe('cutting a painting back into the level', () => {
     expect(checks.blocksBarePct).toBe(0);
     expect(checks.platformsRawPct).toBeGreaterThan(0);
     expect(terrainProblem(checks)).toMatch(/left a platform unpainted/);
+  });
+
+  it('keeps a painted hazard in the level’s picture, and refuses one left striped or left as air', async () => {
+    const tile = layout.tile;
+    const strip = layout.strips[0]!;
+    let at: { tx: number; ty: number } | null = null;
+    for (let ty = 0; ty < cells.length && !at; ty++)
+      for (let tx = strip.from; tx < strip.to && !at; tx++)
+        if (cells[ty]![tx] === '!') at = { tx, ty };
+    expect(at).not.toBeNull();
+    // Sent as a striped block.
+    const sent = await sharp(await blocks)
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const sentAt = (x: number, y: number) => {
+      const i = ((strip.y + y) * sent.info.width + strip.x + x) * sent.info.channels;
+      return [sent.data[i], sent.data[i + 1], sent.data[i + 2]];
+    };
+    const cx = (at!.tx - strip.from) * tile + Math.round(tile / 2);
+    // Warning stripes: a good share of the cell is the stripes' yellow.
+    let yellow = 0;
+    for (let y = 0; y < tile; y++)
+      for (let x = 0; x < tile; x++) {
+        const [r, g, b] = sentAt((at!.tx - strip.from) * tile + x, at!.ty * tile + y);
+        if (r! > 225 && g! > 180 && b! < 40) yellow++;
+      }
+    expect(yellow / (tile * tile)).toBeGreaterThan(0.3);
+    expect(cx).toBeGreaterThan(0);
+    // The mock paints it: kept, opaque, in the layer.
+    const good = await cutTerrainLayer(cells, layout, await mockTerrainAnswer(await blocks));
+    expect(good.checks.hazardsUnpaintedPct).toBe(0);
+    const layer = await sharp(good.layer).raw().toBuffer({ resolveWithObject: true });
+    expect(
+      layer.data[
+        ((at!.ty * tile + Math.round(tile / 2)) * layer.info.width +
+          at!.tx * tile +
+          Math.round(tile / 2)) *
+          4 +
+          3
+      ],
+    ).toBe(255);
+    // Every hazard cell put back to the blockout's stripes, then to air.
+    const fill = (rgb: [number, number, number] | null) =>
+      changed((data, width) => {
+        for (const part of layout.strips)
+          cells.forEach((row, ty) => {
+            for (let tx = part.from; tx < part.to; tx++) {
+              if (row[tx] !== '!') continue;
+              for (let y = ty * tile; y < (ty + 1) * tile; y++)
+                for (let x = (tx - part.from) * tile; x < (tx - part.from + 1) * tile; x++) {
+                  const i = ((part.y + y) * width + part.x + x) * 3;
+                  const from = ((part.y + y) * sent.info.width + part.x + x) * sent.info.channels;
+                  data[i] = rgb ? rgb[0] : sent.data[from]!;
+                  data[i + 1] = rgb ? rgb[1] : sent.data[from + 1]!;
+                  data[i + 2] = rgb ? rgb[2] : sent.data[from + 2]!;
+                }
+            }
+          });
+      });
+    for (const rgb of [null, [255, 0, 255]] as ([number, number, number] | null)[]) {
+      const { checks } = await cutTerrainLayer(cells, layout, await fill(rgb));
+      expect(checks.hazardsUnpaintedPct).toBe(100);
+      expect(terrainProblem(checks)).toMatch(/left a hazard unpainted/);
+    }
+    // The ground beside the hazard painted away to air: the pit drawn wider
+    // than it is.
+    expect(good.checks.hazardPitCutPct).toBe(0);
+    const widened = await cutTerrainLayer(
+      cells,
+      layout,
+      await changed((data, width) => {
+        for (const part of layout.strips)
+          cells.forEach((row, ty) => {
+            for (let tx = part.from; tx < part.to; tx++) {
+              if (row[tx] !== '#' || !(row[tx - 1] === '!' || row[tx + 1] === '!')) continue;
+              for (let y = ty * tile; y < (ty + 1) * tile; y++)
+                for (let x = (tx - part.from) * tile; x < (tx - part.from + 1) * tile; x++) {
+                  const i = ((part.y + y) * width + part.x + x) * 3;
+                  data[i] = 255;
+                  data[i + 1] = 0;
+                  data[i + 2] = 255;
+                }
+            }
+          });
+      }),
+    );
+    expect(widened.checks.hazardPitCutPct).toBeGreaterThan(5);
+    expect(terrainProblem(widened.checks)).toMatch(/widened a hazard pit/);
+    // The hazard painted on over the ground beside it: those ground cells
+    // given the hazard's own paint.
+    expect(good.checks.hazardBlendPct).toBe(0);
+    const spread = await cutTerrainLayer(
+      cells,
+      layout,
+      await changed((data, width) => {
+        for (const part of layout.strips)
+          cells.forEach((row, ty) => {
+            for (let tx = part.from; tx < part.to; tx++) {
+              // The nearest hazard cell within two tiles, if any.
+              const from = [tx - 1, tx + 1, tx - 2, tx + 2].find((x) => row[x] === '!') ?? -1;
+              if (row[tx] !== '#' || from < part.from || from >= part.to) continue;
+              for (let y = ty * tile; y < (ty + 1) * tile; y++)
+                for (let x = 0; x < tile; x++) {
+                  const to = ((part.y + y) * width + part.x + (tx - part.from) * tile + x) * 3;
+                  const at = ((part.y + y) * width + part.x + (from - part.from) * tile + x) * 3;
+                  data[to] = data[at]!;
+                  data[to + 1] = data[at + 1]!;
+                  data[to + 2] = data[at + 2]!;
+                }
+            }
+          });
+      }),
+    );
+    expect(spread.checks.hazardPitCutPct).toBe(0);
+    expect(spread.checks.hazardBlendPct).toBeGreaterThan(60);
+    expect(terrainProblem(spread.checks)).toMatch(/painted a hazard over the ground beside it/);
   });
 
   it('refuses a painting that left the blocks bare', async () => {
@@ -710,14 +870,23 @@ describe('painting one level', () => {
     expect(rejected[0]![0]).toMatch(/left blocks unpainted/);
   });
 
-  it('asks a model whose profile says so for three paintings at once and keeps the closest', async () => {
+  it('asks a model whose profile says so for several paintings at once (more for a level with hazards) and keeps the closest', async () => {
     const muse = (await prepareTerrainPainting({
       level,
       world,
       size: '2K',
       model: 'meta:muse-image-2.0',
     }))!;
-    expect(muse.candidates).toBe(3);
+    // The level has hazards: five. The same level without them: three.
+    expect(muse.candidates).toBe(5);
+    const hazard = Object.keys(level.legend).find((ch) => level.legend[ch] === 'hazard')!;
+    const plain = (await prepareTerrainPainting({
+      level: { ...level, tiles: level.tiles.map((row) => row.replaceAll(hazard, '.')) },
+      world,
+      size: '2K',
+      model: 'meta:muse-image-2.0',
+    }))!;
+    expect(plain.candidates).toBe(3);
     expect((await prepared)!.candidates).toBe(1);
     // Grass standing 12 pixels over every top: held by Muse's limit, but
     // further from the blocks than the plain painting.
@@ -754,6 +923,8 @@ describe('painting one level', () => {
       [0, 0],
       [0, 1],
       [0, 2],
+      [0, 3],
+      [0, 4],
     ]);
     expect(painted!.checks.topsHigh64ths).toBe(0);
   });

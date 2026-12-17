@@ -19,7 +19,7 @@ import { imageModelProfile } from './image-model-profiles';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 
-export const PLATFORMER2_TERRAIN_PROMPT_VERSION = 'platformer2-terrain-v4';
+export const PLATFORMER2_TERRAIN_PROMPT_VERSION = 'platformer2-terrain-v5';
 
 /** The look asked for. Painted, and expressly not pixel art: asked for pixel
  * art, the model spends the picture on imitation pixels several real pixels
@@ -81,6 +81,14 @@ const FRINGE = { top: 0.32, side: 0.125, bottom: 0.19 };
  * fringe: wood or earth painted wider than its block would show a ledge
  * where there is nothing to stand on, and faded out it looks blurred. */
 const REACH = { top: 0.75, side: 0.3 };
+/** How far over its own cell a hazard's tips may show, in tiles. */
+const HAZARD_TIPS = 0.3;
+/** How many tiles either side of a hazard its pit's walls are checked. */
+const HAZARD_SURROUND = 4;
+/** How many ground tiles either side of a hazard are compared with it. */
+const HAZARD_BESIDE = 2;
+/** Levels a colour channel is sorted into for that comparison. */
+const HAZARD_BLEND_BINS = 5;
 /** Soft detail that runs on past the reach is faded out over this much of a
  * tile before the cut. */
 const REACH_FADE = 0.125;
@@ -105,6 +113,20 @@ export const TERRAIN_LIMITS = {
   /** Percent of the platform cells left as the blockout's own blue slab. The
    * game would show a flat blue bar there, so none is allowed. */
   platformsRawPct: 0,
+  /** Percent of the hazard cells left as the blockout's stripes or as empty air.
+   * The game draws no hazard tile over a painting, so a hazard nobody painted
+   * would hurt unseen: none is allowed. */
+  hazardsUnpaintedPct: 0,
+  /** Percent of the ground around the hazards painted as air. Of 18 trial
+   * paintings (2026-12-16) those that kept the pit's shape measured 0 to 3.5,
+   * those that widened it into a basin 6.8 to 22.7. */
+  hazardPitCutPct: 5,
+  /** How alike a hazard and the ground right beside it look, in percent. Of 36
+   * trial paintings (2026-12-17) those with a hazard of its own inside the pit
+   * measured 3 to 48; those that carried the hazard on over the ground the
+   * hero walks on (spikes ten tiles wide for a three-tile hazard), or painted
+   * it in the ground's own colours, 73 to 93. */
+  hazardBlendPct: 60,
 };
 export type TerrainLimits = typeof TERRAIN_LIMITS;
 
@@ -163,19 +185,47 @@ export interface TerrainChecks {
   topsHigh64ths: number;
   /** Percent of the platform cells still the blockout's flat blue. */
   platformsRawPct: number;
+  /** Percent of the hazard cells with no hazard painted in them: still the
+   * blockout's stripes, or left as empty air. 0 for a level with none. */
+  hazardsUnpaintedPct: number;
+  /** Percent of the ground beside and under the hazards (four tiles either
+   * side, the rows from the pit's air to under its floor) painted as air: a
+   * pit drawn wider than it is, so the picture shows a drop, and the hazard,
+   * where the hero in fact walks. 0 for a level with no hazard. */
+  hazardPitCutPct: number;
+  /** How alike the worst hazard and the ground beside it look: the share of
+   * their colours they have in common, in percent, taken for the ground cells
+   * up to two tiles to each side of the hazard, in its own row, and the
+   * higher of the two sides. High when the hazard was painted on past its
+   * cells over the ground, or cannot be told from the ground. 0 for a level
+   * with no hazard. */
+  hazardBlendPct: number;
 }
 
 const FULL_SOLIDS = new Set(['solid', 'ice', 'conveyorLeft', 'conveyorRight']);
 
-/** The level as the painter sees it: `#` ground, `=` a platform, `.` air.
- * Ice and conveyors are ground (the game draws their marks over it); hazards,
- * checkpoints and everything else are air (the game draws those itself). */
+/** The level as the painter sees it: `#` ground, `=` a platform, `!` a
+ * hazard, `.` air. Ice and conveyors are ground (the game draws their marks
+ * over it). Hazards are painted with the level (from prompt v5; the game then
+ * draws no hazard tile over a painting, see `paintedTerrainHasHazards`);
+ * checkpoints and everything else are air (the game draws those itself).
+ *
+ * A hazard is its own cells and no more: the floor of a pit, one tile deep,
+ * with the pit's air left open over it. Handing the painter the pit as well
+ * (tried 2026-12-16) made hazards two tiles deep with tips over the rim,
+ * taller than the hero: "way too big". */
 export function terrainCells(level: TerrainLevel): string[] {
   return level.tiles.map((row) =>
     [...row]
       .map((ch) => {
         const kind = level.legend[ch];
-        return kind && FULL_SOLIDS.has(kind) ? '#' : kind === 'platform' ? '=' : '.';
+        return kind && FULL_SOLIDS.has(kind)
+          ? '#'
+          : kind === 'platform'
+            ? '='
+            : kind === 'hazard'
+              ? '!'
+              : '.';
       })
       .join(''),
   );
@@ -240,19 +290,28 @@ export function terrainLayout(cells: string[], size: TerrainSize): TerrainLayout
   return best;
 }
 
+/** The blockout's hazard marking: yellow and dark diagonal stripes. A flat
+ * colour decides what the painter makes of the hazard (a red block came back
+ * as red lava on every level, an ice cave included); warning stripes say
+ * danger and nothing about what it is made of. */
+const HAZARD_YELLOW = '#ffd400';
+const HAZARD_DARK = '#202020';
+
 /** The picture handed to the model: black sheet, magenta air, grey ground
- * with a pale band along its walkable tops, blue platform slabs. */
+ * with a pale band along its walkable tops, blue platform slabs, hazards in
+ * warning stripes. */
 export async function terrainBlockPicture(cells: string[], layout: TerrainLayout): Promise<Buffer> {
   const { tile } = layout;
   const band = Math.round(tile * 0.19);
   const slab = Math.round(tile * SLAB);
+  const stripe = Math.max(3, Math.round(tile / 5));
   let shapes = '';
   for (const strip of layout.strips) {
     shapes += `<rect x="${strip.x}" y="${strip.y}" width="${(strip.to - strip.from) * tile}" height="${layout.rows * tile}" fill="#ff00ff"/>`;
     cells.forEach((row, ty) => {
       for (let tx = strip.from; tx < strip.to; tx++) {
         const ch = row[tx];
-        if (ch !== '#' && ch !== '=') continue;
+        if (ch !== '#' && ch !== '=' && ch !== '!') continue;
         // One rectangle for each run of the same block along the row.
         let end = tx;
         while (end + 1 < strip.to && row[end + 1] === ch) end++;
@@ -262,16 +321,19 @@ export async function terrainBlockPicture(cells: string[], layout: TerrainLayout
         shapes +=
           ch === '#'
             ? `<rect x="${x}" y="${y}" width="${w}" height="${tile}" fill="#7a7a7a"/>`
-            : `<rect x="${x}" y="${y}" width="${w}" height="${slab}" fill="#2f6bff"/>`;
+            : ch === '!'
+              ? `<rect x="${x}" y="${y}" width="${w}" height="${tile}" fill="url(#hazard)"/>`
+              : `<rect x="${x}" y="${y}" width="${w}" height="${slab}" fill="#2f6bff"/>`;
         if (ch === '#')
           for (let cx = tx; cx <= end; cx++)
-            if (cells[ty - 1]?.[cx] !== '#')
+            // No walking surface under ground or under a hazard.
+            if (!'#!'.includes(cells[ty - 1]?.[cx] ?? '.'))
               shapes += `<rect x="${strip.x + (cx - strip.from) * tile}" y="${y}" width="${tile}" height="${band}" fill="#d0d0d0"/>`;
         tx = end;
       }
     });
   }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#000000"/>${shapes}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}" shape-rendering="crispEdges"><defs><pattern id="hazard" width="${stripe * 2}" height="${stripe * 2}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${stripe * 2}" height="${stripe * 2}" fill="${HAZARD_YELLOW}"/><rect width="${stripe}" height="${stripe * 2}" fill="${HAZARD_DARK}"/></pattern></defs><rect width="100%" height="100%" fill="#000000"/>${shapes}</svg>`;
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
@@ -279,7 +341,7 @@ const clean = (value: string | undefined, max: number): string =>
   (value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 /** The instruction sent with the block picture. */
-export function terrainPrompt(world: TerrainWorld, layout: TerrainLayout): string {
+export function terrainPrompt(world: TerrainWorld, layout: TerrainLayout, hazards = false): string {
   const strips = layout.strips.length;
   const count = ['', 'ONE STRIP', 'TWO SEPARATE STRIPS', 'THREE SEPARATE STRIPS'][strips]!;
   const where = [
@@ -296,7 +358,7 @@ export function terrainPrompt(world: TerrainWorld, layout: TerrainLayout): strin
     strips === 1
       ? 'The attached picture is the collision blockout of a side-scrolling platformer level, seen exactly side-on, as one strip on a black sheet.'
       : `The attached picture is the collision blockout of a side-scrolling platformer level, seen exactly side-on. The level is too long for one row, so it is shown as ${count}, one above the other, on a black sheet: each strip carries on from the strip above it, and begins by showing that strip's last ${2 * TERRAIN_STRIP_OVERLAP} columns again, so that stretch of the level appears twice. The strips are not connected to each other up and down.`,
-    `Inside ${strips === 1 ? 'the' : 'each'} strip: grey shapes are solid ground, and the pale band along their tops is the surface the hero walks on. Blue slabs are thin floating platforms. Flat magenta (#FF00FF) is empty air. Black is outside the level.`,
+    `Inside ${strips === 1 ? 'the' : 'each'} strip: grey shapes are solid ground, and the pale band along their tops is the surface the hero walks on. Blue slabs are thin floating platforms.${hazards ? ' Blocks striped yellow and black are deadly hazards.' : ''} Flat magenta (#FF00FF) is empty air. Black is outside the level.`,
     `Repaint the blockout as finished game terrain for this world: ${where} Choose ground materials that belong to that place, and invent a distinct surface layer and interior for them.`,
     'Paint each ground mass as ONE continuous hand-painted piece of landscape, not as square tiles: no grid, no repeated blocks, no regular seams. Give the ground a distinct surface layer on top and a varied interior below it (strata, roots, buried stones, pipes, relics of the place) that flows across the whole shape. Paint each floating platform as one sturdy plank, shelf or slab with a flat top.' +
       (strips === 1
@@ -305,6 +367,11 @@ export function terrainPrompt(world: TerrainWorld, layout: TerrainLayout): strin
     'This is a flat, strictly side-on cross-section, like a cut straight down through the level, with no perspective: the top face of the ground and of a platform is never visible. You see only the cut front of each shape, and its painted top edge is exactly the top edge of the shape in the blockout. KEEP THE SILHOUETTE EXACTLY. Every grey and blue shape stays where it is, at the same size, with the same edges. Every walkable top stays flat and at exactly the same height. Vertical steps stay vertical steps. Do not add ground, platforms, ledges, ramps, bridges, pillars or walls; do not move, shrink, round off, remove or fill anything; do not close or narrow a gap.',
     `KEEP ALL EMPTY AIR FLAT PURE MAGENTA (#FF00FF): no sky, background, scenery, clouds, light rays, shadow or glow in it. The top edge of the pale band is exactly where the hero's feet stand, so keep the ground cover LOW: paint it inside the pale band and downward (clipped turf, moss, packed soil, flat stones, paving or plating, as suits the place), not standing on top of it. Only a few thin blade tips, leaves or short hanging roots may poke a few pixels past a terrain edge; no tall grass, bushes, flowers or plants growing up into the air. KEEP ALL BLACK FLAT PURE BLACK: nothing crosses the black border` +
       (strips === 1 ? '.' : ' or the black dividers.'),
+    ...(hazards
+      ? [
+          'PAINT EACH STRIPED BLOCK AS A SMALL DEADLY HAZARD that belongs to this place and that a player knows at a glance must not be touched: a low row of short sharp spikes, thorns, jagged shards, sparking cables or low flames, whichever suits this world best. The stripes only mark where it is: paint none of them. SIZE MATTERS MOST: the hazard is exactly as big as its striped block and no bigger. The striped block is one small square high, about half the height of the hero, and it lies at the bottom of a shallow pit. The hazard sits on the floor of that pit and ends below the level of the ground beside it; the air in the pit above it is magenta in the blockout and stays pure magenta, open and empty. Do not fill the pit, do not pour lava or liquid into it, and let nothing rise to or above the ground beside it: no tall flames, crystals or pillars. The pit keeps exactly the shape it has in the blockout: its walls are straight and vertical, and the grey ground on both sides of the striped block stays solid ground right up to the block’s edges. Do not widen the pit, do not round or slope it into a basin or crater, and do not spread the hazard sideways under or over the ground. The hazard is made of something from this world, but it must never be the colour of the ground around it: give it the colour that ground has least of (a hot red or orange glow in a cold or blue world, a cold or toxic glow in a warm or brown one), bright and high in contrast, never magenta or pink. Its top is a jagged row of short points, never a flat block. The striped blocks are the ONLY danger in the level: paint no spikes, flames, pools or anything else that looks harmful on any other part of the ground.',
+        ]
+      : []),
     TERRAIN_STYLE,
     'No characters, creatures, enemies, pickups, doors, signs, text, UI or frame. Same canvas, same framing, same scale.',
   ].join(' ');
@@ -338,6 +405,14 @@ const isBlack = (r: number, g: number, b: number): boolean => r + g + b < 60;
 /** The blockout's platform colour (#2f6bff), near enough. */
 const isSlabBlue = (r: number, g: number, b: number): boolean =>
   Math.abs(r - 0x2f) < 28 && Math.abs(g - 0x6b) < 28 && b > 227;
+/** The blockout's hazard stripes, near enough: its yellow and its dark. */
+const isHazardYellow = (r: number, g: number, b: number): boolean =>
+  r > 225 && Math.abs(g - 0xd4) < 30 && b < 40;
+const isHazardDark = (r: number, g: number, b: number): boolean =>
+  r < 64 && g < 64 && b < 64 && Math.max(r, g, b) - Math.min(r, g, b) < 16;
+/** How much of a hazard cell must hold paint for a hazard to be seen there
+ * (spikes and flames leave air between them). */
+const HAZARD_MIN_PAINT = 0.2;
 
 /** 1 where a strip's painting should hold terrain. */
 function stripMask(
@@ -353,8 +428,8 @@ function stripMask(
   cells.forEach((row, ty) => {
     for (let tx = from; tx < to; tx++) {
       const ch = row[tx];
-      if (ch !== '#' && ch !== '=') continue;
-      const height = ch === '#' ? tile : slab;
+      if (ch !== '#' && ch !== '=' && ch !== '!') continue;
+      const height = ch === '=' ? slab : tile;
       for (let y = ty * tile; y < ty * tile + height; y++)
         mask.fill(1, y * w + (tx - from) * tile, y * w + (tx - from + 1) * tile);
     }
@@ -403,6 +478,7 @@ function softMask(
   const soft = new Uint8Array(w * h);
   const top = Math.round(REACH.top * tile);
   const side = Math.round(REACH.side * tile);
+  const tips = Math.round(HAZARD_TIPS * tile);
   const solid = (tx: number, ty: number) => {
     const ch = cells[ty]?.[tx];
     return ch === '#' || ch === '=';
@@ -414,7 +490,14 @@ function softMask(
   };
   for (let ty = 0; ty < cells.length; ty++)
     for (let tx = from; tx < to; tx++) {
-      if (!solid(tx, ty) || solid(tx, ty - 1)) continue;
+      // The top of a hazard: spike tips keep their own outline a little way
+      // above it, well short of the pit's rim.
+      if (cells[ty]?.[tx] === '!' && !'#=!'.includes(cells[ty - 1]?.[tx] ?? '.')) {
+        mark((tx - from) * tile, (tx - from + 1) * tile, ty * tile - tips, ty * tile);
+        continue;
+      }
+      // A walkable top: nothing solid over it, and no hazard sitting on it.
+      if (!solid(tx, ty) || solid(tx, ty - 1) || cells[ty - 1]?.[tx] === '!') continue;
       const x = (tx - from) * tile;
       const y = ty * tile;
       mark(x, x + tile, y - top, y);
@@ -452,6 +535,11 @@ export async function cutTerrainLayer(
   let topsLost = 0;
   let platforms = 0;
   let platformsRaw = 0;
+  let hazards = 0;
+  let hazardsUnpainted = 0;
+  let pitGround = 0;
+  let pitCut = 0;
+  let hazardBlend = 0;
   const offsets: number[] = [];
   const slab = Math.round(tile * SLAB);
   for (const strip of layout.strips) {
@@ -472,6 +560,31 @@ export async function cutTerrainLayer(
         if (raw > 0.6 * tile * slab) platformsRaw++;
       }
     });
+    // A hazard cell with nothing painted in it: the blockout's stripes left
+    // as they were, or (nearly) all of it turned to air.
+    cells.forEach((row, ty) => {
+      for (let tx = strip.from; tx < strip.to; tx++) {
+        if (row[tx] !== '!') continue;
+        let yellow = 0;
+        let dark = 0;
+        let paint = 0;
+        for (let y = ty * tile; y < (ty + 1) * tile; y++)
+          for (let x = (tx - strip.from) * tile; x < (tx - strip.from + 1) * tile; x++) {
+            const i = px(x, y);
+            const r = whole[i]!;
+            const g = whole[i + 1]!;
+            const b = whole[i + 2]!;
+            if (isHazardYellow(r, g, b)) yellow++;
+            else if (isHazardDark(r, g, b)) dark++;
+            if (!isKey(r, g, b) && !isBlack(r, g, b)) paint++;
+          }
+        hazards++;
+        const area = tile * tile;
+        // Still striped: a good share of each of the two flat stripe colours.
+        if ((yellow > 0.25 * area && dark > 0.25 * area) || paint < HAZARD_MIN_PAINT * area)
+          hazardsUnpainted++;
+      }
+    });
     const painted = new Uint8Array(w * h);
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
@@ -486,6 +599,61 @@ export async function cutTerrainLayer(
           if (!painted[at]) bare++;
         } else if (!fringe[at]) air++;
       }
+    // The paint's colours over a run of cells in one row, as shares.
+    const colours = (ty: number, fromX: number, toX: number, kind: string) => {
+      const bins = new Float64Array(HAZARD_BLEND_BINS ** 3);
+      let total = 0;
+      const level = (v: number) => Math.floor((v * HAZARD_BLEND_BINS) / 256);
+      for (let cx = Math.max(strip.from, fromX); cx <= Math.min(strip.to - 1, toX); cx++) {
+        if (cells[ty]?.[cx] !== kind) continue;
+        for (let y = ty * tile; y < (ty + 1) * tile; y++)
+          for (let x = (cx - strip.from) * tile; x < (cx - strip.from + 1) * tile; x++) {
+            const i = px(x, y);
+            const r = whole[i]!;
+            const g = whole[i + 1]!;
+            const b = whole[i + 2]!;
+            if (isKey(r, g, b) || isBlack(r, g, b)) continue;
+            bins[(level(r) * HAZARD_BLEND_BINS + level(g)) * HAZARD_BLEND_BINS + level(b)]!++;
+            total++;
+          }
+      }
+      return { bins, total };
+    };
+    // The ground around each hazard: how much of it was cut away to air, and
+    // how much the ground right beside the hazard looks like the hazard.
+    cells.forEach((row, ty) => {
+      for (let tx = strip.from; tx < strip.to; tx++) {
+        if (row[tx] !== '!') continue;
+        let end = tx;
+        while (end + 1 < strip.to && row[end + 1] === '!') end++;
+        const hazard = colours(ty, tx, end, '!');
+        for (const beside of [
+          colours(ty, tx - HAZARD_BESIDE, tx - 1, '#'),
+          colours(ty, end + 1, end + HAZARD_BESIDE, '#'),
+        ]) {
+          // Too little paint to compare: a cut-away wall is the pit check's.
+          if (hazard.total < 0.2 * tile * tile || beside.total < 0.2 * tile * tile) continue;
+          let alike = 0;
+          for (let k = 0; k < hazard.bins.length; k++)
+            alike += Math.min(hazard.bins[k]! / hazard.total, beside.bins[k]! / beside.total);
+          hazardBlend = Math.max(hazardBlend, alike);
+        }
+        for (let cy = ty - 1; cy <= ty + 1; cy++)
+          for (
+            let cx = Math.max(strip.from, tx - HAZARD_SURROUND);
+            cx <= Math.min(strip.to - 1, end + HAZARD_SURROUND);
+            cx++
+          ) {
+            if (cells[cy]?.[cx] !== '#') continue;
+            for (let y = cy * tile; y < (cy + 1) * tile; y++)
+              for (let x = (cx - strip.from) * tile; x < (cx - strip.from + 1) * tile; x++) {
+                pitGround++;
+                if (!painted[y * w + x]) pitCut++;
+              }
+          }
+        tx = end;
+      }
+    });
     // What is kept: the paint on the blocks and in their fringe, and paint
     // joined to it as far as the reach. Any other paint is painted air.
     const soft = softMask(cells, strip.from, strip.to, tile, mask, w, h);
@@ -544,7 +712,7 @@ export async function cutTerrainLayer(
         const ch = cells[ty]![tx];
         if (ch !== '#' && ch !== '=') continue;
         const above = cells[ty - 1]?.[tx];
-        if (above === '#' || above === '=') continue;
+        if (above === '#' || above === '=' || above === '!') continue;
         for (const part of [0.25, 0.75]) {
           const x = Math.round((tx - strip.from + part) * tile);
           const want = ty * tile;
@@ -659,6 +827,9 @@ export async function cutTerrainLayer(
         0,
       ),
       platformsRawPct: pct(platformsRaw, platforms),
+      hazardsUnpaintedPct: pct(hazardsUnpainted, hazards),
+      hazardPitCutPct: pct(pitCut, pitGround),
+      hazardBlendPct: Math.round(1000 * hazardBlend) / 10,
     },
   };
 }
@@ -752,6 +923,9 @@ export function terrainProblem(
     topsLow64ths: 'moved the walkable tops',
     topsHigh64ths: 'painted the surface too tall',
     platformsRawPct: 'left a platform unpainted',
+    hazardsUnpaintedPct: 'left a hazard unpainted',
+    hazardPitCutPct: 'widened a hazard pit',
+    hazardBlendPct: 'painted a hazard over the ground beside it',
   };
   return over.map((name) => `${words[name]} (${checks[name]})`).join(', ');
 }
@@ -776,7 +950,11 @@ export async function mockTerrainAnswer(blockPicture: Buffer): Promise<Buffer> {
     // A little banding so a seam or a stretch shows up when looked at.
     const row = Math.floor(i / 3 / info.width);
     const shade = (row >> 3) % 2 ? 0 : 10;
-    if (b > 200 && r < 100) paint(i, 150 + shade, 104 + shade, 58);
+    // The stripes, and the blended pixels along their edges (yellow into
+    // dark: little blue, red and green alike), so the whole block is hazard.
+    if (isHazardYellow(r, g, b) || isHazardDark(r, g, b) || (b < 70 && Math.abs(r - g) < 60))
+      paint(i, 196 + shade, 60, 44);
+    else if (b > 200 && r < 100) paint(i, 150 + shade, 104 + shade, 58);
     else if (r > 190) paint(i, 86, 160 + shade, 70);
     else paint(i, 104 + shade, 74 + shade, 52);
   }
@@ -812,14 +990,17 @@ export async function prepareTerrainPainting(options: {
   prompt: string;
   promptSha256: string;
   limits: TerrainLimits;
-  /** Paintings asked for at once (the model's profile). */
+  /** Paintings asked for at once (the model's profile; its own number for a
+   * level with hazards). */
   candidates: number;
 } | null> {
   const cells = terrainCells(options.level);
   const layout = terrainLayout(cells, options.size);
   if (!layout || !cells.some((row) => /[#=]/.test(row))) return null;
   const blockPicture = await terrainBlockPicture(cells, layout);
-  const prompt = terrainPrompt(options.world, layout);
+  const hazards = cells.some((row) => row.includes('!'));
+  const prompt = terrainPrompt(options.world, layout, hazards);
+  const profile = imageModelProfile(options.limitsOf ?? options.model).terrain;
   return {
     cells,
     layout,
@@ -827,7 +1008,7 @@ export async function prepareTerrainPainting(options: {
     prompt,
     promptSha256: terrainIdentity(options.model, options.size, prompt, blockPicture),
     limits: terrainLimits(options.limitsOf ?? options.model),
-    candidates: imageModelProfile(options.limitsOf ?? options.model).terrain.candidates,
+    candidates: hazards ? profile.hazardCandidates : profile.candidates,
   };
 }
 
@@ -839,9 +1020,15 @@ export interface RefusedTerrainPainting {
 }
 
 /** How far a painting is from its blocks, for choosing between paintings
- * that all held: lower is better. */
+ * that all held: lower is better. Of two that held, the one whose hazard
+ * keeps more to itself and to its pit is the better. */
 const terrainDistance = (checks: TerrainChecks): number =>
-  checks.topsHigh64ths + checks.topsLow64ths + 4 * checks.airPaintedPct + 4 * checks.blocksBarePct;
+  checks.topsHigh64ths +
+  checks.topsLow64ths +
+  4 * checks.airPaintedPct +
+  4 * checks.blocksBarePct +
+  4 * checks.hazardPitCutPct +
+  0.5 * checks.hazardBlendPct;
 
 /** Paints one level: up to PLATFORMER2_TERRAIN_TRIES rounds, each of
  * `candidates` calls of `edit` made at once (the model's profile says how

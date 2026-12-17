@@ -116,7 +116,7 @@ export async function loadStoredPlatformer2Terrain(
       try {
         const image = await loadHeroImage(assetUrlFor(GENERATED_GAME_ASSET_FILES[role]));
         const { width, height } = image as HTMLImageElement;
-        return { image, width, height };
+        return { image, width, height, hazards: assets.platformer2TerrainHazards === true };
       } catch (cause) {
         console.warn(
           `Painted terrain ${GENERATED_GAME_ASSET_FILES[role]} was not used: ${reason(cause)}`,

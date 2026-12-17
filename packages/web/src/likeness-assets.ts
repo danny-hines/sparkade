@@ -41,6 +41,7 @@ export type RuntimeGameAssetAvailability = {
   portrait: boolean;
   fighterArenaPresentationBaked?: boolean;
   racingArtRequired?: boolean;
+  platformer2TerrainHazards?: boolean;
 } & Record<Exclude<GeneratedGameAssetRole, Platformer2HeroAssetRole>, boolean> &
   Partial<Record<Platformer2HeroAssetRole, boolean>>;
 

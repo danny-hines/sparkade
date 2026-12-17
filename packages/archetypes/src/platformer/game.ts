@@ -1280,6 +1280,8 @@ class PlatformerGame implements GameInstance {
     if (kind === 'empty') return null;
     // The painting stands in for the ground and platform tiles.
     if (this.paintedTerrain && (isPlatformerFullSolid(kind) || kind === 'platform')) return null;
+    // ...and for the hazards, when it was painted with them.
+    if (this.paintedTerrain?.hazards && kind === 'hazard') return null;
     if (isPlatformerFullSolid(kind)) {
       const mask = solidNeighborMask((x, y) => isPlatformerFullSolid(this.grid.kind(x, y)), tx, ty);
       return (

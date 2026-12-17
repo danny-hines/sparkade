@@ -34,12 +34,17 @@ export interface ImageModelProfile {
      * held closest to the blocks being kept. More than one only for a model
      * cheap and fast enough that a spare painting costs less than a retry. */
     candidates: number;
+    /** The same for a level with hazards in it. A hazard is a few dozen
+     * pixels of a long picture and is the part a painter most often gets
+     * wrong (too wide, or carried on over the ground), so more paintings are
+     * needed for one to hold. */
+    hazardCandidates: number;
   };
 }
 
 export const DEFAULT_IMAGE_MODEL_PROFILE: ImageModelProfile = {
   hero: { style: 'pixel', references: true },
-  terrain: { topsHigh64ths: 16, candidates: 1 },
+  terrain: { topsHigh64ths: 16, candidates: 1, hazardCandidates: 1 },
 };
 
 type Tuned = {
@@ -69,9 +74,14 @@ const IMAGE_MODEL_PROFILES: Record<string, Tuned> = {
   //    v4 prompt). At 1 cent and 10 s a painting, three are asked for at
   //    once and the closest kept, so a level falls back to tiles only when
   //    six paintings in two rounds all fail.
+  //  - ground with hazards (trials of 2026-12-16 and 17, prompt v5): only 2
+  //    or 3 paintings in 6 hold, the rest widen the hazard's pit or paint the
+  //    hazard on over the ground beside it. Six tries would leave about 1
+  //    level in 15 on its tiles, so five are asked for at once (ten tries:
+  //    under 1 in 100).
   'meta:muse-image-2.0': {
     hero: { style: 'painted', references: true },
-    terrain: { topsHigh64ths: 40, candidates: 3 },
+    terrain: { topsHigh64ths: 40, candidates: 3, hazardCandidates: 5 },
   },
 };
 

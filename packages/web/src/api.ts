@@ -51,6 +51,9 @@ export type GameAssetAvailability = {
   fighterArenaPresentationBaked?: boolean;
   /** A generated racing game requires its complete artwork pack. */
   racingArtRequired?: boolean;
+  /** The platformer2 level paintings hold the levels' hazards too, so the
+   * game draws no hazard tile over them. */
+  platformer2TerrainHazards?: boolean;
 } & Record<Exclude<GeneratedGameAssetRole, Platformer2HeroAssetRole>, boolean> &
   Partial<Record<Platformer2HeroAssetRole, boolean>>;
 

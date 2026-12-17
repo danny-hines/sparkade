@@ -1,7 +1,9 @@
 // A level's ground and platforms as one painting, drawn in place of the tile
 // art for those cells. Visual only: collision stays the level's grid of square
-// cells, and everything the player acts on (hazards, checkpoints, the exit,
-// springs, moving platforms) is still drawn from its own art on top.
+// cells, and everything the player acts on (checkpoints, the exit, springs,
+// moving platforms) is still drawn from its own art on top. A painting may
+// hold the level's hazards too (`hazards`): the game then draws no hazard
+// tile, and a hazard still hurts by its cell.
 //
 // The painting is one picture of the whole level: `cols x rows` tiles at any
 // whole number of pixels a tile, transparent where there is no terrain. A
@@ -13,6 +15,8 @@ export interface PaintedTerrainPicture {
   image: CanvasImageSource;
   width: number;
   height: number;
+  /** The painting holds the level's hazards as well. */
+  hazards?: boolean;
 }
 
 /** The painting for a level (0-based), or null when it has none. Read at each
@@ -33,6 +37,8 @@ export interface PaintedTerrain {
   pixelsPerTile: number;
   /** World height of the painting. */
   h: number;
+  /** The painting holds the level's hazards: no hazard tile is drawn. */
+  hazards: boolean;
   slices: PaintedTerrainSlice[];
 }
 
@@ -98,6 +104,7 @@ export function fitPaintedTerrain(
   return {
     pixelsPerTile,
     h: rows * TILE_SIZE,
+    hazards: picture.hazards === true,
     slices: paintedTerrainCuts(cols, pixelsPerTile).map((part) => {
       const sx = part.col * pixelsPerTile;
       const sw = part.cols * pixelsPerTile;

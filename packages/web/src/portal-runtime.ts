@@ -6,6 +6,7 @@ import {
   GENERATED_GAME_ASSET_FILES,
   PLATFORMER2_ONLY_ROLES,
   knownGameAssets,
+  platformer2TerrainPaintsHazards,
   type CloudGameBundle,
   type CloudGenerationInput,
   type CloudGenerationSnapshot,
@@ -142,6 +143,9 @@ export function bundleAssets(bundle: CloudGameBundle): GameDetail['assets'] {
     portrait: roles.generatedPortrait,
     racingArtRequired: bundle.meta.racingArt?.mode === 'generated',
     fighterArenaPresentationBaked: arena?.promptVersion === 'fighter-arena-sheet-v4',
+    ...(platformer2 && platformer2TerrainPaintsHazards(bundle.manifest.assets)
+      ? { platformer2TerrainHazards: true }
+      : {}),
   };
 }
 

@@ -674,6 +674,29 @@ export const FIGHTER_POSES = [
   'hit',
   'ko',
 ] as const;
+
+/** Whether a level painting made with this prompt version holds the level's
+ * hazards as well as its ground and platforms (`platformer2-terrain-v5` on).
+ * The game draws no hazard tile over such a painting; over an older one it
+ * still draws its own. */
+export function paintedTerrainHasHazards(promptVersion: string | undefined): boolean {
+  const version = /^platformer2-terrain-v(\d+)$/.exec(promptVersion ?? '');
+  return !!version && Number(version[1]) >= 5;
+}
+
+/** Whether every level painting among a game's listed assets holds its
+ * hazards (false when it has no painting). */
+export function platformer2TerrainPaintsHazards(
+  assets: readonly { role: string; promptVersion?: string }[],
+): boolean {
+  const paintings = assets.filter((asset) =>
+    (PLATFORMER2_TERRAIN_ROLES as readonly string[]).includes(asset.role),
+  );
+  return (
+    paintings.length > 0 &&
+    paintings.every((asset) => paintedTerrainHasHazards(asset.promptVersion))
+  );
+}
 export type FighterPose = (typeof FIGHTER_POSES)[number];
 
 // ---------------------------------------------------------------------------

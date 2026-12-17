@@ -9,6 +9,8 @@ import {
   ARCHETYPE_IDS,
   GENERATED_GAME_ASSET_FILES,
   PLATFORMER2_ONLY_ROLES,
+  PLATFORMER2_TERRAIN_ROLES,
+  platformer2TerrainPaintsHazards,
   type ArchetypeId,
   type GeneratedGameAssetRole,
   type JobEvent,
@@ -355,6 +357,13 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
       fighterArenaPresentationBaked:
         fighterArenaAsset !== null &&
         fighterArenaPresentationIsBaked(fighterArenaAsset.promptVersion),
+      // Listed only when true, so every other game's detail is as before.
+      ...(platformer2 &&
+      platformer2TerrainPaintsHazards(
+        PLATFORMER2_TERRAIN_ROLES.flatMap((role) => generatedAssetForRole(assetsDir, role) ?? []),
+      )
+        ? { platformer2TerrainHazards: true }
+        : {}),
     };
     const publicGame = cloudForGame(id)?.publicGame ?? publicGames?.linkForGame(id);
     const publication = cloudForGame(id)?.publication ?? publicGames?.publicationForGame(id);

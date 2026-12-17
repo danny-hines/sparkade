@@ -9,10 +9,19 @@ import { Rng } from './rng';
 export { WEATHER_KINDS };
 export type { WeatherKind };
 
-/** Ambient overlay: advance with fixed dt, then draw (scroll enables parallax). */
+/** How a field is drawn. `pixel` (every game but platformer2): flat squares
+ * and one-unit lines on the world's pixel grid. `painted` (platformer2, whose
+ * world is drawn at four canvas pixels a unit): the same particles as soft
+ * shapes at the canvas's own resolution, moving between grid positions, so
+ * the weather sits with painted ground and backdrops instead of over them as
+ * big blocks. Same simulation, counts and colors either way. */
+export type WeatherStyle = 'pixel' | 'painted';
+
+/** Ambient overlay: advance with fixed dt, then draw (scroll enables parallax;
+ * `zoom` is the world's scale, 1 when the world is not zoomed). */
 export interface Weather {
   update(dt: number): void;
-  draw(ctx: CanvasRenderingContext2D, scrollX: number, scrollY: number): void;
+  draw(ctx: CanvasRenderingContext2D, scrollX: number, scrollY: number, zoom?: number): void;
 }
 
 const W = INTERNAL_WIDTH; // 512
@@ -50,6 +59,73 @@ interface Kind {
   spawn: (p: P, rng: Rng, cols: string[]) => void;
   step: (p: P, dt: number, t: number) => void;
   render: (ctx: CanvasRenderingContext2D, p: P, t: number) => void;
+  /** The `painted` style's drawing of one particle. Positions are in the
+   * field's own units (the whole field is the screen); `k` is how many of
+   * those make one world unit, so a size times `k` is in world units. */
+  paint: (ctx: CanvasRenderingContext2D, p: P, t: number, k: number) => void;
+}
+
+const TAU = Math.PI * 2;
+
+/** A soft round mark: a solid core fading out through two fainter rings. */
+function softDot(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+  halo = 0.3,
+): void {
+  const base = ctx.globalAlpha;
+  ctx.fillStyle = color;
+  for (const [reach, strength] of [
+    [1, halo * 0.5],
+    [0.72, halo],
+    [0.45, 1],
+  ] as const) {
+    ctx.globalAlpha = base * strength;
+    ctx.beginPath();
+    ctx.arc(x, y, radius * reach, 0, TAU);
+    ctx.fill();
+  }
+  ctx.globalAlpha = base;
+}
+
+/** A thin slanted streak with round ends, for rain. */
+function streak(ctx: CanvasRenderingContext2D, p: P, width: number, k: number): void {
+  ctx.strokeStyle = p.c;
+  ctx.lineWidth = width * k;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(p.x, p.y);
+  ctx.lineTo(p.x - p.vx * 0.02 * k, p.y - p.s * k);
+  ctx.stroke();
+}
+
+/** A pointed leaf or a rounder petal, turned to `angle` and seen at `face`
+ * (1 flat on, near 0 edge on), so it reads as tumbling. */
+function blade(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  length: number,
+  width: number,
+  angle: number,
+  face: number,
+  color: string,
+): void {
+  const half = length / 2;
+  const bulge = Math.max(0.12, Math.abs(face)) * width;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(-half, 0);
+  ctx.quadraticCurveTo(0, -bulge, half, 0);
+  ctx.quadraticCurveTo(0, bulge, -half, 0);
+  ctx.fill();
+  ctx.restore();
 }
 
 const dot = (ctx: CanvasRenderingContext2D, p: P): void => {
@@ -85,6 +161,7 @@ const KINDS: Partial<Record<WeatherKind, Kind>> = {
       ctx.lineTo(Math.round(p.x - p.vx * 0.02), Math.round(p.y - p.s));
       ctx.stroke();
     },
+    paint: (ctx, p, _t, k) => streak(ctx, p, 0.4, k),
   },
   storm: {
     count: 72,
@@ -114,6 +191,7 @@ const KINDS: Partial<Record<WeatherKind, Kind>> = {
       ctx.lineTo(Math.round(p.x - p.vx * 0.02), Math.round(p.y - p.s));
       ctx.stroke();
     },
+    paint: (ctx, p, _t, k) => streak(ctx, p, 0.5, k),
   },
   snow: {
     count: 90,
@@ -135,6 +213,7 @@ const KINDS: Partial<Record<WeatherKind, Kind>> = {
       p.x += Math.sin(t * 1.5 + p.ph) * 16 * dt;
     },
     render: dot,
+    paint: (ctx, p, _t, k) => softDot(ctx, p.x, p.y, p.s * 0.6 * k, p.c, 0.35),
   },
   embers: {
     count: 72,
@@ -160,6 +239,10 @@ const KINDS: Partial<Record<WeatherKind, Kind>> = {
       ctx.globalAlpha *= 0.6 + 0.4 * Math.sin(t * 8 + p.ph); // flicker, never fully out
       dot(ctx, p);
     },
+    paint: (ctx, p, t, k) => {
+      ctx.globalAlpha *= 0.6 + 0.4 * Math.sin(t * 8 + p.ph);
+      softDot(ctx, p.x, p.y, p.s * 0.7 * k, p.c, 0.25); // a glow around a hot core
+    },
   },
   ash: {
     count: 80,
@@ -182,6 +265,17 @@ const KINDS: Partial<Record<WeatherKind, Kind>> = {
       p.x += Math.sin(t + p.ph) * 9 * dt;
     },
     render: dot,
+    paint: (ctx, p, t, k) =>
+      blade(
+        ctx,
+        p.x,
+        p.y,
+        (p.s * 0.9 + 0.6) * k,
+        0.8 * k,
+        t * 0.7 + p.ph,
+        Math.sin(t * 1.3 + p.ph),
+        p.c,
+      ),
   },
   leaves: {
     count: 30,
@@ -208,6 +302,9 @@ const KINDS: Partial<Record<WeatherKind, Kind>> = {
       ctx.fillStyle = p.c;
       ctx.fillRect(Math.round(p.x), Math.round(p.y), w, p.s);
     },
+    paint: (ctx, p, t, k) =>
+      // turns as it falls and flips face to edge
+      blade(ctx, p.x, p.y, (p.s + 2.5) * k, 2.4 * k, t * 1.4 + p.ph, Math.sin(t * 4 + p.ph), p.c),
   },
   petals: {
     count: 48,
@@ -234,6 +331,18 @@ const KINDS: Partial<Record<WeatherKind, Kind>> = {
       ctx.fillStyle = p.c;
       ctx.fillRect(Math.round(p.x), Math.round(p.y), w, Math.max(2, p.s - 1));
     },
+    paint: (ctx, p, t, k) =>
+      // shorter and rounder than a leaf, with a gentler turn
+      blade(
+        ctx,
+        p.x,
+        p.y,
+        (p.s * 0.6 + 1.4) * k,
+        2 * k,
+        t * 0.9 + p.ph,
+        Math.sin(t * 3 + p.ph),
+        p.c,
+      ),
   },
   fog: {
     count: 5,
@@ -269,6 +378,28 @@ const KINDS: Partial<Record<WeatherKind, Kind>> = {
       }
       ctx.globalAlpha = base;
     },
+    paint: (ctx, p) => {
+      // a bank with no edges: nested ovals, each fainter and wider
+      const base = ctx.globalAlpha;
+      ctx.fillStyle = p.c;
+      for (const x of [p.x, p.x - W]) {
+        for (let k = 0; k < 4; k++) {
+          ctx.globalAlpha = base * 0.3;
+          ctx.beginPath();
+          ctx.ellipse(
+            x + p.s / 2,
+            p.y + p.ph / 2,
+            (p.s / 2) * (1 - k * 0.2),
+            (p.ph / 2) * (1 - k * 0.2),
+            0,
+            0,
+            TAU,
+          );
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = base;
+    },
   },
   bubbles: {
     count: 34,
@@ -295,6 +426,19 @@ const KINDS: Partial<Record<WeatherKind, Kind>> = {
       ctx.beginPath();
       ctx.arc(Math.round(p.x), Math.round(p.y), p.s, 0, Math.PI * 2);
       ctx.stroke();
+    },
+    paint: (ctx, p, _t, k) => {
+      const r = p.s * 0.8 * k;
+      ctx.strokeStyle = p.c;
+      ctx.lineWidth = 0.35 * k;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, TAU);
+      ctx.stroke();
+      // a glint at the upper left
+      ctx.fillStyle = p.c;
+      ctx.beginPath();
+      ctx.arc(p.x - r * 0.38, p.y - r * 0.38, r * 0.18, 0, TAU);
+      ctx.fill();
     },
   },
   fireflies: {
@@ -324,6 +468,11 @@ const KINDS: Partial<Record<WeatherKind, Kind>> = {
       ctx.fillStyle = p.c;
       ctx.fillRect(Math.round(p.x), Math.round(p.y), s, s);
     },
+    paint: (ctx, p, t, k) => {
+      const g = 0.5 + 0.5 * Math.sin(t * 4 + p.ph);
+      ctx.globalAlpha *= 0.15 + 0.85 * g * g;
+      softDot(ctx, p.x, p.y, (p.s * 0.6 + g * 0.6) * k, p.c, 0.3);
+    },
   },
   dust: {
     count: 68,
@@ -345,6 +494,7 @@ const KINDS: Partial<Record<WeatherKind, Kind>> = {
       p.y += (p.vy + Math.sin(t * 0.6 + p.ph) * 6) * dt;
     },
     render: dot,
+    paint: (ctx, p, _t, k) => softDot(ctx, p.x, p.y, p.s * 0.5 * k, p.c, 0.4),
   },
 };
 
@@ -364,6 +514,9 @@ function flashAlpha(t: number): number {
   return Math.max(0, Math.min(0.6, 0.6 * decay * flicker));
 }
 
+/** How far past the top or bottom edge a particle goes before it comes round. */
+const RECYCLE_MARGIN = 24;
+
 class Field implements Weather {
   private ps: P[];
   private t = 0;
@@ -374,6 +527,7 @@ class Field implements Weather {
     private kind: Kind,
     seed: number,
     palette: string[],
+    private style: WeatherStyle,
   ) {
     const rng = new Rng(seed ^ 0x77ea731);
     this.flashRng = new Rng(seed ^ 0x1ee7);
@@ -397,7 +551,7 @@ class Field implements Weather {
         this.nextFlash = this.t + this.flashRng.range(2.5, 6.5);
       }
     }
-    const m = 24;
+    const m = RECYCLE_MARGIN;
     for (const p of this.ps) {
       this.kind.step(p, dt, this.t);
       // recycle off-screen so the field is endless without reallocation
@@ -414,16 +568,19 @@ class Field implements Weather {
     }
   }
 
-  draw(ctx: CanvasRenderingContext2D, scrollX: number): void {
-    const ox = this.kind.parallax ? -Math.round(scrollX * this.kind.parallax) : 0;
+  draw(ctx: CanvasRenderingContext2D, scrollX: number, scrollY = 0, zoom = 1): void {
     const base = this.kind.alpha;
     ctx.save();
-    for (const p of this.ps) {
-      const realX = p.x;
-      p.x = (((realX + ox) % W) + W) % W; // apply parallax without allocating
-      ctx.globalAlpha = base; // reset per particle (render may multiply for flicker)
-      this.kind.render(ctx, p, this.t);
-      p.x = realX;
+    if (this.style === 'painted') this.paintField(ctx, scrollX, scrollY, Math.max(1, zoom));
+    else {
+      const ox = this.kind.parallax ? -Math.round(scrollX * this.kind.parallax) : 0;
+      for (const p of this.ps) {
+        const realX = p.x;
+        p.x = (((realX + ox) % W) + W) % W; // apply parallax without allocating
+        ctx.globalAlpha = base; // reset per particle (render may multiply for flicker)
+        this.kind.render(ctx, p, this.t);
+        p.x = realX;
+      }
     }
     if (this.kind.flash && this.flashT >= 0) {
       const a = flashAlpha(this.flashT);
@@ -435,9 +592,52 @@ class Field implements Weather {
     }
     ctx.restore();
   }
+
+  /** The painted style. The field is one 512 by 300 screen: a zoomed world
+   * shows a fraction of that many units, so the pixel style shows only that
+   * corner of the field (a zoom of 2: a quarter of the particles, each twice
+   * the size) while this fits the whole field to the screen and keeps its
+   * sizes in world units (`k` field units to a world unit).
+   *
+   * The weather is drawn in front of the game, so it must pass at least as
+   * fast as the ground does: anything slower seems to travel with the hero.
+   * Each particle has a depth of its own, from level with the ground (passes
+   * at the ground's speed) to well in front of it (passes 1.4 times as fast
+   * and is drawn larger), both ways the camera moves. A kind's `parallax`,
+   * which is under 1 for every kind, is for the pixel style only. */
+  private paintField(
+    ctx: CanvasRenderingContext2D,
+    scrollX: number,
+    scrollY: number,
+    k: number,
+  ): void {
+    const base = this.kind.alpha;
+    const wraps = this.kind.recycle === 'wrap';
+    const margin = wraps ? 0 : RECYCLE_MARGIN;
+    const span = H + 2 * margin;
+    if (k !== 1) ctx.scale(1 / k, 1 / k);
+    for (let i = 0; i < this.ps.length; i++) {
+      const p = this.ps[i]!;
+      const depth = (i * 0.618034) % 1; // spread evenly, the same every frame
+      const pass = (1 + 0.4 * depth) * k;
+      const realX = p.x;
+      const realY = p.y;
+      p.x = (((realX - scrollX * pass) % W) + W) % W;
+      p.y = ((((realY - scrollY * pass + margin) % span) + span) % span) - margin;
+      ctx.globalAlpha = base;
+      this.kind.paint(ctx, p, this.t, k * (0.8 + 0.45 * depth));
+      p.x = realX;
+      p.y = realY;
+    }
+  }
 }
 
-export function makeWeather(kind: WeatherKind, palette: string[], seed: number): Weather {
+export function makeWeather(
+  kind: WeatherKind,
+  palette: string[],
+  seed: number,
+  style: WeatherStyle = 'pixel',
+): Weather {
   const k = KINDS[kind];
-  return k ? new Field(k, seed, palette) : new NoWeather();
+  return k ? new Field(k, seed, palette, style) : new NoWeather();
 }

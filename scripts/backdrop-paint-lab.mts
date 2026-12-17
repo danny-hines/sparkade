@@ -20,7 +20,7 @@
 // travelling its whole width over the level instead of the game's present
 // drift, which starts in the middle and runs out.
 //   npx tsx scripts/backdrop-paint-lab.mts game --game <game dir> --out <data dir>
-//       --backdrop level1=<png> [--backdrop boss=<png> ...] [--title "..."]
+//       --backdrop level1=<png> [--backdrop boss=<png> ...] [--title "..."] [--weather <kind>]
 //
 // `game` writes a copy of the stored game with the given plates in place of
 // its backdrops (no model calls), through staging and the atomic publish, and
@@ -363,7 +363,13 @@ if (step === 'game') {
         sha256(resolve(path)),
       );
     }
-    const titled = { ...spec, meta: { ...spec.meta, title } };
+    // --weather <kind>: the copy's ambient weather, to look at one kind.
+    const weather = arg('weather');
+    const titled = {
+      ...spec,
+      meta: { ...spec.meta, title },
+      ...(weather ? { weather } : {}),
+    } as GameSpec;
     writeFileSync(join(staging, 'game.json'), JSON.stringify(titled, null, 1));
     cpSync(join(gameDir, 'mechanics.json'), join(staging, 'mechanics.json'));
     const meta: GameMetaFile = {

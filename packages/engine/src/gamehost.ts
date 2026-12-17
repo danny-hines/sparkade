@@ -308,7 +308,13 @@ export class GameHost {
         (opts.spec.archetype === 'adventure' && !!opts.spec.adventureStyle) ||
         (opts.spec.archetype === 'fighter' && !!opts.spec.fighterStyle),
     );
-    this.weather = makeWeather(opts.spec.weather ?? 'none', opts.spec.palette, opts.spec.seed);
+    this.weather = makeWeather(
+      opts.spec.weather ?? 'none',
+      opts.spec.palette,
+      opts.spec.seed,
+      // platformer2's world is painted, at four canvas pixels a unit.
+      opts.spec.archetype === 'platformer2' ? 'painted' : 'pixel',
+    );
     this.renderer.juice = Math.max(0, Math.min(1.5, opts.spec.juice ?? 1));
     this.lightTint = LIGHTING_TINTS[opts.spec.lighting ?? 'none'] ?? null;
     this.instance = opts.archetype.create(this.engineCtx, opts.spec);
@@ -561,7 +567,12 @@ export class GameHost {
         }
         // Ambient weather sits over the scene but under gameplay particles (so
         // hit sparks stay crisp) and the HUD/story cards (always legible).
-        this.weather.draw(r.ctx, this.engineCtx.camera.x, this.engineCtx.camera.y);
+        this.weather.draw(
+          r.ctx,
+          this.engineCtx.camera.x,
+          this.engineCtx.camera.y,
+          this.instance.worldZoom?.scale ?? 1,
+        );
         this.engineCtx.particles.render(r, this.engineCtx.camera.x, this.engineCtx.camera.y);
         r.endWorld();
         // Games with their own overlay pass draw it here, after world

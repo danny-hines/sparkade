@@ -72,7 +72,13 @@ export {
   type ScrollBackdropOptions,
   type ScrollBackdropVariant,
 } from './scroll-backdrop';
-export { WEATHER_KINDS, makeWeather, type Weather, type WeatherKind } from './weather';
+export {
+  WEATHER_KINDS,
+  makeWeather,
+  type Weather,
+  type WeatherKind,
+  type WeatherStyle,
+} from './weather';
 export { ParticleSystem } from './particles';
 export {
   aabbOverlap,

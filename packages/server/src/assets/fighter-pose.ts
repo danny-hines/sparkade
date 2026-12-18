@@ -250,6 +250,10 @@ export interface FighterPoseImageOptions {
   isolatePrimarySubject?: boolean;
   /** Maximum indexed PNG palette size. */
   colors?: number;
+  /** Painted art: scale to the canvas smoothly and store it in full colour
+   * (no palette). Off, the sprite is pixel art: scaled without smoothing and
+   * held to `colors`. */
+  smooth?: boolean;
   /** Validation thresholds are fractions of the decoded source canvas. */
   minGreenFraction?: number;
   minSubjectFraction?: number;
@@ -284,6 +288,7 @@ export interface ProcessedFighterPose {
 }
 
 interface ResolvedFighterPoseImageOptions {
+  smooth: boolean;
   width: number;
   height: number;
   padding: number;
@@ -323,6 +328,7 @@ function resolveOptions(options: FighterPoseImageOptions): ResolvedFighterPoseIm
     removeGreenSpill: options.removeGreenSpill ?? false,
     isolatePrimarySubject: options.isolatePrimarySubject ?? false,
     colors: integerOption(options.colors, 32, 'colors'),
+    smooth: options.smooth ?? false,
     minGreenFraction: fractionOption(options.minGreenFraction, 0.05, 'minGreenFraction'),
     minSubjectFraction: fractionOption(options.minSubjectFraction, 0.005, 'minSubjectFraction'),
     maxSubjectFraction: fractionOption(options.maxSubjectFraction, 0.8, 'maxSubjectFraction'),
@@ -889,7 +895,7 @@ async function normalizeMaskedPose(
     .extract(sourceBounds)
     .resize(outputBounds.width, outputBounds.height, {
       fit: 'fill',
-      kernel: sharp.kernel.nearest,
+      kernel: cfg.smooth ? sharp.kernel.lanczos3 : sharp.kernel.nearest,
     })
     .extend({
       left: outputBounds.left,
@@ -908,13 +914,17 @@ async function normalizeMaskedPose(
   const png = await sharp(resized.data, {
     raw: { width: cfg.width, height: cfg.height, channels: 4 },
   })
-    .png({
-      palette: true,
-      colours: cfg.colors,
-      dither: 0,
-      compressionLevel: 9,
-      adaptiveFiltering: false,
-    })
+    .png(
+      cfg.smooth
+        ? { compressionLevel: 9 }
+        : {
+            palette: true,
+            colours: cfg.colors,
+            dither: 0,
+            compressionLevel: 9,
+            adaptiveFiltering: false,
+          },
+    )
     .toBuffer();
 
   return {

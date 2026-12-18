@@ -1,3 +1,9 @@
+import {
+  PAINTED_SPRITE_LOOK,
+  PAINTED_SPRITE_SCALE,
+  spriteStyleGame,
+  type SpriteStyle,
+} from './sprite-style';
 import sharp, { type OverlayOptions } from 'sharp';
 import type { PlatformerEntityType } from '@sparkade/shared';
 import {
@@ -25,6 +31,8 @@ export interface PlatformerEnemyPromptOptions {
   concept: string;
   colors: string;
   candidateId: string;
+  /** `painted` for platformer2's painted sprites; pixel art unless given. */
+  style?: SpriteStyle;
 }
 
 export interface PlatformerEnemyCandidateDescriptor {
@@ -87,32 +95,43 @@ export function buildPlatformerEnemyCandidatePrompt(options: PlatformerEnemyProm
     'Use the attached key art only as the visual direction for this game world: match its era, shapes, materials, mood, and rendering style. Do not copy the player hero, the main boss, or any complete character from the key art.',
     `Create independent ${options.role} candidate ${clean(options.candidateId, 16)} for evaluation, but do not render that label.`,
     'The enemy faces strictly toward the LEFT side of the image in a readable gameplay-ready idle or contact pose. Keep its complete silhouette visible. Nothing may be cropped.',
-    'Fill most of a native 96x96 high-density sprite canvas. It will be displayed around three-quarters of the player height, so favor a bold silhouette and clear face or focal point over tiny details.',
+    options.style === 'painted'
+      ? 'Fill most of the picture. It will be displayed around three-quarters of the player height, so favor a bold silhouette and clear face or focal point over tiny details.'
+      : 'Fill most of a native 96x96 high-density sprite canvas. It will be displayed around three-quarters of the player height, so favor a bold silhouette and clear face or focal point over tiny details.',
     `Use this game color direction while preserving strong friend-versus-foe contrast: ${clean(options.colors)}.`,
-    'Polished 16-bit SNES-era platformer pixel art: crisp square pixel clusters, hard edges, limited flat colors, strong outline separation, and no antialiasing, blur, gradients, or photorealism.',
+    options.style === 'painted'
+      ? PAINTED_SPRITE_LOOK
+      : 'Polished 16-bit SNES-era platformer pixel art: crisp square pixel clusters, hard edges, limited flat colors, strong outline separation, and no antialiasing, blur, gradients, or photorealism.',
     'This is one enemy in one pose, NOT a sprite sheet, turnaround, sequence, collage, portrait, story scene, boss, or character-select card.',
     'No player hero, boss, second enemy, text, letters, numbers, logo, watermark, signature, UI, border, scenery, floor, platform, shadow, glow, particles, or detached props.',
     'The entire background must be perfectly flat solid #00ff00, including every enclosed gap. Do not use #00ff00 or a near-neon imitation in the enemy itself; darker natural greens are allowed.',
   ].join(' ');
 }
 
-/** Convert one isolated Muse result into a density-4, transparent enemy sprite. */
+/** Convert one isolated Muse result into a density-4, transparent enemy
+ * sprite; painted, into a smooth full-colour one at twice that size. */
 export async function processGeneratedPlatformerEnemy(
   image: Buffer,
   role: GeneratedPlatformerEnemy,
+  style: SpriteStyle = 'pixel',
 ): Promise<ProcessedFighterPose> {
+  const scale = style === 'painted' ? PAINTED_SPRITE_SCALE : 1;
   const processed = await processGeneratedFighterPose(image, {
-    width: GENERATED_PLATFORMER_ENEMY_SIZE,
-    height: GENERATED_PLATFORMER_ENEMY_SIZE,
-    padding: 4,
-    bottomPadding: role === 'flyer' ? 4 : 0,
+    width: GENERATED_PLATFORMER_ENEMY_SIZE * scale,
+    height: GENERATED_PLATFORMER_ENEMY_SIZE * scale,
+    padding: 4 * scale,
+    bottomPadding: role === 'flyer' ? 4 * scale : 0,
     removeGreenSpill: true,
     colors: 40,
+    smooth: style === 'painted',
   });
   // Flying concepts can be either broad-winged or a narrow hovering body; the
   // prompt/judge enforce role readability, so local validation only rejects a
   // genuinely tiny result rather than assuming one silhouette family.
-  const minimum = role === 'flyer' ? { width: 30, height: 28 } : { width: 34, height: 42 };
+  const minimum =
+    role === 'flyer'
+      ? { width: 30 * scale, height: 28 * scale }
+      : { width: 34 * scale, height: 42 * scale };
   if (
     processed.metrics.outputBounds.width < minimum.width ||
     processed.metrics.outputBounds.height < minimum.height
@@ -200,6 +219,7 @@ export function buildPlatformerEnemyJudgeSchema(
 
 export function buildPlatformerEnemyJudgePrompt(
   candidates: readonly PlatformerEnemyCandidateDescriptor[],
+  style: SpriteStyle = 'pixel',
 ): { system: string; user: string } {
   const concepts = groupedCandidates(candidates)
     .map(({ role, candidates: roleCandidates }) => {
@@ -209,9 +229,9 @@ export function buildPlatformerEnemyJudgePrompt(
     .join('\n');
   return {
     system: [
-      'You are the art director selecting a coherent ordinary-enemy cast for a premium SNES-style platform game.',
+      `You are the art director selecting a coherent ordinary-enemy cast for a ${spriteStyleGame(style)}.`,
       'The attached review board shows the game KEY ART across the top as world-style truth. Candidate sprites are grouped into labeled behavior rows below it.',
-      'Score every candidate for its authored enemy concept, fit with the key art world, crisp complete silhouette, immediately readable behavior role, and native pixel-art technique. Penalize copied hero or boss identity, extra characters, detached objects, residue, cropping, malformed anatomy, unclear facing, weak scale, or a role-confusing silhouette.',
+      `Score every candidate for its authored enemy concept, fit with the key art world, crisp complete silhouette, immediately readable behavior role, and ${style === 'painted' ? 'a clean hand-painted finish (not pixel art)' : 'native pixel-art technique'}. Penalize copied hero or boss identity, extra characters, detached objects, residue, cropping, malformed anatomy, unclear facing, weak scale, or a role-confusing silhouette.`,
       'Score each category from 0 (unusable) to 5 (excellent). Select exactly one candidate for every represented behavior role. You MUST choose the strongest locally valid candidate in each row even if it is imperfect. A candidate may only win its own role. Return only the requested JSON object.',
     ].join(' '),
     user: `Review and select the platformer enemy cast:\n${concepts}`,

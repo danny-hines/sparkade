@@ -8,7 +8,13 @@
 // The painting is one picture of the whole level: `cols x rows` tiles at any
 // whole number of pixels a tile, transparent where there is no terrain. A
 // picture of any other shape is not used (the level then draws its tiles).
-import { TILE_SIZE } from '@sparkade/shared';
+//
+// The picture may be PAINTED_PLATFORM_PART.rows tiles taller than the level:
+// the band under the level then holds the picture of the level's moving
+// platforms, painted with the level and cut out of it. The game draws that
+// picture on each moving platform in place of the platform's own sprite.
+import { PAINTED_PLATFORM_PART, TILE_SIZE } from '@sparkade/shared';
+import { MOVING_PLATFORM_BODY } from './geometry';
 
 /** A picture and its size in pixels. */
 export interface PaintedTerrainPicture {
@@ -40,13 +46,17 @@ export interface PaintedTerrain {
   /** The painting holds the level's hazards: no hazard tile is drawn. */
   hazards: boolean;
   slices: PaintedTerrainSlice[];
+  /** The picture of the level's moving platforms, when the painting came
+   * with one: PAINTED_PLATFORM_PART.cols x .rows tiles of the painting. */
+  movingPlatform: CanvasImageSource | null;
 }
 
 /** The widest strip, in picture pixels: small enough for every kiosk's GPU. */
 export const PAINTED_TERRAIN_SLICE_PX = 1024;
 
 /** Pixels a tile of a `width x height` picture of a `cols x rows` level, or
- * null when the picture is not that level at a whole number of pixels a tile. */
+ * null when the picture is not that level at a whole number of pixels a tile
+ * (with or without the moving platform's band under it). */
 export function paintedTerrainPixelsPerTile(
   width: number,
   height: number,
@@ -54,9 +64,12 @@ export function paintedTerrainPixelsPerTile(
   rows: number,
 ): number | null {
   if (cols <= 0 || rows <= 0) return null;
-  const pixelsPerTile = height / rows;
+  const pixelsPerTile = width / cols;
   if (!Number.isInteger(pixelsPerTile) || pixelsPerTile < 1) return null;
-  return width === cols * pixelsPerTile ? pixelsPerTile : null;
+  return height === rows * pixelsPerTile ||
+    height === (rows + PAINTED_PLATFORM_PART.rows) * pixelsPerTile
+    ? pixelsPerTile
+    : null;
 }
 
 /** Where to cut a picture `cols` tiles wide into strips of whole tiles, none
@@ -73,20 +86,21 @@ export function paintedTerrainCuts(
   return cuts;
 }
 
-/** Copies one strip of a picture; the default draws it to its own canvas. */
+/** Copies one box of a picture (`sy` 0 and `sh` the level's height for a
+ * strip of the level); the default draws it to its own canvas. */
 export type PaintedTerrainCutter = (
   picture: PaintedTerrainPicture,
   sx: number,
   sw: number,
+  sy: number,
+  sh: number,
 ) => CanvasImageSource;
 
-const cutToCanvas: PaintedTerrainCutter = (picture, sx, sw) => {
+const cutToCanvas: PaintedTerrainCutter = (picture, sx, sw, sy, sh) => {
   const canvas = document.createElement('canvas');
   canvas.width = sw;
-  canvas.height = picture.height;
-  canvas
-    .getContext('2d')!
-    .drawImage(picture.image, sx, 0, sw, picture.height, 0, 0, sw, picture.height);
+  canvas.height = sh;
+  canvas.getContext('2d')!.drawImage(picture.image, sx, sy, sw, sh, 0, 0, sw, sh);
   return canvas;
 };
 
@@ -101,15 +115,26 @@ export function fitPaintedTerrain(
   if (!picture) return null;
   const pixelsPerTile = paintedTerrainPixelsPerTile(picture.width, picture.height, cols, rows);
   if (pixelsPerTile === null) return null;
+  const levelPx = rows * pixelsPerTile;
   return {
     pixelsPerTile,
     h: rows * TILE_SIZE,
     hazards: picture.hazards === true,
+    movingPlatform:
+      picture.height > levelPx
+        ? cut(
+            picture,
+            0,
+            PAINTED_PLATFORM_PART.cols * pixelsPerTile,
+            levelPx,
+            PAINTED_PLATFORM_PART.rows * pixelsPerTile,
+          )
+        : null,
     slices: paintedTerrainCuts(cols, pixelsPerTile).map((part) => {
       const sx = part.col * pixelsPerTile;
       const sw = part.cols * pixelsPerTile;
       return {
-        image: cut(picture, sx, sw),
+        image: cut(picture, sx, sw, 0, levelPx),
         sx,
         sw,
         x: part.col * TILE_SIZE,
@@ -148,6 +173,45 @@ export function drawPaintedTerrain(
       terrain.h,
     );
   }
+  ctx.imageSmoothingEnabled = smoothing;
+  ctx.imageSmoothingQuality = quality;
+}
+
+/** Where the moving platform's picture is drawn for a platform whose body's
+ * top left corner is at `x`,`y`: the painted ledge (PAINTED_PLATFORM_PART
+ * .bodyCols tiles wide) scaled to the body's width, with the room the painter
+ * had around it carried along at the same scale. */
+export function paintedMovingPlatformRect(
+  x: number,
+  y: number,
+): { x: number; y: number; w: number; h: number } {
+  const { cols, rows, bodyCols, inset } = PAINTED_PLATFORM_PART;
+  const unitsPerTile = MOVING_PLATFORM_BODY.w / bodyCols;
+  return {
+    x: x - inset * unitsPerTile,
+    y: y - inset * unitsPerTile,
+    w: cols * unitsPerTile,
+    h: rows * unitsPerTile,
+  };
+}
+
+/** Draw the painted moving platform for a body at view position `x`,`y`,
+ * smoothed like the painting it was cut from. */
+export function drawPaintedMovingPlatform(
+  ctx: Pick<
+    CanvasRenderingContext2D,
+    'drawImage' | 'imageSmoothingEnabled' | 'imageSmoothingQuality'
+  >,
+  image: CanvasImageSource,
+  x: number,
+  y: number,
+): void {
+  const rect = paintedMovingPlatformRect(x, y);
+  const smoothing = ctx.imageSmoothingEnabled;
+  const quality = ctx.imageSmoothingQuality;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(image, rect.x, rect.y, rect.w, rect.h);
   ctx.imageSmoothingEnabled = smoothing;
   ctx.imageSmoothingQuality = quality;
 }

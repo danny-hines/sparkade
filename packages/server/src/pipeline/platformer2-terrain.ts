@@ -16,6 +16,7 @@
 // each on a 144 by 18 level: 2K (2720 by 1530, 36 pixels a tile) 7 cents and
 // 18 s; 4K (5440 by 3060, 72 pixels a tile) 13 cents and 27 s.
 import { imageModelProfile } from './image-model-profiles';
+import { PAINTED_PLATFORM_PART, PLATFORMER2_BOSS_TERRAIN_INDEX } from '@sparkade/shared';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 
@@ -42,11 +43,14 @@ export type TerrainSize = keyof typeof TERRAIN_SIZES;
 export const TERRAIN_SIZE_IDS = Object.keys(TERRAIN_SIZES) as TerrainSize[];
 
 /** The name a level's paint call goes by in the usage ledger and in a cloud
- * job's steps (0-based level). */
+ * job's steps (0-based level; PLATFORMER2_BOSS_TERRAIN_INDEX is the boss
+ * arena). */
 export const terrainCallRole = (levelIndex: number): string =>
-  `platformer2-terrain-level-${levelIndex + 1}`;
+  levelIndex === PLATFORMER2_BOSS_TERRAIN_INDEX
+    ? 'platformer2-terrain-boss'
+    : `platformer2-terrain-level-${levelIndex + 1}`;
 export const isTerrainRole = (role: string): boolean =>
-  /^platformer2-terrain-level-\d+$/.test(role);
+  /^platformer2-terrain-(level-\d+|boss)$/.test(role);
 export const MOCK_TERRAIN_MODEL = 'mock-terrain';
 
 /** Fewer pixels a tile than this is not worth painting (a tile is 64 screen
@@ -139,6 +143,14 @@ export function terrainLimits(model: string | null | undefined): TerrainLimits {
 export interface TerrainLevel {
   tiles: string[];
   legend: Record<string, string>;
+  /** The level's entities, in tiles. Only its moving platforms are read: one
+   * is painted with the level and cut out for the game to move. */
+  entities?: readonly {
+    type: string;
+    x: number;
+    y: number;
+    props?: { dx?: number; dy?: number } | undefined;
+  }[];
 }
 
 /** What the painter is told about the game, in words. */
@@ -154,6 +166,8 @@ export interface TerrainWorld {
   /** The game's backdrop family, e.g. `hills`. */
   backdrop?: string;
   palette?: readonly string[];
+  /** The picture is the boss arena: a closed room with a wall at each end. */
+  arena?: boolean;
 }
 
 export interface TerrainLayout {
@@ -326,8 +340,9 @@ export async function terrainBlockPicture(cells: string[], layout: TerrainLayout
               : `<rect x="${x}" y="${y}" width="${w}" height="${slab}" fill="#2f6bff"/>`;
         if (ch === '#')
           for (let cx = tx; cx <= end; cx++)
-            // No walking surface under ground or under a hazard.
-            if (!'#!'.includes(cells[ty - 1]?.[cx] ?? '.'))
+            // No walking surface under ground or under a hazard, nor along
+            // the picture's top row (a wall that runs on up out of view).
+            if (ty > 0 && !'#!'.includes(cells[ty - 1]?.[cx] ?? '.'))
               shapes += `<rect x="${strip.x + (cx - strip.from) * tile}" y="${y}" width="${tile}" height="${band}" fill="#d0d0d0"/>`;
         tx = end;
       }
@@ -347,7 +362,7 @@ export function terrainPrompt(world: TerrainWorld, layout: TerrainLayout, hazard
   const where = [
     `${clean(world.title, 80)}: ${clean(world.tagline, 120)}`,
     world.levelLook
-      ? `The look of this stage: ${clean(world.levelLook, 240).replace(/[.\s]+$/, '')}.`
+      ? `The look of this ${world.arena ? 'room' : 'stage'}: ${clean(world.levelLook, 240).replace(/[.\s]+$/, '')}.`
       : '',
     world.backdrop ? `Environment family: ${clean(world.backdrop, 80)}.` : '',
     world.palette?.length ? `The game's colours: ${world.palette.slice(0, 16).join(', ')}.` : '',
@@ -358,9 +373,17 @@ export function terrainPrompt(world: TerrainWorld, layout: TerrainLayout, hazard
     strips === 1
       ? 'The attached picture is the collision blockout of a side-scrolling platformer level, seen exactly side-on, as one strip on a black sheet.'
       : `The attached picture is the collision blockout of a side-scrolling platformer level, seen exactly side-on. The level is too long for one row, so it is shown as ${count}, one above the other, on a black sheet: each strip carries on from the strip above it, and begins by showing that strip's last ${2 * TERRAIN_STRIP_OVERLAP} columns again, so that stretch of the level appears twice. The strips are not connected to each other up and down.`,
+    ...(world.arena
+      ? [
+          'This level is the room where the boss is fought, cut into solid rock: the grey mass at each end is a wall and the grey mass along the bottom is the floor. The inside corners where a wall meets the floor are square, not rounded.',
+        ]
+      : []),
     `Inside ${strips === 1 ? 'the' : 'each'} strip: grey shapes are solid ground, and the pale band along their tops is the surface the hero walks on. Blue slabs are thin floating platforms.${hazards ? ' Blocks striped yellow and black are deadly hazards.' : ''} Flat magenta (#FF00FF) is empty air. Black is outside the level.`,
     `Repaint the blockout as finished game terrain for this world: ${where} Choose ground materials that belong to that place, and invent a distinct surface layer and interior for them.`,
     'Paint each ground mass as ONE continuous hand-painted piece of landscape, not as square tiles: no grid, no repeated blocks, no regular seams. Give the ground a distinct surface layer on top and a varied interior below it (strata, roots, buried stones, pipes, relics of the place) that flows across the whole shape. Paint each floating platform as one sturdy plank, shelf or slab with a flat top.' +
+      (world.arena
+        ? ' Paint the two walls as sheer upright faces of the same material as the floor, joined to it as one piece, each exactly as wide as it is in the blockout, and keep the floor exactly as high as it is in the blockout.'
+        : '') +
       (strips === 1
         ? ''
         : ' Use the same materials, palette and level of detail in every strip. The stretch shown twice is one piece of ground: paint it the same way both times, with the same materials and colours and the same layers at the same depths, and no outline, border or shadow at a strip’s left or right end.'),
@@ -496,8 +519,9 @@ function softMask(
         mark((tx - from) * tile, (tx - from + 1) * tile, ty * tile - tips, ty * tile);
         continue;
       }
-      // A walkable top: nothing solid over it, and no hazard sitting on it.
-      if (!solid(tx, ty) || solid(tx, ty - 1) || cells[ty - 1]?.[tx] === '!') continue;
+      // A walkable top: nothing solid over it, no hazard sitting on it, and
+      // not the picture's top row.
+      if (ty === 0 || !solid(tx, ty) || solid(tx, ty - 1) || cells[ty - 1]?.[tx] === '!') continue;
       const x = (tx - from) * tile;
       const y = ty * tile;
       mark(x, x + tile, y - top, y);
@@ -712,7 +736,7 @@ export async function cutTerrainLayer(
         const ch = cells[ty]![tx];
         if (ch !== '#' && ch !== '=') continue;
         const above = cells[ty - 1]?.[tx];
-        if (above === '#' || above === '=' || above === '!') continue;
+        if (ty === 0 || above === '#' || above === '=' || above === '!') continue;
         for (const part of [0.25, 0.75]) {
           const x = Math.round((tx - strip.from + part) * tile);
           const want = ty * tile;
@@ -964,7 +988,9 @@ export async function mockTerrainAnswer(blockPicture: Buffer): Promise<Buffer> {
 }
 
 export interface PaintedTerrainLevel {
-  /** The level's terrain: a transparent PNG, `tile` pixels a tile. */
+  /** The level's terrain: a transparent PNG, `tile` pixels a tile. With a
+   * moving platform painted, PAINTED_PLATFORM_PART.rows tiles taller: the
+   * band under the level holds its picture. */
   layer: Buffer;
   tile: number;
   checks: TerrainChecks;
@@ -991,10 +1017,23 @@ export async function prepareTerrainPainting(options: {
   promptSha256: string;
   limits: TerrainLimits;
   /** Paintings asked for at once (the model's profile; its own number for a
-   * level with hazards). */
+   * level with hazards, and for the boss arena). */
   candidates: number;
+  /** The part of the painted cells that is the level itself, when the painter
+   * was shown more than the level (the boss arena's thickened walls and
+   * floor): see `cropTerrainLayer`. */
+  crop: TerrainCrop | null;
+  /** Where the level's moving platform was drawn into the cells for the
+   * painter, with the room around it (see `movingPlatformSpot`): cut out of
+   * the kept painting and stored in a band under the level. Null when the
+   * level has none, or none with clear air around it. */
+  part: TerrainCrop | null;
 } | null> {
-  const cells = terrainCells(options.level);
+  const own = terrainCells(options.level);
+  const part = options.world.arena ? null : movingPlatformSpot(options.level, own);
+  const level = part ? withMovingPlatform(own, part) : own;
+  // The boss arena is shown with its walls and floor thickened outwards.
+  const cells = options.world.arena && level.length ? thickenArena(level, ARENA_MARGIN) : level;
   const layout = terrainLayout(cells, options.size);
   if (!layout || !cells.some((row) => /[#=]/.test(row))) return null;
   const blockPicture = await terrainBlockPicture(cells, layout);
@@ -1008,8 +1047,130 @@ export async function prepareTerrainPainting(options: {
     prompt,
     promptSha256: terrainIdentity(options.model, options.size, prompt, blockPicture),
     limits: terrainLimits(options.limitsOf ?? options.model),
-    candidates: hazards ? profile.hazardCandidates : profile.candidates,
+    // The boss arena holds about as often as a level with hazards (7 of 12
+    // paintings, 2026-12-17), so it asks for as many.
+    candidates: hazards || options.world.arena ? profile.hazardCandidates : profile.candidates,
+    crop: options.world.arena
+      ? { col: ARENA_MARGIN, row: ARENA_HEADROOM, cols: level[0]!.length, rows: level.length }
+      : null,
+    part,
   };
+}
+
+/** Where a moving platform of the level can be painted with it: the first one
+ * (at where it starts, else at the far end of its travel) with nothing but
+ * air in the PAINTED_PLATFORM_PART box around it, so that what is cut out is
+ * that platform alone. The box, in tiles; null when there is no such place. */
+export function movingPlatformSpot(level: TerrainLevel, cells: string[]): TerrainCrop | null {
+  const { cols, rows, inset } = PAINTED_PLATFORM_PART;
+  const clear = (col: number, row: number): boolean => {
+    if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0) return false;
+    for (let y = row; y < row + rows; y++)
+      for (let x = col; x < col + cols; x++) if (cells[y]?.[x] !== '.') return false;
+    return true;
+  };
+  for (const entity of level.entities ?? []) {
+    if (entity.type !== 'movingPlatform') continue;
+    for (const [x, y] of [
+      [entity.x, entity.y],
+      [entity.x + (entity.props?.dx ?? 0), entity.y + (entity.props?.dy ?? 0)],
+    ] as const)
+      if (clear(x - inset, y - inset)) return { col: x - inset, row: y - inset, cols, rows };
+  }
+  return null;
+}
+
+/** The cells with the moving platform drawn in as a ledge: to the painter it
+ * is one more platform of the level, so it comes back in the level's look. */
+function withMovingPlatform(cells: string[], part: TerrainCrop): string[] {
+  const { bodyCols, inset } = PAINTED_PLATFORM_PART;
+  return cells.map((row, y) =>
+    y === part.row + inset
+      ? `${row.slice(0, part.col + inset)}${'='.repeat(bodyCols)}${row.slice(part.col + inset + bodyCols)}`
+      : row,
+  );
+}
+
+/** A cut layer as it is stored: the level's own part of it (`crop`), and the
+ * moving platform (`part`) lifted out of the level into a band under it. */
+export async function finishTerrainLayer(
+  layer: Buffer,
+  tile: number,
+  prepared: { crop: TerrainCrop | null; part: TerrainCrop | null },
+): Promise<Buffer> {
+  const own = await cropTerrainLayer(layer, tile, prepared.crop);
+  const { part } = prepared;
+  if (!part) return own;
+  const { data, info } = await sharp(own).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const box = {
+    left: part.col * tile,
+    top: part.row * tile,
+    w: part.cols * tile,
+    h: part.rows * tile,
+  };
+  const out = Buffer.alloc(info.width * (info.height + box.h) * 4);
+  data.copy(out, 0);
+  for (let y = 0; y < box.h; y++) {
+    const from = ((box.top + y) * info.width + box.left) * 4;
+    data.copy(out, (info.height + y) * info.width * 4, from, from + box.w * 4);
+    out.fill(0, from, from + box.w * 4);
+  }
+  return sharp(out, { raw: { width: info.width, height: info.height + box.h, channels: 4 } })
+    .png()
+    .toBuffer();
+}
+
+/** How many tiles of solid ground the boss arena is shown with beyond each
+ * wall and under its floor. A room one tile of wall and two of floor thick is
+ * a thin frame in a large picture, and the painter thickens it into a basin
+ * (walls two or three tiles wide, the floor raised: 12 of 12 paintings of the
+ * built-in room, 2026-12-17). Shown as a room cut into a solid mass, like a
+ * level's ground, it holds; only the room itself is kept. */
+export const ARENA_MARGIN = 3;
+/** How many rows the room is carried on upwards (its top row again), so the
+ * cap the painter puts on top of each wall lands above the room. */
+export const ARENA_HEADROOM = 2;
+
+/** The arena's cells with `margin` columns of ground added outside each end,
+ * `margin` rows under the floor, and its top row repeated `headroom` times
+ * above it. */
+export function thickenArena(cells: string[], margin: number, headroom = ARENA_HEADROOM): string[] {
+  const side = '#'.repeat(margin);
+  const width = (cells[0]?.length ?? 0) + 2 * margin;
+  const rows = cells.map((row) => `${side}${row}${side}`);
+  return [
+    ...Array.from({ length: headroom }, () => rows[0] ?? ''),
+    ...rows,
+    ...Array.from({ length: margin }, () => '#'.repeat(width)),
+  ];
+}
+
+/** Where the level itself sits in the cells that were painted, in tiles. */
+export interface TerrainCrop {
+  col: number;
+  row: number;
+  cols: number;
+  rows: number;
+}
+
+/** The level's own part of a cut layer (`crop` of prepareTerrainPainting):
+ * the whole layer for a level, the room for the boss arena. */
+export async function cropTerrainLayer(
+  layer: Buffer,
+  tile: number,
+  crop: TerrainCrop | null,
+): Promise<Buffer> {
+  return crop
+    ? sharp(layer)
+        .extract({
+          left: crop.col * tile,
+          top: crop.row * tile,
+          width: crop.cols * tile,
+          height: crop.rows * tile,
+        })
+        .png()
+        .toBuffer()
+    : layer;
 }
 
 /** A painting that was not kept, for whoever wants to look at it. */
@@ -1085,7 +1246,13 @@ export async function paintPlatformer2Terrain(options: {
     const held = cut
       .filter((painting) => !painting.problem)
       .sort((a, b) => terrainDistance(a.checks) - terrainDistance(b.checks))[0];
-    if (held) return { layer: held.layer, tile: layout.tile, checks: held.checks, promptSha256 };
+    if (held)
+      return {
+        layer: await finishTerrainLayer(held.layer, layout.tile, options.prepared),
+        tile: layout.tile,
+        checks: held.checks,
+        promptSha256,
+      };
     const refused = cut
       .map(({ answer, checks, problem }) => ({ answer, checks, problem: problem! }))
       .sort((a, b) => terrainDistance(a.checks) - terrainDistance(b.checks));

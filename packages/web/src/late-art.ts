@@ -16,6 +16,7 @@ import type { LateArt, LikenessAssets } from '@sparkade/engine';
 import {
   GENERATED_GAME_ASSET_FILES,
   PLATFORMER2_HERO_ROLES,
+  PLATFORMER2_BOSS_TERRAIN_INDEX,
   PLATFORMER2_TERRAIN_ROLES,
 } from '@sparkade/shared';
 import type { LateArtState } from './api';
@@ -63,7 +64,16 @@ export function terrainArtVersion(versions: Readonly<Record<string, string>>): s
 export function rolesBeforeLevel(level: number): string[] {
   if (level <= 0) return [];
   return level >= 3
-    ? [...ENEMIES_AND_PROPS, 'platformerBackdropBoss', 'platformerBoss', 'storyBoss']
+    ? [
+        ...ENEMIES_AND_PROPS,
+        'platformerBackdropBoss',
+        'platformerBoss',
+        'storyBoss',
+        ...PLATFORMER2_TERRAIN_ROLES.slice(
+          PLATFORMER2_BOSS_TERRAIN_INDEX,
+          PLATFORMER2_BOSS_TERRAIN_INDEX + 1,
+        ),
+      ]
     : [
         ...ENEMIES_AND_PROPS,
         `platformerBackdropLevel${level + 1}`,

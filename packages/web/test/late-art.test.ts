@@ -93,11 +93,15 @@ describe('rolesBeforeLevel', () => {
     expect(level2).not.toContain('platformerBoss');
     expect(rolesBeforeLevel(2)).toContain('platformerBackdropLevel3');
   });
-  it('waits for a level’s own painted terrain, and not for another level’s or the boss', () => {
+  it('waits for a level’s own painted terrain, and not for another level’s or the boss arena’s', () => {
     expect(rolesBeforeLevel(1)).toContain('platformer2TerrainLevel2');
     expect(rolesBeforeLevel(1)).not.toContain('platformer2TerrainLevel3');
     expect(rolesBeforeLevel(2)).toContain('platformer2TerrainLevel3');
-    expect(rolesBeforeLevel(3).some((role) => role.startsWith('platformer2Terrain'))).toBe(false);
+    expect(rolesBeforeLevel(2)).not.toContain('platformer2TerrainBoss');
+    // The boss waits for its arena's painting, and for no level's.
+    expect(rolesBeforeLevel(3).filter((role) => role.startsWith('platformer2Terrain'))).toEqual([
+      'platformer2TerrainBoss',
+    ]);
   });
   it('waits for the boss, its arena and its picture before the boss', () => {
     expect(rolesBeforeLevel(3)).toEqual(

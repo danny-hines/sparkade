@@ -1,3 +1,9 @@
+import {
+  PAINTED_SPRITE_LOOK,
+  PAINTED_SPRITE_SCALE,
+  spriteStyleGame,
+  type SpriteStyle,
+} from './sprite-style';
 import sharp, { type OverlayOptions } from 'sharp';
 import {
   FighterPoseImageError,
@@ -16,6 +22,8 @@ export interface PlatformerBossPromptOptions {
   bossIntro: string;
   colors: string;
   candidateId: string;
+  /** `painted` for platformer2's painted sprites; pixel art unless given. */
+  style?: SpriteStyle;
 }
 
 export interface PlatformerBossCandidateDescriptor {
@@ -55,26 +63,37 @@ export function buildPlatformerBossCandidatePrompt(options: PlatformerBossPrompt
     'The attached illustration is the immutable visual identity reference. Preserve the same creature or character species, head and face, body plan, proportions, costume or armor, colors, materials, appendages, and signature details. Do not copy the player hero or invent a different villain.',
     `Create independent boss candidate ${clean(options.candidateId, 16)} for evaluation, but do not render that label.`,
     'Show the boss in a strict LEFT-facing side view, grounded in a powerful combat-ready idle stance as if confronting the player to its left. Keep the complete silhouette visible from its highest horn, hair, crown, wing, or head detail through every hand, claw, tail, and foot or grounded underside. Nothing may be cropped.',
-    'Fill most of a native 192x192 high-density boss sprite canvas. The final gameplay boss will appear roughly one-and-a-half times the player height, so use a bold, large, instantly readable silhouette rather than a small distant figure.',
+    `Fill most of ${options.style === 'painted' ? 'the picture' : 'a native 192x192 high-density boss sprite canvas'}. The final gameplay boss will appear roughly one-and-a-half times the player height, so use a bold, large, instantly readable silhouette rather than a small distant figure.`,
     `Use this game color direction while preserving the reference villain: ${clean(options.colors)}.`,
-    'Polished 16-bit SNES-era platformer pixel art: crisp square pixel clusters, hard edges, limited flat colors, strong outline separation, and no antialiasing, blur, gradients, or photorealism.',
+    options.style === 'painted'
+      ? PAINTED_SPRITE_LOOK
+      : 'Polished 16-bit SNES-era platformer pixel art: crisp square pixel clusters, hard edges, limited flat colors, strong outline separation, and no antialiasing, blur, gradients, or photorealism.',
     'This is one boss in one idle pose, NOT a sprite sheet, turnaround, sequence, collage, portrait, story scene, or character-select card.',
     'No player hero, minions, second character, text, letters, numbers, logo, watermark, signature, UI, border, scenery, floor, platform, shadow, glow, particles, or detached props.',
     'The entire background must be perfectly flat solid #00ff00, including gaps between limbs, wings, horns, tails, clothing, and equipment. Do not use #00ff00 or a near-neon imitation in the boss itself; preserve darker natural greens from the reference.',
   ].join(' ');
 }
 
-/** Convert one isolated Muse result into a palette-indexed density-4 boss. */
-export async function processGeneratedPlatformerBoss(image: Buffer): Promise<ProcessedFighterPose> {
+/** Convert one isolated Muse result into a palette-indexed density-4 boss;
+ * painted, into a smooth full-colour one at twice that size. */
+export async function processGeneratedPlatformerBoss(
+  image: Buffer,
+  style: SpriteStyle = 'pixel',
+): Promise<ProcessedFighterPose> {
+  const scale = style === 'painted' ? PAINTED_SPRITE_SCALE : 1;
   const processed = await processGeneratedFighterPose(image, {
-    width: GENERATED_PLATFORMER_BOSS_WIDTH,
-    height: GENERATED_PLATFORMER_BOSS_HEIGHT,
-    padding: 8,
+    width: GENERATED_PLATFORMER_BOSS_WIDTH * scale,
+    height: GENERATED_PLATFORMER_BOSS_HEIGHT * scale,
+    padding: 8 * scale,
     bottomPadding: 0,
     removeGreenSpill: true,
     colors: 48,
+    smooth: style === 'painted',
   });
-  if (processed.metrics.outputBounds.width < 64 || processed.metrics.outputBounds.height < 80) {
+  if (
+    processed.metrics.outputBounds.width < 64 * scale ||
+    processed.metrics.outputBounds.height < 80 * scale
+  ) {
     throw new FighterPoseImageError(
       'inconsistent-scale',
       `generated platformer boss is too small (${processed.metrics.outputBounds.width}x${processed.metrics.outputBounds.height})`,
@@ -137,14 +156,15 @@ export function buildPlatformerBossJudgeSchema(
 
 export function buildPlatformerBossJudgePrompt(
   candidates: readonly PlatformerBossCandidateDescriptor[],
+  style: SpriteStyle = 'pixel',
 ): { system: string; user: string } {
   const ids = candidates.map(({ id }) => id).join(', ');
   return {
     system: [
-      'You are the art director selecting the signature boss sprite for a premium SNES-style platform game.',
+      `You are the art director selecting the signature boss sprite for a ${spriteStyleGame(style)}.`,
       'The attached review board shows the BOSS STORY ART across the top; treat the main villain in that scene as immutable identity truth. The isolated processed sprite candidates appear below with labels.',
       'Score how faithfully each sprite preserves the same villain species or character, head and face, body plan, proportions, costume or armor, colors, appendages, and signature details. Do not reward a polished but unrelated generic monster.',
-      'Also score silhouette clarity, a grounded left-facing combat-ready idle pose, complete uncropped anatomy, crisp native pixel technique, and readability at gameplay size. Record visible problems such as copied hero features, extra characters, detached objects, residue, cropping, malformed anatomy, unclear facing, or a weak tiny silhouette.',
+      `Also score silhouette clarity, a grounded left-facing combat-ready idle pose, complete uncropped anatomy, ${style === 'painted' ? 'a clean hand-painted finish (not pixel art)' : 'crisp native pixel technique'}, and readability at gameplay size. Record visible problems such as copied hero features, extra characters, detached objects, residue, cropping, malformed anatomy, unclear facing, or a weak tiny silhouette.`,
       'Score each category from 0 (unusable) to 5 (excellent). You MUST select the strongest available candidate even if none is perfect; local processing has already removed technically invalid images. Return only the requested JSON object.',
     ].join(' '),
     user: `Review boss candidates ${ids}, score every candidate against the boss story art, and select exactly one winner.`,

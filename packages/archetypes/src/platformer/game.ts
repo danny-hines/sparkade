@@ -42,6 +42,7 @@ import {
   INTERNAL_HEIGHT,
   INTERNAL_WIDTH,
   LIB_BOSSES_PLATFORMER,
+  PLATFORMER2_BOSS_TERRAIN_INDEX,
   TILE_SIZE,
   difficultyScale,
   resolvePlatformerMovement,
@@ -63,6 +64,7 @@ import {
   type PlatformerPoseBounds,
   type PlatformerSpriteBounds,
 } from './poses';
+import { platformerBossArena } from './arena';
 import { decorationVariantIndex, surfaceDecorations } from './decor';
 import { drawPixelCharge, drawPixelStrike } from './effects';
 import { stepTowerMotion, TOWER_MOTION, type TowerMotion } from './tower-motion';
@@ -85,7 +87,9 @@ import {
   platformerWorldScale,
 } from './geometry';
 import { estimatePlatformerDurationS } from './lint';
+import { drawGeneratedSprite } from './painted-sprites';
 import {
+  drawPaintedMovingPlatform,
   drawPaintedTerrain,
   fitPaintedTerrain,
   type PaintedTerrain,
@@ -1055,39 +1059,22 @@ class PlatformerGame implements GameInstance {
     } else build();
   }
 
-  private defaultArenaTiles(): string[] {
-    // Heroic framing needs both fighters in its 16-tile-wide view. Compact
-    // games retain the original 34-tile arena byte-for-byte.
-    const cols = this.worldScale === 2 ? 20 : 34;
-    const rows = 17;
-    const tiles: string[] = [];
-    for (let y = 0; y < rows; y++) {
-      let row = '';
-      for (let x = 0; x < cols; x++) {
-        const wall = x === 0 || x === cols - 1;
-        const floor = y >= rows - 2;
-        const plat =
-          (y === rows - 6 && x >= 4 && x <= 8) ||
-          (y === rows - 6 && x >= cols - 9 && x <= cols - 5);
-        row += wall || floor ? '#' : plat ? '=' : '.';
-      }
-      tiles.push(row);
-    }
-    return tiles;
-  }
-
   private buildBossArena(): void {
     // Use the model's custom arena when it authored one, else the default. The
     // arena lint guarantees side walls + a solid bottom-two-rows floor, so the
     // fixed player/boss spawns below stay valid; the spawn also self-lifts out
     // of solid as a safety net.
-    const custom = this.spec.boss.arena;
-    const tiles = custom?.tiles?.length ? custom.tiles : this.defaultArenaTiles();
-    const legend = custom?.tiles?.length ? custom.legend : { '#': 'solid', '=': 'platform' };
+    const { tiles, legend } = platformerBossArena(this.spec);
     const rows = tiles.length;
     const cols = tiles[0]?.length ?? 34;
     this.buildGrid(tiles, legend);
-    this.paintedTerrain = null;
+    // The arena's own painting (PLATFORMER2_BOSS_TERRAIN_INDEX), when the
+    // game has one that fits this room; else its tiles, as before.
+    this.paintedTerrain = fitPaintedTerrain(
+      this.terrainSource?.(PLATFORMER2_BOSS_TERRAIN_INDEX) ?? null,
+      this.grid.cols,
+      this.grid.rows,
+    );
     this.decorations = [];
     // Boss arena keeps its 'caves' fallback (matching pre-backdrop-field behavior) so
     // published games without a `backdrop` field render identically; an explicit spec
@@ -2903,13 +2890,15 @@ class PlatformerGame implements GameInstance {
       }
       if (generatedEnemy && generatedEnemyRole) {
         const rect = generatedPlatformerEnemyDrawRect(generatedEnemyRole, e.x, e.y, e.w, e.h);
-        r.drawScaledFlipped(
-          generatedEnemy,
-          rect.x - cam.x,
-          rect.y - cam.y,
-          rect.w,
-          rect.h,
-          e.dir > 0,
+        drawGeneratedSprite(r.ctx, generatedEnemy, 'enemy', () =>
+          r.drawScaledFlipped(
+            generatedEnemy,
+            rect.x - cam.x,
+            rect.y - cam.y,
+            rect.w,
+            rect.h,
+            e.dir > 0,
+          ),
         );
         continue;
       }
@@ -2934,7 +2923,9 @@ class PlatformerGame implements GameInstance {
           e.h,
           e.t,
         );
-        r.drawScaled(generatedProp, rect.x - cam.x, rect.y - cam.y, rect.w, rect.h);
+        drawGeneratedSprite(r.ctx, generatedProp, 'pickup', () =>
+          r.drawScaled(generatedProp, rect.x - cam.x, rect.y - cam.y, rect.w, rect.h),
+        );
         continue;
       }
       const sprite = this.entitySprite(e);
@@ -2942,6 +2933,19 @@ class PlatformerGame implements GameInstance {
       const anim = e.type === 'spring' ? (e.t > 0 && e.t < 0.25 ? 'bounce' : 'idle') : 'walk';
       const img = this.engine.sprites.frame(sprite, anim, e.t + this.animT, e.dir > 0);
       if (e.type === 'movingPlatform') {
+        // A painted level brings its own picture of the platform.
+        const paintedPlatform = this.paintedTerrain?.movingPlatform;
+        if (paintedPlatform) {
+          const snapped = platformerMovingPlatformOutlineRect(
+            e.x - cam.x,
+            e.y - cam.y,
+            0,
+            0,
+            this.worldScale,
+          );
+          drawPaintedMovingPlatform(r.ctx, paintedPlatform, snapped.x, snapped.y);
+          continue;
+        }
         const outlined = this.outlinedMovingPlatforms.get(img);
         if (outlined) {
           const rect = platformerMovingPlatformOutlineRect(
@@ -3016,13 +3020,15 @@ class PlatformerGame implements GameInstance {
         // silhouette. Movement, telegraphs, particles, hit-stop, and a brief
         // damage flicker provide animation without risking identity drift.
         if (b.invulnT <= 0 || Math.floor(this.animT * 16) % 2 === 0) {
-          r.drawScaledFlipped(
-            bossImage,
-            bossRect.x - cam.x,
-            bossRect.y - cam.y,
-            bossRect.w,
-            bossRect.h,
-            b.dir > 0,
+          drawGeneratedSprite(r.ctx, bossImage, 'boss', () =>
+            r.drawScaledFlipped(
+              bossImage,
+              bossRect.x - cam.x,
+              bossRect.y - cam.y,
+              bossRect.w,
+              bossRect.h,
+              b.dir > 0,
+            ),
           );
         }
       } else {
@@ -3046,13 +3052,15 @@ class PlatformerGame implements GameInstance {
       if (charged) this.drawChargeOrb(p.x - cam.x, p.y - cam.y, 1, p.t, true);
       if (generatedProjectile) {
         const size = charged ? PLATFORMER_CHARGED_SHOT.drawSize : 8;
-        r.drawScaledFlipped(
-          generatedProjectile,
-          p.x - cam.x - size / 2,
-          p.y - cam.y - size / 2,
-          size,
-          size,
-          p.friendly ? p.vx < 0 : p.vx > 0,
+        drawGeneratedSprite(r.ctx, generatedProjectile, 'projectile', () =>
+          r.drawScaledFlipped(
+            generatedProjectile,
+            p.x - cam.x - size / 2,
+            p.y - cam.y - size / 2,
+            size,
+            size,
+            p.friendly ? p.vx < 0 : p.vx > 0,
+          ),
         );
         continue;
       }

@@ -20,6 +20,7 @@
 // | terrain image model    | platformer2.terrainImageModel | SPARKADE_PLATFORMER2_TERRAIN_IMAGE_MODEL | google:gemini-nano-banana-3 |
 // | terrain picture size   | platformer2.terrainImageSize | SPARKADE_PLATFORMER2_TERRAIN_IMAGE_SIZE | 2K   |
 // | backdrops              | platformer2.backdrops       | SPARKADE_PLATFORMER2_BACKDROPS     | pixel      |
+// | spriteStyle            | platformer2.spriteStyle     | SPARKADE_PLATFORMER2_SPRITE_STYLE  | pixel      |
 //
 // Like SPARKADE_PROVIDER over `stages.*.provider`, a non-empty environment
 // variable overrides the config value; an empty one is ignored. Set the config
@@ -97,6 +98,7 @@ import {
 } from '../assets/character-pipelines/index';
 import { parseImageEditModel, type ImageEditModel } from '../providers/image-edit';
 import { TERRAIN_SIZE_IDS, type TerrainSize } from './platformer2-terrain';
+import { SPRITE_STYLES, type SpriteStyle } from '../assets/sprite-style';
 
 type Env = Record<string, string | undefined>;
 type Platformer2Config = Pick<SparkadeConfig, 'platformer2'>;
@@ -403,6 +405,28 @@ export function platformer2Backdrops(
   return raw as Platformer2BackdropMode;
 }
 
+export const DEFAULT_PLATFORMER2_SPRITE_STYLE: SpriteStyle = 'pixel';
+
+/** How a platformer2 game's enemies, pickups, projectiles and boss are drawn:
+ * `pixel` (the default) as today's pixel art, `painted` as hand-painted art
+ * stored smooth and in full colour at twice the size, to sit with painted
+ * levels. `SPARKADE_PLATFORMER2_SPRITE_STYLE`, else `platformer2.spriteStyle`.
+ * Throws on any other value. */
+export function platformer2SpriteStyle(
+  config: Platformer2Config,
+  env: Env = process.env,
+): SpriteStyle {
+  const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_SPRITE_STYLE);
+  const raw: unknown = fromEnv ?? config.platformer2?.spriteStyle;
+  if (raw === undefined || raw === null) return DEFAULT_PLATFORMER2_SPRITE_STYLE;
+  if (!(SPRITE_STYLES as readonly unknown[]).includes(raw))
+    throw new Error(
+      `${fromEnv !== undefined ? 'SPARKADE_PLATFORMER2_SPRITE_STYLE' : 'platformer2.spriteStyle'} ` +
+        `must be one of ${SPRITE_STYLES.join(', ')} (got ${JSON.stringify(raw)})`,
+    );
+  return raw as SpriteStyle;
+}
+
 /** Nano Banana 3 from Google: the one model that kept a painting to the
  * level's blocks reliably in the 2026-12-13 trials (one 2K picture a level). */
 export const DEFAULT_TERRAIN_IMAGE_MODEL = 'google:gemini-nano-banana-3';
@@ -494,6 +518,7 @@ export function resolvedPlatformer2Settings(
     terrainImageModel: platformer2TerrainImageModel(config, env).id,
     terrainImageSize: platformer2TerrainImageSize(config, env),
     backdrops: platformer2Backdrops(config, env),
+    spriteStyle: platformer2SpriteStyle(config, env),
   };
 }
 
@@ -513,6 +538,7 @@ export function assertPlatformer2Settings(config: Platformer2Config, env: Env = 
   platformer2TerrainImageModel(config, env);
   platformer2TerrainImageSize(config, env);
   platformer2Backdrops(config, env);
+  platformer2SpriteStyle(config, env);
 }
 
 /** An archetype a generation request may name on this server: one of

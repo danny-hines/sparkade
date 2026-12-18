@@ -1,4 +1,9 @@
-import { GENERATION, type ArchetypeId, type SparkadeConfig } from '@sparkade/shared';
+import {
+  GENERATION,
+  PLATFORMER2_TERRAIN_ROLES,
+  type ArchetypeId,
+  type SparkadeConfig,
+} from '@sparkade/shared';
 import { FAL_MUSIC_CLIP_USD, falMusicKey } from '../providers/fal-music';
 import {
   imageEditExpectedCost,
@@ -107,11 +112,13 @@ export function platformer2GenerationEstimate(
     !mock && platformer2Music(server, env) === 'generated' && falMusicKey(env)
       ? 2 * FAL_MUSIC_CLIP_USD
       : 0;
-  // One painting for each of the three levels (`platformer2.terrain: painted`).
+  // One painting for each of the three levels and one for the boss arena
+  // (`platformer2.terrain: painted`).
   const terrainModel = platformer2TerrainImageModel(server, env);
   const terrainUsd =
     !mock && platformer2Terrain(server, env) === 'painted' && imageEditKeySet(terrainModel, env)
-      ? 3 * (terrainPaintExpectedCost(terrainModel, platformer2TerrainImageSize(server, env)) ?? 0)
+      ? PLATFORMER2_TERRAIN_ROLES.length *
+        (terrainPaintExpectedCost(terrainModel, platformer2TerrainImageSize(server, env)) ?? 0)
       : 0;
   const textUsd = estimateGenerationCost(
     {

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  PAINTED_PLATFORM_PART,
   PLATFORMER2_HERO_ROLES,
   PLATFORMER2_MUSIC_ROLES,
   PLATFORMER2_TERRAIN_ROLES,
@@ -309,9 +310,11 @@ describe('a platformer2 job as cloud passes (mock)', () => {
     const paints = run.tasks.filter(
       (task) => task.kind === 'image-edit' && /^platformer2-terrain-/.test(task.request.role),
     );
-    expect(paints.map(roleOf).sort()).toEqual(
-      horizontal.map((index) => `platformer2-terrain-level-${index + 1}`),
-    );
+    // ...and one for the boss arena.
+    expect(paints.map(roleOf).sort()).toEqual([
+      'platformer2-terrain-boss',
+      ...horizontal.map((index) => `platformer2-terrain-level-${index + 1}`),
+    ]);
     for (const task of paints)
       expect(task.kind === 'image-edit' && task.request).toMatchObject({
         model: 'google:gemini-nano-banana-3',
@@ -328,8 +331,13 @@ describe('a platformer2 job as cloud passes (mock)', () => {
         (asset) => asset.role === PLATFORMER2_TERRAIN_ROLES[index],
       )!;
       const tiles = game.levels[index]!.tiles;
-      expect(Number.isInteger(entry.height / tiles.length)).toBe(true);
-      expect(entry.width).toBe(tiles[0]!.length * (entry.height / tiles.length));
+      // The whole level at a whole number of pixels a tile (three tiles
+      // taller when the level's moving platform was painted with it).
+      const tile = entry.width / tiles[0]!.length;
+      expect(Number.isInteger(tile)).toBe(true);
+      expect([tiles.length, tiles.length + PAINTED_PLATFORM_PART.rows]).toContain(
+        entry.height / tile,
+      );
     }
     // The ledger still has one row for every step, none twice.
     const usage = run.checkpoint.state.usage;

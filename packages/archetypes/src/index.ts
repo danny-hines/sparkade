@@ -134,3 +134,4 @@ export {
   type PaintedTerrainPicture,
   type PaintedTerrainSource,
 } from './platformer/painted-terrain';
+export { platformerBossArena, platformerDefaultArenaTiles } from './platformer/arena';

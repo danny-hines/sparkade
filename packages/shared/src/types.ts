@@ -1591,6 +1591,10 @@ export interface SparkadeConfig {
     /** `painted` makes the background plates hazy painted panoramas at the
      * painted ground's density; `pixel` (the default) today's pixel-art plates. */
     backdrops?: 'pixel' | 'painted';
+    /** `painted` makes the enemies, pickups, projectiles and boss hand-painted
+     * art, stored smooth at twice the size; `pixel` (the default) today's
+     * pixel art. */
+    spriteStyle?: 'pixel' | 'painted';
   };
 }
 

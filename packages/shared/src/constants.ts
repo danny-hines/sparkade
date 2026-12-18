@@ -590,11 +590,14 @@ export const GENERATED_GAME_ASSET_FILES = {
   // platformer2 only (PLATFORMER2_TERRAIN_ROLES): a level's ground and
   // platforms as one painting, a PNG of the whole level (columns x rows of
   // tiles at any whole number of pixels a tile), transparent where there is
-  // no terrain. A level without one draws its tiles. Nothing generates these
-  // yet; the same kiosk rule as the hero roles applies.
+  // no terrain. A level without one draws its tiles. Made only with
+  // `platformer2.terrain` set to `painted`; the same kiosk rule as the hero
+  // roles applies. The boss role is the boss arena's room, painted the same
+  // way (its floor, walls and ledges).
   platformer2TerrainLevel1: 'platformer2-terrain-level-1.png',
   platformer2TerrainLevel2: 'platformer2-terrain-level-2.png',
   platformer2TerrainLevel3: 'platformer2-terrain-level-3.png',
+  platformer2TerrainBoss: 'platformer2-terrain-boss.png',
   // Legacy, read-only compatibility: an experimental pipeline emitted these
   // files for a small number of saved games. New generations no longer create
   // them and the runtime intentionally ignores them in favor of curated packs,
@@ -635,12 +638,24 @@ export const PLATFORMER2_MUSIC_TRACKS = Object.keys(
   PLATFORMER2_MUSIC_ROLES,
 ) as Platformer2MusicTrack[];
 /** A stored platformer2 game's painted terrain, by level (0-based), when it
- * has any: drawn in place of that level's ground and platform tiles. */
+ * has any: drawn in place of that level's ground and platform tiles. The
+ * entry after the three levels (PLATFORMER2_BOSS_TERRAIN_INDEX, the game's
+ * own number for the boss arena) is the boss arena's room. */
 export const PLATFORMER2_TERRAIN_ROLES = [
   'platformer2TerrainLevel1',
   'platformer2TerrainLevel2',
   'platformer2TerrainLevel3',
+  'platformer2TerrainBoss',
 ] as const satisfies readonly GeneratedGameAssetRole[];
+/** Where the boss arena's painting sits in PLATFORMER2_TERRAIN_ROLES. */
+export const PLATFORMER2_BOSS_TERRAIN_INDEX = 3;
+/** A level's painting may carry the picture of its moving platforms in a band
+ * under the level: PAINTED_PLATFORM_PART.rows more tiles of height, with the
+ * picture at the band's left, PAINTED_PLATFORM_PART.cols tiles wide. The
+ * platform was painted with the level as a ledge `bodyCols` tiles wide whose
+ * top left corner is `inset` tiles in from the picture's; the room around it
+ * holds what the painter drew past its edges (snow on top, the underside). */
+export const PAINTED_PLATFORM_PART = { cols: 4, rows: 3, bodyCols: 2, inset: 1 } as const;
 /** Roles only a platformer2 game may hold: the hero's, the recorded music and
  * the painted terrain. */
 export const PLATFORMER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [

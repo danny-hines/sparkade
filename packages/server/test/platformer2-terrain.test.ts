@@ -11,9 +11,13 @@ import { loadGolden } from '@sparkade/generation';
 import {
   archetypes,
   compilePlatformerEncounterRoute,
+  platformerBossArena,
+  platformerDefaultArenaTiles,
   platformerStyleExample,
 } from '@sparkade/archetypes';
 import {
+  PAINTED_PLATFORM_PART,
+  PLATFORMER2_BOSS_TERRAIN_INDEX,
   PLATFORMER2_TERRAIN_ROLES,
   paintedTerrainHasHazards,
   platformer2TerrainPaintsHazards,
@@ -40,10 +44,13 @@ import {
   MOCK_TERRAIN_MODEL,
   PLATFORMER2_TERRAIN_PROMPT_VERSION,
   TERRAIN_SIZES,
+  ARENA_HEADROOM,
+  ARENA_MARGIN,
   TERRAIN_STRIP_OVERLAP,
   TERRAIN_LIMITS,
   cutTerrainLayer,
   terrainLimits,
+  thickenArena,
   isTerrainRole,
   mockTerrainAnswer,
   paintPlatformer2Terrain,
@@ -167,7 +174,7 @@ describe('the shaped ground and painted terrain settings', () => {
     ).toThrow(/platformer2\.shapedGround must be true or false/);
   });
 
-  it('add three paintings to the estimate only when levels are painted and the key is set', () => {
+  it('add four paintings (three levels and the boss arena) to the estimate only when levels are painted and the key is set', () => {
     const base = defaultConfig();
     const painted = { ...base, platformer2: { terrain: 'painted' as const } };
     const big = {
@@ -177,8 +184,8 @@ describe('the shaped ground and painted terrain settings', () => {
     const usd = (config: typeof base, env: Record<string, string>) =>
       platformer2GenerationEstimate(config, true, false, env).usd!;
     const key = { GEMINI_API_KEY: 'test-key' };
-    expect(usd(painted, key) - usd(base, key)).toBeCloseTo(3 * (0.0504 + 0.02), 6);
-    expect(usd(big, key) - usd(base, key)).toBeCloseTo(3 * (0.113 + 0.02), 6);
+    expect(usd(painted, key) - usd(base, key)).toBeCloseTo(4 * (0.0504 + 0.02), 6);
+    expect(usd(big, key) - usd(base, key)).toBeCloseTo(4 * (0.113 + 0.02), 6);
     // No key, or the mock provider: nothing is painted, so nothing is added.
     expect(usd(painted, {})).toBeCloseTo(usd(base, {}), 6);
     expect(usd(painted, { ...key, SPARKADE_PROVIDER: 'mock' })).toBeCloseTo(
@@ -386,7 +393,9 @@ describe('the paint prompt', () => {
 
   it('names its calls by level', () => {
     expect(terrainCallRole(0)).toBe('platformer2-terrain-level-1');
+    expect(terrainCallRole(PLATFORMER2_BOSS_TERRAIN_INDEX)).toBe('platformer2-terrain-boss');
     expect(isTerrainRole(terrainCallRole(2))).toBe(true);
+    expect(isTerrainRole(terrainCallRole(PLATFORMER2_BOSS_TERRAIN_INDEX))).toBe(true);
     expect(isTerrainRole('hero-board-1')).toBe(false);
   });
 });
@@ -1227,18 +1236,26 @@ describe('a platformer2 job (mock)', () => {
     // The stored game still passes every check.
     expect(archetypes.platformer.lint({ ...game, archetype: 'platformer' } as never)).toEqual([]);
 
+    // One painting a horizontal level, and one of the boss arena's room.
+    const painted = [...horizontal, PLATFORMER2_BOSS_TERRAIN_INDEX];
+    const arena = platformerBossArena({ ...game, archetype: 'platformer' } as never);
     const stored = terrainEntries(h.files, gameId);
     expect(stored.map((entry) => entry.role).sort()).toEqual(
-      horizontal.map((index) => PLATFORMER2_TERRAIN_ROLES[index]).sort(),
+      painted.map((index) => PLATFORMER2_TERRAIN_ROLES[index]).sort(),
     );
     for (const entry of stored) {
       const index = terrainRoles.indexOf(entry.role);
-      const tiles = game.levels[index]!.tiles;
-      // The whole level at a whole number of pixels a tile.
-      const tile = entry.height / tiles.length;
+      const boss = index === PLATFORMER2_BOSS_TERRAIN_INDEX;
+      const tiles = boss ? arena.tiles : game.levels[index]!.tiles;
+      // The whole level at a whole number of pixels a tile, and under it the
+      // band with the level's moving platform when one was painted with it.
+      const tile = entry.width / tiles[0]!.length;
       expect(Number.isInteger(tile)).toBe(true);
       expect(tile).toBeGreaterThanOrEqual(24);
-      expect(entry.width).toBe(tiles[0]!.length * tile);
+      const spot = boss
+        ? null
+        : terrain.movingPlatformSpot(game.levels[index]!, terrainCells(game.levels[index]!));
+      expect(entry.height).toBe((tiles.length + (spot ? PAINTED_PLATFORM_PART.rows : 0)) * tile);
       expect(entry.model).toBe(MOCK_TERRAIN_MODEL);
       expect(entry.promptVersion).toBe(PLATFORMER2_TERRAIN_PROMPT_VERSION);
       const { data, info } = await sharp(join(assetsDir(h.files, gameId), entry.filename))
@@ -1247,7 +1264,8 @@ describe('a platformer2 job (mock)', () => {
       // Paint on the bottom row of ground at the level's start, none in the sky.
       const alpha = (tx: number, ty: number) =>
         data[(Math.round((ty + 0.5) * tile) * info.width + Math.round((tx + 0.5) * tile)) * 4 + 3];
-      const spawn = game.levels[index]!.playerSpawn;
+      // (The game puts the hero three tiles into the boss room.)
+      const spawn = boss ? { x: 3 } : game.levels[index]!.playerSpawn;
       expect(alpha(spawn.x, tiles.length - 1)).toBe(255);
       expect(alpha(spawn.x, 0)).toBe(0);
     }
@@ -1257,7 +1275,9 @@ describe('a platformer2 job (mock)', () => {
         .map((row) => [row.stage, row.model, row.costUsd, row.failed])
         .sort(),
     ).toEqual(
-      horizontal.map((index) => [`image:${terrainCallRole(index)}`, MOCK_TERRAIN_MODEL, 0, false]),
+      painted
+        .map((index) => [`image:${terrainCallRole(index)}`, MOCK_TERRAIN_MODEL, 0, false])
+        .sort(),
     );
   }, 180_000);
 
@@ -1275,7 +1295,195 @@ describe('a platformer2 job (mock)', () => {
     const horizontal = storedGame(h.files, gameId).levels.filter(
       (stored) => stored.encounters?.orientation === 'horizontal',
     ).length;
-    // Two tries a level.
-    expect(terrainRows(h.db, gameId)).toHaveLength(2 * horizontal);
+    // Two tries a level, and two for the boss arena.
+    expect(terrainRows(h.db, gameId)).toHaveLength(2 * (horizontal + 1));
   }, 180_000);
+});
+
+describe('painting the boss arena', () => {
+  // The built-in room at the heroic scale: 20 by 17, a wall at each end.
+  const arena = {
+    tiles: platformerDefaultArenaTiles(2),
+    legend: { '#': 'solid', '=': 'platform' },
+  };
+  const world = { title: 'Fern Falls', tagline: 'Leap the falls', arena: true };
+  const prepare = () =>
+    prepareTerrainPainting({ level: arena, world, size: '2K', model: MOCK_TERRAIN_MODEL });
+
+  it('is the room the game builds: an authored arena, else the built-in one at the game’s scale', () => {
+    const boss = { name: 'Boss', hp: 10, phases: [] };
+    const authored = { tiles: ['#..#', '#..#', '####', '####'], legend: { '#': 'solid' as const } };
+    const room = (spec: object) => platformerBossArena(spec as never);
+    expect(room({ boss: { ...boss, arena: authored } })).toEqual(authored);
+    const heroic = room({ boss, playerHeightTiles: 2, platformerScale: 'heroic' });
+    expect(heroic.legend).toEqual({ '#': 'solid', '=': 'platform' });
+    expect(heroic.tiles).toEqual(platformerDefaultArenaTiles(2));
+    expect([heroic.tiles[0]!.length, heroic.tiles.length]).toEqual([20, 17]);
+    expect(room({ boss }).tiles).toEqual(platformerDefaultArenaTiles(1));
+    expect(platformerDefaultArenaTiles(1)[0]).toHaveLength(34);
+  });
+
+  it('fits one strip at a large tile, says it is a room, and marks no walking surface on top of the walls', async () => {
+    const prepared = (await prepare())!;
+    expect(prepared.layout.strips).toHaveLength(1);
+    expect(prepared.layout.tile).toBeGreaterThanOrEqual(64);
+    expect(prepared.prompt).toMatch(/room where the boss is fought/);
+    expect(prepared.prompt).toMatch(/Paint the two walls/);
+    expect(terrainPrompt({ title: 'x', tagline: 'y' }, prepared.layout)).not.toMatch(
+      /boss|walls as/,
+    );
+    const { data, info } = await sharp(prepared.blockPicture)
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const strip = prepared.layout.strips[0]!;
+    const at = (tx: number, y: number) => {
+      const i =
+        ((strip.y + y) * info.width + strip.x + Math.round((tx + 0.5) * prepared.layout.tile)) * 3;
+      return [data[i], data[i + 1], data[i + 2]];
+    };
+    // The painter is shown the room cut into a solid mass: three more
+    // columns of ground outside each wall, three rows under the floor, and
+    // the room's top row twice more above it. Only the room is kept.
+    expect(prepared.cells).toEqual(thickenArena(terrainCells(arena), ARENA_MARGIN));
+    expect([prepared.cells[0]!.length, prepared.cells.length]).toEqual([20 + 6, 17 + 2 + 3]);
+    expect(prepared.cells[0]).toBe(`####${'.'.repeat(18)}####`);
+    expect(prepared.cells.at(-1)).toBe('#'.repeat(26));
+    expect(prepared.crop).toEqual({ col: 3, row: ARENA_HEADROOM, cols: 20, rows: 17 });
+    // As hard to hold as a level with hazards: as many paintings at once.
+    const muse = (await prepareTerrainPainting({
+      level: arena,
+      world,
+      size: '2K',
+      model: 'meta:muse-image-2.0',
+    }))!;
+    expect(muse.candidates).toBe(5);
+    // The wall's first pixels are plain ground (no walking surface on top of
+    // a wall that runs on up out of view); the floor's are the pale band.
+    expect(at(0, 2)).toEqual([0x7a, 0x7a, 0x7a]);
+    expect(at(8, (ARENA_HEADROOM + arena.tiles.length - 2) * prepared.layout.tile + 2)).toEqual([
+      0xd0, 0xd0, 0xd0,
+    ]);
+  });
+
+  it('keeps a painting that held to the room, as one picture of the whole room', async () => {
+    const prepared = (await prepare())!;
+    const painted = await paintPlatformer2Terrain({
+      prepared,
+      edit: (request) => mockTerrainAnswer(request.image),
+    });
+    expect(painted).not.toBeNull();
+    expect(terrainProblem(painted!.checks, prepared.limits)).toBeNull();
+    const meta = await sharp(painted!.layer).metadata();
+    expect([meta.width, meta.height]).toEqual([20 * painted!.tile, 17 * painted!.tile]);
+  });
+});
+
+describe('painting a level’s moving platform with it', () => {
+  // A floor, a ledge, and open air between them.
+  const tiles = [
+    '..........................',
+    '..........................',
+    '..........................',
+    '..........................',
+    '..........................',
+    '...................===....',
+    '..........................',
+    '..........................',
+    '####......................',
+    '##########################',
+    '##########################',
+  ];
+  const legend = { '#': 'solid', '=': 'platform' };
+  const moving = (x: number, y: number, dx = 0, dy = 0) => ({
+    type: 'movingPlatform',
+    x,
+    y,
+    props: { dx, dy, periodMs: 3000 },
+  });
+  const level = (...entities: ReturnType<typeof moving>[]) => ({ tiles, legend, entities });
+  const world = { title: 'Fern Falls', tagline: 'Leap the falls' };
+  const prepare = (lvl: terrain.TerrainLevel, arena = false) =>
+    prepareTerrainPainting({
+      level: lvl,
+      world: { ...world, ...(arena ? { arena: true } : {}) },
+      size: '2K',
+      model: MOCK_TERRAIN_MODEL,
+    });
+
+  it('finds a platform with clear air around it: where it starts, else where its travel ends', () => {
+    const cells = terrainCells({ tiles, legend });
+    const spot = (lvl: terrain.TerrainLevel) => terrain.movingPlatformSpot(lvl, cells);
+    // The box is the ledge it is painted as and the room around it.
+    expect(spot(level(moving(8, 3, 6, 0)))).toEqual({ col: 7, row: 2, cols: 4, rows: 3 });
+    // Starting beside the static ledge: the far end of its travel instead.
+    expect(spot(level(moving(17, 5, -8, 0)))).toEqual({ col: 8, row: 4, cols: 4, rows: 3 });
+    // Crowded at both ends: the next platform of the level.
+    expect(spot(level(moving(17, 5, 1, 0), moving(8, 3)))).toEqual({
+      col: 7,
+      row: 2,
+      cols: 4,
+      rows: 3,
+    });
+    // Nowhere clear (against the floor, at the picture's edge), or no platform.
+    expect(spot(level(moving(2, 7), moving(0, 3), moving(24, 3)))).toBeNull();
+    expect(spot(level())).toBeNull();
+    expect(spot({ tiles, legend })).toBeNull();
+    expect(spot({ tiles, legend, entities: [{ type: 'coin', x: 8, y: 3 }] })).toBeNull();
+  });
+
+  it('shows the painter the platform as one more ledge of the level', async () => {
+    const without = (await prepare({ tiles, legend }))!;
+    const prepared = (await prepare(level(moving(8, 3, 6, 0))))!;
+    expect(without.part).toBeNull();
+    expect(prepared.part).toEqual({ col: 7, row: 2, cols: 4, rows: 3 });
+    expect(prepared.cells[3]).toBe('........==................');
+    expect(prepared.cells.filter((_, y) => y !== 3)).toEqual(
+      without.cells.filter((_, y) => y !== 3),
+    );
+    // Its own picture and so its own identity; the same words.
+    expect(prepared.prompt).toBe(without.prompt);
+    expect(prepared.promptSha256).not.toBe(without.promptSha256);
+    // Never in the boss arena.
+    expect((await prepare(level(moving(8, 3, 6, 0)), true))!.part).toBeNull();
+  });
+
+  it('lifts the painted platform out of the level into a band under it', async () => {
+    const prepared = (await prepare(level(moving(8, 3, 6, 0))))!;
+    const painted = (await paintPlatformer2Terrain({
+      prepared,
+      edit: (request) => mockTerrainAnswer(request.image),
+    }))!;
+    const { data, info } = await sharp(painted.layer)
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const tile = painted.tile;
+    expect([info.width, info.height]).toEqual([26 * tile, (11 + 3) * tile]);
+    const paintIn = (left: number, top: number, w: number, h: number): number => {
+      let n = 0;
+      for (let y = top; y < top + h; y++)
+        for (let x = left; x < left + w; x++) if (data[(y * info.width + x) * 4 + 3]! > 0) n++;
+      return n / (w * h);
+    };
+    // Nothing is left of it in the level...
+    expect(paintIn(7 * tile, 2 * tile, 4 * tile, 3 * tile)).toBe(0);
+    // ...the band holds it: a ledge two tiles wide, one tile in and one down...
+    expect(paintIn(tile, 11 * tile + tile, 2 * tile, Math.round(tile / 2))).toBeGreaterThan(0.9);
+    // ...and nothing else.
+    expect(paintIn(4 * tile, 11 * tile, 22 * tile, 3 * tile)).toBe(0);
+    expect(paintIn(0, 11 * tile, 4 * tile, Math.round(tile / 2))).toBe(0);
+    // The level's own ledge and floor are where they were.
+    expect(paintIn(19 * tile, 5 * tile, 3 * tile, Math.round(tile / 2))).toBeGreaterThan(0.9);
+    expect(paintIn(0, 9 * tile, 26 * tile, 2 * tile)).toBeGreaterThan(0.99);
+
+    // A level without one is stored as before.
+    const plain = (await prepare({ tiles, legend }))!;
+    const layer = (await paintPlatformer2Terrain({
+      prepared: plain,
+      edit: (request) => mockTerrainAnswer(request.image),
+    }))!;
+    const meta = await sharp(layer.layer).metadata();
+    expect([meta.width, meta.height]).toEqual([26 * layer.tile, 11 * layer.tile]);
+  });
 });

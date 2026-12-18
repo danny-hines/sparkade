@@ -2,18 +2,26 @@
 // place of those tiles. The picture must be the whole level at a whole number
 // of pixels a tile; anything else leaves the level drawing its tiles.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TILE_SIZE, type PlatformerSpec } from '@sparkade/shared';
+import {
+  PAINTED_PLATFORM_PART,
+  PLATFORMER2_BOSS_TERRAIN_INDEX,
+  TILE_SIZE,
+  type PlatformerSpec,
+} from '@sparkade/shared';
 import type { EngineContext, GameInstance } from '@sparkade/engine';
 import {
   PAINTED_TERRAIN_SLICE_PX,
   drawPaintedTerrain,
   fitPaintedTerrain,
+  drawPaintedMovingPlatform,
+  paintedMovingPlatformRect,
   paintedTerrainCuts,
   paintedTerrainPixelsPerTile,
   type PaintedTerrain,
   type PaintedTerrainPicture,
   type PaintedTerrainSource,
 } from '../src/platformer/painted-terrain';
+import { platformerBossArena } from '../src/platformer/arena';
 import { BUILTIN_HERO_MANIFEST } from '../src/platformer2/builtin-hero.generated';
 import { createPlatformer2Game } from '../src/platformer2/index';
 import { goldenPlatformerSpec, stubEngine } from './platformer2-fixtures';
@@ -34,6 +42,53 @@ const picture = (width: number, height: number): PaintedTerrainPicture => ({
 /** A cutter that records the strip instead of drawing it. */
 const cut = (_picture: PaintedTerrainPicture, sx: number, sw: number) =>
   ({ sx, sw }) as unknown as CanvasImageSource;
+
+describe('a painting that brings its moving platform', () => {
+  const boxes: number[][] = [];
+  const record = (_p: PaintedTerrainPicture, sx: number, sw: number, sy: number, sh: number) => {
+    boxes.push([sx, sw, sy, sh]);
+    return { sx, sw, sy, sh } as unknown as CanvasImageSource;
+  };
+
+  it('is the level with a band three tiles tall under it', () => {
+    expect(paintedTerrainPixelsPerTile(56 * 32, (18 + 3) * 32, 56, 18)).toBe(32);
+    // No other height will do.
+    expect(paintedTerrainPixelsPerTile(56 * 32, (18 + 2) * 32, 56, 18)).toBeNull();
+    expect(paintedTerrainPixelsPerTile(56 * 32, (18 + 4) * 32, 56, 18)).toBeNull();
+    expect(paintedTerrainPixelsPerTile(56 * 32, (18 + 3) * 32 + 1, 56, 18)).toBeNull();
+  });
+
+  it('cuts the level’s strips from the level alone and the platform from the band’s left', () => {
+    boxes.length = 0;
+    const terrain = fitPaintedTerrain(picture(56 * 32, (18 + 3) * 32), 56, 18, record)!;
+    expect(terrain.h).toBe(18 * TILE_SIZE);
+    expect(terrain.movingPlatform).toEqual({ sx: 0, sw: 4 * 32, sy: 18 * 32, sh: 3 * 32 });
+    for (const slice of terrain.slices) expect(slice.image).toMatchObject({ sy: 0, sh: 18 * 32 });
+    // A painting without the band has no platform picture.
+    boxes.length = 0;
+    const plain = fitPaintedTerrain(picture(56 * 32, 18 * 32), 56, 18, record)!;
+    expect(plain.movingPlatform).toBeNull();
+    expect(boxes.every(([, , sy, sh]) => sy === 0 && sh === 18 * 32)).toBe(true);
+  });
+
+  it('draws the painted ledge at the size of the platform’s body, smoothed', () => {
+    // Two painted tiles are the body's 24 units: 12 units a tile.
+    expect(PAINTED_PLATFORM_PART).toMatchObject({ cols: 4, rows: 3, bodyCols: 2, inset: 1 });
+    expect(paintedMovingPlatformRect(100, 50)).toEqual({ x: 88, y: 38, w: 48, h: 36 });
+    const calls: unknown[][] = [];
+    const ctx = {
+      imageSmoothingEnabled: false,
+      imageSmoothingQuality: 'low' as ImageSmoothingQuality,
+      drawImage: (...args: unknown[]) => {
+        calls.push([ctx.imageSmoothingEnabled, ...args]);
+      },
+    };
+    drawPaintedMovingPlatform(ctx, 'platform' as unknown as CanvasImageSource, 100, 50);
+    expect(calls).toEqual([[true, 'platform', 88, 38, 48, 36]]);
+    expect(ctx.imageSmoothingEnabled).toBe(false);
+    expect(ctx.imageSmoothingQuality).toBe('low');
+  });
+});
 
 describe('fitting a painting to a level', () => {
   it('reads the pixels a tile from a picture of the whole level', () => {
@@ -231,10 +286,28 @@ describe('the platformer with painted terrain', () => {
     expect(g.tileCanvasAt(...cellOf(g, 'solid'), 0)).toBe('solid tile');
   });
 
-  it('never paints the boss arena', () => {
-    const g = game(spec, (ix) => fits(Math.min(ix, 2)));
-    expect(g.paintedTerrain).not.toBeNull();
+  it('draws the boss arena’s own painting in the boss room, and its tiles without one', () => {
+    const arena = platformerBossArena(spec);
+    const room = picture(arena.tiles[0]!.length * 48, arena.tiles.length * 48);
+    const asked: number[] = [];
+    const g = game(spec, (ix) => {
+      asked.push(ix);
+      return ix === PLATFORMER2_BOSS_TERRAIN_INDEX ? { ...room, hazards: true } : fits(ix);
+    });
     g.enterBoss(false);
-    expect(g.paintedTerrain).toBeNull();
+    expect(asked.at(-1)).toBe(PLATFORMER2_BOSS_TERRAIN_INDEX);
+    expect([g.grid.cols, g.grid.rows]).toEqual([arena.tiles[0]!.length, arena.tiles.length]);
+    expect(g.paintedTerrain?.pixelsPerTile).toBe(48);
+    expect(g.paintedTerrain?.hazards).toBe(true);
+    g.solidAutotiles = { frame: () => 'solid tile' };
+    expect(g.tileCanvasAt(...cellOf(g, 'solid'), 0)).toBeNull();
+
+    // A level's painting is not the room's: tiles, as before.
+    const tiled = game(spec, (ix) => fits(Math.min(ix, 2)));
+    expect(tiled.paintedTerrain).not.toBeNull();
+    tiled.enterBoss(false);
+    expect(tiled.paintedTerrain).toBeNull();
+    tiled.solidAutotiles = { frame: () => 'solid tile' };
+    expect(tiled.tileCanvasAt(...cellOf(tiled, 'solid'), 0)).toBe('solid tile');
   });
 });

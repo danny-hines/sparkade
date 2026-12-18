@@ -55,6 +55,7 @@ import {
   platformer2HeroStyle,
   platformer2ShapedGround,
   platformer2Backdrops,
+  platformer2SpriteStyle,
   platformer2Terrain,
   platformer2TerrainImageModel,
   platformer2TerrainImageSize,
@@ -118,7 +119,12 @@ import { loadGolden } from '@sparkade/generation';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { nanoid } from 'nanoid';
-import { archetypes, platformer2, toPlatformer2Spec } from '@sparkade/archetypes';
+import {
+  archetypes,
+  platformer2,
+  platformerBossArena,
+  toPlatformer2Spec,
+} from '@sparkade/archetypes';
 import {
   bossRecipePlan,
   isBossRecipeArchetype,
@@ -157,6 +163,7 @@ import {
   type Platformer2Spec,
   type Platformer2HeroRecord,
   PLATFORMER2_MUSIC_ROLES,
+  PLATFORMER2_BOSS_TERRAIN_INDEX,
   PLATFORMER2_TERRAIN_ROLES,
   PLATFORMER2_MUSIC_TRACKS,
   type Platformer2MusicTrack,
@@ -295,6 +302,7 @@ import {
   normalizePlatformerPoseJudgeDecision,
   type PlatformerPoseCandidateDescriptor,
 } from '../assets/platformer-pose-judge';
+import { styledPromptVersion, type SpriteStyle } from '../assets/sprite-style';
 import {
   PLATFORMER_BOSS_JUDGE_PROMPT_VERSION,
   PLATFORMER_BOSS_PIPELINE_PROMPT_VERSION,
@@ -2652,6 +2660,20 @@ export class GenerationRunner {
       // steps: its paid calls are the host's resumable steps, and it never
       // opens early.
       const libraryHero = wantsLibraryHero(job) && design.archetype === 'platformer';
+      // platformer2's `spriteStyle: painted`: the enemies, pickups,
+      // projectiles and boss as painted art in place of pixel art (the same
+      // calls, other words, and stored smooth at twice the size).
+      let spriteStyle: SpriteStyle = 'pixel';
+      if (libraryHero) {
+        try {
+          spriteStyle = platformer2SpriteStyle(config, settingsEnv);
+        } catch (error) {
+          console.warn(
+            'platformer2 setting ignored:',
+            error instanceof Error ? error.message : error,
+          );
+        }
+      }
       // platformer2.openEarly: the game opens on first results (see the
       // "open early" section near the end of this method). Local only: a
       // cloud job is published whole.
@@ -3928,7 +3950,17 @@ export class GenerationRunner {
           role: (typeof PLATFORMER2_TERRAIN_ROLES)[number],
           index: number,
         ) => {
-          const level = game.levels[index];
+          // The entry after the levels is the boss arena: the room the game
+          // builds for the fight, with its own look when the design wrote
+          // one, else the last level's (the boss waits at its end).
+          const arena = index === PLATFORMER2_BOSS_TERRAIN_INDEX;
+          const level = arena
+            ? { name: 'The boss arena', ...platformerBossArena(game) }
+            : game.levels[index];
+          const what = arena ? 'The boss arena' : `Level ${index + 1}`;
+          const look =
+            design.levelPlan[index]?.look ??
+            (arena ? design.levelPlan[game.levels.length - 1]?.look : undefined);
           const prepared =
             paint && model && level
               ? await prepareTerrainPainting({
@@ -3936,11 +3968,10 @@ export class GenerationRunner {
                   world: {
                     title: game.meta.title,
                     tagline: game.meta.tagline,
-                    ...(design.levelPlan[index]?.look
-                      ? { levelLook: design.levelPlan[index]!.look }
-                      : {}),
+                    ...(look ? { levelLook: look } : {}),
                     ...(game.backdrop ? { backdrop: game.backdrop } : {}),
                     palette: game.palette,
+                    ...(arena ? { arena: true } : {}),
                   },
                   size: terrainSize,
                   model: mockImages ? MOCK_TERRAIN_MODEL : model.id,
@@ -4019,12 +4050,12 @@ export class GenerationRunner {
             onCandidateError: (error) => {
               throwIfSuspended(error);
               if (!abort.signal.aborted)
-                console.warn(`a painting of level ${index + 1}'s ground failed:`, error);
+                console.warn(`a painting of ${what.toLowerCase()}'s ground failed:`, error);
             },
             onRejected: (problem, attempt, refused) => {
               feed(
                 'progress',
-                `${level!.name}: the painted ground ${problem}${attempt ? '; this level keeps its tiles' : '; asking once more'}`,
+                `${level!.name}: the painted ground ${problem}${attempt ? `; ${arena ? 'the arena' : 'this level'} keeps its tiles` : '; asking once more'}`,
                 'building-assets',
               );
               // The nearest refused painting of each round and its numbers are
@@ -4034,7 +4065,7 @@ export class GenerationRunner {
               const dir = join(this.files.checkpointsDir, jobId, 'platformer2-terrain-refused');
               void Promise.all(
                 refused.slice(0, 1).map(async (painting) => {
-                  const name = `level-${index + 1}-round-${attempt + 1}`;
+                  const name = `${arena ? 'boss' : `level-${index + 1}`}-round-${attempt + 1}`;
                   mkdirSync(dir, { recursive: true });
                   writeFileSync(join(dir, `${name}.png`), painting.answer);
                   writeFileSync(
@@ -4066,10 +4097,12 @@ export class GenerationRunner {
               throwIfSuspended(error);
               if (error instanceof GeneratedAssetStorageError) throw error;
               if (!abort.signal.aborted) {
-                console.warn(`could not paint the ground of level ${index + 1}:`, error);
+                const what =
+                  index === PLATFORMER2_BOSS_TERRAIN_INDEX ? 'The boss arena' : `Level ${index + 1}`;
+                console.warn(`could not paint the ground of ${what.toLowerCase()}:`, error);
                 feed(
                   'progress',
-                  `Level ${index + 1} keeps its tiles: its ground could not be painted`,
+                  `${what} keeps its tiles: its ground could not be painted`,
                   'building-assets',
                 );
               }
@@ -8964,7 +8997,7 @@ export class GenerationRunner {
               try {
                 const pipelineFingerprint = JSON.stringify({
                   promptVersions: {
-                    candidate: PLATFORMER_BOSS_PROMPT_VERSION,
+                    candidate: styledPromptVersion(PLATFORMER_BOSS_PROMPT_VERSION, spriteStyle),
                     judge: PLATFORMER_BOSS_JUDGE_PROMPT_VERSION,
                   },
                   bossName: spec.boss.name,
@@ -9002,6 +9035,7 @@ export class GenerationRunner {
                             bossIntro: spec.story.bossIntro,
                             colors,
                             candidateId: id,
+                            style: spriteStyle,
                           }),
                           reference: storyBoss,
                           size: '1024x1024',
@@ -9019,12 +9053,12 @@ export class GenerationRunner {
                       try {
                         let processed;
                         try {
-                          processed = await processGeneratedPlatformerBoss(raw);
+                          processed = await processGeneratedPlatformerBoss(raw, spriteStyle);
                         } catch (initialError) {
                           throwIfSuspended(initialError);
                           const recovery = await recoverGeneratedPlatformerGreenPanel(raw);
                           if (!recovery.recovered) throw initialError;
-                          processed = await processGeneratedPlatformerBoss(recovery.image);
+                          processed = await processGeneratedPlatformerBoss(recovery.image, spriteStyle);
                         }
                         return { id, png: processed.png };
                       } catch {
@@ -9049,7 +9083,7 @@ export class GenerationRunner {
                   storyBoss,
                   candidates: candidates.map(({ id, png: processed }) => ({ id, processed })),
                 });
-                const judgePrompt = buildPlatformerBossJudgePrompt(descriptors);
+                const judgePrompt = buildPlatformerBossJudgePrompt(descriptors, spriteStyle);
                 const mockDecision = {
                   candidateReviews: descriptors.map(({ id }) => ({
                     id,
@@ -9180,7 +9214,7 @@ export class GenerationRunner {
                   imagePromptHash(
                     JSON.stringify({
                       promptVersions: {
-                        candidate: PLATFORMER_ENEMY_PROMPT_VERSION,
+                        candidate: styledPromptVersion(PLATFORMER_ENEMY_PROMPT_VERSION, spriteStyle),
                         judge: PLATFORMER_ENEMY_JUDGE_PROMPT_VERSION,
                       },
                       gameTitle: spec.meta.title,
@@ -9241,6 +9275,7 @@ export class GenerationRunner {
                               concept: concepts[role],
                               colors,
                               candidateId: id,
+                              style: spriteStyle,
                             }),
                             reference: keyArt,
                             size: '1024x1024',
@@ -9259,12 +9294,12 @@ export class GenerationRunner {
                         try {
                           let processed;
                           try {
-                            processed = await processGeneratedPlatformerEnemy(raw, role);
+                            processed = await processGeneratedPlatformerEnemy(raw, role, spriteStyle);
                           } catch (initialError) {
                             throwIfSuspended(initialError);
                             const recovery = await recoverGeneratedPlatformerGreenPanel(raw);
                             if (!recovery.recovered) throw initialError;
-                            processed = await processGeneratedPlatformerEnemy(recovery.image, role);
+                            processed = await processGeneratedPlatformerEnemy(recovery.image, role, spriteStyle);
                           }
                           return {
                             id,
@@ -9298,7 +9333,7 @@ export class GenerationRunner {
                       processed,
                     })),
                   });
-                  const judgePrompt = buildPlatformerEnemyJudgePrompt(descriptors);
+                  const judgePrompt = buildPlatformerEnemyJudgePrompt(descriptors, spriteStyle);
                   const localDecision = {
                     candidateReviews: descriptors.map(({ id, role }) => ({
                       id,
@@ -9509,7 +9544,7 @@ export class GenerationRunner {
                   role,
                   imagePromptHash(
                     JSON.stringify({
-                      promptVersion: PLATFORMER_PROP_PROMPT_VERSION,
+                      promptVersion: styledPromptVersion(PLATFORMER_PROP_PROMPT_VERSION, spriteStyle),
                       gameTitle: spec.meta.title,
                       tagline: spec.meta.tagline,
                       premise,
@@ -9563,12 +9598,13 @@ export class GenerationRunner {
                         role,
                         ability: platformerPropAbility(platformerSpec, role),
                         colors,
+                        style: spriteStyle,
                       })),
                     ),
                     reference: keyArt,
                     size: `${layout.width}x${layout.height}`,
                   });
-                  const cells = await processGeneratedPlatformerPropBoard(raw, propRoles);
+                  const cells = await processGeneratedPlatformerPropBoard(raw, propRoles, spriteStyle);
                   await settleAll(
                     cells.map(async (cell) => {
                       if (!cell.png || generated.has(cell.role)) return;
@@ -9612,18 +9648,19 @@ export class GenerationRunner {
                         role,
                         ability: platformerPropAbility(platformerSpec, role),
                         colors,
+                        style: spriteStyle,
                       }),
                       reference: keyArt,
                       size: '1024x1024',
                     });
                     let processed;
                     try {
-                      processed = await processGeneratedPlatformerProp(raw, role);
+                      processed = await processGeneratedPlatformerProp(raw, role, spriteStyle);
                     } catch (initialError) {
                       throwIfSuspended(initialError);
                       const recovery = await recoverGeneratedPlatformerGreenPanel(raw);
                       if (!recovery.recovered) throw initialError;
-                      processed = await processGeneratedPlatformerProp(recovery.image, role);
+                      processed = await processGeneratedPlatformerProp(recovery.image, role, spriteStyle);
                     }
                     await assetWorkspace.store(
                       PLATFORMER_PROP_ASSET_ROLES[role],

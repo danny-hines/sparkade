@@ -70,6 +70,7 @@ describe('the website platformer2 switch', () => {
       terrainImageModel: 'google:gemini-nano-banana-3',
       terrainImageSize: '2K',
       backdrops: 'pixel',
+      spriteStyle: 'pixel',
     });
   });
 

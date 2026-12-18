@@ -131,7 +131,10 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   fails its checks keeps its tiles;
   backdrops (default "pixel"; also "painted"; env SPARKADE_PLATFORMER2_BACKDROPS): "painted" makes
   the four background plates hazy painted panoramas of far scenery (same image model and price),
-  stretched to the painted ground's density and scrolled over the whole level.
+  stretched to the painted ground's density and scrolled over the whole level;
+  spriteStyle (default "pixel"; also "painted"; env SPARKADE_PLATFORMER2_SPRITE_STYLE): "painted"
+  makes the enemies, pickups, projectiles and boss hand-painted art (same image model and price),
+  stored smooth and in full colour at twice the pixel-art size and drawn smoothed by the game.
   See README "platformer2 generation".
 `;
 

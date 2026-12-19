@@ -335,21 +335,35 @@ export function familyHud(
       4,
       r.theme.danger,
     );
-  } else if (!arcade && hud.mechanic) {
-    r.text(shortLabel(hud.mechanic.label, 20), 175, 10, r.theme.dim);
-    r.text(shortLabel(hud.mechanic.value, 20), 175, 24, r.theme.text);
+  } else {
+    // The stage sits in the header's middle, with the move's live reading
+    // (when a game has one) after or under it.
+    const stage = hud.stage
+      ? `${PRESENTATION_CATALOG[f].stage} ${hud.stage.index}/${hud.stage.total}`
+      : null;
+    const mechanic = hud.mechanic ? `${hud.mechanic.label} ${hud.mechanic.value}` : null;
+    if (arcade) {
+      // With a stage, centred under the score, but never left of the row's
+      // start, where the ability icons are. A reading alone keeps that start.
+      const reading = mechanic ? shortLabel(mechanic, 24) : null;
+      const gap = stage && reading ? r.textWidth('MM') : 0;
+      const stageW = stage ? r.textWidth(stage) : 0;
+      const width = stageW + gap + (reading ? r.textWidth(reading) : 0);
+      const x = stage ? Math.max(166, Math.round(256 - width / 2)) : 166;
+      if (stage) r.text(stage, x, 31, r.theme.heading);
+      if (reading) r.text(reading, x + stageW + gap, 31, r.theme.text);
+    } else if (stage) {
+      r.text(stage, 175, mechanic ? 10 : 17, r.theme.heading);
+      if (mechanic) r.text(shortLabel(mechanic, 20), 175, 24, r.theme.text);
+    } else if (hud.mechanic) {
+      r.text(shortLabel(hud.mechanic.label, 20), 175, 10, r.theme.dim);
+      r.text(shortLabel(hud.mechanic.value, 20), 175, 24, r.theme.text);
+    }
   }
-  if (arcade && !hud.boss && hud.mechanic)
-    r.text(shortLabel(`${hud.mechanic.label} ${hud.mechanic.value}`, 24), 166, 31, r.theme.text);
   if (hud.mechanic?.progress !== undefined && !hud.boss && !arcade) {
     const progress = Math.max(0, Math.min(1, hud.mechanic.progress));
     r.rect(175, 37, 156, 2, r.theme.barBg);
     r.rect(175, 37, Math.round(156 * progress), 2, r.theme.heading);
-  }
-  if (hud.stage && !hud.boss) {
-    const label = `${PRESENTATION_CATALOG[f].stage} ${hud.stage.index}/${hud.stage.total}`;
-    r.rect(6, 47, r.textWidth(label) + 12, 14, r.theme.panelBg);
-    r.text(label, 12, 50, r.theme.heading);
   }
   // Boss HP must not hide charge/strike readiness. A separate bounded strip
   // keeps both live values visible without occupying the playfield's center.

@@ -152,6 +152,52 @@ describe.each(PRESENTATION_FAMILIES)('%s presentation', (family) => {
       );
   });
 
+  it('shows the stage in the header, with a live move reading beside it', () => {
+    const assets = {
+      heart: {} as CanvasImageSource,
+      empty: {} as CanvasImageSource,
+      collectible: {} as CanvasImageSource,
+    };
+    const base: HudState = {
+      score: 100,
+      health: 3,
+      maxHealth: 3,
+      lives: 3,
+      keys: 0,
+      bombs: 0,
+      stage: { index: 1, total: 3 },
+    };
+    const header = (hud: HudState) => {
+      const { r, text } = recorder(family);
+      familyHud(r, hud, assets, 3);
+      for (const line of text) {
+        // Everything is inside the header band: no badge over the playfield.
+        expect(line.y + line.h, line.value).toBeLessThanOrEqual(44);
+        expect(line.x + line.w, line.value).toBeLessThanOrEqual(512);
+      }
+      return text;
+    };
+    const alone = header(base);
+    const stage = alone.find((line) => /\b1\/3$/.test(line.value))!;
+    expect(stage).toBeDefined();
+
+    const charged = header({
+      ...base,
+      mechanic: { label: 'WALL / CHARGE', value: '100%', progress: 1 },
+    });
+    const reading = charged.find((line) => line.value === 'WALL / CHARGE 100%')!;
+    const stageBeside = charged.find((line) => line.value === stage.value)!;
+    expect(reading).toBeDefined();
+    // The two never overlap: side by side, or one above the other.
+    expect(
+      reading.x >= stageBeside.x + stageBeside.w || reading.y >= stageBeside.y + stageBeside.h,
+    ).toBe(true);
+
+    // A boss fight shows the boss in the stage's place.
+    const boss = header({ ...base, boss: { name: 'Warden', hp: 5, maxHp: 20 } });
+    expect(boss.some((line) => line.value === stage.value)).toBe(false);
+  });
+
   it('does not show a time bonus for defeat', () => {
     const { r, text } = recorder(family);
     familyTally(r, {

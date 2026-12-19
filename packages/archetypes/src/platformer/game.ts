@@ -1755,52 +1755,60 @@ class PlatformerGame implements GameInstance {
         this.engine.sfx.play('shoot');
       }
     }
-    this.hud.mechanic = this.spec.playStyle
-      ? {
-          label:
-            kit.combat === 'blaster'
-              ? platformerChargeShot(this.spec) === 'none'
-                ? 'BLASTER'
-                : kit.traversal === 'wallJump'
-                  ? 'WALL / CHARGE'
-                  : 'CHARGE'
-              : style === 'towerClimber'
+    // The header shows a move only while it has something live to report: a
+    // charge, a strike's timing, a climb's height. A fixed name for the kit
+    // ("ACROBAT JUMP / BOUNCE") says nothing, and its place goes to the stage.
+    const liveMechanic =
+      style === 'towerClimber' ||
+      kit.combat === 'melee' ||
+      (kit.combat === 'blaster' && platformerChargeShot(this.spec) !== 'none');
+    this.hud.mechanic =
+      this.spec.playStyle && liveMechanic
+        ? {
+            label:
+              kit.combat === 'blaster'
+                ? platformerChargeShot(this.spec) === 'none'
+                  ? 'BLASTER'
+                  : kit.traversal === 'wallJump'
+                    ? 'WALL / CHARGE'
+                    : 'CHARGE'
+                : style === 'towerClimber'
+                  ? this.boss
+                    ? 'WALL JUMP'
+                    : 'ASCENT'
+                  : kit.combat === 'melee'
+                    ? 'MELEE'
+                    : 'ACROBAT',
+            value:
+              style === 'towerClimber'
                 ? this.boss
-                  ? 'WALL JUMP'
-                  : 'ASCENT'
+                  ? 'CLIMB TO DODGE'
+                  : `${Math.max(0, Math.round(((this.level.playerSpawn.y + 1) * TILE_SIZE - this.py - this.playerH) / TILE_SIZE))}m`
                 : kit.combat === 'melee'
-                  ? 'MELEE'
-                  : 'ACROBAT',
-          value:
-            style === 'towerClimber'
-              ? this.boss
-                ? 'CLIMB TO DODGE'
-                : `${Math.max(0, Math.round(((this.level.playerSpawn.y + 1) * TILE_SIZE - this.py - this.playerH) / TILE_SIZE))}m`
-              : kit.combat === 'melee'
-                ? this.meleeT > 0.36
-                  ? 'WINDUP'
-                  : this.meleeT > 0.2
-                    ? 'STRIKE'
-                    : this.meleeT > 0
-                      ? 'RECOVERY'
-                      : 'READY'
-                : kit.combat === 'blaster'
-                  ? platformerChargeShot(this.spec) === 'none'
-                    ? 'FIRE'
-                    : this.charge >= 1
-                      ? 'READY'
-                      : `${Math.round(this.charge * 100)}%`
-                  : 'JUMP / BOUNCE',
-          progress:
-            kit.combat === 'blaster'
-              ? platformerChargeShot(this.spec) === 'none'
-                ? undefined
-                : this.charge
-              : kit.combat === 'melee'
-                ? 1 - this.meleeT / 0.48
-                : undefined,
-        }
-      : undefined;
+                  ? this.meleeT > 0.36
+                    ? 'WINDUP'
+                    : this.meleeT > 0.2
+                      ? 'STRIKE'
+                      : this.meleeT > 0
+                        ? 'RECOVERY'
+                        : 'READY'
+                  : kit.combat === 'blaster'
+                    ? platformerChargeShot(this.spec) === 'none'
+                      ? 'FIRE'
+                      : this.charge >= 1
+                        ? 'READY'
+                        : `${Math.round(this.charge * 100)}%`
+                    : 'JUMP / BOUNCE',
+            progress:
+              kit.combat === 'blaster'
+                ? platformerChargeShot(this.spec) === 'none'
+                  ? undefined
+                  : this.charge
+                : kit.combat === 'melee'
+                  ? 1 - this.meleeT / 0.48
+                  : undefined,
+          }
+        : undefined;
 
     this.invulnT = Math.max(0, this.invulnT - dt);
   }

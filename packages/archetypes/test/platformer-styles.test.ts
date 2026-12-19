@@ -265,7 +265,8 @@ describe('platformer packages in the real controller', () => {
     expect(g.charge).toBe(0);
     expect(g.projs.filter((p) => p.active).length).toBeGreaterThan(1);
     expect(g.projs.filter((p) => p.active).every((p) => p.damage === 1)).toBe(true);
-    expect(g.hud.mechanic).toMatchObject({ label: 'BLASTER', value: 'FIRE' });
+    // A fixed name for the kit is not a reading: the header leaves it out.
+    expect(g.hud.mechanic).toBeUndefined();
   });
 
   it.each(['walker', 'flyer', 'shooter', 'chaser'] as const)(

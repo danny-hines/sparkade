@@ -410,8 +410,9 @@ export const DEFAULT_PLATFORMER2_SPRITE_STYLE: SpriteStyle = 'pixel';
 /** How a platformer2 game's enemies, pickups, projectiles and boss are drawn:
  * `pixel` (the default) as today's pixel art, `painted` as hand-painted art
  * stored smooth and in full colour at twice the size, to sit with painted
- * levels. `SPARKADE_PLATFORMER2_SPRITE_STYLE`, else `platformer2.spriteStyle`.
- * Throws on any other value. */
+ * levels; `painted` also paints the exit gate, checkpoint and spring on one
+ * more sheet. `SPARKADE_PLATFORMER2_SPRITE_STYLE`, else
+ * `platformer2.spriteStyle`. Throws on any other value. */
 export function platformer2SpriteStyle(
   config: Platformer2Config,
   env: Env = process.env,

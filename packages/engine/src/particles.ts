@@ -20,6 +20,9 @@ export class ParticleSystem {
   private cap: number;
   private cursor = 0;
   alive = 0;
+  /** Painted games draw each particle as a soft fading dot at its exact
+   * position; otherwise it is a hard square on the pixel grid. */
+  soft = false;
 
   constructor() {
     this.cap = BUDGET.maxParticles;
@@ -106,6 +109,21 @@ export class ParticleSystem {
   }
 
   render(r: Renderer, camX: number, camY: number): void {
+    if (this.soft) {
+      const ctx = r.ctx;
+      const alpha = ctx.globalAlpha;
+      for (const p of this.pool) {
+        if (!p.active) continue;
+        const t = p.life / p.maxLife;
+        ctx.globalAlpha = alpha * Math.min(1, t * 1.8);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x - camX, p.y - camY, softParticleRadius(p.size, t), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = alpha;
+      return;
+    }
     for (const p of this.pool) {
       if (!p.active) continue;
       const t = p.life / p.maxLife;
@@ -118,4 +136,9 @@ export class ParticleSystem {
     for (const p of this.pool) p.active = false;
     this.alive = 0;
   }
+}
+
+/** A soft particle's radius: about the square's half-width, shrinking as it fades. */
+export function softParticleRadius(size: number, lifeLeft: number): number {
+  return Math.max(0.35, size * (0.4 + 0.25 * lifeLeft));
 }

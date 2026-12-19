@@ -22,6 +22,7 @@ import {
   PLATFORMER2_TEXT_PRICING,
   platformer2HeroImageModel,
   platformer2Music,
+  platformer2SpriteStyle,
   platformer2Terrain,
   platformer2TerrainImageModel,
   platformer2TerrainImageSize,
@@ -135,12 +136,15 @@ export function platformer2GenerationEstimate(
       heroBodyChoice: true,
     },
   );
+  // Painted sprites add one sheet: the exit gate, checkpoint and spring.
+  const fixtureUsd = !mock && platformer2SpriteStyle(server, env) === 'painted' ? serverImage : 0;
   const imageUsd =
     estimatePlatformer2ImageCount(hasPhoto) * serverImage +
     PLATFORMER2_HEAD_BOARDS * META_SAM_PRICE_PER_IMAGE_USD +
     heroUsd +
     musicUsd +
-    terrainUsd;
+    terrainUsd +
+    fixtureUsd;
   const usd = textUsd === null ? null : textUsd + imageUsd;
   return {
     usd,

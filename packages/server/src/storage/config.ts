@@ -135,6 +135,8 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   spriteStyle (default "pixel"; also "painted"; env SPARKADE_PLATFORMER2_SPRITE_STYLE): "painted"
   makes the enemies, pickups, projectiles and boss hand-painted art (same image model and price),
   stored smooth and in full colour at twice the pixel-art size and drawn smoothed by the game.
+  It also adds one image call that paints the exit gate, checkpoint and spring on one sheet, and
+  the game draws its particles and attack effects soft instead of on the pixel grid.
   See README "platformer2 generation".
 `;
 

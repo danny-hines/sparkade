@@ -1,5 +1,6 @@
 import { mockRacingLocomotionSource } from './racing-mock';
 import { platformerPropBoardLayout } from './platformer-prop';
+import { PLATFORMER_FIXTURE_BOARD } from './platformer-fixture';
 import sharp, { type OverlayOptions } from 'sharp';
 import { FIGHTER_POSES, type FighterPose, type GameSpec } from '@sparkade/shared';
 import { fighterArtDirectionPrompt } from './fighter-art-direction';
@@ -476,6 +477,32 @@ export async function mockGeneratedImage(prompt: string): Promise<Buffer> {
           .toBuffer(),
         left: Math.floor((((index % columns) + 0.2) * width) / columns),
         top: Math.floor(((Math.floor(index / columns) + 0.2) * height) / rows),
+      })),
+    );
+    return sharp({ create: { width, height, channels: 4, background: '#00ff00' } })
+      .composite(cells)
+      .png()
+      .toBuffer();
+  }
+  if (prompt.startsWith('PLATFORMER FIXTURE BOARD:')) {
+    // Three objects of unequal width with green between them, as a painter gives.
+    const { width, height } = PLATFORMER_FIXTURE_BOARD;
+    const spots = [
+      { left: 0.06, wide: 0.3, tall: 0.7 },
+      { left: 0.43, wide: 0.18, tall: 0.7 },
+      { left: 0.66, wide: 0.28, tall: 0.4 },
+    ];
+    const cells = await Promise.all(
+      spots.map(async (spot, index) => ({
+        input: await sharp(await mockGeneratedImage(`One isolated fixture ${index} sprite on #00ff00`))
+          .resize(Math.floor(width * spot.wide), Math.floor(height * spot.tall), {
+            fit: 'contain',
+            background: '#00ff00',
+          })
+          .png()
+          .toBuffer(),
+        left: Math.floor(width * spot.left),
+        top: Math.floor(height * (0.85 - spot.tall)),
       })),
     );
     return sharp({ create: { width, height, channels: 4, background: '#00ff00' } })

@@ -9,6 +9,7 @@ import {
   PLATFORMER2_HERO_ROLES,
   PLATFORMER2_HERO_SHEET_ROLES,
   PLATFORMER2_MUSIC_ROLES,
+  PLATFORMER2_FIXTURE_ROLES,
   PLATFORMER2_ONLY_ROLES,
   PLATFORMER2_TERRAIN_ROLES,
   type Platformer2MusicTrack,
@@ -353,7 +354,12 @@ export class GameAssetWorkspace {
     promptVersion: string,
     promptSha256: string,
   ): Promise<GeneratedGameAsset> {
-    if ((PLATFORMER2_ONLY_ROLES as readonly string[]).includes(role))
+    // The painted fixtures are plain pictures like any prop: only the hero,
+    // music and terrain have their own writers.
+    if (
+      (PLATFORMER2_ONLY_ROLES as readonly string[]).includes(role) &&
+      !(PLATFORMER2_FIXTURE_ROLES as readonly string[]).includes(role)
+    )
       throw new Error(
         `${role} is written only with storePlatformer2Hero, storePlatformer2Music or storePlatformer2Terrain`,
       );

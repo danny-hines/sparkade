@@ -66,7 +66,7 @@ import {
 } from './poses';
 import { platformerBossArena } from './arena';
 import { decorationVariantIndex, surfaceDecorations } from './decor';
-import { drawPixelCharge, drawPixelStrike } from './effects';
+import { drawPixelCharge, drawPixelStrike, drawSoftCharge, drawSoftStrike } from './effects';
 import { stepTowerMotion, TOWER_MOTION, type TowerMotion } from './tower-motion';
 import {
   isSolidInnerLibraryId,
@@ -87,7 +87,23 @@ import {
   platformerWorldScale,
 } from './geometry';
 import { estimatePlatformerDurationS } from './lint';
-import { drawGeneratedSprite } from './painted-sprites';
+import {
+  createPaintedGlow,
+  drawGeneratedSprite,
+  drawPaintedGlow,
+  drawSmoothed,
+  isPaintedSprite,
+  PAINTED_PROJECTILE_SIZE,
+  drawPaintedCoin,
+  paintedCoinTurn,
+  paintedShade,
+  paintedFixtureRect,
+  paintedSpringStretch,
+  paintedUndersideShare,
+  standPaintedFixture,
+  type GeneratedSpriteKind,
+  type PaintedGlow,
+} from './painted-sprites';
 import {
   drawPaintedMovingPlatform,
   drawPaintedTerrain,
@@ -766,6 +782,13 @@ class PlatformerGame implements GameInstance {
   private generatedProps: Readonly<Record<string, CanvasImageSource>> | null = null;
   private generatedBackdrops: Readonly<Record<string, CanvasImageSource>> | null = null;
   private generatedBackdropDimmed = false;
+  /** This level is drawn as painted art (a painted level, or painted sprites):
+   * its effects are then drawn soft too, with nothing on the pixel grid. */
+  private paintedLook = false;
+  private paintedSprites = false;
+  /** Soft halos of painted sprites, made on first use (see `paintedGlow`). */
+  private paintedGlows = new Map<string, PaintedGlow | null>();
+  private checkpointTiles: { x: number; y: number }[] = [];
   private diff!: DifficultyScale;
   // Per-game movement is selected from bounded engine-owned profiles. Omitted
   // profiles remain byte-identical to the original physics, while legacy feel
@@ -909,6 +932,34 @@ class PlatformerGame implements GameInstance {
       this.projectileSpriteBounds.boss = platformerSpriteBounds(this.generatedBoss);
     this.generatedProps = this.engine.platformerProps;
     this.generatedBackdrops = this.engine.platformerBackdrops;
+    const painted = (image: CanvasImageSource | undefined, kind: GeneratedSpriteKind): boolean =>
+      image !== undefined && isPaintedSprite(image, kind);
+    const props = this.generatedProps ?? {};
+    this.paintedSprites =
+      Object.values(this.generatedEnemies ?? {}).some((image) => painted(image, 'enemy')) ||
+      (this.generatedBoss ? painted(this.generatedBoss, 'boss') : false) ||
+      Object.entries(props).some(([role, image]) =>
+        painted(image, role.endsWith('Projectile') ? 'projectile' : 'pickup'),
+      );
+    this.paintedGlows.clear();
+    this.syncPaintedLook();
+  }
+
+  /** Painted levels and painted sprites bring soft effects with them. */
+  private syncPaintedLook(): void {
+    this.paintedLook = this.paintedSprites || this.paintedTerrain !== null;
+    this.engine.particles.soft = this.paintedLook;
+  }
+
+  /** The soft halo of one painted sprite in one colour, made once. */
+  private paintedGlow(key: string, sprite: CanvasImageSource, color: string): PaintedGlow | null {
+    const id = `${key}:${color}`;
+    let glow = this.paintedGlows.get(id);
+    if (glow === undefined) {
+      glow = createPaintedGlow(sprite, color);
+      this.paintedGlows.set(id, glow);
+    }
+    return glow;
   }
 
   start(): void {
@@ -1017,6 +1068,7 @@ class PlatformerGame implements GameInstance {
       this.grid.cols,
       this.grid.rows,
     );
+    this.syncPaintedLook();
     // A painting carries its own surface detail.
     this.decorations = this.paintedTerrain
       ? []
@@ -1075,6 +1127,7 @@ class PlatformerGame implements GameInstance {
       this.grid.cols,
       this.grid.rows,
     );
+    this.syncPaintedLook();
     this.decorations = [];
     // Boss arena keeps its 'caves' fallback (matching pre-backdrop-field behavior) so
     // published games without a `backdrop` field render identically; an explicit spec
@@ -1136,6 +1189,11 @@ class PlatformerGame implements GameInstance {
       rows,
       kind: (x, y) => (x < 0 || y < 0 || x >= cols || y >= rows ? 'empty' : kinds[y * cols + x]!),
     };
+    this.checkpointTiles = [];
+    kinds.forEach((kind, index) => {
+      if (kind === 'checkpoint')
+        this.checkpointTiles.push({ x: index % cols, y: Math.floor(index / cols) });
+    });
     // Pre-resolve tile art per kind. Solid terrain additionally has a visual
     // cap/body split selected from its neighbours; collision remains one
     // square `solid` kind regardless of the selected canvas.
@@ -1269,6 +1327,8 @@ class PlatformerGame implements GameInstance {
     if (this.paintedTerrain && (isPlatformerFullSolid(kind) || kind === 'platform')) return null;
     // ...and for the hazards, when it was painted with them.
     if (this.paintedTerrain?.hazards && kind === 'hazard') return null;
+    // A painted checkpoint is drawn on its own, larger than the tile.
+    if (kind === 'checkpoint' && this.generatedProps?.checkpoint) return null;
     if (isPlatformerFullSolid(kind)) {
       const mask = solidNeighborMask((x, y) => isPlatformerFullSolid(this.grid.kind(x, y)), tx, ty);
       return (
@@ -1993,7 +2053,7 @@ class PlatformerGame implements GameInstance {
 
   /** Palette-bound energy core and inward sparks; no extra generated asset required. */
   private drawChargeOrb(x: number, y: number, amount: number, time: number, flying: boolean): void {
-    drawPixelCharge(
+    (this.paintedLook ? drawSoftCharge : drawPixelCharge)(
       this.engine.renderer.ctx,
       x,
       y,
@@ -2017,7 +2077,7 @@ class PlatformerGame implements GameInstance {
       this.drawChargeOrb(muzzle.x - cam.x, muzzle.y - cam.y, this.charge, this.animT, false);
     }
     if (this.kit.combat === 'melee' && this.meleeT > 0.2) {
-      drawPixelStrike(
+      (this.paintedLook ? drawSoftStrike : drawPixelStrike)(
         ctx,
         x,
         y,
@@ -2030,8 +2090,15 @@ class PlatformerGame implements GameInstance {
     }
     if (this.kit.traversal === 'wallJump' && this.towerMotion?.wall && !this.onGround) {
       const wallX = x + this.towerMotion.wall * (this.playerW / 2 + 1);
-      for (let i = 0; i < 3; i++)
-        ctx.fillRect(wallX, y + ((this.animT * 35 + i * 7) % 20) - 6, 2, 3);
+      for (let i = 0; i < 3; i++) {
+        const dustY = y + ((this.animT * 35 + i * 7) % 20) - 6;
+        if (this.paintedLook) {
+          ctx.globalAlpha = 0.8;
+          ctx.beginPath();
+          ctx.ellipse(wallX + 1, dustY + 1.5, 1, 1.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else ctx.fillRect(wallX, dustY, 2, 3);
+      }
     }
     ctx.restore();
   }
@@ -2802,7 +2869,35 @@ class PlatformerGame implements GameInstance {
     });
     this.drawSurfaceMaterialCues(cam.x, cam.y);
 
-    if (this.checkpoint) {
+    const paintedCheckpoint = this.generatedProps?.checkpoint;
+    if (paintedCheckpoint) {
+      const objectiveColor = this.spec.palette[13] ?? '#ffd75e';
+      for (const tile of this.checkpointTiles) {
+        const rect = standPaintedFixture(
+          paintedFixtureRect(
+            {
+              x: tile.x * TILE_SIZE - cam.x,
+              y: tile.y * TILE_SIZE - cam.y,
+              w: TILE_SIZE,
+              h: TILE_SIZE,
+            },
+            1,
+            1.5,
+          ),
+          paintedUndersideShare(paintedCheckpoint),
+        );
+        if (rect.x > this.viewW || rect.x + rect.w < 0) continue;
+        const reached = this.checkpoint?.x === tile.x && this.checkpoint.y === tile.y;
+        if (reached) {
+          const glow = this.paintedGlow('checkpoint', paintedCheckpoint, objectiveColor);
+          const breath = (Math.sin(this.animT * 5.6) + 1) / 2;
+          if (glow) drawPaintedGlow(r.ctx, glow, rect, 0.55 + breath * 0.45);
+        }
+        drawSmoothed(r.ctx, () =>
+          r.ctx.drawImage(paintedCheckpoint, rect.x, rect.y, rect.w, rect.h),
+        );
+      }
+    } else if (this.checkpoint) {
       const x = this.checkpoint.x * TILE_SIZE - cam.x;
       const y = this.checkpoint.y * TILE_SIZE - cam.y;
       const auraFrames = this.objectiveAuras.get('checkpoint');
@@ -2842,8 +2937,20 @@ class PlatformerGame implements GameInstance {
       const door = platformerDoorRect(this.level.exit);
       const distance = Math.abs(this.playerCenterX() - (door.x + door.w / 2));
       const near = distance < TILE_SIZE * 6;
-      const auraFrames = this.objectiveAuras.get('exit');
+      const paintedGate = this.generatedProps?.exitGate;
+      const auraFrames = paintedGate ? undefined : this.objectiveAuras.get('exit');
       const aura = auraFrames?.[frameIx % auraFrames.length] ?? auraFrames?.[0];
+      if (paintedGate) {
+        const rect = standPaintedFixture(
+          paintedFixtureRect({ x: door.x - cam.x, y: door.y - cam.y, w: door.w, h: door.h }, 1.5),
+          paintedUndersideShare(paintedGate),
+        );
+        const glow = this.paintedGlow('exitGate', paintedGate, this.spec.palette[13] ?? '#ffd75e');
+        const breath = (Math.sin(this.animT * (near ? 7.8 : 4.4)) + 1) / 2;
+        if (glow)
+          drawPaintedGlow(r.ctx, glow, rect, (near ? 0.6 : 0.3) + breath * (near ? 0.4 : 0.3));
+        drawSmoothed(r.ctx, () => r.ctx.drawImage(paintedGate, rect.x, rect.y, rect.w, rect.h));
+      }
       if (aura) {
         const phase = (this.animT * (near ? 1.25 : 0.7)) % 1;
         const waveRadius = 1 + Math.floor(phase * aura.padding);
@@ -2852,13 +2959,14 @@ class PlatformerGame implements GameInstance {
           { radius: waveRadius, alpha: (near ? 0.9 : 0.58) * (1 - phase) },
         ]);
       }
-      r.drawScaled(
-        exitFrames[frameIx % exitFrames.length]!,
-        door.x - cam.x,
-        door.y - cam.y,
-        door.w,
-        door.h,
-      );
+      if (!paintedGate)
+        r.drawScaled(
+          exitFrames[frameIx % exitFrames.length]!,
+          door.x - cam.x,
+          door.y - cam.y,
+          door.w,
+          door.h,
+        );
     }
 
     // entities
@@ -2885,8 +2993,13 @@ class PlatformerGame implements GameInstance {
           [3 + pulse, 0],
           [0, -3 - pulse],
           [0, 3 + pulse],
-        ])
-          r.ctx.fillRect(x + dx!, y + dy!, 1, 1);
+        ]) {
+          if (this.paintedLook) {
+            r.ctx.beginPath();
+            r.ctx.arc(x + dx! + 0.5, y + dy! + 0.5, 0.8, 0, Math.PI * 2);
+            r.ctx.fill();
+          } else r.ctx.fillRect(x + dx!, y + dy!, 1, 1);
+        }
       }
       if (generatedEnemy && generatedEnemyRole) {
         const rect = generatedPlatformerEnemyDrawRect(generatedEnemyRole, e.x, e.y, e.w, e.h);
@@ -2923,8 +3036,36 @@ class PlatformerGame implements GameInstance {
           e.h,
           e.t,
         );
+        if (e.type === 'coin' && isPaintedSprite(generatedProp, 'pickup')) {
+          // A painted coin turns right round, with a rim for a body.
+          drawSmoothed(r.ctx, () =>
+            drawPaintedCoin(
+              r.ctx,
+              generatedProp,
+              paintedShade(generatedProp),
+              { x: e.x - cam.x, y: rect.y - cam.y, w: e.w, h: rect.h },
+              paintedCoinTurn(e.t),
+            ),
+          );
+          continue;
+        }
         drawGeneratedSprite(r.ctx, generatedProp, 'pickup', () =>
           r.drawScaled(generatedProp, rect.x - cam.x, rect.y - cam.y, rect.w, rect.h),
+        );
+        continue;
+      }
+      const paintedSpring = e.type === 'spring' ? this.generatedProps?.spring : undefined;
+      if (paintedSpring) {
+        const base = platformerSpringDrawRect(e.x, e.y, e.w, e.h);
+        const rest = standPaintedFixture(
+          paintedFixtureRect({ ...base, x: base.x - cam.x, y: base.y - cam.y }),
+          paintedUndersideShare(paintedSpring),
+        );
+        const stretch = paintedSpringStretch(e.t);
+        const w = rest.w * stretch.x;
+        const h = rest.h * stretch.y;
+        drawSmoothed(r.ctx, () =>
+          r.ctx.drawImage(paintedSpring, rest.x + (rest.w - w) / 2, rest.y + rest.h - h, w, h),
         );
         continue;
       }
@@ -3001,7 +3142,27 @@ class PlatformerGame implements GameInstance {
             w: sprite.w,
             h: sprite.h,
           };
-      if (telegraphing) {
+      const paintedBoss =
+        this.generatedBoss && isPaintedSprite(this.generatedBoss, 'boss')
+          ? this.generatedBoss
+          : null;
+      if (telegraphing && paintedBoss) {
+        // A painted boss warns with a soft halo that swells as the attack nears.
+        const glow = this.paintedGlow('boss', paintedBoss, this.spec.palette[11] ?? '#ef7d57');
+        const readiness = Math.max(
+          0,
+          Math.min(1, b.attack.t / Math.max(0.001, b.attack.telegraph)),
+        );
+        const beat = (Math.sin(b.attack.t * (14 + readiness * 14)) + 1) / 2;
+        if (glow)
+          drawPaintedGlow(
+            r.ctx,
+            glow,
+            { x: bossRect.x - cam.x, y: bossRect.y - cam.y, w: bossRect.w, h: bossRect.h },
+            0.45 + readiness * 0.3 + beat * 0.25,
+            b.dir > 0,
+          );
+      } else if (telegraphing) {
         const aura = this.bossAuras.get(bossImage) ?? this.bossAuras.values().next().value;
         if (aura) {
           r.drawSilhouetteAura(
@@ -3051,7 +3212,13 @@ class PlatformerGame implements GameInstance {
       const charged = p.friendly && p.damage > 1;
       if (charged) this.drawChargeOrb(p.x - cam.x, p.y - cam.y, 1, p.t, true);
       if (generatedProjectile) {
-        const size = charged ? PLATFORMER_CHARGED_SHOT.drawSize : 8;
+        // A painted shot is drawn half again as large as the pixel one: at
+        // eight units its paint is lost.
+        const size = charged
+          ? PLATFORMER_CHARGED_SHOT.drawSize
+          : isPaintedSprite(generatedProjectile, 'projectile')
+            ? PAINTED_PROJECTILE_SIZE
+            : 8;
         drawGeneratedSprite(r.ctx, generatedProjectile, 'projectile', () =>
           r.drawScaledFlipped(
             generatedProjectile,

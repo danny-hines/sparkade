@@ -464,6 +464,15 @@ import {
   type GeneratedPlatformerProp,
 } from '../assets/platformer-prop';
 import {
+  GENERATED_PLATFORMER_FIXTURES,
+  PLATFORMER_FIXTURE_BOARD,
+  PLATFORMER_FIXTURE_PIPELINE_PROMPT_VERSION,
+  PLATFORMER_FIXTURE_PROMPT_VERSION,
+  buildPlatformerFixtureBoardPrompt,
+  processGeneratedPlatformerFixtureBoard,
+  type GeneratedPlatformerFixture,
+} from '../assets/platformer-fixture';
+import {
   HSHOOTER_CRAFT_PROMPT_VERSION,
   buildHShooterCraftPrompt,
   buildHShooterIdentityReference,
@@ -889,6 +898,12 @@ const PLATFORMER_PROP_ASSET_ROLES = {
   enemyProjectile: 'platformerPropEnemyProjectile',
 } as const satisfies Record<GeneratedPlatformerProp, GeneratedGameAssetRole>;
 
+const PLATFORMER_FIXTURE_ASSET_ROLES = {
+  exitGate: 'platformerPropExitGate',
+  checkpoint: 'platformerPropCheckpoint',
+  spring: 'platformerPropSpring',
+} as const satisfies Record<GeneratedPlatformerFixture, GeneratedGameAssetRole>;
+
 const PLATFORMER_ABILITY_PROP_ROLES = {
   doubleJump: 'powerupDoubleJump',
   projectile: 'powerupProjectile',
@@ -904,17 +919,23 @@ const PLATFORMER_PROP_ABILITY_KINDS: Partial<
   heroProjectile: 'projectile',
 };
 
-function generatedPlatformerPropRoles(spec: PlatformerSpec): GeneratedPlatformerProp[] {
+function generatedPlatformerPropRoles(
+  spec: PlatformerSpec,
+  style: SpriteStyle = 'pixel',
+): GeneratedPlatformerProp[] {
   if (!spec.abilityLoadout?.length) {
     return ['collectible', 'health', 'powerup', 'heroProjectile', 'enemyProjectile'];
   }
+  // A blaster hero shoots from the start, with or without the pickup: a
+  // painted game paints that shot too, so no library pixel shot is left.
+  const shoots =
+    spec.abilityLoadout.some(({ kind }) => kind === 'projectile') ||
+    (style === 'painted' && platformerMechanics(spec).combat === 'blaster');
   return [
     'collectible',
     'health',
     ...spec.abilityLoadout.map(({ kind }) => PLATFORMER_ABILITY_PROP_ROLES[kind]),
-    ...(spec.abilityLoadout.some(({ kind }) => kind === 'projectile')
-      ? (['heroProjectile'] as const)
-      : []),
+    ...(shoots ? (['heroProjectile'] as const) : []),
     'enemyProjectile',
   ];
 }
@@ -9524,11 +9545,11 @@ export class GenerationRunner {
               reason: 'Generated platformer prop art did not complete',
             }
           : undefined;
-      const platformerPropTask =
+      const platformerPropSetTask =
         spec.archetype === 'platformer'
           ? keyArtTask.then(async (keyArt): Promise<void> => {
               const platformerSpec = spec as PlatformerSpec;
-              const propRoles = generatedPlatformerPropRoles(platformerSpec);
+              const propRoles = generatedPlatformerPropRoles(platformerSpec, spriteStyle);
               const generationStarted = Date.now();
               const colors = spec.palette
                 .filter((hex) => {
@@ -9720,6 +9741,100 @@ export class GenerationRunner {
               );
             })
           : Promise.resolve();
+
+      // The exit gate, checkpoint and spring: painted on one sheet when the
+      // game's sprites are painted. Each one that fails keeps its library piece.
+      const platformerFixtureTask =
+        spec.archetype === 'platformer' && spriteStyle === 'painted'
+          ? keyArtTask.then(async (keyArt): Promise<void> => {
+              const colors = spec.palette
+                .filter((hex) => {
+                  const r = Number.parseInt(hex.slice(1, 3), 16);
+                  const g = Number.parseInt(hex.slice(3, 5), 16);
+                  const b = Number.parseInt(hex.slice(5, 7), 16);
+                  return !(g > r * 1.15 && g > b * 1.15);
+                })
+                .join(', ');
+              const premise = [spec.meta.tagline, ...spec.story.intro].join(' ');
+              const promptHash = (role: GeneratedPlatformerFixture): string =>
+                imagePromptHash(
+                  JSON.stringify({
+                    promptVersion: PLATFORMER_FIXTURE_PROMPT_VERSION,
+                    gameTitle: spec.meta.title,
+                    tagline: spec.meta.tagline,
+                    premise,
+                    role,
+                    colors,
+                  }),
+                  keyArt,
+                );
+              const missing = GENERATED_PLATFORMER_FIXTURES.filter(
+                (role) =>
+                  !assetWorkspace.load(
+                    PLATFORMER_FIXTURE_ASSET_ROLES[role],
+                    PLATFORMER_FIXTURE_PIPELINE_PROMPT_VERSION,
+                    promptHash(role),
+                  ),
+              );
+              if (missing.length === 0) {
+                emit('building-assets', 'Restored the painted gate, checkpoint and spring');
+                return;
+              }
+              emit('building-assets', 'Painting the exit gate, checkpoint and spring…');
+              try {
+                const raw = await candidateImage({
+                  role: 'platformer-fixture-board',
+                  label: 'Gate, checkpoint and spring sheet',
+                  prompt: buildPlatformerFixtureBoardPrompt({
+                    gameTitle: spec.meta.title,
+                    tagline: spec.meta.tagline,
+                    premise,
+                    colors,
+                  }),
+                  reference: keyArt,
+                  size: `${PLATFORMER_FIXTURE_BOARD.width}x${PLATFORMER_FIXTURE_BOARD.height}`,
+                });
+                const cells = await processGeneratedPlatformerFixtureBoard(raw);
+                await settleAll(
+                  cells.map(async (cell) => {
+                    if (!cell.png) {
+                      emit(
+                        'building-assets',
+                        `${cell.role} was unavailable; keeping its library piece`,
+                      );
+                      return;
+                    }
+                    if (!missing.includes(cell.role)) return;
+                    await assetWorkspace.store(
+                      PLATFORMER_FIXTURE_ASSET_ROLES[cell.role],
+                      cell.png,
+                      PLATFORMER_FIXTURE_PIPELINE_PROMPT_VERSION,
+                      promptHash(cell.role),
+                    );
+                  }),
+                );
+              } catch (error) {
+                throwIfSuspended(error);
+                if (
+                  abort.signal.aborted ||
+                  error instanceof GeneratedAssetStorageError ||
+                  (error instanceof PipelineError && !isOptionalGeneratedArtProviderFailure(error))
+                )
+                  throw error;
+                validationFailure('platformer-fixture-board');
+                emit(
+                  'building-assets',
+                  'The gate, checkpoint and spring sheet was unavailable; keeping the library pieces',
+                );
+              }
+            })
+          : Promise.resolve();
+      const platformerPropTask: Promise<void> = settleAll([
+        platformerPropSetTask,
+        platformerFixtureTask,
+      ]).then(() => undefined);
+      // Both parts are awaited through the joined task; a rejection is reported there.
+      platformerPropTask.catch(() => undefined);
 
       let fighterArtStatus: GameMetaFile['fighterArt'];
       let fighterArenaArtStatus: GameMetaFile['fighterArenaArt'] =
@@ -11542,7 +11657,10 @@ export class GenerationRunner {
         late(storyTask, ['storyIntro', 'storyBoss', 'storyVictory', 'storyDefeat']);
         late(platformerBossTask, ['platformerBoss']);
         late(platformerEnemyTask, Object.values(PLATFORMER_ENEMY_ASSET_ROLES));
-        late(platformerPropTask, Object.values(PLATFORMER_PROP_ASSET_ROLES));
+        late(platformerPropTask, [
+          ...Object.values(PLATFORMER_PROP_ASSET_ROLES),
+          ...Object.values(PLATFORMER_FIXTURE_ASSET_ROLES),
+        ]);
         late(portraitTask, ['generatedPortrait']);
         late(portraitDefeatTask, ['generatedPortraitDefeat']);
         late(platformer2HeroRepairTask, []);

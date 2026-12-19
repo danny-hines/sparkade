@@ -536,6 +536,11 @@ export const GENERATED_GAME_ASSET_FILES = {
   platformerPropPowerupShield: 'platformer-prop-powerup-shield.png',
   platformerPropHeroProjectile: 'platformer-prop-hero-projectile.png',
   platformerPropEnemyProjectile: 'platformer-prop-enemy-projectile.png',
+  // Painted stand-ins for the library exit gate, checkpoint and spring
+  // (platformer2 `spriteStyle: painted` only).
+  platformerPropExitGate: 'platformer-prop-exit-gate.png',
+  platformerPropCheckpoint: 'platformer-prop-checkpoint.png',
+  platformerPropSpring: 'platformer-prop-spring.png',
   platformerBackdropLevel1: 'platformer-backdrop-level-1.png',
   platformerBackdropLevel2: 'platformer-backdrop-level-2.png',
   platformerBackdropLevel3: 'platformer-backdrop-level-3.png',
@@ -656,12 +661,20 @@ export const PLATFORMER2_BOSS_TERRAIN_INDEX = 3;
  * top left corner is `inset` tiles in from the picture's; the room around it
  * holds what the painter drew past its edges (snow on top, the underside). */
 export const PAINTED_PLATFORM_PART = { cols: 4, rows: 3, bodyCols: 2, inset: 1 } as const;
-/** Roles only a platformer2 game may hold: the hero's, the recorded music and
- * the painted terrain. */
+/** The painted exit gate, checkpoint and spring of a platformer2 game whose
+ * sprites are painted (`spriteStyle: painted`). */
+export const PLATFORMER2_FIXTURE_ROLES = [
+  'platformerPropExitGate',
+  'platformerPropCheckpoint',
+  'platformerPropSpring',
+] as const satisfies readonly GeneratedGameAssetRole[];
+/** Roles only a platformer2 game may hold: the hero's, the recorded music,
+ * the painted terrain and the painted fixtures. */
 export const PLATFORMER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
   ...PLATFORMER2_HERO_ROLES,
   ...Object.values(PLATFORMER2_MUSIC_ROLES),
   ...PLATFORMER2_TERRAIN_ROLES,
+  ...PLATFORMER2_FIXTURE_ROLES,
 ];
 
 /** Runtime and generation contract for each generated Fighter roster atlas. */

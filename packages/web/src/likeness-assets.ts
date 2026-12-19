@@ -84,6 +84,9 @@ export const PLATFORMER_PROP_ASSETS = [
   ['powerupShield', 'platformerPropPowerupShield'],
   ['heroProjectile', 'platformerPropHeroProjectile'],
   ['enemyProjectile', 'platformerPropEnemyProjectile'],
+  ['exitGate', 'platformerPropExitGate'],
+  ['checkpoint', 'platformerPropCheckpoint'],
+  ['spring', 'platformerPropSpring'],
 ] as const satisfies readonly (readonly [string, GeneratedGameAssetRole])[];
 
 export type PlatformerPropName = (typeof PLATFORMER_PROP_ASSETS)[number][0];

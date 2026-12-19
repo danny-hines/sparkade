@@ -259,7 +259,7 @@ const spriteWidths = (files: GameFiles, gameId: string) => {
       ? 'enemy'
       : /^platformerProp(Hero|Enemy)Projectile$/.test(entry.role)
         ? 'projectile'
-        : /^platformerProp/.test(entry.role)
+        : /^platformerProp(?!ExitGate|Checkpoint|Spring)/.test(entry.role)
           ? 'pickup'
           : entry.role === 'platformerBoss'
             ? 'boss'

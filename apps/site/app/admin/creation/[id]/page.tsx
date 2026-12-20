@@ -56,7 +56,14 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
         <div className="arc-review-grid">
           {final.bundle.manifest.assets.map((a) => (
             <figure key={a.filename}>
-              <img src={`/api/games/${id}/assets/${a.filename}`} alt={a.filename} />
+              {a.mimeType.startsWith('audio/') ? (
+                // A platformer2 game's recorded music. Never plays by itself.
+                <audio controls preload="none" src={`/api/games/${id}/assets/${a.filename}`} />
+              ) : a.mimeType.startsWith('image/') ? (
+                <img src={`/api/games/${id}/assets/${a.filename}`} alt={a.filename} />
+              ) : (
+                <a href={`/api/games/${id}/assets/${a.filename}`}>Open {a.mimeType}</a>
+              )}
               <figcaption>{a.filename}</figcaption>
             </figure>
           ))}

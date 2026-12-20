@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { checkAdventureObjectives } from '../helpers/adventure-objectives.js';
-import { tap, trackErrors } from './helpers';
+import { DEV_SHELL, tap, trackErrors } from './helpers';
 
 for (const style of ['dungeonExpedition', 'puzzleQuest', 'rescueRaid']) {
   test(`Adventure ${style} keyboard controls and complete objective`, async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto(`http://127.0.0.1:5198/?dev=playtest&adventureStyle=${style}`);
+    await page.goto(`${DEV_SHELL}/?dev=playtest&adventureStyle=${style}`);
     await page.waitForFunction(() => !!(window as any).sparkadePlaytest?.instance);
     await expect(page.getByRole('navigation', { name: 'Adventure play styles' })).toBeVisible();
     await page.waitForTimeout(style === 'puzzleQuest' ? 3200 : 400);

@@ -9,6 +9,7 @@ import {
   type ButtonLabels,
   type GameSpec,
   type LogicalButton,
+  type Platformer2Spec,
 } from '@sparkade/shared';
 import type {
   RuntimeGameAssetAvailability,
@@ -254,28 +255,45 @@ export function PublicGamePlayer({
     setScoreError('');
     void (async () => {
       try {
-        const [{ archetypes }, { GameHost, InputBroker }, { loadLikenessAssets }, initialScores] =
-          await Promise.all([
-            import('@sparkade/archetypes'),
-            import('@sparkade/engine'),
-            import('@sparkade/web/likeness-assets'),
-            trackPlays
-              ? fetchHighScores(id).catch(() => {
-                  if (!disposed)
-                    setScoreError('High scores are unavailable right now. You can still play.');
-                  return scoresRef.current;
-                })
-              : Promise.resolve(scoresRef.current),
-          ]);
-        const archetype = archetypes[spec.archetype];
+        // A platformer2 game (a platformer with its own animated hero and,
+        // when it has them, recorded music) loads its hero code on demand.
+        const platformer2 = (spec.archetype as string) === 'platformer2';
+        const assetUrl = (filename: RuntimeGameAssetFilename) => assets[filename] ?? '';
+        const [
+          { archetypes },
+          { GameHost, InputBroker },
+          { loadLikenessAssets },
+          storedHero,
+          recordedMusic,
+          initialScores,
+        ] = await Promise.all([
+          import('@sparkade/archetypes'),
+          import('@sparkade/engine'),
+          import('@sparkade/web/likeness-assets'),
+          platformer2
+            ? import('@sparkade/web/stored-platformer2').then(({ storedPlatformer2 }) =>
+                storedPlatformer2(id, spec as unknown as Platformer2Spec, assetUrl),
+              )
+            : null,
+          // Tracks that are missing or fail to load play from the spec's notes.
+          platformer2
+            ? import('@sparkade/web/recorded-music').then(({ loadRecordedMusic }) =>
+                loadRecordedMusic(id, assetAvailability(assets), assetUrl),
+              )
+            : undefined,
+          trackPlays
+            ? fetchHighScores(id).catch(() => {
+                if (!disposed)
+                  setScoreError('High scores are unavailable right now. You can still play.');
+                return scoresRef.current;
+              })
+            : Promise.resolve(scoresRef.current),
+        ]);
+        const archetype = storedHero ? storedHero.archetype : archetypes[spec.archetype];
         if (!archetype) {
           throw new Error('This game uses an engine that is not available in the browser yet.');
         }
-        const likeness = await loadLikenessAssets(
-          id,
-          assetAvailability(assets),
-          (filename: RuntimeGameAssetFilename) => assets[filename] ?? '',
-        );
+        const likeness = await loadLikenessAssets(id, assetAvailability(assets), assetUrl);
         if (disposed || !canvasRef.current) return;
         scoresRef.current = initialScores;
 
@@ -287,6 +305,7 @@ export function PublicGamePlayer({
           archetype,
           input,
           likeness,
+          ...(recordedMusic ? { recordedMusic } : {}),
           volumes: { musicVol: 0.7, sfxVol: 0.8, uiVol: 0.4 },
           buttonLabels: buttonLabelsRef.current,
           callbacks: {

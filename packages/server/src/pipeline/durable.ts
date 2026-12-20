@@ -27,6 +27,7 @@ export type PipelineStore = Pick<
   | 'setGameCost'
   | 'resetGameForRetry'
   | 'reconcileInterruptedJobs'
+  | 'closeInterruptedOpenJobs'
   | 'jobPriceSnapshot'
   | 'jobImagePriceSnapshot'
   | 'insertUsage'
@@ -52,6 +53,35 @@ export interface DurableSegmentRequest {
   image: Buffer;
 }
 
+/** One picture edited by a named image model (`providers/image-edit.ts`),
+ * instead of the host's own image model: the platformer2 hero's edits. */
+export interface DurableImageEditRequest {
+  role: string;
+  /** `<provider>:<model id>`, as `platformer2.heroImageModel` is written. */
+  model: string;
+  prompt: string;
+  /** PNG sent to the model. */
+  image: Buffer;
+  /** Further pictures the model looks at (PNG or JPEG), named in `prompt`;
+   * only for a model that takes several (`imageEditTakesReferences`). */
+  references?: readonly Buffer[];
+  /** The size asked for; the answer is resized to it. */
+  width: number;
+  height: number;
+  /** The named resolution asked of the model (`2K`, `4K`); a host that does
+   * not know the field asks for its usual one. */
+  imageSize?: string;
+}
+
+/** One clip from the music model (`providers/fal-music.ts`): the platformer2
+ * recorded tracks. */
+export interface DurableMusicRequest {
+  role: string;
+  model: string;
+  prompt: string;
+  seconds: number;
+}
+
 export interface DurablePipelineCalls {
   abort: AbortController;
   suspended(): boolean;
@@ -60,4 +90,9 @@ export interface DurablePipelineCalls {
   /** SAM 3.1 concept segmentation. Hosts without it skip optional
    * segmentation steps. */
   segment?(request: DurableSegmentRequest): Promise<{ masks: SegmentationMaskRecord[] }>;
+  /** Hosts without it draw the platformer2 hero with `image`. */
+  imageEdit?(request: DurableImageEditRequest): Promise<{ image: Buffer; costUsd: number | null }>;
+  /** Hosts without it make no recorded music (the game plays its composed
+   * music). The answer is the model's audio file, a WAV. */
+  music?(request: DurableMusicRequest): Promise<{ audio: Buffer; costUsd: number | null }>;
 }

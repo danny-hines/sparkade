@@ -89,6 +89,39 @@ it('prices image edits and segmentation and refuses unpriced operations', async 
     ),
   ).rejects.toThrow('pricing');
 });
+it('prices a hero edit by a named Meta image model at its listed price, and only an edit', async () => {
+  // platformer2.heroImageModel = meta:muse-image-2.0: the board, the model
+  // sheet and the photo go as three `image` fields of one request.
+  const edit = new FormData();
+  edit.set('model', 'muse-image-2.0');
+  edit.set('n', '1');
+  for (const name of ['board.png', 'sheet.png', 'photo.jpg'])
+    edit.append('image', new Blob([new Uint8Array([1, 2, 3])]), name);
+  const allowance = await metaRequestAllowance(
+    'https://api.meta.ai/v1/images/edits',
+    edit,
+    pricing,
+  );
+  expect(allowance).toMatchObject({ model: 'muse-image-2.0', operation: 'image', reserved: 0.01 });
+  expect(allowance.actual({ data: [{ b64_json: 'x' }] })).toBe(0.01);
+  expect(allowance.actual({ data: [] })).toBeNull();
+  // Not for a new picture, more than one answer, or a model with no listed price.
+  await expect(
+    metaRequestAllowance('https://api.meta.ai/v1/images/generations', edit, pricing),
+  ).rejects.toThrow('pricing');
+  const two = new FormData();
+  two.set('model', 'muse-image-2.0');
+  two.set('n', '2');
+  await expect(
+    metaRequestAllowance('https://api.meta.ai/v1/images/edits', two, pricing),
+  ).rejects.toThrow('pricing');
+  const unknown = new FormData();
+  unknown.set('model', 'muse-image-9');
+  unknown.set('n', '1');
+  await expect(
+    metaRequestAllowance('https://api.meta.ai/v1/images/edits', unknown, pricing),
+  ).rejects.toThrow('pricing');
+});
 it('distinguishes an uncapped budget from a zero budget and rejects invalid limits', () => {
   expect(parseMetaKeyLimits({ dailyUsd: '', weeklyUsd: '0', concurrency: '2' })).toEqual({
     dailyUsd: null,

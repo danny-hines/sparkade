@@ -11,10 +11,11 @@ import {
   presentationSfx,
   type ButtonLabels,
   type ControlLabel,
-  type GameSpec,
+  isPlatformerFamily,
+  type RuntimeGameSpec,
 } from '@sparkade/shared';
 import { AudioSys } from './audio/audio';
-import { ChiptunePlayer } from './audio/music';
+import { ChiptunePlayer, type RecordedTrackName } from './audio/music';
 import { SfxSynth } from './audio/sfx';
 import type { InputBroker } from './input';
 import { GameLoop } from './loop';
@@ -30,11 +31,12 @@ import { ParticleSystem } from './particles';
 import { makeWeather, type Weather } from './weather';
 import { Camera, Renderer } from './renderer';
 import { makeUiTheme } from './theme';
+import { uiKitFor } from './ui-kit';
 import { Rng } from './rng';
 import { SpriteStore } from './sprites';
 import { StoryCards } from './storycard';
 import { Hud } from './hud';
-import type { GameInstance, LikenessAssets, RacingArtBundle } from './types';
+import type { GameInstance, LateArt, LikenessAssets, RacingArtBundle } from './types';
 
 /** Lighting mood → a translucent color wash over the scene. undefined = untinted. */
 const LIGHTING_TINTS: Record<string, { color: string; alpha: number } | undefined> = {
@@ -104,10 +106,12 @@ export interface EngineContext {
   adventureObjectAtlas: CanvasImageSource | null;
   /** Complete ten-file racing art pack, when the loader activated one. */
   racingArt: RacingArtBundle | null;
-  spec: GameSpec;
+  spec: RuntimeGameSpec;
   /** True when the host runs as a self-playing library demo — archetypes can
    *  read this to drive themselves (e.g. the fighter runs both sides on AI). */
   attract?: boolean;
+  /** Present only for a game whose later art is still being made. */
+  lateArt?: LateArt;
   shake(ms?: number, magnitude?: number): void;
   hitStop(ms?: number): void;
 }
@@ -116,8 +120,8 @@ export interface ArchetypeRuntime {
   id: string;
   version: string;
   controlHelp: ControlLabel[];
-  controlHelpFor?(spec: GameSpec): ControlLabel[];
-  create(engine: EngineContext, spec: GameSpec): GameInstance;
+  controlHelpFor?(spec: RuntimeGameSpec): ControlLabel[];
+  create(engine: EngineContext, spec: RuntimeGameSpec): GameInstance;
 }
 
 export interface GameHostCallbacks {
@@ -163,7 +167,7 @@ export class GameHost {
   constructor(
     private opts: {
       canvas: HTMLCanvasElement;
-      spec: GameSpec;
+      spec: RuntimeGameSpec;
       archetype: ArchetypeRuntime;
       input: InputBroker;
       likeness: LikenessAssets | null;
@@ -176,12 +180,21 @@ export class GameHost {
       attractMusicFadeInMs?: number;
       /** Button names shown in prompts; omitted = gamepad names (A/B/X/Y). */
       buttonLabels?: ButtonLabels;
+      /** A game whose later art is still being made (see `LateArt`). */
+      lateArt?: LateArt;
+      /** Recorded music loops (audio file bytes) by track: `boss` replaces the
+       * boss song, `level` every other song. Omitted = the spec's notes. */
+      recordedMusic?: Readonly<Partial<Record<RecordedTrackName, ArrayBuffer>>>;
     },
   ) {
     this.renderer = new Renderer(opts.canvas);
     const family = gamePresentationFamily(opts.spec);
     this.renderer.presentationFamily = family;
-    this.renderer.theme = makeUiTheme(opts.spec.palette, family);
+    // A game with a presentation family gets its own frame, colours and
+    // backdrop from its seed.
+    const kit = family ? uiKitFor(opts.spec.seed) : undefined;
+    this.renderer.uiKit = kit;
+    this.renderer.theme = makeUiTheme(opts.spec.palette, family, kit?.scheme);
     this.renderer.buttonLabels = opts.buttonLabels ?? {};
     this.audio = new AudioSys();
     const fadeAttractMusic = !!opts.attract && (opts.attractMusicFadeInMs ?? 0) > 0;
@@ -190,6 +203,19 @@ export class GameHost {
       ...(fadeAttractMusic ? { musicVol: 0 } : {}),
     });
     this.music = new ChiptunePlayer(this.audio, opts.spec.music);
+    for (const [track, bytes] of Object.entries(opts.recordedMusic ?? {})) {
+      if (!bytes) continue;
+      // decodeAudioData detaches its input; the caller keeps its own copy.
+      void this.audio
+        .context()
+        .decodeAudioData(bytes.slice(0))
+        .then((buffer) => {
+          if (!this.disposed) this.music.setRecordedTrack(track as RecordedTrackName, buffer);
+        })
+        .catch(() => {
+          /* an undecodable track leaves that song playing from its notes */
+        });
+    }
     const rng = new Rng(opts.spec.seed);
     this.sfx = new SfxSynth(
       this.audio,
@@ -260,6 +286,7 @@ export class GameHost {
       racingArt: opts.likeness?.racingArt ?? null,
       spec: opts.spec,
       attract: !!opts.attract,
+      ...(opts.lateArt ? { lateArt: opts.lateArt } : {}),
       shake: (ms = FEEL.screenShakeMs, magnitude = 3) => this.renderer.shake(ms, magnitude),
       hitStop: (ms = FEEL.hitStopMs) => {
         this.hitStopMs = Math.max(this.hitStopMs, ms);
@@ -286,7 +313,13 @@ export class GameHost {
         (opts.spec.archetype === 'adventure' && !!opts.spec.adventureStyle) ||
         (opts.spec.archetype === 'fighter' && !!opts.spec.fighterStyle),
     );
-    this.weather = makeWeather(opts.spec.weather ?? 'none', opts.spec.palette, opts.spec.seed);
+    this.weather = makeWeather(
+      opts.spec.weather ?? 'none',
+      opts.spec.palette,
+      opts.spec.seed,
+      // platformer2's world is painted, at four canvas pixels a unit.
+      opts.spec.archetype === 'platformer2' ? 'painted' : 'pixel',
+    );
     this.renderer.juice = Math.max(0, Math.min(1.5, opts.spec.juice ?? 1));
     this.lightTint = LIGHTING_TINTS[opts.spec.lighting ?? 'none'] ?? null;
     this.instance = opts.archetype.create(this.engineCtx, opts.spec);
@@ -371,7 +404,7 @@ export class GameHost {
           this.hitStopMs -= dt * 1000;
           break; // freeze frames: no update, still renders
         }
-        this.playT += dt;
+        if (!this.instance.waitingForArt) this.playT += dt;
         this.instance.update(dt, input);
         this.engineCtx.particles.update(dt);
         this.weather.update(dt);
@@ -472,6 +505,34 @@ export class GameHost {
     this.state = 'board';
   }
 
+  /**
+   * Put art that arrived after the game started into the engine context: the
+   * platformer's backgrounds, enemies, props and boss, the story pictures and
+   * the portraits. Only what `likeness` holds replaces what is there, so a
+   * piece that is still missing keeps its stand-in. The running game sees
+   * the new art when it next re-reads the context (a level start).
+   */
+  adoptArt(likeness: LikenessAssets | null): void {
+    if (!likeness) return;
+    const ctx = this.engineCtx;
+    ctx.cards.setArt({
+      intro: likeness.storyIntro,
+      boss: likeness.storyBoss,
+      victory: likeness.storyVictory,
+      defeat: likeness.storyDefeat,
+    });
+    if (likeness.portrait) ctx.portrait = likeness.portrait;
+    if (likeness.portraitDefeat ?? likeness.portrait)
+      ctx.portraitDefeat = likeness.portraitDefeat ?? likeness.portrait ?? null;
+    if (likeness.platformerBoss) ctx.platformerBoss = likeness.platformerBoss;
+    if (likeness.platformerEnemies)
+      ctx.platformerEnemies = { ...ctx.platformerEnemies, ...likeness.platformerEnemies };
+    if (likeness.platformerProps)
+      ctx.platformerProps = { ...ctx.platformerProps, ...likeness.platformerProps };
+    if (likeness.platformerBackdrops)
+      ctx.platformerBackdrops = { ...ctx.platformerBackdrops, ...likeness.platformerBackdrops };
+  }
+
   private playAgain(): void {
     this.instance.dispose();
     this.engineCtx.particles.clear();
@@ -511,7 +572,12 @@ export class GameHost {
         }
         // Ambient weather sits over the scene but under gameplay particles (so
         // hit sparks stay crisp) and the HUD/story cards (always legible).
-        this.weather.draw(r.ctx, this.engineCtx.camera.x, this.engineCtx.camera.y);
+        this.weather.draw(
+          r.ctx,
+          this.engineCtx.camera.x,
+          this.engineCtx.camera.y,
+          this.instance.worldZoom?.scale ?? 1,
+        );
         this.engineCtx.particles.render(r, this.engineCtx.camera.x, this.engineCtx.camera.y);
         r.endWorld();
         // Games with their own overlay pass draw it here, after world
@@ -524,30 +590,27 @@ export class GameHost {
             showKeys: this.opts.spec.archetype === 'adventure',
             showBombs:
               this.opts.spec.archetype === 'shooter' || this.opts.spec.archetype === 'hshooter',
-            showCollectibles: this.opts.spec.archetype === 'platformer',
-            showAbilities: this.opts.spec.archetype === 'platformer',
-            healthIcon:
-              this.opts.spec.archetype === 'platformer'
-                ? this.engineCtx.platformerProps?.health
-                : null,
-            collectibleIcon:
-              this.opts.spec.archetype === 'platformer'
-                ? this.engineCtx.platformerProps?.collectible
-                : null,
-            abilityIcons:
-              this.opts.spec.archetype === 'platformer'
-                ? {
-                    doubleJump:
-                      this.engineCtx.platformerProps?.powerupDoubleJump ??
-                      this.engineCtx.platformerProps?.powerup,
-                    projectile:
-                      this.engineCtx.platformerProps?.powerupProjectile ??
-                      this.engineCtx.platformerProps?.powerup,
-                    shield:
-                      this.engineCtx.platformerProps?.powerupShield ??
-                      this.engineCtx.platformerProps?.powerup,
-                  }
-                : undefined,
+            showCollectibles: isPlatformerFamily(this.opts.spec.archetype),
+            showAbilities: isPlatformerFamily(this.opts.spec.archetype),
+            healthIcon: isPlatformerFamily(this.opts.spec.archetype)
+              ? this.engineCtx.platformerProps?.health
+              : null,
+            collectibleIcon: isPlatformerFamily(this.opts.spec.archetype)
+              ? this.engineCtx.platformerProps?.collectible
+              : null,
+            abilityIcons: isPlatformerFamily(this.opts.spec.archetype)
+              ? {
+                  doubleJump:
+                    this.engineCtx.platformerProps?.powerupDoubleJump ??
+                    this.engineCtx.platformerProps?.powerup,
+                  projectile:
+                    this.engineCtx.platformerProps?.powerupProjectile ??
+                    this.engineCtx.platformerProps?.powerup,
+                  shield:
+                    this.engineCtx.platformerProps?.powerupShield ??
+                    this.engineCtx.platformerProps?.powerup,
+                }
+              : undefined,
           });
         }
         if (this.engineCtx.cards.active) this.engineCtx.cards.render(r);

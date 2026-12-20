@@ -3,13 +3,16 @@
 // B spin jump, START pause (host-owned).
 import {
   aabbOverlap,
+  BossDeath,
   cellsUnder,
   createSilhouetteAura,
   drawTileLayer,
   LIBRARY,
   makeBackdrop,
+  generatedBackdropIsStretched,
   makeGeneratedBackdrop,
   moveAABB,
+  whiteSilhouette,
   platformerHdMovingPlatformRef,
   platformerHdSpringRef,
   platformerHdTileRef,
@@ -36,10 +39,12 @@ import {
   type PlatformerActionPose,
   type PlatformerPose,
   type RunInbetweenPose,
+  DISPLAY_SCALE,
   FEEL,
   INTERNAL_HEIGHT,
   INTERNAL_WIDTH,
   LIB_BOSSES_PLATFORMER,
+  PLATFORMER2_BOSS_TERRAIN_INDEX,
   TILE_SIZE,
   difficultyScale,
   resolvePlatformerMovement,
@@ -61,8 +66,9 @@ import {
   type PlatformerPoseBounds,
   type PlatformerSpriteBounds,
 } from './poses';
+import { platformerBossArena } from './arena';
 import { decorationVariantIndex, surfaceDecorations } from './decor';
-import { drawPixelCharge, drawPixelStrike } from './effects';
+import { drawPixelCharge, drawPixelStrike, drawSoftCharge, drawSoftStrike } from './effects';
 import { stepTowerMotion, TOWER_MOTION, type TowerMotion } from './tower-motion';
 import {
   isSolidInnerLibraryId,
@@ -83,6 +89,30 @@ import {
   platformerWorldScale,
 } from './geometry';
 import { estimatePlatformerDurationS } from './lint';
+import {
+  createPaintedGlow,
+  drawGeneratedSprite,
+  drawPaintedGlow,
+  drawSmoothed,
+  isPaintedSprite,
+  PAINTED_PROJECTILE_SIZE,
+  drawPaintedCoin,
+  paintedCoinTurn,
+  paintedShade,
+  paintedFixtureRect,
+  paintedSpringStretch,
+  paintedUndersideShare,
+  standPaintedFixture,
+  type GeneratedSpriteKind,
+  type PaintedGlow,
+} from './painted-sprites';
+import {
+  drawPaintedMovingPlatform,
+  drawPaintedTerrain,
+  fitPaintedTerrain,
+  type PaintedTerrain,
+  type PaintedTerrainSource,
+} from './painted-terrain';
 
 const GRAV = 860;
 const MAX_FALL = 330;
@@ -273,6 +303,16 @@ const GENERATED_ENEMY_GROUND_OVERLAP = 1;
 const ABILITY_NOTICE_DURATION_S = 1.8;
 const ABILITY_NOTICE_RISE_PX = 18;
 export const GENERATED_PLATFORMER_BACKDROP_DIM_ALPHA = 0.22;
+
+/** `input` with every button up: what the hero is given while the boss dies. */
+function idleInput(input: InputSnapshot): InputSnapshot {
+  const idle = {} as InputSnapshot;
+  for (const button of Object.keys(input) as Array<keyof InputSnapshot>)
+    idle[button] = { held: false, pressed: false, released: false };
+  return idle;
+}
+/** How long the next level's art may be awaited before the notice shows. */
+const BUILDING_LEVEL_NOTICE_DELAY_S = 0.4;
 
 /** Screen-space motion for the world-anchored ability pickup announcement. */
 export function platformerAbilityNoticeFrame(
@@ -570,8 +610,68 @@ function generatedAbilityPropRole(kind: PlatformerAbilityKind): string {
   }
 }
 
-export function createPlatformerGame(engine: EngineContext, spec: PlatformerSpec): GameInstance {
-  return new PlatformerGame(engine, spec);
+/** What an alternative hero renderer is told about the player. World units. */
+export interface PlatformerHeroState {
+  /** Middle of the hitbox, and where the feet meet the visible ground. */
+  feetX: number;
+  feetY: number;
+  /** Hitbox height plus the ground overlap: today's hero is drawn about this tall. */
+  standingHeight: number;
+  vx: number;
+  vy: number;
+  onGround: boolean;
+  /** Today's ground animation would show the run cycle. */
+  moving: boolean;
+  /** Direction the hero is drawn facing, with attack and shot facing applied. */
+  facing: number;
+  meleeT: number;
+  shotPoseT: number;
+  charge: number;
+  /** Canvas pixels per world unit. */
+  pixelsPerWorld: number;
+  /** Gravity on the hero, world units per second squared. */
+  gravity?: number;
+  /** Feet to the nearest tile top below that would stop a fall, world units
+   * (looking a few tiles down; Infinity when none is that close). */
+  groundBelow?: number;
+  /** The direction held on the controls this step, -1, 0 or 1, before any
+   * attack lock: the way the game will move the hero once nothing holds it
+   * still. Only on the state given to `step` and `muzzle` (undefined
+   * elsewhere). */
+  readonly heldDirection?: number;
+}
+
+/** The only seam between the platformer and a hero drawn some other way.
+ * `step` runs once per fixed game step; `draw` replaces the hero draw call. */
+export interface PlatformerHeroRenderer {
+  step(state: PlatformerHeroState, dt: number): void;
+  draw(ctx: CanvasRenderingContext2D, state: PlatformerHeroState, camX: number, camY: number): void;
+  /** Optional: where a shot fired this step leaves from, in world units: the
+   * fist of the frame that `step(state, dt)` would show next (the shot is
+   * fired before this step's `step`, with `state` already in the shot pose).
+   * Must not change the renderer. null (or no method): the game's own point. */
+  muzzle?(state: PlatformerHeroState, dt: number): { x: number; y: number } | null;
+  /** Optional: called at each level start. A renderer whose art can be
+   * replaced while the game runs takes up the newest here. */
+  refresh?(): void;
+}
+
+/** Seconds the shot pose shows after a shot or throw. */
+const SHOT_POSE_S = 0.18;
+
+export interface PlatformerGameOptions {
+  /** Omitted: today's generated pose drawing, unchanged. */
+  hero?: PlatformerHeroRenderer;
+  /** Omitted: every level draws its ground and platforms from tile art. */
+  terrain?: PaintedTerrainSource;
+}
+
+export function createPlatformerGame(
+  engine: EngineContext,
+  spec: PlatformerSpec,
+  options: PlatformerGameOptions = {},
+): GameInstance {
+  return new PlatformerGame(engine, spec, options.hero ?? null, options.terrain ?? null);
 }
 
 class PlatformerGame implements GameInstance {
@@ -587,6 +687,12 @@ class PlatformerGame implements GameInstance {
   result: GameResult | null = null;
 
   private phase: 'cards' | 'play' | 'over' = 'cards';
+  /** The boss's death playing out, from the final blow to the victory cards. */
+  private bossDeath: BossDeath | null = null;
+  /** Waiting for the next level's art (only with `engine.lateArt`). */
+  private buildingLevel = false;
+  private buildingLevelT = 0;
+  private disposed = false;
   private levelIndex = 0; // 0..2 levels, 3 = boss arena
   private level!: PlatformerLevel;
   private grid!: { cols: number; rows: number; kind(x: number, y: number): TileKind };
@@ -595,6 +701,8 @@ class PlatformerGame implements GameInstance {
   private outlinedMovingPlatforms = new Map<CanvasImageSource, OutlinedMovingPlatformFrame>();
   private platformAutotiles: PlatformerPlatformAutotiles | null = null;
   private solidAutotiles: PlatformerSolidAutotiles | null = null;
+  /** This level's ground and platforms as one painting; null draws tiles. */
+  private paintedTerrain: PaintedTerrain | null = null;
   private highDensitySolidTerrain = false;
   private decorations: Coord[] = [];
   private backdrop!: Backdrop;
@@ -685,7 +793,14 @@ class PlatformerGame implements GameInstance {
   private projectileSpriteBounds: Partial<Record<string, PlatformerSpriteBounds>> = {};
   private generatedProps: Readonly<Record<string, CanvasImageSource>> | null = null;
   private generatedBackdrops: Readonly<Record<string, CanvasImageSource>> | null = null;
-  private generatedBackdropActive = false;
+  private generatedBackdropDimmed = false;
+  /** This level is drawn as painted art (a painted level, or painted sprites):
+   * its effects are then drawn soft too, with nothing on the pixel grid. */
+  private paintedLook = false;
+  private paintedSprites = false;
+  /** Soft halos of painted sprites, made on first use (see `paintedGlow`). */
+  private paintedGlows = new Map<string, PaintedGlow | null>();
+  private checkpointTiles: { x: number; y: number }[] = [];
   private diff!: DifficultyScale;
   // Per-game movement is selected from bounded engine-owned profiles. Omitted
   // profiles remain byte-identical to the original physics, while legacy feel
@@ -701,6 +816,8 @@ class PlatformerGame implements GameInstance {
   constructor(
     private engine: EngineContext,
     private spec: PlatformerSpec,
+    private hero: PlatformerHeroRenderer | null = null,
+    private terrainSource: PaintedTerrainSource | null = null,
   ) {
     this.diff = difficultyScale(this.spec.difficulty);
     this.movement = resolvePlatformerMovement(this.spec.movementProfile, this.spec.feel);
@@ -736,19 +853,21 @@ class PlatformerGame implements GameInstance {
       this.engine.platformerPoses,
       this.spec.actionPoseVersion === 1 ? requiredPlatformerActionPoses(this.spec) : [],
     );
-    if (!generatedPlayerPoses) {
+    // A sheet hero (platformer2) draws the player itself; only today's
+    // platformer needs the generated pose set.
+    if (!generatedPlayerPoses && !this.hero) {
       throw new Error('Platformer games require a complete generated player pose set');
     }
-    this.generatedPlayerPoses = generatedPlayerPoses;
+    this.generatedPlayerPoses = generatedPlayerPoses ?? ({} as GeneratedPlatformerPoses);
     this.poseBounds = Object.fromEntries(
-      Object.entries(generatedPlayerPoses).map(([pose, image]) => [
+      Object.entries(this.generatedPlayerPoses).map(([pose, image]) => [
         pose,
         platformerPoseBounds(image),
       ]),
     );
     const shieldColor = this.spec.palette[14] ?? '#94e7ff';
     this.playerAuras = Object.fromEntries(
-      Object.entries(generatedPlayerPoses).map(([pose, image]) => {
+      Object.entries(this.generatedPlayerPoses).map(([pose, image]) => {
         const size = generatedImageDrawSize(image);
         return [pose, createSilhouetteAura(image, size.w, size.h, shieldColor, 3)];
       }),
@@ -771,6 +890,31 @@ class PlatformerGame implements GameInstance {
         this.runInbetweens = { runMid1: frames.runMid1!, runMid2: frames.runMid2! };
       })
       .catch(() => undefined);
+    this.adoptGeneratedArt();
+    if (this.spec.abilityLoadout?.length) {
+      this.hud.abilities = this.spec.abilityLoadout.map(({ kind, name }) => ({
+        kind,
+        name,
+        active: false,
+      }));
+    }
+  }
+
+  get worldZoom() {
+    if (this.worldScale === 1) return undefined;
+    return { scale: this.worldScale };
+  }
+
+  /**
+   * Take the generated boss, enemies, props and backgrounds from the engine
+   * context. Once, in the constructor, for every ordinary game; a game whose
+   * later art was still being made when play started (`engine.lateArt`)
+   * calls it again at each level start, so art that has arrived since is
+   * drawn from that level on.
+   */
+  private adoptGeneratedArt(): void {
+    this.hero?.refresh?.();
+    this.bossAuras.clear();
     this.generatedBoss = this.engine.platformerBoss;
     const bossSprite = this.sprites['boss']!;
     const bossAuraColor = this.spec.palette[11] ?? '#ef7d57';
@@ -800,18 +944,34 @@ class PlatformerGame implements GameInstance {
       this.projectileSpriteBounds.boss = platformerSpriteBounds(this.generatedBoss);
     this.generatedProps = this.engine.platformerProps;
     this.generatedBackdrops = this.engine.platformerBackdrops;
-    if (this.spec.abilityLoadout?.length) {
-      this.hud.abilities = this.spec.abilityLoadout.map(({ kind, name }) => ({
-        kind,
-        name,
-        active: false,
-      }));
-    }
+    const painted = (image: CanvasImageSource | undefined, kind: GeneratedSpriteKind): boolean =>
+      image !== undefined && isPaintedSprite(image, kind);
+    const props = this.generatedProps ?? {};
+    this.paintedSprites =
+      Object.values(this.generatedEnemies ?? {}).some((image) => painted(image, 'enemy')) ||
+      (this.generatedBoss ? painted(this.generatedBoss, 'boss') : false) ||
+      Object.entries(props).some(([role, image]) =>
+        painted(image, role.endsWith('Projectile') ? 'projectile' : 'pickup'),
+      );
+    this.paintedGlows.clear();
+    this.syncPaintedLook();
   }
 
-  get worldZoom() {
-    if (this.worldScale === 1) return undefined;
-    return { scale: this.worldScale };
+  /** Painted levels and painted sprites bring soft effects with them. */
+  private syncPaintedLook(): void {
+    this.paintedLook = this.paintedSprites || this.paintedTerrain !== null;
+    this.engine.particles.soft = this.paintedLook;
+  }
+
+  /** The soft halo of one painted sprite in one colour, made once. */
+  private paintedGlow(key: string, sprite: CanvasImageSource, color: string): PaintedGlow | null {
+    const id = `${key}:${color}`;
+    let glow = this.paintedGlows.get(id);
+    if (glow === undefined) {
+      glow = createPaintedGlow(sprite, color);
+      this.paintedGlows.set(id, glow);
+    }
+    return glow;
   }
 
   start(): void {
@@ -834,12 +994,40 @@ class PlatformerGame implements GameInstance {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.engine.music.stopSong();
+  }
+
+  /** True while the next level's art is still on its way (see `enterLevel`). */
+  get waitingForArt(): boolean {
+    return this.buildingLevel;
   }
 
   // -------------------------------------------------------------- level flow
 
   private enterLevel(ix: number): void {
+    // A game whose later art was still being made when play started asks the
+    // shell first. Art that is already here is adopted at once; otherwise the
+    // finished level stays on screen under a waiting notice until the shell
+    // says the art is in (or it has given up, and the stand-in is drawn).
+    const wait = this.engine.lateArt?.prepareLevel(ix) ?? null;
+    if (wait) {
+      this.buildingLevel = true;
+      this.buildingLevelT = 0;
+      const done = () => {
+        if (this.disposed || !this.buildingLevel) return;
+        this.buildingLevel = false;
+        this.adoptGeneratedArt();
+        this.beginLevel(ix);
+      };
+      void wait.then(done, done);
+      return;
+    }
+    if (this.engine.lateArt) this.adoptGeneratedArt();
+    this.beginLevel(ix);
+  }
+
+  private beginLevel(ix: number): void {
     this.levelIndex = ix;
     if (ix >= 3) {
       this.enterBoss(true);
@@ -864,16 +1052,43 @@ class PlatformerGame implements GameInstance {
     );
   }
 
+  /** A generated plate as this game draws it, and whether it is darkened.
+   * Today's platformer: the centered drift, hard pixels, darkened so the tile
+   * art stands out. platformer2 travels the whole plate over `travel` world
+   * units (the level's width less one screen), so the scenery never stops
+   * moving partway. A stretched plate (platformer2's painted backdrops, stored
+   * at the painted ground's density) is also drawn smoothed and is not
+   * darkened: it is painted hazy and pale so the ground stands out by itself. */
+  private generatedBackdropFor(image: CanvasImageSource, travel: number): Backdrop {
+    const painted = !!this.hero && generatedBackdropIsStretched(image);
+    this.generatedBackdropDimmed = !painted;
+    return makeGeneratedBackdrop(
+      image,
+      this.viewW,
+      this.viewH,
+      this.hero ? { ...(travel > 0 ? { panAcrossDistance: travel } : {}), smooth: painted } : {},
+    );
+  }
+
   private loadLevel(ix: number): void {
     this.hud.stage = { index: ix + 1, total: this.spec.levels.length };
     const level = this.spec.levels[ix]!;
     this.level = level;
     this.buildGrid(level.tiles, level.legend);
-    this.decorations = surfaceDecorations(level, this.spec.seed + ix * 101 + 0xdec0);
+    this.paintedTerrain = fitPaintedTerrain(
+      this.terrainSource?.(ix) ?? null,
+      this.grid.cols,
+      this.grid.rows,
+    );
+    this.syncPaintedLook();
+    // A painting carries its own surface detail.
+    this.decorations = this.paintedTerrain
+      ? []
+      : surfaceDecorations(level, this.spec.seed + ix * 101 + 0xdec0);
     const generatedBackdrop = this.generatedBackdrops?.[`level${ix + 1}`];
-    this.generatedBackdropActive = !!generatedBackdrop;
+    this.generatedBackdropDimmed = false;
     this.backdrop = generatedBackdrop
-      ? makeGeneratedBackdrop(generatedBackdrop, this.viewW, this.viewH)
+      ? this.generatedBackdropFor(generatedBackdrop, this.grid.cols * TILE_SIZE - this.viewW)
       : makeBackdrop(this.spec.palette, this.spec.seed + ix * 101, this.spec.backdrop);
     this.ents = level.entities.map((e) => this.makeEnt(e));
     this.boss = null;
@@ -908,47 +1123,32 @@ class PlatformerGame implements GameInstance {
     } else build();
   }
 
-  private defaultArenaTiles(): string[] {
-    // Heroic framing needs both fighters in its 16-tile-wide view. Compact
-    // games retain the original 34-tile arena byte-for-byte.
-    const cols = this.worldScale === 2 ? 20 : 34;
-    const rows = 17;
-    const tiles: string[] = [];
-    for (let y = 0; y < rows; y++) {
-      let row = '';
-      for (let x = 0; x < cols; x++) {
-        const wall = x === 0 || x === cols - 1;
-        const floor = y >= rows - 2;
-        const plat =
-          (y === rows - 6 && x >= 4 && x <= 8) ||
-          (y === rows - 6 && x >= cols - 9 && x <= cols - 5);
-        row += wall || floor ? '#' : plat ? '=' : '.';
-      }
-      tiles.push(row);
-    }
-    return tiles;
-  }
-
   private buildBossArena(): void {
     // Use the model's custom arena when it authored one, else the default. The
     // arena lint guarantees side walls + a solid bottom-two-rows floor, so the
     // fixed player/boss spawns below stay valid; the spawn also self-lifts out
     // of solid as a safety net.
-    const custom = this.spec.boss.arena;
-    const tiles = custom?.tiles?.length ? custom.tiles : this.defaultArenaTiles();
-    const legend = custom?.tiles?.length ? custom.legend : { '#': 'solid', '=': 'platform' };
+    const { tiles, legend } = platformerBossArena(this.spec);
     const rows = tiles.length;
     const cols = tiles[0]?.length ?? 34;
     this.buildGrid(tiles, legend);
+    // The arena's own painting (PLATFORMER2_BOSS_TERRAIN_INDEX), when the
+    // game has one that fits this room; else its tiles, as before.
+    this.paintedTerrain = fitPaintedTerrain(
+      this.terrainSource?.(PLATFORMER2_BOSS_TERRAIN_INDEX) ?? null,
+      this.grid.cols,
+      this.grid.rows,
+    );
+    this.syncPaintedLook();
     this.decorations = [];
     // Boss arena keeps its 'caves' fallback (matching pre-backdrop-field behavior) so
     // published games without a `backdrop` field render identically; an explicit spec
     // backdrop now carries into the boss fight too. Do NOT drop the fallback to match
     // loadLevel — that would repaint every legacy game's boss arena.
     const generatedBackdrop = this.generatedBackdrops?.boss;
-    this.generatedBackdropActive = !!generatedBackdrop;
+    this.generatedBackdropDimmed = false;
     this.backdrop = generatedBackdrop
-      ? makeGeneratedBackdrop(generatedBackdrop, this.viewW, this.viewH)
+      ? this.generatedBackdropFor(generatedBackdrop, 0)
       : makeBackdrop(this.spec.palette, this.spec.seed + 777, this.spec.backdrop ?? 'caves');
     this.ents = [];
     for (const p of this.projs) p.active = false;
@@ -1001,6 +1201,11 @@ class PlatformerGame implements GameInstance {
       rows,
       kind: (x, y) => (x < 0 || y < 0 || x >= cols || y >= rows ? 'empty' : kinds[y * cols + x]!),
     };
+    this.checkpointTiles = [];
+    kinds.forEach((kind, index) => {
+      if (kind === 'checkpoint')
+        this.checkpointTiles.push({ x: index % cols, y: Math.floor(index / cols) });
+    });
     // Pre-resolve tile art per kind. Solid terrain additionally has a visual
     // cap/body split selected from its neighbours; collision remains one
     // square `solid` kind regardless of the selected canvas.
@@ -1130,6 +1335,12 @@ class PlatformerGame implements GameInstance {
   private tileCanvasAt(tx: number, ty: number, frameIx: number): CanvasImageSource | null {
     const kind = this.grid.kind(tx, ty);
     if (kind === 'empty') return null;
+    // The painting stands in for the ground and platform tiles.
+    if (this.paintedTerrain && (isPlatformerFullSolid(kind) || kind === 'platform')) return null;
+    // ...and for the hazards, when it was painted with them.
+    if (this.paintedTerrain?.hazards && kind === 'hazard') return null;
+    // A painted checkpoint is drawn on its own, larger than the tile.
+    if (kind === 'checkpoint' && this.generatedProps?.checkpoint) return null;
     if (isPlatformerFullSolid(kind)) {
       const mask = solidNeighborMask((x, y) => isPlatformerFullSolid(this.grid.kind(x, y)), tx, ty);
       return (
@@ -1250,6 +1461,7 @@ class PlatformerGame implements GameInstance {
   // ----------------------------------------------------------------- update
 
   update(dt: number, input: InputSnapshot): void {
+    if (this.buildingLevel) this.buildingLevelT += dt;
     if (this.phase !== 'play') return;
     this.playT += dt;
     this.animT += dt;
@@ -1257,17 +1469,86 @@ class PlatformerGame implements GameInstance {
       this.abilityNotice.elapsed += dt;
       if (this.abilityNotice.elapsed >= ABILITY_NOTICE_DURATION_S) this.abilityNotice = null;
     }
+    const dying = this.bossDeath;
+    if (dying) {
+      // The fight is won: the hero takes no orders and no harm, and only
+      // settles where they are while the boss goes up.
+      input = idleInput(input);
+      this.invulnT = 0;
+    }
     this.updatePlayer(dt, input);
-    this.updateEntities(dt);
-    if (this.boss) this.updateBoss(dt);
+    if (!dying) this.updateEntities(dt);
+    if (this.boss && !dying) this.updateBoss(dt);
     this.updateProjectiles(dt);
+    if (this.hero) this.hero.step(this.heroState(input), dt);
+    if (dying) this.updateBossDeath(dying, dt);
+    if (this.phase !== 'play') return;
 
     const bounds = { w: this.grid.cols * TILE_SIZE, h: this.grid.rows * TILE_SIZE };
-    this.engine.camera.follow(this.playerCenterX(), this.playerCenterY(), this.facing, bounds, dt, {
+    // While the boss dies the view holds on the hero, drawn toward the boss.
+    const watch = dying && this.boss ? this.boss : null;
+    const followX = watch
+      ? (this.playerCenterX() + watch.x + watch.w / 2) / 2
+      : this.playerCenterX();
+    const followY = watch
+      ? (this.playerCenterY() + watch.y + watch.h / 2) / 2
+      : this.playerCenterY();
+    this.engine.camera.follow(followX, followY, watch ? 0 : this.facing, bounds, dt, {
       w: this.viewW,
       h: this.viewH,
       lookahead: 40 / this.worldScale,
     });
+  }
+
+  private heroState(input?: InputSnapshot): PlatformerHeroState {
+    return {
+      feetX: this.px + this.playerW / 2,
+      feetY: this.py + this.playerH + GENERATED_PLAYER_GROUND_OVERLAP,
+      standingHeight: this.playerH + GENERATED_PLAYER_GROUND_OVERLAP,
+      vx: this.pvx,
+      vy: this.pvy,
+      onGround: this.onGround,
+      moving:
+        generatedPlatformerGroundAnimation(
+          this.horizontalIntent,
+          this.pvx,
+          this.noHorizontalInputT,
+        ) === 'walk',
+      facing:
+        this.meleeT > 0
+          ? this.meleeFacing
+          : this.charge > 0
+            ? this.blasterFacing
+            : this.shotPoseT > 0
+              ? this.shotFacing
+              : this.facing,
+      meleeT: this.meleeT,
+      shotPoseT: this.shotPoseT,
+      charge: this.charge,
+      pixelsPerWorld: DISPLAY_SCALE * this.worldScale,
+      gravity: this.grav,
+      groundBelow: this.heroGroundBelow(),
+      heldDirection: input ? (input.LEFT.held ? -1 : 0) + (input.RIGHT.held ? 1 : 0) : undefined,
+    };
+  }
+
+  /** For a hero renderer only (never read by play): how far the feet are
+   * above the top of the nearest tile below that would stop a fall, looking
+   * a few tiles down; Infinity when there is none that close. */
+  private heroGroundBelow(): number {
+    const eps = 0.001;
+    const bottom = this.playerBottom();
+    const tx0 = Math.max(0, Math.floor((this.px + eps) / TILE_SIZE));
+    const tx1 = Math.min(
+      this.grid.cols - 1,
+      Math.floor((this.px + this.playerW - eps) / TILE_SIZE),
+    );
+    const first = Math.max(0, Math.floor((bottom - eps) / TILE_SIZE) + 1);
+    const last = Math.min(this.grid.rows - 1, first + 2);
+    for (let ty = first; ty <= last; ty++)
+      for (let tx = tx0; tx <= tx1; tx++)
+        if (this.solidity(tx, ty) !== 'empty') return ty * TILE_SIZE - bottom;
+    return Infinity;
   }
 
   private solidity(tx: number, ty: number): Solidity {
@@ -1463,7 +1744,7 @@ class PlatformerGame implements GameInstance {
         this.charge = Math.min(1, this.charge + dt / PLATFORMER_CHARGED_SHOT.chargeSeconds);
       if (canCharge && input.X.released) {
         if (this.charge > 0 && this.throwCooldown === 0)
-          this.shootBlaster(input.UP.held, this.charge >= 1);
+          this.shootBlaster(input.UP.held, this.charge >= 1, dt, input);
         this.charge = 0;
       }
       if (
@@ -1471,7 +1752,7 @@ class PlatformerGame implements GameInstance {
         !(canCharge && input.X.held) &&
         this.throwCooldown === 0
       )
-        this.shootBlaster(input.UP.held, false);
+        this.shootBlaster(input.UP.held, false, dt, input);
     } else if (kit.combat === 'melee') {
       if (input.Y.pressed && this.meleeT === 0) {
         this.meleeT = 0.48;
@@ -1489,69 +1770,74 @@ class PlatformerGame implements GameInstance {
       (input.X.pressed || input.Y.pressed) &&
       this.throwCooldown <= 0
     ) {
-      if (
-        this.fireProj(
-          this.playerCenterX(),
-          this.playerCenterY(),
-          this.facing * 230,
-          -30,
-          true,
-          true,
-        )
-      ) {
+      const from = this.heroShotOrigin(
+        dt,
+        this.facing,
+        { x: this.playerCenterX(), y: this.playerCenterY() },
+        input,
+      );
+      if (this.fireProj(from.x, from.y, this.facing * 230, -30, true, true)) {
         this.throwCooldown = 0.35;
-        this.shotPoseT = 0.18;
+        this.shotPoseT = SHOT_POSE_S;
         this.shotUp = false;
         this.shotFacing = this.facing;
         this.engine.sfx.play('shoot');
       }
     }
-    this.hud.mechanic = this.spec.playStyle
-      ? {
-          label:
-            kit.combat === 'blaster'
-              ? platformerChargeShot(this.spec) === 'none'
-                ? 'BLASTER'
-                : kit.traversal === 'wallJump'
-                  ? 'WALL / CHARGE'
-                  : 'CHARGE'
-              : style === 'towerClimber'
+    // The header shows a move only while it has something live to report: a
+    // charge, a strike's timing, a climb's height. A fixed name for the kit
+    // ("ACROBAT JUMP / BOUNCE") says nothing, and its place goes to the stage.
+    const liveMechanic =
+      style === 'towerClimber' ||
+      kit.combat === 'melee' ||
+      (kit.combat === 'blaster' && platformerChargeShot(this.spec) !== 'none');
+    this.hud.mechanic =
+      this.spec.playStyle && liveMechanic
+        ? {
+            label:
+              kit.combat === 'blaster'
+                ? platformerChargeShot(this.spec) === 'none'
+                  ? 'BLASTER'
+                  : kit.traversal === 'wallJump'
+                    ? 'WALL / CHARGE'
+                    : 'CHARGE'
+                : style === 'towerClimber'
+                  ? this.boss
+                    ? 'WALL JUMP'
+                    : 'ASCENT'
+                  : kit.combat === 'melee'
+                    ? 'MELEE'
+                    : 'ACROBAT',
+            value:
+              style === 'towerClimber'
                 ? this.boss
-                  ? 'WALL JUMP'
-                  : 'ASCENT'
+                  ? 'CLIMB TO DODGE'
+                  : `${Math.max(0, Math.round(((this.level.playerSpawn.y + 1) * TILE_SIZE - this.py - this.playerH) / TILE_SIZE))}m`
                 : kit.combat === 'melee'
-                  ? 'MELEE'
-                  : 'ACROBAT',
-          value:
-            style === 'towerClimber'
-              ? this.boss
-                ? 'CLIMB TO DODGE'
-                : `${Math.max(0, Math.round(((this.level.playerSpawn.y + 1) * TILE_SIZE - this.py - this.playerH) / TILE_SIZE))}m`
-              : kit.combat === 'melee'
-                ? this.meleeT > 0.36
-                  ? 'WINDUP'
-                  : this.meleeT > 0.2
-                    ? 'STRIKE'
-                    : this.meleeT > 0
-                      ? 'RECOVERY'
-                      : 'READY'
-                : kit.combat === 'blaster'
-                  ? platformerChargeShot(this.spec) === 'none'
-                    ? 'FIRE'
-                    : this.charge >= 1
-                      ? 'READY'
-                      : `${Math.round(this.charge * 100)}%`
-                  : 'JUMP / BOUNCE',
-          progress:
-            kit.combat === 'blaster'
-              ? platformerChargeShot(this.spec) === 'none'
-                ? undefined
-                : this.charge
-              : kit.combat === 'melee'
-                ? 1 - this.meleeT / 0.48
-                : undefined,
-        }
-      : undefined;
+                  ? this.meleeT > 0.36
+                    ? 'WINDUP'
+                    : this.meleeT > 0.2
+                      ? 'STRIKE'
+                      : this.meleeT > 0
+                        ? 'RECOVERY'
+                        : 'READY'
+                  : kit.combat === 'blaster'
+                    ? platformerChargeShot(this.spec) === 'none'
+                      ? 'FIRE'
+                      : this.charge >= 1
+                        ? 'READY'
+                        : `${Math.round(this.charge * 100)}%`
+                    : 'JUMP / BOUNCE',
+            progress:
+              kit.combat === 'blaster'
+                ? platformerChargeShot(this.spec) === 'none'
+                  ? undefined
+                  : this.charge
+                : kit.combat === 'melee'
+                  ? 1 - this.meleeT / 0.48
+                  : undefined,
+          }
+        : undefined;
 
     this.invulnT = Math.max(0, this.invulnT - dt);
   }
@@ -1690,10 +1976,35 @@ class PlatformerGame implements GameInstance {
         { x: facing < 0 ? left - 1 : right + 1, y: this.playerCenterY() };
   }
 
-  private shootBlaster(up: boolean, charged: boolean): void {
+  /** Where a shot fired this step starts: the hero renderer's muzzle point
+   * (the fist of the frame drawn this step) when it has one and the line to
+   * it is clear of walls, else `fallback`, the point used without one. */
+  private heroShotOrigin(
+    dt: number,
+    shotFacing: number,
+    fallback: { x: number; y: number },
+    input: InputSnapshot,
+  ): { x: number; y: number } {
+    if (!this.hero?.muzzle) return fallback;
+    // With the held direction, as the step after this one tells the hero.
+    const state = this.heroState(input);
+    const point = this.hero.muzzle(
+      {
+        ...state,
+        // As heroState() will report it once the shot has fired.
+        shotPoseT: SHOT_POSE_S,
+        facing: this.meleeT > 0 || this.charge > 0 ? state.facing : shotFacing,
+      },
+      dt,
+    );
+    return point && this.attackLineClear(point.x, point.y) ? point : fallback;
+  }
+
+  private shootBlaster(up: boolean, charged: boolean, dt: number, input: InputSnapshot): void {
     const facing = this.blasterFacing;
-    const { x, y } = this.blasterMuzzle(up);
-    if (!this.attackLineClear(x, y)) return;
+    const muzzle = this.blasterMuzzle(up);
+    if (!this.attackLineClear(muzzle.x, muzzle.y)) return;
+    const { x, y } = this.heroShotOrigin(dt, facing, muzzle, input);
     if (
       this.fireProj(
         x,
@@ -1706,7 +2017,7 @@ class PlatformerGame implements GameInstance {
       )
     ) {
       this.throwCooldown = charged ? 0.35 : 0.18;
-      this.shotPoseT = 0.18;
+      this.shotPoseT = SHOT_POSE_S;
       this.shotUp = up;
       this.shotFacing = facing;
       this.engine.sfx.play('shoot');
@@ -1779,7 +2090,7 @@ class PlatformerGame implements GameInstance {
 
   /** Palette-bound energy core and inward sparks; no extra generated asset required. */
   private drawChargeOrb(x: number, y: number, amount: number, time: number, flying: boolean): void {
-    drawPixelCharge(
+    (this.paintedLook ? drawSoftCharge : drawPixelCharge)(
       this.engine.renderer.ctx,
       x,
       y,
@@ -1803,7 +2114,7 @@ class PlatformerGame implements GameInstance {
       this.drawChargeOrb(muzzle.x - cam.x, muzzle.y - cam.y, this.charge, this.animT, false);
     }
     if (this.kit.combat === 'melee' && this.meleeT > 0.2) {
-      drawPixelStrike(
+      (this.paintedLook ? drawSoftStrike : drawPixelStrike)(
         ctx,
         x,
         y,
@@ -1816,14 +2127,21 @@ class PlatformerGame implements GameInstance {
     }
     if (this.kit.traversal === 'wallJump' && this.towerMotion?.wall && !this.onGround) {
       const wallX = x + this.towerMotion.wall * (this.playerW / 2 + 1);
-      for (let i = 0; i < 3; i++)
-        ctx.fillRect(wallX, y + ((this.animT * 35 + i * 7) % 20) - 6, 2, 3);
+      for (let i = 0; i < 3; i++) {
+        const dustY = y + ((this.animT * 35 + i * 7) % 20) - 6;
+        if (this.paintedLook) {
+          ctx.globalAlpha = 0.8;
+          ctx.beginPath();
+          ctx.ellipse(wallX + 1, dustY + 1.5, 1, 1.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else ctx.fillRect(wallX, dustY, 2, 3);
+      }
     }
     ctx.restore();
   }
 
   private hurtPlayer(): void {
-    if (this.invulnT > 0) return;
+    if (this.invulnT > 0 || this.bossDeath) return;
     if (this.power.shield) {
       this.setAbilityActive('shield', false);
       this.invulnT = 1;
@@ -1866,6 +2184,7 @@ class PlatformerGame implements GameInstance {
   }
 
   private killPlayer(): void {
+    if (this.bossDeath) return;
     this.hud.lives--;
     this.engine.sfx.play('die');
     this.engine.particles.burst(this.playerCenterX(), this.playerCenterY(), 18, {
@@ -2327,34 +2646,98 @@ class PlatformerGame implements GameInstance {
     }
     this.hud.boss = { hp: Math.max(0, b.hp), maxHp: b.maxHp, name: this.spec.boss.name };
 
-    if (b.hp <= 0) {
-      b.active = false;
-      this.hud.boss = undefined;
-      this.hud.score += this.spec.scoring.events.levelClear;
-      this.engine.particles.burst(b.x + b.w / 2, b.y + b.h / 2, 40, {
-        color: this.spec.palette[12],
-        speed: 160,
-        life: 1,
+    if (b.hp <= 0) this.startBossDeath(b);
+  }
+
+  /** The final blow: the boss stops, and its death plays out before the
+   * victory cards. */
+  private startBossDeath(b: Ent): void {
+    b.active = false;
+    // The boss's name stays up over an empty bar until it has blown up.
+    this.hud.boss = { hp: 0, maxHp: Math.max(1, this.spec.boss.hp), name: this.spec.boss.name };
+    this.hud.score += this.spec.scoring.events.levelClear;
+    for (const p of this.projs) if (!p.friendly) p.active = false;
+    this.charge = 0;
+    this.meleeT = 0;
+    this.bossDeath = new BossDeath(this.bossDrawRect(b), () => this.engine.rng.next());
+    this.engine.particles.burst(b.x + b.w / 2, b.y + b.h / 2, 18, {
+      color: this.spec.palette[15] ?? '#ffffff',
+      speed: 130,
+      life: 0.6,
+      size: 2,
+    });
+    this.engine.sfx.play('hit');
+    this.engine.hitStop(140);
+    this.engine.shake(260, 4);
+    this.engine.music.stopSong();
+  }
+
+  private updateBossDeath(death: BossDeath, dt: number): void {
+    const events = death.step(dt);
+    for (const pop of events.pops) {
+      this.engine.particles.burst(pop.x, pop.y, pop.big ? 14 : 8, {
+        color: this.spec.palette[pop.big ? 12 : 14] ?? '#ffcd75',
+        speed: pop.big ? 150 : 95,
+        life: pop.big ? 0.65 : 0.45,
+        gravity: 120,
+        size: pop.big ? 3 : 2,
       });
-      this.engine.shake(500, 5);
-      this.engine.music.stopSong();
-      this.phase = 'cards';
-      this.engine.cards.show(
-        this.spec.story.victory.map((line) => ({
-          lines: [line],
-          portrait: this.engine.portrait,
-          artRole: 'victory' as const,
-        })),
-        () => {
-          const par = estimatePlatformerDurationS(this.spec) * 1.35;
-          this.result = {
-            outcome: 'won',
-            score: this.hud.score,
-            timeBonusSeconds: Math.max(0, Math.round(par - this.playT)),
-          };
-        },
-      );
+      this.engine.sfx.play('hit', { gain: pop.big ? 0.8 : 0.5 });
+      if (pop.big) this.engine.shake(120, 2.5);
     }
+    if (events.blast && this.boss) {
+      const b = this.boss;
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      for (const [slot, speed, size] of [
+        [15, 240, 4],
+        [12, 190, 3],
+        [14, 130, 3],
+      ] as const)
+        this.engine.particles.burst(cx, cy, 22, {
+          color: this.spec.palette[slot] ?? '#ffffff',
+          speed,
+          life: 1.1,
+          gravity: 160,
+          size,
+        });
+      this.engine.sfx.play('hit');
+      this.engine.sfx.play('die', { gain: 0.7 });
+      this.engine.hitStop(110);
+      this.engine.shake(750, 7);
+    }
+    if (events.done) {
+      this.bossDeath = null;
+      this.hud.boss = undefined;
+      this.showVictoryCards();
+    }
+  }
+
+  private showVictoryCards(): void {
+    this.engine.sfx.play('win');
+    this.phase = 'cards';
+    this.engine.cards.show(
+      this.spec.story.victory.map((line) => ({
+        lines: [line],
+        portrait: this.engine.portrait,
+        artRole: 'victory' as const,
+      })),
+      () => {
+        const par = estimatePlatformerDurationS(this.spec) * 1.35;
+        this.result = {
+          outcome: 'won',
+          score: this.hud.score,
+          timeBonusSeconds: Math.max(0, Math.round(par - this.playT)),
+        };
+      },
+    );
+  }
+
+  /** Where the boss's picture is drawn, in world units. */
+  private bossDrawRect(b: Ent): { x: number; y: number; w: number; h: number } {
+    if (this.generatedBoss) return generatedPlatformerBossDrawRect(b.x, b.y, b.w, b.h);
+    const sprite = this.sprites['boss']!;
+    return { x: b.x - (sprite.w - b.w) / 2, y: b.y - (sprite.h - b.h), w: sprite.w, h: sprite.h };
   }
 
   // ------------------------------------------------------------- projectiles
@@ -2570,7 +2953,7 @@ class PlatformerGame implements GameInstance {
     if (this.phase === 'cards' && !this.level && !this.boss) return; // pre-first-level intro
     if (!this.grid) return;
     this.backdrop.draw(r.ctx, cam.x, cam.y);
-    if (this.generatedBackdropActive) {
+    if (this.generatedBackdropDimmed) {
       r.rect(
         0,
         0,
@@ -2581,12 +2964,42 @@ class PlatformerGame implements GameInstance {
     }
 
     const frameIx = Math.floor(this.animT * 4) % 2;
+    if (this.paintedTerrain)
+      drawPaintedTerrain(r.ctx, this.paintedTerrain, cam.x, cam.y, this.viewW);
     drawTileLayer(r, cam, this.grid.cols, this.grid.rows, TILE_SIZE, (tx, ty) => {
       return this.tileCanvasAt(tx, ty, frameIx);
     });
     this.drawSurfaceMaterialCues(cam.x, cam.y);
 
-    if (this.checkpoint) {
+    const paintedCheckpoint = this.generatedProps?.checkpoint;
+    if (paintedCheckpoint) {
+      const objectiveColor = this.spec.palette[13] ?? '#ffd75e';
+      for (const tile of this.checkpointTiles) {
+        const rect = standPaintedFixture(
+          paintedFixtureRect(
+            {
+              x: tile.x * TILE_SIZE - cam.x,
+              y: tile.y * TILE_SIZE - cam.y,
+              w: TILE_SIZE,
+              h: TILE_SIZE,
+            },
+            1,
+            1.5,
+          ),
+          paintedUndersideShare(paintedCheckpoint),
+        );
+        if (rect.x > this.viewW || rect.x + rect.w < 0) continue;
+        const reached = this.checkpoint?.x === tile.x && this.checkpoint.y === tile.y;
+        if (reached) {
+          const glow = this.paintedGlow('checkpoint', paintedCheckpoint, objectiveColor);
+          const breath = (Math.sin(this.animT * 5.6) + 1) / 2;
+          if (glow) drawPaintedGlow(r.ctx, glow, rect, 0.55 + breath * 0.45);
+        }
+        drawSmoothed(r.ctx, () =>
+          r.ctx.drawImage(paintedCheckpoint, rect.x, rect.y, rect.w, rect.h),
+        );
+      }
+    } else if (this.checkpoint) {
       const x = this.checkpoint.x * TILE_SIZE - cam.x;
       const y = this.checkpoint.y * TILE_SIZE - cam.y;
       const auraFrames = this.objectiveAuras.get('checkpoint');
@@ -2626,8 +3039,20 @@ class PlatformerGame implements GameInstance {
       const door = platformerDoorRect(this.level.exit);
       const distance = Math.abs(this.playerCenterX() - (door.x + door.w / 2));
       const near = distance < TILE_SIZE * 6;
-      const auraFrames = this.objectiveAuras.get('exit');
+      const paintedGate = this.generatedProps?.exitGate;
+      const auraFrames = paintedGate ? undefined : this.objectiveAuras.get('exit');
       const aura = auraFrames?.[frameIx % auraFrames.length] ?? auraFrames?.[0];
+      if (paintedGate) {
+        const rect = standPaintedFixture(
+          paintedFixtureRect({ x: door.x - cam.x, y: door.y - cam.y, w: door.w, h: door.h }, 1.5),
+          paintedUndersideShare(paintedGate),
+        );
+        const glow = this.paintedGlow('exitGate', paintedGate, this.spec.palette[13] ?? '#ffd75e');
+        const breath = (Math.sin(this.animT * (near ? 7.8 : 4.4)) + 1) / 2;
+        if (glow)
+          drawPaintedGlow(r.ctx, glow, rect, (near ? 0.6 : 0.3) + breath * (near ? 0.4 : 0.3));
+        drawSmoothed(r.ctx, () => r.ctx.drawImage(paintedGate, rect.x, rect.y, rect.w, rect.h));
+      }
       if (aura) {
         const phase = (this.animT * (near ? 1.25 : 0.7)) % 1;
         const waveRadius = 1 + Math.floor(phase * aura.padding);
@@ -2636,13 +3061,14 @@ class PlatformerGame implements GameInstance {
           { radius: waveRadius, alpha: (near ? 0.9 : 0.58) * (1 - phase) },
         ]);
       }
-      r.drawScaled(
-        exitFrames[frameIx % exitFrames.length]!,
-        door.x - cam.x,
-        door.y - cam.y,
-        door.w,
-        door.h,
-      );
+      if (!paintedGate)
+        r.drawScaled(
+          exitFrames[frameIx % exitFrames.length]!,
+          door.x - cam.x,
+          door.y - cam.y,
+          door.w,
+          door.h,
+        );
     }
 
     // entities
@@ -2669,18 +3095,25 @@ class PlatformerGame implements GameInstance {
           [3 + pulse, 0],
           [0, -3 - pulse],
           [0, 3 + pulse],
-        ])
-          r.ctx.fillRect(x + dx!, y + dy!, 1, 1);
+        ]) {
+          if (this.paintedLook) {
+            r.ctx.beginPath();
+            r.ctx.arc(x + dx! + 0.5, y + dy! + 0.5, 0.8, 0, Math.PI * 2);
+            r.ctx.fill();
+          } else r.ctx.fillRect(x + dx!, y + dy!, 1, 1);
+        }
       }
       if (generatedEnemy && generatedEnemyRole) {
         const rect = generatedPlatformerEnemyDrawRect(generatedEnemyRole, e.x, e.y, e.w, e.h);
-        r.drawScaledFlipped(
-          generatedEnemy,
-          rect.x - cam.x,
-          rect.y - cam.y,
-          rect.w,
-          rect.h,
-          e.dir > 0,
+        drawGeneratedSprite(r.ctx, generatedEnemy, 'enemy', () =>
+          r.drawScaledFlipped(
+            generatedEnemy,
+            rect.x - cam.x,
+            rect.y - cam.y,
+            rect.w,
+            rect.h,
+            e.dir > 0,
+          ),
         );
         continue;
       }
@@ -2705,7 +3138,37 @@ class PlatformerGame implements GameInstance {
           e.h,
           e.t,
         );
-        r.drawScaled(generatedProp, rect.x - cam.x, rect.y - cam.y, rect.w, rect.h);
+        if (e.type === 'coin' && isPaintedSprite(generatedProp, 'pickup')) {
+          // A painted coin turns right round, with a rim for a body.
+          drawSmoothed(r.ctx, () =>
+            drawPaintedCoin(
+              r.ctx,
+              generatedProp,
+              paintedShade(generatedProp),
+              { x: e.x - cam.x, y: rect.y - cam.y, w: e.w, h: rect.h },
+              paintedCoinTurn(e.t),
+            ),
+          );
+          continue;
+        }
+        drawGeneratedSprite(r.ctx, generatedProp, 'pickup', () =>
+          r.drawScaled(generatedProp, rect.x - cam.x, rect.y - cam.y, rect.w, rect.h),
+        );
+        continue;
+      }
+      const paintedSpring = e.type === 'spring' ? this.generatedProps?.spring : undefined;
+      if (paintedSpring) {
+        const base = platformerSpringDrawRect(e.x, e.y, e.w, e.h);
+        const rest = standPaintedFixture(
+          paintedFixtureRect({ ...base, x: base.x - cam.x, y: base.y - cam.y }),
+          paintedUndersideShare(paintedSpring),
+        );
+        const stretch = paintedSpringStretch(e.t);
+        const w = rest.w * stretch.x;
+        const h = rest.h * stretch.y;
+        drawSmoothed(r.ctx, () =>
+          r.ctx.drawImage(paintedSpring, rest.x + (rest.w - w) / 2, rest.y + rest.h - h, w, h),
+        );
         continue;
       }
       const sprite = this.entitySprite(e);
@@ -2713,6 +3176,19 @@ class PlatformerGame implements GameInstance {
       const anim = e.type === 'spring' ? (e.t > 0 && e.t < 0.25 ? 'bounce' : 'idle') : 'walk';
       const img = this.engine.sprites.frame(sprite, anim, e.t + this.animT, e.dir > 0);
       if (e.type === 'movingPlatform') {
+        // A painted level brings its own picture of the platform.
+        const paintedPlatform = this.paintedTerrain?.movingPlatform;
+        if (paintedPlatform) {
+          const snapped = platformerMovingPlatformOutlineRect(
+            e.x - cam.x,
+            e.y - cam.y,
+            0,
+            0,
+            this.worldScale,
+          );
+          drawPaintedMovingPlatform(r.ctx, paintedPlatform, snapped.x, snapped.y);
+          continue;
+        }
         const outlined = this.outlinedMovingPlatforms.get(img);
         if (outlined) {
           const rect = platformerMovingPlatformOutlineRect(
@@ -2748,27 +3224,48 @@ class PlatformerGame implements GameInstance {
 
     // boss
     const b = this.boss;
-    if (b && b.active) {
+    const dying = this.bossDeath?.bossVisible ? this.bossDeath : null;
+    if (b && (b.active || dying)) {
       const sprite = this.sprites['boss']!;
-      const anim =
-        b.attack.name !== 'idle' && b.attack.t < b.attack.telegraph + 0.3
+      const anim = dying
+        ? 'hurt'
+        : b.attack.name !== 'idle' && b.attack.t < b.attack.telegraph + 0.3
           ? 'attack'
           : b.invulnT > 0
             ? 'hurt'
             : 'idle';
-      const telegraphing = b.attack.name !== 'idle' && b.attack.t < b.attack.telegraph;
+      const telegraphing = !dying && b.attack.name !== 'idle' && b.attack.t < b.attack.telegraph;
       const bossImage = this.generatedBoss
         ? this.generatedBoss
         : this.engine.sprites.frame(sprite, anim, this.animT);
-      const bossRect = this.generatedBoss
-        ? generatedPlatformerBossDrawRect(b.x, b.y, b.w, b.h)
-        : {
-            x: b.x - (sprite.w - b.w) / 2,
-            y: b.y - (sprite.h - b.h),
-            w: sprite.w,
-            h: sprite.h,
-          };
-      if (telegraphing) {
+      const bossRect = this.bossDrawRect(b);
+      if (dying) {
+        // A dying boss shakes harder and harder where it stands.
+        const shake = dying.shake(3 / this.worldScale + 1.5);
+        bossRect.x += shake.x;
+        bossRect.y += shake.y;
+      }
+      const paintedBoss =
+        this.generatedBoss && isPaintedSprite(this.generatedBoss, 'boss')
+          ? this.generatedBoss
+          : null;
+      if (telegraphing && paintedBoss) {
+        // A painted boss warns with a soft halo that swells as the attack nears.
+        const glow = this.paintedGlow('boss', paintedBoss, this.spec.palette[11] ?? '#ef7d57');
+        const readiness = Math.max(
+          0,
+          Math.min(1, b.attack.t / Math.max(0.001, b.attack.telegraph)),
+        );
+        const beat = (Math.sin(b.attack.t * (14 + readiness * 14)) + 1) / 2;
+        if (glow)
+          drawPaintedGlow(
+            r.ctx,
+            glow,
+            { x: bossRect.x - cam.x, y: bossRect.y - cam.y, w: bossRect.w, h: bossRect.h },
+            0.45 + readiness * 0.3 + beat * 0.25,
+            b.dir > 0,
+          );
+      } else if (telegraphing) {
         const aura = this.bossAuras.get(bossImage) ?? this.bossAuras.values().next().value;
         if (aura) {
           r.drawSilhouetteAura(
@@ -2786,14 +3283,16 @@ class PlatformerGame implements GameInstance {
         // The generated foundation is intentionally one excellent signature
         // silhouette. Movement, telegraphs, particles, hit-stop, and a brief
         // damage flicker provide animation without risking identity drift.
-        if (b.invulnT <= 0 || Math.floor(this.animT * 16) % 2 === 0) {
-          r.drawScaledFlipped(
-            bossImage,
-            bossRect.x - cam.x,
-            bossRect.y - cam.y,
-            bossRect.w,
-            bossRect.h,
-            b.dir > 0,
+        if (dying || b.invulnT <= 0 || Math.floor(this.animT * 16) % 2 === 0) {
+          drawGeneratedSprite(r.ctx, bossImage, 'boss', () =>
+            r.drawScaledFlipped(
+              bossImage,
+              bossRect.x - cam.x,
+              bossRect.y - cam.y,
+              bossRect.w,
+              bossRect.h,
+              b.dir > 0,
+            ),
           );
         }
       } else {
@@ -2806,6 +3305,21 @@ class PlatformerGame implements GameInstance {
           b.dir > 0,
         );
       }
+      const white = dying ? whiteSilhouette(bossImage) : null;
+      if (dying && white && dying.white > 0) {
+        // The blink: the boss's own shape in white, laid over it.
+        r.ctx.save();
+        r.ctx.globalAlpha *= dying.white;
+        // Placed as `drawScaledFlipped` places the boss: on whole units.
+        const x = Math.round(bossRect.x - cam.x);
+        const y = Math.round(bossRect.y - cam.y);
+        if (b.dir > 0) {
+          r.ctx.translate(x * 2 + bossRect.w, 0);
+          r.ctx.scale(-1, 1);
+        }
+        r.ctx.drawImage(white, x, y, bossRect.w, bossRect.h);
+        r.ctx.restore();
+      }
     }
 
     // projectiles (friendly and hostile can be cast separately)
@@ -2816,14 +3330,22 @@ class PlatformerGame implements GameInstance {
       const charged = p.friendly && p.damage > 1;
       if (charged) this.drawChargeOrb(p.x - cam.x, p.y - cam.y, 1, p.t, true);
       if (generatedProjectile) {
-        const size = charged ? PLATFORMER_CHARGED_SHOT.drawSize : 8;
-        r.drawScaledFlipped(
-          generatedProjectile,
-          p.x - cam.x - size / 2,
-          p.y - cam.y - size / 2,
-          size,
-          size,
-          p.friendly ? p.vx < 0 : p.vx > 0,
+        // A painted shot is drawn half again as large as the pixel one: at
+        // eight units its paint is lost.
+        const size = charged
+          ? PLATFORMER_CHARGED_SHOT.drawSize
+          : isPaintedSprite(generatedProjectile, 'projectile')
+            ? PAINTED_PROJECTILE_SIZE
+            : 8;
+        drawGeneratedSprite(r.ctx, generatedProjectile, 'projectile', () =>
+          r.drawScaledFlipped(
+            generatedProjectile,
+            p.x - cam.x - size / 2,
+            p.y - cam.y - size / 2,
+            size,
+            size,
+            p.friendly ? p.vx < 0 : p.vx > 0,
+          ),
         );
         continue;
       }
@@ -2835,7 +3357,10 @@ class PlatformerGame implements GameInstance {
     this.drawSignatureEffects();
 
     // player (invulnerability flicker)
-    if (this.invulnT <= 0 || Math.floor(this.animT * 12) % 2 === 0) {
+    if (this.hero) {
+      if (this.invulnT <= 0 || Math.floor(this.animT * 12) % 2 === 0)
+        this.hero.draw(r.ctx, this.heroState(), cam.x, cam.y);
+    } else if (this.invulnT <= 0 || Math.floor(this.animT * 12) % 2 === 0) {
       const hero = this.sprites['hero']!;
       const groundAnim = generatedPlatformerGroundAnimation(
         this.horizontalIntent,
@@ -2940,8 +3465,20 @@ class PlatformerGame implements GameInstance {
       }
     }
 
+    if (this.bossDeath)
+      this.bossDeath.draw(
+        r.ctx,
+        cam.x,
+        cam.y,
+        { hot: this.spec.palette[12] ?? '#ffa300', core: '#ffffff' },
+        Math.max(this.viewW, this.viewH) * 0.75,
+      );
+
     // Close foreground scenery, drawn in front of gameplay (parallax > 1) for depth.
     this.backdrop.drawForeground(r.ctx, cam.x, cam.y);
+
+    const blastFlash = this.bossDeath?.flash ?? 0;
+    if (blastFlash > 0) r.rect(0, 0, this.viewW, this.viewH, `rgba(255, 255, 255, ${blastFlash})`);
 
     if (this.abilityNotice) {
       const notice = this.abilityNotice;
@@ -2962,6 +3499,28 @@ class PlatformerGame implements GameInstance {
       });
       r.text(notice.text, x, y, r.theme.heading, { align: 'center', scale });
       r.ctx.restore();
+    }
+
+    // Waiting for the next level's art: shown only after a moment, so art
+    // that is a fraction of a second away never flashes a notice.
+    if (this.buildingLevel && this.buildingLevelT > BUILDING_LEVEL_NOTICE_DELAY_S) {
+      const scale = 1 / this.worldScale;
+      const dots = '.'.repeat(1 + (Math.floor(this.buildingLevelT * 2) % 3));
+      r.rect(0, 0, this.viewW, this.viewH, 'rgba(0, 0, 0, 0.62)');
+      r.text(
+        'BUILDING THE NEXT LEVEL',
+        this.viewW / 2,
+        this.viewH / 2 - 8 * scale,
+        r.theme.heading,
+        {
+          align: 'center',
+          scale,
+        },
+      );
+      r.text(dots, this.viewW / 2, this.viewH / 2 + 4 * scale, r.theme.heading, {
+        align: 'center',
+        scale,
+      });
     }
   }
 

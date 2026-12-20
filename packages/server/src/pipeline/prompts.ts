@@ -41,6 +41,7 @@ import { goldenExcerpt, loadGolden, loadTemplate, renderTemplate } from '@sparka
 import type { LintError } from '@sparkade/shared';
 import { compactLevelsStageSchema } from './tile-runs';
 import { encounterGuidance } from './encounter-guidance';
+import { plainGroundInstructions, withoutSurfaceModifiers } from './platformer2-plain-ground';
 
 export interface BuiltPrompt {
   system: string;
@@ -192,16 +193,25 @@ export function buildPlatformerAbilityLoadoutPrompt(design: unknown): BuiltPromp
   };
 }
 
+/** How a levels prompt is varied. `plainGround` (platformer2) leaves ice and
+ * conveyors out of everything the level writer is shown. */
+export interface LevelPromptOptions {
+  plainGround?: boolean;
+}
+
 export function buildLevelsPrompt(
   archetype: ArchetypeId,
   design: DesignDoc,
   diagnostics: readonly LintError[] = [],
   recentMechanics: readonly MechanicalFingerprint[] = [],
+  options: LevelPromptOptions = {},
 ): BuiltPrompt {
   const compact = archetype === 'platformer' || archetype === 'hshooter';
-  const schema = compact
+  const plainGround = archetype === 'platformer' && !!options.plainGround;
+  const fullSchema = compact
     ? compactLevelsStageSchema(archetype, archetype === 'platformer')
     : stageSchema(archetype, 'levels');
+  const schema = plainGround ? withoutSurfaceModifiers(fullSchema) : fullSchema;
   const renderedSystem = renderTemplate(loadTemplate(`levels-${archetype}`), {
     GOLDEN_EXCERPT: compact
       ? safeCompactLevelsExcerpt(archetype)
@@ -210,7 +220,9 @@ export function buildLevelsPrompt(
   });
   const system =
     archetype === 'platformer'
-      ? renderedSystem
+      ? plainGround
+        ? plainGroundInstructions(renderedSystem)
+        : renderedSystem
       : compact
         ? `${renderedSystem}\n\n## Compact tile rows\n\nThe output schema deliberately replaces each level's literal \`tiles\` strings with \`tileRuns\`. For every visual row, emit a left-to-right array of two-item \`[tile,count]\` tuples, for example \`[[".",72],["#",8]]\`. Adjacent tuples reconstruct the row; all expanded rows in a level must have the same total width. This compact form is compiled to ordinary tile strings by the engine.`
         : renderedSystem;
@@ -222,7 +234,10 @@ export function buildLevelsPrompt(
       ...(archetype === 'adventure' ? [adventureStyleBrief(design)] : []),
       ...(archetype === 'fighter' ? [fighterStyleBrief(design)] : []),
       ...(archetype === 'platformer'
-        ? [platformerStyleBrief(design), encounterGuidance(design, recentMechanics)]
+        ? [
+            platformerStyleBrief(design),
+            encounterGuidance(design, recentMechanics, { plainGround }),
+          ]
         : []),
       diagnostics.length
         ? `THE PREVIOUS LEVEL OUTPUT FAILED THESE CHECKS. Build a fresh set that specifically avoids them:\n${formatDiagnostics(diagnostics)}`
@@ -717,13 +732,14 @@ export function buildLevelRegenerationPrompt(
   currentLevels: readonly unknown[],
   diagnostics: readonly LintError[],
   recentMechanics: readonly MechanicalFingerprint[] = [],
+  options: LevelPromptOptions = {},
 ): BuiltPrompt {
   const compact = archetype === 'platformer' || archetype === 'hshooter';
-  const fullSchema = (
-    compact
-      ? compactLevelsStageSchema(archetype, archetype === 'platformer')
-      : stageSchema(archetype, 'levels')
-  ) as {
+  const plainGround = archetype === 'platformer' && !!options.plainGround;
+  const wholeSchema = compact
+    ? compactLevelsStageSchema(archetype, archetype === 'platformer')
+    : stageSchema(archetype, 'levels');
+  const fullSchema = (plainGround ? withoutSurfaceModifiers(wholeSchema) : wholeSchema) as {
     properties: Record<string, unknown>;
     $defs?: Record<string, unknown>;
   };
@@ -738,12 +754,13 @@ export function buildLevelRegenerationPrompt(
     additionalProperties: false,
     $defs: structuredClone(fullSchema.$defs ?? {}),
   });
-  const baseSystem = renderTemplate(loadTemplate(`levels-${archetype}`), {
+  const renderedBase = renderTemplate(loadTemplate(`levels-${archetype}`), {
     GOLDEN_EXCERPT: compact
       ? safeCompactLevelsExcerpt(archetype)
       : safeExcerpt(archetype, 'levels'),
     SCHEMA: JSON.stringify(schema, null, 1),
   });
+  const baseSystem = plainGround ? plainGroundInstructions(renderedBase) : renderedBase;
   const system = `${baseSystem}\n\n## Single-level regeneration override\n\nThis call replaces ONLY zero-based level ${levelIndex}. Ignore any earlier instruction to emit all levels. Return exactly one object shaped as {"level": ...}, matching the final schema below. Preserve the premise and progression role of this level, but rebuild the invalid geometry/content from scratch. Do not copy the invalid tile rows verbatim.${archetype === 'hshooter' ? ' The replacement schema uses compact tileRuns rather than literal tiles; emit [tile,count] tuples whose counts expand to equal-width rows.' : ''}`;
   const siblingSummary = currentLevels.map((level, index) => ({
     index,
@@ -761,7 +778,7 @@ export function buildLevelRegenerationPrompt(
       ...(archetype === 'platformer'
         ? [
             platformerStyleBrief(design),
-            encounterGuidance(design, recentMechanics),
+            encounterGuidance(design, recentMechanics, { plainGround }),
             `Existing encounter sequences: ${JSON.stringify(currentLevels.map((level) => (level as { encounters?: unknown })?.encounters))}. Vary healthy siblings; preserve the requested kit.`,
           ]
         : []),

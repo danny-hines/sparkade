@@ -1,0 +1,141 @@
+// platformer2 recorded music (`platformer2.music: generated`): a level theme
+// and a boss theme asked of a music model from the design's own music brief,
+// each cut into a loop (assets/music-loop.ts) and stored with the game's
+// assets. The spec's composed music is untouched: a track that cannot be made
+// leaves that song playing from its note data, as in every other game.
+import { createHash } from 'node:crypto';
+import type { DesignDoc, Platformer2MusicTrack } from '@sparkade/shared';
+import { loopTrackFromWav, type LoopedTrack } from '../assets/music-loop';
+import { PipelineSuspended } from './durable';
+import {
+  FAL_MUSIC_CLIP_USD,
+  FAL_MUSIC_DEFAULT_MODEL,
+  FalMusicError,
+  generateFalMusic,
+  mockMusicWav,
+} from '../providers/fal-music';
+
+export const PLATFORMER2_MUSIC_PROMPT_VERSION = 'platformer2-music-v1';
+/** Asked of the model. A clip costs the same at any length, and 40 seconds
+ * leaves room for a sixteen-bar loop at most tempos. */
+export const PLATFORMER2_MUSIC_SECONDS = 40;
+/** Model calls per track: a failed call or a clip that will not loop is tried
+ * once more, then the track is given up. */
+export const PLATFORMER2_MUSIC_TRIES = 2;
+export const MOCK_MUSIC_MODEL = 'mock-music';
+
+type MusicBrief = DesignDoc['musicBrief'];
+
+/** The text sent to the music model: the brief's mood, tempo and key, and the
+ * sound and shape every track needs. Nothing the player typed is in it. */
+export function platformer2MusicPrompt(brief: MusicBrief, track: Platformer2MusicTrack): string {
+  const boss = track === 'boss';
+  return [
+    boss
+      ? 'Instrumental boss battle theme for a 16-bit Super Nintendo era side-scrolling video game.'
+      : 'Instrumental level theme for a 16-bit Super Nintendo era side-scrolling video game.',
+    `Mood: ${(boss ? brief.bossMood : brief.themeMood) || (boss ? 'tense showdown' : 'upbeat adventure')}.`,
+    brief.bpm ? `${brief.bpm} BPM.` : '',
+    brief.key ? `Key of ${brief.key}.` : '',
+    boss
+      ? 'Retro game console sound: urgent sampled synth leads, driving bass and hard drums.'
+      : 'Retro game console sound: bright sampled synth leads, punchy bass and simple drums, a catchy melody.',
+    'Steady rhythm from the first beat to the last, no intro, no ending, no fade out, so it can loop.',
+    'No vocals, no speech, no sound effects.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** What a track is made from. A stored track with the same `promptSha256`
+ * (model and prompt) is the same track, so a retried job keeps it. */
+export function platformer2MusicIdentity(
+  brief: MusicBrief,
+  track: Platformer2MusicTrack,
+  mock: boolean,
+): { prompt: string; model: string; promptSha256: string } {
+  const prompt = platformer2MusicPrompt(brief, track);
+  const model = mock ? MOCK_MUSIC_MODEL : FAL_MUSIC_DEFAULT_MODEL;
+  return {
+    prompt,
+    model,
+    promptSha256: createHash('sha256').update(`${model}\n${prompt}`).digest('hex'),
+  };
+}
+
+export interface MusicTrackAttempt {
+  track: Platformer2MusicTrack;
+  model: string;
+  /** What this call cost, whether or not its clip was kept. */
+  costUsd: number;
+  failed: boolean;
+  /** Why a failed attempt failed. */
+  reason?: string;
+}
+
+export interface MadeMusicTrack extends LoopedTrack {
+  track: Platformer2MusicTrack;
+  model: string;
+  prompt: string;
+  promptSha256: string;
+}
+
+/**
+ * Make one track: ask the model (the mock provider synthesises its own clip),
+ * cut the clip into a loop, and try once more when either step fails.
+ * `onAttempt` is told of every model call, for the cost ledger. Returns null
+ * when no try gave a loop; throws only when `signal` aborts.
+ */
+export async function makePlatformer2MusicTrack(opts: {
+  track: Platformer2MusicTrack;
+  brief: MusicBrief;
+  mock: boolean;
+  signal?: AbortSignal;
+  onAttempt?: (attempt: MusicTrackAttempt) => void;
+  /** Tests: stands in for the model call. */
+  generate?: (prompt: string, seconds: number) => Promise<Buffer>;
+}): Promise<MadeMusicTrack | null> {
+  const { prompt, model, promptSha256 } = platformer2MusicIdentity(
+    opts.brief,
+    opts.track,
+    opts.mock,
+  );
+  const costUsd = opts.mock ? 0 : FAL_MUSIC_CLIP_USD;
+  const generate =
+    opts.generate ??
+    (opts.mock
+      ? async (text: string, seconds: number) => mockMusicWav(text, seconds)
+      : (text: string, seconds: number) =>
+          generateFalMusic({ prompt: text, seconds, signal: opts.signal }));
+  for (let attempt = 1; attempt <= PLATFORMER2_MUSIC_TRIES; attempt++) {
+    let clip: Buffer;
+    try {
+      clip = await generate(prompt, PLATFORMER2_MUSIC_SECONDS);
+    } catch (error) {
+      if (opts.signal?.aborted) throw error;
+      // A cloud job's clip that has no answer yet: not a failed call.
+      if (error instanceof PipelineSuspended) throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      // A refused call is not billed.
+      opts.onAttempt?.({ track: opts.track, model, costUsd: 0, failed: true, reason });
+      if (error instanceof FalMusicError && error.auth) return null;
+      continue;
+    }
+    let loop: LoopedTrack | null = null;
+    let reason = 'the clip has no point where its rhythm lines up with its start';
+    try {
+      loop = loopTrackFromWav(clip, opts.brief.bpm || undefined);
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error);
+    }
+    opts.onAttempt?.({
+      track: opts.track,
+      model,
+      costUsd,
+      failed: !loop,
+      ...(loop ? {} : { reason }),
+    });
+    if (loop) return { ...loop, track: opts.track, model, prompt, promptSha256 };
+  }
+  return null;
+}

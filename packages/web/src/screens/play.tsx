@@ -5,14 +5,17 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { GameHost } from '@sparkade/engine';
 import { archetypes } from '@sparkade/archetypes';
-import type { GameSpec } from '@sparkade/shared';
-import { api, type SettingsPayload } from '../api';
+import type { RuntimeGameSpec } from '@sparkade/shared';
+import { api, type AssetFileName, type GameDetail, type SettingsPayload } from '../api';
 import { shellInput } from '../shell-input';
 import { Btn } from '../icons';
 import { RacingTouch } from '../racing-touch';
 import { adaptiveKioskEnabled } from '../kiosk-viewport';
 import type { Screen } from '../app';
 import { loadLikenessAssets } from '../likeness-assets';
+import { createLateArt, heroArtVersion, terrainArtVersion, versionedAssetUrl } from '../late-art';
+import { storedPlatformer2 } from '../stored-platformer2';
+import { loadRecordedMusic } from '../recorded-music';
 
 export function PlayScreen(props: {
   go: (s: Screen) => void;
@@ -23,22 +26,80 @@ export function PlayScreen(props: {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState('');
   const [gameHost, setGameHost] = useState<GameHost | null>(null);
-  const [playingSpec, setPlayingSpec] = useState<GameSpec | null>(null);
+  const [playingSpec, setPlayingSpec] = useState<RuntimeGameSpec | null>(null);
 
   useEffect(() => {
     let host: GameHost | null = null;
+    let lateArt: ReturnType<typeof createLateArt<GameDetail['assets']>> | null = null;
     let disposed = false;
 
     void (async () => {
       try {
         const detail = await api.getGame(props.id);
-        const spec = detail.spec as GameSpec | null;
+        // A stored platformer2 game comes back with archetype 'platformer2'.
+        const spec = detail.spec as RuntimeGameSpec | null;
         if (!spec || detail.item.status !== 'ready') {
           setError('This game is not playable yet.');
           return;
         }
         const scores = await api.getScores(props.id).catch(() => []);
-        const likeness = await loadLikenessAssets(props.id, detail.assets);
+        // A game the server opened once its first level was ready: its art
+        // is fetched by content version, and while the rest is still being
+        // made the running game is kept up to date (late-art.ts).
+        const loadArt = (
+          assets: typeof detail.assets,
+          versions: Record<string, string> | undefined,
+        ) =>
+          loadLikenessAssets(
+            props.id,
+            assets,
+            versions
+              ? (filename) =>
+                  versionedAssetUrl(api.assetUrl(props.id, filename), filename, versions)
+              : undefined,
+          );
+        const recordedMusicLoading = loadRecordedMusic(props.id, detail.assets);
+        const likeness = await loadArt(detail.assets, detail.lateArt?.versions);
+        const recordedMusic = await recordedMusicLoading;
+        // platformer2 draws its hero from the game's own sheet, loaded on
+        // demand; a hero stored again while the game runs is loaded again and
+        // shown from the next level start.
+        const urlFor = (versions: Record<string, string>) => (filename: AssetFileName) =>
+          versionedAssetUrl(api.assetUrl(props.id, filename), filename, versions);
+        let heroVersion = heroArtVersion(detail.lateArt?.versions ?? {});
+        let terrainVersion = terrainArtVersion(detail.lateArt?.versions ?? {});
+        const hero =
+          spec.archetype === 'platformer2'
+            ? await storedPlatformer2(
+                props.id,
+                spec,
+                detail.lateArt ? urlFor(detail.lateArt.versions) : undefined,
+                detail.assets,
+              )
+            : null;
+        if (detail.lateArt?.finishing && !disposed)
+          lateArt = createLateArt({
+            initial: detail.lateArt,
+            fetchState: () => api.getGame(props.id),
+            load: async (assets, versions) => {
+              const version = heroArtVersion(versions);
+              if (hero && version !== heroVersion) {
+                await hero.reload(urlFor(versions));
+                heroVersion = version;
+              }
+              // A level's painted terrain that landed since: drawn from that
+              // level's start.
+              const painted = terrainArtVersion(versions);
+              if (hero && painted !== terrainVersion) {
+                await hero.reloadTerrain(assets, urlFor(versions));
+                terrainVersion = painted;
+              }
+              return loadArt(assets, versions);
+            },
+            adopt: (art) => host?.adoptArt(art),
+          });
+        const archetype =
+          spec.archetype === 'platformer2' ? hero!.archetype : archetypes[spec.archetype];
         if (disposed || !canvasRef.current) return;
 
         // Hand raw input over to the engine for the duration of play.
@@ -48,9 +109,11 @@ export function PlayScreen(props: {
         host = new GameHost({
           canvas: canvasRef.current,
           spec,
-          archetype: archetypes[spec.archetype],
+          archetype,
           input: shellInput.broker,
           likeness,
+          recordedMusic,
+          ...(lateArt ? { lateArt } : {}),
           volumes: props.settings?.audio ?? { musicVol: 0.7, sfxVol: 0.8, uiVol: 0.4 },
           callbacks: {
             onQuit: () => {
@@ -70,6 +133,9 @@ export function PlayScreen(props: {
         setPlayingSpec(spec);
         setGameHost(host);
         host.start();
+        // Development builds only: the running host, for checks in the console.
+        if (import.meta.env.DEV)
+          (window as Window & { sparkadePlay?: GameHost }).sparkadePlay = host;
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Failed to load the game.');
       }
@@ -77,6 +143,8 @@ export function PlayScreen(props: {
 
     return () => {
       disposed = true;
+      lateArt?.stop();
+      if (import.meta.env.DEV) delete (window as Window & { sparkadePlay?: GameHost }).sparkadePlay;
       host?.dispose();
       shellInput.setSuspended(false);
     };

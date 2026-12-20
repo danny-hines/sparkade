@@ -11,6 +11,7 @@ import { registerRoutes } from './api/routes';
 import { GenerationRunner } from './pipeline/runner';
 import { SseHub } from './pipeline/sse';
 import { ConfigStore } from './storage/config';
+import { assertPlatformer2Settings } from './pipeline/platformer2-settings';
 import { Db } from './storage/db';
 import { GameFiles, reconcileGames, seedGoldenGames } from './storage/files';
 import { dataDir, ensureDir, repoRoot } from './util';
@@ -40,6 +41,8 @@ async function main(): Promise<void> {
   const bind = process.env.SPARKADE_BIND || DEFAULT_BIND;
 
   const configStore = new ConfigStore(dir);
+  // A malformed platformer2 setting stops the server here with a clear message.
+  assertPlatformer2Settings(configStore.get());
   const db = new Db(dir);
   const files = new GameFiles(dir);
   const hub = new SseHub();

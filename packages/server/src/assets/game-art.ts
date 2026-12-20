@@ -1,5 +1,6 @@
 import { mockRacingLocomotionSource } from './racing-mock';
 import { platformerPropBoardLayout } from './platformer-prop';
+import { PLATFORMER_FIXTURE_BOARD } from './platformer-fixture';
 import sharp, { type OverlayOptions } from 'sharp';
 import { FIGHTER_POSES, type FighterPose, type GameSpec } from '@sparkade/shared';
 import { fighterArtDirectionPrompt } from './fighter-art-direction';
@@ -30,6 +31,11 @@ import {
 } from './racing-mock';
 import { resolveTraversal, type RacingTraversal } from '@sparkade/shared';
 import { racingArtSubject } from './racing-traversal-art';
+import {
+  libraryHeroKeyArtFallbackLead,
+  libraryHeroKeyArtLead,
+  type LibraryHeroReferenceKind,
+} from './platformer2-art';
 
 export const KEY_ART_PROMPT_VERSION = 'key-art-v6';
 export const STORY_ART_PROMPT_VERSION = 'story-scenes-v4';
@@ -193,15 +199,20 @@ function jetskiCraftBrief(
     : 'The reference image is the presentation-scale identity reference for the player craft. Preserve its signature silhouette, canopy, fins, engines, materials, colors, and markings, but RE-RENDER the vehicle naturally inside the scene at a physically plausible scale, perspective, and lighting. Do not paste, trace, enlarge, or copy the isolated reference pixels or its strict side-profile pose. Never give the vehicle a human face, head, or body.';
 }
 
-/** The photo is supplied as the edit reference when `hasPlayerPhoto` is true. */
+/** The photo is supplied as the edit reference when `hasPlayerPhoto` is true.
+ * `libraryHero` (platformer2 only) names the key art's reference instead: the
+ * photo beside the chosen body's frame, or the body frame alone. */
 export function buildKeyArtPrompt(
   spec: GameSpec,
   hasPlayerPhoto: boolean,
   heroConcept?: string,
   playerCraft?: PlayerCraftArtBrief,
+  libraryHero?: LibraryHeroReferenceKind,
 ): string {
   return [
-    hasPlayerPhoto
+    libraryHero
+      ? libraryHeroKeyArtLead(libraryHero)
+      : hasPlayerPhoto
       ? playerCraft
         ? 'The TOP PANEL of the reference board contains the exact person who is the PLAYER PILOT. It is immutable identity truth from the neck up: preserve their recognizable face and head shape, skin tone, hair texture and style, facial hair, glasses, headwear, and visible head accessories; never replace them with a generic character. The source photo clothing below the neck is NOT identity: replace it with the canonical game-world outfit in the visual brief.'
         : 'Transform the exact adult person in the reference photo into the PLAYER HERO of this game. The reference is immutable identity truth from the neck up: preserve their recognizable apparent adult age, face and head shape, jaw, cheek structure, eye size and spacing, nose, mouth, skin tone, hairline, hair texture and style, facial hair, glasses, headwear, and visible head accessories; never replace them with a generic or younger character. The source photo clothing below the neck is NOT identity: replace it with the canonical game-world outfit in the visual brief.'
@@ -235,10 +246,13 @@ export function buildKeyArtPolicyFallbackPrompt(
   hasPlayerPhoto: boolean,
   heroConcept?: string,
   playerCraft?: PlayerCraftArtBrief,
+  libraryHero?: LibraryHeroReferenceKind,
 ): string {
   const canonicalHeroConcept = heroConcept ?? spec.meta.heroConcept;
   return [
-    hasPlayerPhoto
+    libraryHero
+      ? libraryHeroKeyArtFallbackLead(libraryHero)
+      : hasPlayerPhoto
       ? playerCraft
         ? 'Render the adult person in the TOP PANEL of the reference board as the friendly player pilot. Preserve their recognizable identity from the neck up, including face, skin tone, hair, eyewear, headwear, and visible head accessories. Replace their source clothing below the neck with the canonical game-world outfit.'
         : 'Render the adult person in the reference image as the friendly player character. Preserve their recognizable identity from the neck up, including face, skin tone, hair, eyewear, headwear, and visible head accessories. Replace their source clothing below the neck with the canonical game-world outfit.'
@@ -463,6 +477,32 @@ export async function mockGeneratedImage(prompt: string): Promise<Buffer> {
           .toBuffer(),
         left: Math.floor((((index % columns) + 0.2) * width) / columns),
         top: Math.floor(((Math.floor(index / columns) + 0.2) * height) / rows),
+      })),
+    );
+    return sharp({ create: { width, height, channels: 4, background: '#00ff00' } })
+      .composite(cells)
+      .png()
+      .toBuffer();
+  }
+  if (prompt.startsWith('PLATFORMER FIXTURE BOARD:')) {
+    // Three objects of unequal width with green between them, as a painter gives.
+    const { width, height } = PLATFORMER_FIXTURE_BOARD;
+    const spots = [
+      { left: 0.06, wide: 0.3, tall: 0.7 },
+      { left: 0.43, wide: 0.18, tall: 0.7 },
+      { left: 0.66, wide: 0.28, tall: 0.4 },
+    ];
+    const cells = await Promise.all(
+      spots.map(async (spot, index) => ({
+        input: await sharp(await mockGeneratedImage(`One isolated fixture ${index} sprite on #00ff00`))
+          .resize(Math.floor(width * spot.wide), Math.floor(height * spot.tall), {
+            fit: 'contain',
+            background: '#00ff00',
+          })
+          .png()
+          .toBuffer(),
+        left: Math.floor(width * spot.left),
+        top: Math.floor(height * (0.85 - spot.tall)),
       })),
     );
     return sharp({ create: { width, height, channels: 4, background: '#00ff00' } })

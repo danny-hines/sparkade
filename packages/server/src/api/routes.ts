@@ -5,9 +5,13 @@ import { existsSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { MultipartFile } from '@fastify/multipart';
+import { playableArchetypeIds } from '@sparkade/archetypes';
 import {
   ARCHETYPE_IDS,
   GENERATED_GAME_ASSET_FILES,
+  PLATFORMER2_ONLY_ROLES,
+  PLATFORMER2_TERRAIN_ROLES,
+  platformer2TerrainPaintsHazards,
   type ArchetypeId,
   type GeneratedGameAssetRole,
   type JobEvent,
@@ -18,10 +22,17 @@ import {
   GAME_ASSET_MANIFEST_FILE,
   generatedAssetForFilename,
   generatedAssetForRole,
+  readGameAssetManifest,
 } from '../assets/manifest';
 import { fighterArenaPresentationIsBaked } from '../assets/fighter-arena';
 import { costOf } from '../pipeline/cost';
-import { generationEstimate } from '../pipeline/generation-estimate';
+import { generationEstimate, platformer2GenerationEstimate } from '../pipeline/generation-estimate';
+import {
+  PLATFORMER2_ARCHETYPE,
+  designArchetypeFor,
+  isRequestableArchetype,
+  platformer2ReplacesPlatformer,
+} from '../pipeline/platformer2-settings';
 import { ProviderHttpError, ProviderNetworkError, stageProvider } from '../providers/index';
 import type { GenerationRunner } from '../pipeline/runner';
 import type { SseHub } from '../pipeline/sse';
@@ -38,6 +49,7 @@ import { registerDevSpriteRoutes } from './dev-sprite';
 import { registerDevFighterPoseRoutes } from './dev-fighter-poses';
 import { registerDevPlatformerPoseRoutes } from './dev-platformer-poses';
 import { registerDevPlatformerLevelRoutes } from './dev-platformer-levels';
+import { devBodyLibraryDir, registerDevBodyLibraryRoutes } from './dev-body-library';
 import { isSameHttpOrigin } from './origin';
 import type { PublicGamePublisher } from '../cloud/public-games';
 import { CloudGenerationError, type CloudGenerationClient } from '../cloud/generation-client';
@@ -85,6 +97,10 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     registerDevPlatformerPoseRoutes(app, configStore, files.dir);
     registerDevPlatformerLevelRoutes(app, configStore, files.dir);
   }
+  // Library characters for the dev playtest page's platformer2 hero: in dev, or
+  // when a body library is named explicitly (the headless capture's --library).
+  const bodyLibrary = devBodyLibraryDir(files.dir);
+  if (bodyLibrary) registerDevBodyLibraryRoutes(app, bodyLibrary);
 
   // ---- same-origin gate on mutating requests ------------------------------
   const isDev = process.env.SPARKADE_DEV === '1';
@@ -221,8 +237,28 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     }
     if (!promptText.trim()) return reply.code(400).send({ error: 'promptText is required' });
     if (!idempotencyKey) return reply.code(400).send({ error: 'idempotencyKey is required' });
-    if (requestedArchetype !== undefined && !isArchetypeId(requestedArchetype)) {
+    // platformer2 is requestable only while the switch is on; otherwise it is
+    // as unknown as any other id. The config is read only for that id and
+    // for `platformer`.
+    // With `platformer2.replacePlatformer` on as well, a local Platformer
+    // request is made as a platformer2 game (cloud generation keeps it as it is).
+    const requestedPlatformer2 =
+      (requestedArchetype === PLATFORMER2_ARCHETYPE &&
+        isRequestableArchetype(requestedArchetype, configStore.get())) ||
+      (requestedArchetype === 'platformer' &&
+        !cloudGeneration &&
+        platformer2ReplacesPlatformer(configStore.get()));
+    if (
+      requestedArchetype !== undefined &&
+      !isArchetypeId(requestedArchetype) &&
+      !requestedPlatformer2
+    ) {
       return reply.code(400).send({ error: 'requestedArchetype is invalid' });
+    }
+    if (requestedPlatformer2 && cloudGeneration) {
+      return reply
+        .code(400)
+        .send({ error: 'platformer2 is only available with local generation, not cloud' });
     }
     if (photo && photo.length > MAX_PHOTO_BYTES)
       return reply.code(413).send({ error: 'photo too large' });
@@ -232,16 +268,23 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
       cleanDetails ||
       (sourceKind !== 'voice' ? promptText.trim().slice(0, 1200) || undefined : undefined);
     const hasCreationBrief = !!(requestedArchetype || cleanHeroName || briefDetails);
+    // The brief is what the design model sees, so a platformer2 request is
+    // briefed as a platformer; the job's requestedArchetype keeps platformer2.
+    const briefArchetype = requestedArchetype
+      ? designArchetypeFor(requestedArchetype as ArchetypeId | typeof PLATFORMER2_ARCHETYPE)
+      : undefined;
     const inputs = {
       promptText: promptText.slice(0, 1200),
       sourceKind,
-      ...(requestedArchetype ? { requestedArchetype } : {}),
+      ...(requestedArchetype && !requestedPlatformer2
+        ? { requestedArchetype: requestedArchetype as ArchetypeId }
+        : {}),
       ...(hasCreationBrief
         ? {
             creationBrief: {
               version: 1 as const,
               ...(cleanHeroName ? { heroName: cleanHeroName } : {}),
-              ...(requestedArchetype ? { archetype: requestedArchetype } : {}),
+              ...(briefArchetype ? { archetype: briefArchetype } : {}),
               ...(briefDetails ? { details: briefDetails } : {}),
             },
           }
@@ -251,7 +294,9 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
       idempotencyKey,
     };
     if (cloudGeneration) return reply.code(202).send(await cloudGeneration.createJob(inputs));
-    const res = runner.createJob(inputs);
+    const res = runner.createJob(
+      requestedPlatformer2 ? { ...inputs, requestedArchetype: PLATFORMER2_ARCHETYPE } : inputs,
+    );
     const publicGame = await publicGames?.reserveAndTrack(res.jobId, res.gameId);
     return reply.code(202).send({ ...res, ...(publicGame ? { publicGame } : {}) });
   });
@@ -276,14 +321,20 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const hasAsset = (name: keyof typeof LIKENESS_ASSET_FILES): boolean =>
       existsSync(join(assetsDir, LIKENESS_ASSET_FILES[name]));
     const hasGeneratedManifest = existsSync(join(assetsDir, GAME_ASSET_MANIFEST_FILE));
+    // The platformer2 roles (hero, recorded music) are listed only for a
+    // stored platformer2 game; every other game's detail is exactly as before
+    // they existed.
+    const platformer2 = (spec?.archetype as string | undefined) === PLATFORMER2_ARCHETYPE;
     const generatedAssets = Object.fromEntries(
       (
         Object.entries(GENERATED_GAME_ASSET_FILES) as Array<
           [GeneratedGameAssetRole, (typeof GENERATED_GAME_ASSET_FILES)[GeneratedGameAssetRole]]
         >
-      ).map(([role, filename]) => {
-        return [role, generatedAssetForRole(assetsDir, role)?.filename === filename];
-      }),
+      )
+        .filter(([role]) => platformer2 || !PLATFORMER2_ONLY_ROLES.includes(role))
+        .map(([role, filename]) => {
+          return [role, generatedAssetForRole(assetsDir, role)?.filename === filename];
+        }),
     ) as Record<GeneratedGameAssetRole, boolean>;
     const fighterArenaAsset = generatedAssetForRole(assetsDir, 'fighterArenaAtlas');
     const assets = {
@@ -307,15 +358,39 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
       fighterArenaPresentationBaked:
         fighterArenaAsset !== null &&
         fighterArenaPresentationIsBaked(fighterArenaAsset.promptVersion),
+      // Listed only when true, so every other game's detail is as before.
+      ...(platformer2 &&
+      platformer2TerrainPaintsHazards(
+        PLATFORMER2_TERRAIN_ROLES.flatMap((role) => generatedAssetForRole(assetsDir, role) ?? []),
+      )
+        ? { platformer2TerrainHazards: true }
+        : {}),
     };
     const publicGame = cloudForGame(id)?.publicGame ?? publicGames?.linkForGame(id);
     const publication = cloudForGame(id)?.publication ?? publicGames?.publicationForGame(id);
+    // A platformer2 game opened early (platformer2.openEarly): while its
+    // background work runs, the roles still on the way, plus a short content
+    // version per stored file so a client can tell new art from old and fetch
+    // it past its cache (`?v=`). Absent for every other game.
+    const lateArt = meta?.earlyOpen
+      ? {
+          finishing: !!runner.lateArt(id),
+          pending: runner.lateArt(id)?.pending ?? [],
+          versions: Object.fromEntries(
+            (readGameAssetManifest(assetsDir)?.assets ?? []).map((asset) => [
+              asset.role,
+              asset.sha256.slice(0, 12),
+            ]),
+          ),
+        }
+      : null;
     return {
       item: publication ? { ...db.listItem(row), publication } : db.listItem(row),
       spec,
       meta,
       job,
       assets,
+      ...(lateArt ? { lateArt } : {}),
       usage: cloudForGame(id) && meta ? meta.costBreakdown : db.usageForGame(id),
       ...(publicGame ? { publicGame } : {}),
       ...(publication ? { publication } : {}),
@@ -361,7 +436,7 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const { id, name } = req.params as { id: string; name: string };
     const assetsDir = join(files.gameDir(id), 'assets');
     const hasGeneratedManifest = existsSync(join(assetsDir, GAME_ASSET_MANIFEST_FILE));
-    const generated = !!generatedAssetForFilename(assetsDir, name);
+    const generated = generatedAssetForFilename(assetsDir, name);
     const legacy = !hasGeneratedManifest && LIKENESS_ASSET_NAMES.has(name);
     if (!legacy && !generated) {
       return reply.code(404).send({ error: 'unknown asset' });
@@ -369,7 +444,7 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const path = join(assetsDir, name);
     if (!existsSync(path)) return reply.code(404).send({ error: 'asset not found' });
     return reply
-      .type('image/png')
+      .type(generated?.mimeType ?? 'image/png')
       .send(await import('node:fs').then((fs) => fs.createReadStream(path)));
   });
 
@@ -446,8 +521,9 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const send = (event: JobEvent) => {
       reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
     };
-    // Synthesize current state so reloads instantly reflect reality.
-    if (job.status === 'done') {
+    // Synthesize current state so reloads instantly reflect reality. A job
+    // still finishing a game it opened early counts as done: it is playable.
+    if (job.status === 'done' || (job.status === 'running' && runner.lateArt(job.gameId))) {
       send({
         type: 'done',
         jobId,
@@ -574,13 +650,21 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.get('/api/generation/estimate', async (req) => {
     if (cloudGeneration) {
       const query = new URLSearchParams(req.query as Record<string, string>);
+      // The types this cabinet can play, as with a job, so a Platformer the
+      // cloud would make as a newer type is priced as that type.
+      query.set('playable', playableArchetypeIds.join(','));
       return (await cloudGeneration.request(`/v1/estimate?${query}`)).json();
     }
     const c = configStore.get();
     const query = (req.query ?? {}) as { photo?: string; archetype?: string };
     const hasPhoto = query.photo === '1';
+    // platformer2 is never offered or accepted here, whatever the setting: it
+    // is priced exactly like any unknown id.
     const archetype =
       query.archetype && isArchetypeId(query.archetype) ? query.archetype : undefined;
+    // A Platformer request that will be made as platformer2 is priced as one.
+    if (archetype === 'platformer' && platformer2ReplacesPlatformer(c))
+      return platformer2GenerationEstimate(c, hasPhoto, runner.isBusy());
     return generationEstimate(c, hasPhoto, archetype, runner.isBusy());
   });
 

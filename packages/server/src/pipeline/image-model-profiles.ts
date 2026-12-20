@@ -1,0 +1,99 @@
+// What has been tuned for each image model: one profile a model.
+//
+// Choosing a model in a platformer2 setting (`heroImageModel`,
+// `terrainImageModel`) brings its profile with it, so the model is asked the
+// way that worked for it and its answers are judged by limits that fit how it
+// paints. A separate setting, where there is one, overrides a profile's value
+// (`platformer2.heroStyle` over `hero.style`). A model with no profile of its
+// own gets DEFAULT_IMAGE_MODEL_PROFILE, which is how every model was treated
+// before profiles.
+//
+// To tune a model: change or add its entry here, with what was measured and
+// when, and nothing else needs to know the model by name.
+import type { HeroStyle } from '../assets/character-pipelines/prompts';
+
+export interface ImageModelProfile {
+  /** Drawing the hero (`platformer2.heroImageModel`). */
+  hero: {
+    /** The style its hero prompts ask for, unless `platformer2.heroStyle`
+     * is set. */
+    style: HeroStyle;
+    /** Send the model sheet and the photo with every pose board. Only a
+     * provider that takes further pictures is sent them. */
+    references: boolean;
+  };
+  /** Painting a level's ground (`platformer2.terrainImageModel`). */
+  terrain: {
+    /** How far above the line the hero walks on its surface may stand, as
+     * the median over a level's tops in sixty-fourths of a tile. Paint there
+     * hides nothing and blocks nothing (the hero stands in the grass); ground
+     * that sits BELOW the line has one limit for every model, because the
+     * hero then floats. */
+    topsHigh64ths: number;
+    /** How many paintings of a level are asked for at once, the one that
+     * held closest to the blocks being kept. More than one only for a model
+     * cheap and fast enough that a spare painting costs less than a retry. */
+    candidates: number;
+    /** The same for a level with hazards in it. A hazard is a few dozen
+     * pixels of a long picture and is the part a painter most often gets
+     * wrong (too wide, or carried on over the ground), so more paintings are
+     * needed for one to hold. */
+    hazardCandidates: number;
+  };
+}
+
+export const DEFAULT_IMAGE_MODEL_PROFILE: ImageModelProfile = {
+  hero: { style: 'pixel', references: true },
+  terrain: { topsHigh64ths: 16, candidates: 1, hazardCandidates: 1 },
+};
+
+type Tuned = {
+  hero?: Partial<ImageModelProfile['hero']>;
+  terrain?: Partial<ImageModelProfile['terrain']>;
+};
+
+/** `<provider>:<model id>` to what differs from the default. */
+const IMAGE_MODEL_PROFILES: Record<string, Tuned> = {
+  // Nano Banana 3 (the default hero and ground model): pixel-art heroes held
+  // outfit and face on every first try (live game, 2026-12-12); its ground
+  // stayed within 4 to 9 sixty-fourths of the tops in every trial. Google's
+  // API takes one picture an edit, so no reference pictures are sent.
+  'google:gemini-nano-banana-3': {},
+  // Muse Image 2.0 (trials of 2026-12-16):
+  //  - hero: with the pixel-art wording it drew large blocky figures, and
+  //    without the sheet and photo attached its faces came out generic; with
+  //    the painted wording and both pictures it drew clean, recognisable
+  //    heroes at 6.5 cents each.
+  //  - ground: it paints grass taller than the tops (medians of 25, 26 and 29
+  //    over three levels), which looks like standing in grass once the cut
+  //    keeps the grass's own outline. A solid band of grass stood at 51 to 64
+  //    and is still refused.
+  //  - ground, how often it holds: about 1 painting in 6 still draws the
+  //    ground's top face above the line or fills the air (30 of 36 held on
+  //    space, desert and ice levels, 23 of 24 on greenhouse levels, with the
+  //    v4 prompt). At 1 cent and 10 s a painting, three are asked for at
+  //    once and the closest kept, so a level falls back to tiles only when
+  //    six paintings in two rounds all fail.
+  //  - ground with hazards (trials of 2026-12-16 and 17, prompt v5): only 2
+  //    or 3 paintings in 6 hold, the rest widen the hazard's pit or paint the
+  //    hazard on over the ground beside it. Six tries would leave about 1
+  //    level in 15 on its tiles, so five are asked for at once (ten tries:
+  //    under 1 in 100).
+  'meta:muse-image-2.0': {
+    hero: { style: 'painted', references: true },
+    terrain: { topsHigh64ths: 40, candidates: 3, hazardCandidates: 5 },
+  },
+};
+
+/** The profile of an image model named `<provider>:<model id>`; the default
+ * for a model with none, for the server's own image model and for null. */
+export function imageModelProfile(model: string | null | undefined): ImageModelProfile {
+  const tuned = (model && IMAGE_MODEL_PROFILES[model]) || {};
+  return {
+    hero: { ...DEFAULT_IMAGE_MODEL_PROFILE.hero, ...tuned.hero },
+    terrain: { ...DEFAULT_IMAGE_MODEL_PROFILE.terrain, ...tuned.terrain },
+  };
+}
+
+/** The models that have a profile of their own. */
+export const PROFILED_IMAGE_MODELS: readonly string[] = Object.keys(IMAGE_MODEL_PROFILES);

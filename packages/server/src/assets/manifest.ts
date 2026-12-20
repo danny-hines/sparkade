@@ -1,17 +1,29 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
+import { heroSheetSizeNeeded, parseHeroManifest } from '@sparkade/archetypes';
 import {
   GENERATED_GAME_ASSET_FILES,
+  PLATFORMER2_HERO_MANIFEST_ROLE,
+  PLATFORMER2_HERO_ROLES,
+  PLATFORMER2_HERO_SHEET_ROLES,
+  PLATFORMER2_MUSIC_ROLES,
+  PLATFORMER2_FIXTURE_ROLES,
+  PLATFORMER2_ONLY_ROLES,
+  PLATFORMER2_TERRAIN_ROLES,
+  type Platformer2MusicTrack,
+  generatedGameAssetMimeType,
   isForeignGameAsset,
   isGeneratedGameAsset,
   knownGameAssets,
+  platformer2HeroRoleProblem,
   type GameAssetManifest,
   type GeneratedGameAsset,
   type GeneratedGameAssetRole,
 } from '@sparkade/shared';
 import { atomicWriteFile, ensureDir, readJson } from '../util';
+import { storedTrackInfo } from './music-loop';
 
 export const GAME_ASSET_MANIFEST_FILE = 'manifest.json';
 const PRIVATE_GENERATED_ASSET_FILES = {
@@ -294,6 +306,21 @@ export class GameAssetWorkspace {
     }
   }
 
+  /**
+   * Run `work` while no asset commit is in flight, so a copy of this folder
+   * is never taken between a file landing and its manifest entry. `work` must
+   * not call back into this workspace.
+   */
+  async whileQuiet<T>(work: () => T): Promise<T> {
+    const run = async (): Promise<T> => work();
+    const pending = this.writeTail.then(run, run);
+    this.writeTail = pending.then(
+      () => {},
+      () => {},
+    );
+    return pending;
+  }
+
   /** Atomically stop declaring a rejected generated set before deleting bytes. */
   async discard(roles: readonly GeneratedGameAssetRole[]): Promise<void> {
     const roleSet = new Set(roles);
@@ -327,6 +354,48 @@ export class GameAssetWorkspace {
     promptVersion: string,
     promptSha256: string,
   ): Promise<GeneratedGameAsset> {
+    // The painted fixtures are plain pictures like any prop: only the hero,
+    // music and terrain have their own writers.
+    if (
+      (PLATFORMER2_ONLY_ROLES as readonly string[]).includes(role) &&
+      !(PLATFORMER2_FIXTURE_ROLES as readonly string[]).includes(role)
+    )
+      throw new Error(
+        `${role} is written only with storePlatformer2Hero, storePlatformer2Music or storePlatformer2Terrain`,
+      );
+    return this.storePng(role, image, promptVersion, promptSha256);
+  }
+
+  /**
+   * Write the painted terrain of one level (0-based) of a platformer2 game and
+   * its entry in the asset manifest (an earlier painting of that level is
+   * replaced). The terrain roles are refused for every archetype but
+   * platformer2. The picture must be a PNG of the whole level; the game checks
+   * its shape against the level when it loads and draws tiles if it is wrong.
+   */
+  async storePlatformer2Terrain(
+    archetype: string,
+    levelIndex: number,
+    image: Buffer,
+    promptVersion: string,
+    promptSha256: string,
+    /** The model that painted it, when not this workspace's own. */
+    model?: string,
+  ): Promise<GeneratedGameAsset> {
+    const role = PLATFORMER2_TERRAIN_ROLES[levelIndex];
+    if (!role) throw new Error(`No painted terrain role for level ${levelIndex + 1}`);
+    const problem = platformer2HeroRoleProblem(archetype, [role]);
+    if (problem) throw new Error(problem);
+    return this.storePng(role, image, promptVersion, promptSha256, model);
+  }
+
+  private async storePng(
+    role: GeneratedGameAssetRole,
+    image: Buffer,
+    promptVersion: string,
+    promptSha256: string,
+    model: string = this.model,
+  ): Promise<GeneratedGameAsset> {
     const metadata = await sharp(image).metadata();
     if (metadata.format !== 'png' || !metadata.width || !metadata.height) {
       throw new Error(`generated asset ${role} must be a decodable PNG`);
@@ -338,7 +407,7 @@ export class GameAssetWorkspace {
       mimeType: 'image/png',
       width: metadata.width,
       height: metadata.height,
-      model: this.model,
+      model,
       promptVersion,
       promptSha256,
       sha256: sha256(image),
@@ -372,6 +441,213 @@ export class GameAssetWorkspace {
     this.onStored?.(entry);
     return entry;
   }
+
+  /**
+   * Write a platformer2 game's hero: one flat sheet per scale the manifest
+   * lists, the manifest as JSON, and their entries in the asset manifest (any
+   * earlier hero entries and files are replaced). `archetype` is the game's:
+   * the hero roles are refused for every archetype but platformer2. The
+   * manifest must pass `parseHeroManifest`; `sheets` must hold exactly its
+   * scales, each a PNG at least `heroSheetSizeNeeded` for that scale. Nothing
+   * is written unless every check passes.
+   */
+  async storePlatformer2Hero(
+    archetype: string,
+    hero: Platformer2HeroInput,
+  ): Promise<GeneratedGameAsset[]> {
+    const problem = platformer2HeroRoleProblem(archetype, PLATFORMER2_HERO_ROLES);
+    if (problem) throw new Error(problem);
+    const manifest = parseHeroManifest(hero.manifest);
+    const given = [...hero.sheets.keys()].sort((a, b) => a - b);
+    if (given.join() !== manifest.scales.join())
+      throw new Error(
+        `Hero ${manifest.id}: sheets given for scales [${given.join(', ')}] but the manifest ` +
+          `lists [${manifest.scales.join(', ')}]`,
+      );
+    const document = `${JSON.stringify(manifest, null, 2)}\n`;
+    const identity = sha256(document);
+    const promptVersion = hero.promptVersion ?? PLATFORMER2_HERO_VERSION;
+    const entry = (
+      role: GeneratedGameAssetRole,
+      bytes: Buffer | string,
+      size: { width: number; height: number },
+    ): GeneratedGameAsset => ({
+      role,
+      filename: GENERATED_GAME_ASSET_FILES[role],
+      mimeType: generatedGameAssetMimeType(role),
+      width: size.width,
+      height: size.height,
+      model: this.model,
+      promptVersion,
+      promptSha256: identity,
+      sha256: sha256(bytes),
+    });
+    const files: { entry: GeneratedGameAsset; bytes: Buffer | string }[] = [];
+    for (const scale of manifest.scales) {
+      const role = PLATFORMER2_HERO_SHEET_ROLES[scale];
+      if (!role) throw new Error(`Hero ${manifest.id}: scale ${scale} has no stored sheet role`);
+      const image = hero.sheets.get(scale)!;
+      const metadata = await sharp(image)
+        .metadata()
+        .catch(() => null);
+      if (metadata?.format !== 'png' || !metadata.width || !metadata.height)
+        throw new Error(`Hero ${manifest.id}: the scale ${scale} sheet is not a decodable PNG`);
+      const needed = heroSheetSizeNeeded(manifest, scale);
+      if (metadata.width < needed.width || metadata.height < needed.height)
+        throw new Error(
+          `Hero sheet ${GENERATED_GAME_ASSET_FILES[role]} is ${metadata.width}x${metadata.height} ` +
+            `but hero ${manifest.id} at scale ${scale} needs at least ${needed.width}x${needed.height}`,
+        );
+      files.push({
+        entry: entry(role, image, metadata as { width: number; height: number }),
+        bytes: image,
+      });
+    }
+    files.push({
+      entry: entry(PLATFORMER2_HERO_MANIFEST_ROLE, document, heroSheetSizeNeeded(manifest, 1)),
+      bytes: document,
+    });
+
+    const commit = async (): Promise<void> => {
+      // Files first, then one atomic manifest update, as in store().
+      for (const file of files) atomicWriteFile(join(this.dir, file.entry.filename), file.bytes);
+      const heroRoles = new Set<string>(PLATFORMER2_HERO_ROLES);
+      const current = readGameAssetManifest(this.dir) ?? { version: 1 as const, assets: [] };
+      const assets = [
+        ...current.assets.filter((asset) => !heroRoles.has(asset.role)),
+        ...files.map((file) => file.entry),
+      ].sort((a, b) => a.role.localeCompare(b.role));
+      atomicWriteFile(
+        join(this.dir, GAME_ASSET_MANIFEST_FILE),
+        `${JSON.stringify({ version: 1, assets: [...assets, ...foreignManifestEntries(this.dir)] }, null, 2)}\n`,
+      );
+      // A sheet from an earlier hero at a scale this one lacks is no longer listed.
+      const written = new Set(files.map((file) => file.entry.filename));
+      for (const role of PLATFORMER2_HERO_ROLES) {
+        const filename = GENERATED_GAME_ASSET_FILES[role];
+        if (!written.has(filename)) rmSync(join(this.dir, filename), { force: true });
+      }
+    };
+    const pending = this.writeTail.then(commit, commit);
+    this.writeTail = pending.catch(() => {});
+    try {
+      await pending;
+    } catch (error) {
+      throw new GeneratedAssetStorageError(
+        `could not persist the platformer2 hero: ${error instanceof Error ? error.message : String(error)}`,
+        error,
+      );
+    }
+    const entries = files.map((file) => file.entry);
+    for (const stored of entries) this.onStored?.(stored);
+    return entries;
+  }
+
+  /**
+   * Write one of a platformer2 game's recorded music tracks and its entry in
+   * the asset manifest (an earlier track of the same name is replaced). The
+   * music roles are refused for every archetype but platformer2, and the
+   * file must be a 16-bit mono WAV of at least a second. The entry's `width`
+   * is the track's length in milliseconds and its `height` the sample rate.
+   */
+  async storePlatformer2Music(
+    archetype: string,
+    track: Platformer2MusicTrack,
+    music: Platformer2MusicInput,
+  ): Promise<GeneratedGameAsset> {
+    const role = PLATFORMER2_MUSIC_ROLES[track];
+    const problem = platformer2HeroRoleProblem(archetype, [role]);
+    if (problem) throw new Error(problem);
+    const info = storedTrackInfo(music.wav);
+    if (!info || info.seconds < 1)
+      throw new Error(`Music track ${track} must be a 16-bit mono WAV of at least a second`);
+    const filename = GENERATED_GAME_ASSET_FILES[role];
+    const entry: GeneratedGameAsset = {
+      role,
+      filename,
+      mimeType: generatedGameAssetMimeType(role),
+      width: Math.round(info.seconds * 1000),
+      height: info.sampleRate,
+      model: music.model,
+      promptVersion: music.promptVersion,
+      promptSha256: music.promptSha256,
+      sha256: sha256(music.wav),
+    };
+    const commit = async (): Promise<void> => {
+      // The file first, then one atomic manifest update, as in store().
+      atomicWriteFile(join(this.dir, filename), music.wav);
+      const current = readGameAssetManifest(this.dir) ?? { version: 1 as const, assets: [] };
+      const assets = [...current.assets.filter((asset) => asset.role !== role), entry].sort(
+        (a, b) => a.role.localeCompare(b.role),
+      );
+      atomicWriteFile(
+        join(this.dir, GAME_ASSET_MANIFEST_FILE),
+        `${JSON.stringify({ version: 1, assets: [...assets, ...foreignManifestEntries(this.dir)] }, null, 2)}\n`,
+      );
+    };
+    const pending = this.writeTail.then(commit, commit);
+    this.writeTail = pending.catch(() => {});
+    try {
+      await pending;
+    } catch (error) {
+      throw new GeneratedAssetStorageError(
+        `could not persist music track ${track}: ${error instanceof Error ? error.message : String(error)}`,
+        error,
+      );
+    }
+    this.onStored?.(entry);
+    return entry;
+  }
+}
+
+/** What the generation step hands over for one recorded music track. */
+export interface Platformer2MusicInput {
+  /** A looping 16-bit mono WAV, as `loopTrackFromWav` writes it. */
+  wav: Buffer;
+  /** The music model that made it. */
+  model: string;
+  promptVersion: string;
+  promptSha256: string;
+}
+
+/** promptVersion recorded on hero entries unless the writer gives its own. */
+export const PLATFORMER2_HERO_VERSION = 'platformer2-hero-v1';
+
+/** What the generation step hands over for a platformer2 hero. */
+export interface Platformer2HeroInput {
+  /** A `HeroManifest` (checked with `parseHeroManifest`). */
+  manifest: unknown;
+  /** One flat PNG sheet per scale in `manifest.scales`, keyed by scale. */
+  sheets: ReadonlyMap<number, Buffer>;
+  /** Recorded as the entries' promptVersion (PLATFORMER2_HERO_VERSION if omitted). */
+  promptVersion?: string;
+}
+
+/**
+ * Write a platformer2 hero into a game's (or a job staging folder's) assets
+ * directory: see `GameAssetWorkspace.storePlatformer2Hero`. `model` is recorded
+ * as the entries' model (what made the sheets). Use the job's own workspace
+ * instead when one is open, so its manifest writes stay serialized.
+ */
+export function writePlatformer2Hero(
+  assetsDir: string,
+  archetype: string,
+  hero: Platformer2HeroInput,
+  model = 'sharp-composite',
+): Promise<GeneratedGameAsset[]> {
+  return new GameAssetWorkspace(assetsDir, model).storePlatformer2Hero(archetype, hero);
+}
+
+/** Why the assets in `assetsDir` may not belong to a game of `archetype`, or
+ * null (see `platformer2HeroRoleProblem`). */
+export function gameAssetsArchetypeProblem(assetsDir: string, archetype: string): string | null {
+  const manifest = readGameAssetManifest(assetsDir);
+  return manifest
+    ? platformer2HeroRoleProblem(
+        archetype,
+        manifest.assets.map((asset) => asset.role),
+      )
+    : null;
 }
 
 /** Read one exact manifest-declared asset and verify its published bytes. */

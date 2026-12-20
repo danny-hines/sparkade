@@ -56,6 +56,7 @@ export {
   generatedVerticalBackdropProgressSourceRect,
   generatedBackdropSourceRect,
   makeBackdrop,
+  generatedBackdropIsStretched,
   makeGeneratedBackdrop,
   pickVariant,
   type Backdrop,
@@ -71,8 +72,34 @@ export {
   type ScrollBackdropOptions,
   type ScrollBackdropVariant,
 } from './scroll-backdrop';
-export { WEATHER_KINDS, makeWeather, type Weather, type WeatherKind } from './weather';
+export {
+  WEATHER_KINDS,
+  makeWeather,
+  type Weather,
+  type WeatherKind,
+  type WeatherStyle,
+} from './weather';
 export { ParticleSystem } from './particles';
+export {
+  uiKitFor,
+  UI_FRAMES,
+  UI_PATTERNS,
+  UI_SCHEMES,
+  type UiFrame,
+  type UiKit,
+  type UiPattern,
+  type UiScheme,
+} from './ui-kit';
+export {
+  BossDeath,
+  whiteSilhouette,
+  BOSS_DEATH_BLAST_AT_S,
+  BOSS_DEATH_DURATION_S,
+  type BossDeathColors,
+  type BossDeathEvents,
+  type BossDeathPop,
+  type BossDeathRect,
+} from './boss-death';
 export {
   aabbOverlap,
   moveAABB,
@@ -83,7 +110,7 @@ export {
   type MoveResult,
 } from './physics';
 export { AudioSys } from './audio/audio';
-export { ChiptunePlayer } from './audio/music';
+export { ChiptunePlayer, recordedTrackFor, type RecordedTrackName } from './audio/music';
 export {
   noteToFreq,
   parseNoteChannel,

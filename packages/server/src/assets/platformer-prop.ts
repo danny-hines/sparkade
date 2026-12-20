@@ -1,3 +1,4 @@
+import { PAINTED_SPRITE_LOOK, PAINTED_SPRITE_SCALE, type SpriteStyle } from './sprite-style';
 import type { PlatformerAbility } from '@sparkade/shared';
 import sharp from 'sharp';
 import {
@@ -29,6 +30,8 @@ export interface PlatformerPropPromptOptions {
   role: GeneratedPlatformerProp;
   colors: string;
   ability?: PlatformerAbility;
+  /** `painted` for platformer2's painted sprites; pixel art unless given. */
+  style?: SpriteStyle;
 }
 
 const ROLE_DIRECTION: Record<GeneratedPlatformerProp, string> = {
@@ -79,8 +82,10 @@ export function buildPlatformerPropBoardPrompt(
       ? [`Leave cells ${options.length + 1} through ${columns * rows} empty.`]
       : []),
     'Do not draw labels, text, numbers, grid lines, borders, shadows, scenery, people or extra objects.',
-    `Color direction: ${clean(first.colors)}. Make each silhouette distinct and readable at 12x12 gameplay pixels (projectiles at 8x8).`,
-    'Polished high-density 16-bit SNES pixel art: crisp square clusters, hard edges, limited flat color ramps, strong outline separation, no blur, gradients or photorealism.',
+    `Color direction: ${clean(first.colors)}. ${first.style === 'painted' ? 'Make each silhouette distinct, bold and readable when shown very small in the game.' : 'Make each silhouette distinct and readable at 12x12 gameplay pixels (projectiles at 8x8).'}`,
+    first.style === 'painted'
+      ? PAINTED_SPRITE_LOOK
+      : 'Polished high-density 16-bit SNES pixel art: crisp square clusters, hard edges, limited flat color ramps, strong outline separation, no blur, gradients or photorealism.',
     'The entire background, gutters and enclosed gaps must be perfectly flat #00ff00. Never use neon green inside an object.',
   ].join(' ');
 }
@@ -89,6 +94,7 @@ export function buildPlatformerPropBoardPrompt(
 export async function processGeneratedPlatformerPropBoard(
   image: Buffer,
   roles: readonly GeneratedPlatformerProp[],
+  style: SpriteStyle = 'pixel',
 ) {
   const { columns, rows, width, height } = platformerPropBoardLayout(roles.length);
   const board = await sharp(image).resize(width, height, { fit: 'fill' }).png().toBuffer();
@@ -103,7 +109,7 @@ export async function processGeneratedPlatformerPropBoard(
           .extract({ left, top, width: cellWidth, height: cellHeight })
           .png()
           .toBuffer();
-        const processed = await processGeneratedPlatformerProp(crop, role);
+        const processed = await processGeneratedPlatformerProp(crop, role, style);
         const bounds = processed.metrics.sourceBounds;
         const margin = Math.ceil(Math.min(cellWidth, cellHeight) * 0.025);
         if (
@@ -135,11 +141,15 @@ export function buildPlatformerPropPrompt(options: PlatformerPropPromptOptions):
         ]
       : []),
     'Use the attached key art only as visual direction. Match its world, materials, shapes, era, mood, and rendering style without copying a complete character or scene.',
-    projectile
-      ? 'The projectile must remain bold and legible when displayed at 8x8 world pixels.'
-      : 'The pickup must remain bold and legible when displayed at 12x12 world pixels.',
+    options.style === 'painted'
+      ? `The ${projectile ? 'projectile' : 'pickup'} must remain bold and legible when shown very small in the game.`
+      : projectile
+        ? 'The projectile must remain bold and legible when displayed at 8x8 world pixels.'
+        : 'The pickup must remain bold and legible when displayed at 12x12 world pixels.',
     `Use this game color direction while preserving strong gameplay contrast: ${clean(options.colors)}.`,
-    'Polished high-density 16-bit SNES-era pixel art: crisp square pixel clusters, hard edges, limited flat color ramps, strong outline separation, no antialiasing, blur, gradients, or photorealism.',
+    options.style === 'painted'
+      ? PAINTED_SPRITE_LOOK
+      : 'Polished high-density 16-bit SNES-era pixel art: crisp square pixel clusters, hard edges, limited flat color ramps, strong outline separation, no antialiasing, blur, gradients, or photorealism.',
     'This is one object in one state, NOT a sprite sheet, animation sequence, collage, icon grid, inventory screen, card, or gameplay scene.',
     'No player, person, creature, enemy, boss, face, hand, text, letters, numbers, logo, watermark, signature, UI, border, scenery, floor, platform, shadow, or second object.',
     'The complete silhouette must be visible and centered with room around it. Nothing may be cropped.',
@@ -147,25 +157,29 @@ export function buildPlatformerPropPrompt(options: PlatformerPropPromptOptions):
   ].join(' ');
 }
 
-/** Key, normalize, and quantize one small per-game platformer prop. */
+/** Key, normalize, and quantize one small per-game platformer prop; painted,
+ * keep it smooth and in full colour at twice the size. */
 export async function processGeneratedPlatformerProp(
   image: Buffer,
   role: GeneratedPlatformerProp,
+  style: SpriteStyle = 'pixel',
 ): Promise<ProcessedFighterPose> {
   const projectile = role === 'heroProjectile' || role === 'enemyProjectile';
-  const size = projectile ? 32 : 48;
+  const scale = style === 'painted' ? PAINTED_SPRITE_SCALE : 1;
+  const size = (projectile ? 32 : 48) * scale;
   const processed = await processGeneratedFighterPose(image, {
     width: size,
     height: size,
-    padding: projectile ? 2 : 3,
-    bottomPadding: projectile ? 2 : 3,
+    padding: (projectile ? 2 : 3) * scale,
+    bottomPadding: (projectile ? 2 : 3) * scale,
     removeGreenSpill: true,
     colors: 32,
+    smooth: style === 'painted',
     minSubjectFraction: 0.002,
     maxSubjectFraction: 0.86,
     minSubjectSpanFraction: 0.025,
   });
-  const minimum = projectile ? 6 : 10;
+  const minimum = (projectile ? 6 : 10) * scale;
   if (
     processed.metrics.outputBounds.width < minimum ||
     processed.metrics.outputBounds.height < minimum

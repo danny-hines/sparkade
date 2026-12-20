@@ -351,6 +351,29 @@ export const ARCHETYPE_IDS = [
 ] as const;
 export type ArchetypeId = (typeof ARCHETYPE_IDS)[number];
 
+/** Archetypes the engine can run that nothing offers. They are kept out of
+ * `ARCHETYPE_IDS` on purpose: that list is what the pipeline, the kiosk menus
+ * and the website offer. A local server generates platformer2 only while its
+ * platformer2 generation setting is on (README, "platformer2 generation"), and
+ * a game stored as platformer2 plays on its cabinet (docs/platformer2-hero-manifest.md, "Stored platformer2
+ * games"). The website makes and plays one only while the same setting is on
+ * in its environment. A kiosk request to the cloud still cannot ask for one.
+ * A kiosk build with `playableArchetypeIds` installs and plays a platformer2
+ * bundle and names the type to the cloud with each job; builds before it
+ * refuse the bundle. The cloud makes a kiosk's Platformer job as platformer2
+ * only for a job that names the type, and only while its kiosk switch is on
+ * (apps/site/lib/kiosk-platformer2.ts). */
+export const DEV_ARCHETYPE_IDS = ['platformer2'] as const;
+export type DevArchetypeId = (typeof DEV_ARCHETYPE_IDS)[number];
+/** Every archetype id the engine registry holds. */
+export type RuntimeArchetypeId = ArchetypeId | DevArchetypeId;
+
+/** Today's platformer and its library-hero variant (platformer2) share gameplay,
+ * HUD and level format. */
+export function isPlatformerFamily(archetype: string): archetype is 'platformer' | 'platformer2' {
+  return archetype === 'platformer' || archetype === 'platformer2';
+}
+
 /** Minimum estimated interactive play time (seconds) — the five-minute rule. */
 export const MIN_DURATION_S = 300;
 
@@ -517,6 +540,11 @@ export const GENERATED_GAME_ASSET_FILES = {
   platformerPropPowerupShield: 'platformer-prop-powerup-shield.png',
   platformerPropHeroProjectile: 'platformer-prop-hero-projectile.png',
   platformerPropEnemyProjectile: 'platformer-prop-enemy-projectile.png',
+  // Painted stand-ins for the library exit gate, checkpoint and spring
+  // (platformer2 `spriteStyle: painted` only).
+  platformerPropExitGate: 'platformer-prop-exit-gate.png',
+  platformerPropCheckpoint: 'platformer-prop-checkpoint.png',
+  platformerPropSpring: 'platformer-prop-spring.png',
   platformerBackdropLevel1: 'platformer-backdrop-level-1.png',
   platformerBackdropLevel2: 'platformer-backdrop-level-2.png',
   platformerBackdropLevel3: 'platformer-backdrop-level-3.png',
@@ -555,6 +583,30 @@ export const GENERATED_GAME_ASSET_FILES = {
   racingCraftRival3: 'racing-craft-rival-3.png',
   racingCraftRival4: 'racing-craft-rival-4.png',
   racingMaterialAtlas: 'racing-material-atlas.png',
+  // platformer2 only (PLATFORMER2_HERO_ROLES): the hero's manifest (JSON, the
+  // one non-PNG role) and its flat sheet per scale. Never written into a game
+  // of another archetype: kiosk builds that predate these roles drop a game's
+  // whole art when its manifest lists a role they do not know.
+  platformer2HeroManifest: 'platformer2-hero.json',
+  platformer2HeroSheet1x: 'platformer2-hero-sheet-1x.png',
+  platformer2HeroSheet2x: 'platformer2-hero-sheet-2x.png',
+  // platformer2 only (PLATFORMER2_MUSIC_ROLES): recorded music from a music
+  // model, each a 16-bit mono WAV that loops end to start (the two non-image
+  // roles besides the hero manifest). Stored only with `platformer2.music`
+  // set to `generated`; the same kiosk rule as the hero roles applies.
+  platformer2MusicLevel: 'platformer2-music-level.wav',
+  platformer2MusicBoss: 'platformer2-music-boss.wav',
+  // platformer2 only (PLATFORMER2_TERRAIN_ROLES): a level's ground and
+  // platforms as one painting, a PNG of the whole level (columns x rows of
+  // tiles at any whole number of pixels a tile), transparent where there is
+  // no terrain. A level without one draws its tiles. Made only with
+  // `platformer2.terrain` set to `painted`; the same kiosk rule as the hero
+  // roles applies. The boss role is the boss arena's room, painted the same
+  // way (its floor, walls and ledges).
+  platformer2TerrainLevel1: 'platformer2-terrain-level-1.png',
+  platformer2TerrainLevel2: 'platformer2-terrain-level-2.png',
+  platformer2TerrainLevel3: 'platformer2-terrain-level-3.png',
+  platformer2TerrainBoss: 'platformer2-terrain-boss.png',
   // Legacy, read-only compatibility: an experimental pipeline emitted these
   // files for a small number of saved games. New generations no longer create
   // them and the runtime intentionally ignores them in favor of curated packs,
@@ -570,6 +622,64 @@ export const GENERATED_GAME_ASSET_FILES = {
 } as const;
 
 export type GeneratedGameAssetRole = keyof typeof GENERATED_GAME_ASSET_FILES;
+
+/** A stored platformer2 game's hero: its `HeroManifest` as JSON, and one flat
+ * sheet per scale the manifest lists (docs/platformer2-hero-manifest.md). */
+export const PLATFORMER2_HERO_MANIFEST_ROLE = 'platformer2HeroManifest' as const;
+export const PLATFORMER2_HERO_SHEET_ROLES: Readonly<Record<number, GeneratedGameAssetRole>> = {
+  1: 'platformer2HeroSheet1x',
+  2: 'platformer2HeroSheet2x',
+};
+/** The hero's roles: every stored platformer2 game holds all of them. */
+export const PLATFORMER2_HERO_ROLES: readonly GeneratedGameAssetRole[] = [
+  PLATFORMER2_HERO_MANIFEST_ROLE,
+  ...Object.values(PLATFORMER2_HERO_SHEET_ROLES),
+];
+/** A stored platformer2 game's recorded music, when it has any: `level` plays
+ * for every song but `boss`, `boss` for the boss song. A game without a track
+ * plays that song from its spec's note data, as every other game does. */
+export const PLATFORMER2_MUSIC_ROLES = {
+  level: 'platformer2MusicLevel',
+  boss: 'platformer2MusicBoss',
+} as const satisfies Record<string, GeneratedGameAssetRole>;
+export type Platformer2MusicTrack = keyof typeof PLATFORMER2_MUSIC_ROLES;
+export const PLATFORMER2_MUSIC_TRACKS = Object.keys(
+  PLATFORMER2_MUSIC_ROLES,
+) as Platformer2MusicTrack[];
+/** A stored platformer2 game's painted terrain, by level (0-based), when it
+ * has any: drawn in place of that level's ground and platform tiles. The
+ * entry after the three levels (PLATFORMER2_BOSS_TERRAIN_INDEX, the game's
+ * own number for the boss arena) is the boss arena's room. */
+export const PLATFORMER2_TERRAIN_ROLES = [
+  'platformer2TerrainLevel1',
+  'platformer2TerrainLevel2',
+  'platformer2TerrainLevel3',
+  'platformer2TerrainBoss',
+] as const satisfies readonly GeneratedGameAssetRole[];
+/** Where the boss arena's painting sits in PLATFORMER2_TERRAIN_ROLES. */
+export const PLATFORMER2_BOSS_TERRAIN_INDEX = 3;
+/** A level's painting may carry the picture of its moving platforms in a band
+ * under the level: PAINTED_PLATFORM_PART.rows more tiles of height, with the
+ * picture at the band's left, PAINTED_PLATFORM_PART.cols tiles wide. The
+ * platform was painted with the level as a ledge `bodyCols` tiles wide whose
+ * top left corner is `inset` tiles in from the picture's; the room around it
+ * holds what the painter drew past its edges (snow on top, the underside). */
+export const PAINTED_PLATFORM_PART = { cols: 4, rows: 3, bodyCols: 2, inset: 1 } as const;
+/** The painted exit gate, checkpoint and spring of a platformer2 game whose
+ * sprites are painted (`spriteStyle: painted`). */
+export const PLATFORMER2_FIXTURE_ROLES = [
+  'platformerPropExitGate',
+  'platformerPropCheckpoint',
+  'platformerPropSpring',
+] as const satisfies readonly GeneratedGameAssetRole[];
+/** Roles only a platformer2 game may hold: the hero's, the recorded music,
+ * the painted terrain and the painted fixtures. */
+export const PLATFORMER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
+  ...PLATFORMER2_HERO_ROLES,
+  ...Object.values(PLATFORMER2_MUSIC_ROLES),
+  ...PLATFORMER2_TERRAIN_ROLES,
+  ...PLATFORMER2_FIXTURE_ROLES,
+];
 
 /** Runtime and generation contract for each generated Fighter roster atlas. */
 export const GENERATED_FIGHTER_ATLAS_CELL_SIZE = 96;
@@ -596,6 +706,29 @@ export const FIGHTER_POSES = [
   'hit',
   'ko',
 ] as const;
+
+/** Whether a level painting made with this prompt version holds the level's
+ * hazards as well as its ground and platforms (`platformer2-terrain-v5` on).
+ * The game draws no hazard tile over such a painting; over an older one it
+ * still draws its own. */
+export function paintedTerrainHasHazards(promptVersion: string | undefined): boolean {
+  const version = /^platformer2-terrain-v(\d+)$/.exec(promptVersion ?? '');
+  return !!version && Number(version[1]) >= 5;
+}
+
+/** Whether every level painting among a game's listed assets holds its
+ * hazards (false when it has no painting). */
+export function platformer2TerrainPaintsHazards(
+  assets: readonly { role: string; promptVersion?: string }[],
+): boolean {
+  const paintings = assets.filter((asset) =>
+    (PLATFORMER2_TERRAIN_ROLES as readonly string[]).includes(asset.role),
+  );
+  return (
+    paintings.length > 0 &&
+    paintings.every((asset) => paintedTerrainHasHazards(asset.promptVersion))
+  );
+}
 export type FighterPose = (typeof FIGHTER_POSES)[number];
 
 // ---------------------------------------------------------------------------

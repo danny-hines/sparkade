@@ -66,6 +66,7 @@ export class JobState implements PipelineStore {
       Object.assign(this.state.game, { title, status: 'queued', failure: null, cover: null });
   };
   reconcileInterruptedJobs = () => [];
+  closeInterruptedOpenJobs = () => [];
   jobPriceSnapshot = () => this.state.pricing;
   jobImagePriceSnapshot = () => this.state.imagePricing;
   insertUsage: Db['insertUsage'] = (event) => {

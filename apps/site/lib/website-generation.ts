@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { ARCHETYPE_IDS, type ArchetypeId, type CloudGameBundle } from '@sparkade/shared';
 import { buildCreationPrompt } from '@sparkade/web/creation-brief';
 import { defaultConfig } from '@sparkade/server/storage/config';
-import { JobState } from '@sparkade/server/pipeline/job-state';
+import { JobState, type PipelineState } from '@sparkade/server/pipeline/job-state';
+import { PLATFORMER2_ARCHETYPE } from '@sparkade/server/pipeline/platformer2-settings';
 import { GenerationRunner } from '@sparkade/server/pipeline/runner';
 import { GameFiles } from '@sparkade/server/storage/files';
 import { SseHub } from '@sparkade/server/pipeline/sse';
@@ -27,6 +28,7 @@ import { readPrivate, writePrivate } from './generation/storage';
 import { normalizeWebsitePhoto } from './website-photo';
 import { MAX_ACTIVE_WEBSITE_GAMES } from './website-creation-policy';
 import { CONTENT_POLICY } from './content-policy';
+import { websitePlatformer2Config } from './website-platformer2';
 import { reviewWebsiteOutput } from './website-content-review';
 import type { AdminIdentity } from './admin-auth';
 
@@ -74,6 +76,57 @@ function checkCreationAccount(
     throw new ArcadeError(
       `You need ${config.price} credits to create a game. Ask the person who invited you for more.`,
     );
+}
+
+/** A website game's job as it is first saved: its state (with the config and
+ * prices every pass of it will use) and its files (the photo). No provider
+ * work and no database. A Platformer request is made as a platformer2 game
+ * while that switch is on for this deployment (website-platformer2.ts): the
+ * job then asks for `platformer2` and carries those settings, while the
+ * creation brief, which is what the design model reads, still says platformer. */
+export function newWebsiteJob(
+  input: {
+    key: string;
+    promptText: string;
+    archetype: ArchetypeId;
+    details?: string;
+    heroName?: string;
+    photo?: Buffer;
+  },
+  env: Record<string, string | undefined> = process.env,
+): { state: PipelineState; files: Record<string, string> } {
+  const platformer2 = input.archetype === 'platformer' ? websitePlatformer2Config(env) : null;
+  const config = platformer2 ?? defaultConfig();
+  const dir = mkdtempSync(join(tmpdir(), 'sparkade-website-')),
+    db = new JobState();
+  db.state.config = config;
+  try {
+    const runner = new GenerationRunner(
+      db,
+      new GameFiles(dir),
+      { get: () => config },
+      new SseHub(),
+    );
+    runner.createJob(
+      {
+        idempotencyKey: input.key,
+        promptText: input.promptText,
+        sourceKind: 'typed',
+        requestedArchetype: platformer2 ? PLATFORMER2_ARCHETYPE : input.archetype,
+        ...(input.photo ? { photo: input.photo } : {}),
+        creationBrief: {
+          version: 1,
+          archetype: input.archetype,
+          ...(input.details ? { details: input.details } : {}),
+          ...(input.heroName ? { heroName: input.heroName } : {}),
+        },
+      },
+      { defer: true },
+    );
+    return { state: db.state, files: collectFiles(dir) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** No provider work occurs here. Admission, credit hold and ownership commit together. */
@@ -127,37 +180,15 @@ export async function createWebsiteGame(
     if (accepted) return accepted;
     throw new ActiveGameError(active);
   }
-  const dir = mkdtempSync(join(tmpdir(), 'sparkade-website-')),
-    db = new JobState();
-  db.state.config = defaultConfig();
-  let files: Record<string, string>;
-  try {
-    const runner = new GenerationRunner(
-      db,
-      new GameFiles(dir),
-      { get: defaultConfig },
-      new SseHub(),
-    );
-    runner.createJob(
-      {
-        idempotencyKey: key,
-        promptText: generationPrompt,
-        sourceKind: 'typed',
-        requestedArchetype: input.archetype,
-        ...(photo ? { photo } : {}),
-        creationBrief: {
-          version: 1,
-          archetype: input.archetype,
-          ...(input.prompt ? { details: input.prompt } : {}),
-          ...(input.heroName ? { heroName: input.heroName } : {}),
-        },
-      },
-      { defer: true },
-    );
-    files = collectFiles(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const { state, files } = newWebsiteJob({
+    key,
+    promptText: generationPrompt,
+    archetype: input.archetype,
+    ...(input.prompt ? { details: input.prompt } : {}),
+    ...(input.heroName ? { heroName: input.heroName } : {}),
+    ...(photo ? { photo } : {}),
+  });
+  const db = { state };
   const id = db.state.job!.id,
     gameId = createPublicGameId();
   const checkpoint = await writePrivate(`${prefix(id)}checkpoints/initial.json`, {

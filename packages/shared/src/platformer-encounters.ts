@@ -26,6 +26,13 @@ export const PLATFORMER_ENCOUNTER_MODIFIERS = [
   'conveyor-backward',
 ] as const;
 export type PlatformerEncounterModifier = (typeof PLATFORMER_ENCOUNTER_MODIFIERS)[number];
+/** The modifiers that change the ground itself. platformer2 levels leave
+ * these out; the game still plays them for games already made. */
+export const PLATFORMER_SURFACE_MODIFIERS = [
+  'ice',
+  'conveyor-forward',
+  'conveyor-backward',
+] as const satisfies readonly PlatformerEncounterModifier[];
 export interface PlatformerEncounterSection {
   pattern: PlatformerEncounterId;
   variant: 0 | 1 | 2;
@@ -35,10 +42,28 @@ export interface PlatformerEncounterSection {
   /** Omission preserves the exact geometry of saved version-one compositions. */
   modifier?: PlatformerEncounterModifier;
 }
+/** The most rows a section's ground may be raised (see `relief`). A flat
+ * route's highest content is on row 8, so the top rows stay clear. */
+export const PLATFORMER_RELIEF_MAX = 5;
+/** The most rows neighbouring sections' ground may differ by. */
+export const PLATFORMER_RELIEF_STEP = 3;
+/** The most rows of ground that may be added beneath a level (see `floor`). */
+export const PLATFORMER_FLOOR_MAX = 4;
 export interface PlatformerEncounterRoute {
   orientation: 'horizontal' | 'tower';
   direction: 'left' | 'right';
   sections: PlatformerEncounterSection[];
+  /** Horizontal routes only: how many rows each section's ground (and all
+   * that stands on it) is raised, one whole number from 0 to
+   * PLATFORMER_RELIEF_MAX a section, neighbours at most
+   * PLATFORMER_RELIEF_STEP apart. Chosen by the server, never by the level
+   * writer. Omission preserves the exact flat geometry of saved routes. */
+  relief?: number[];
+  /** Horizontal routes only: rows of solid ground added beneath the level,
+   * from 0 to PLATFORMER_FLOOR_MAX, so the ground is that much deeper under
+   * foot and the level that many rows taller. Nothing else moves. Chosen by
+   * the server. Omission preserves the exact geometry of saved routes. */
+  floor?: number;
 }
 export interface PlatformerEncounterPlan extends PlatformerEncounterRoute {
   version: 1;

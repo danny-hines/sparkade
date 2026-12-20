@@ -51,7 +51,30 @@ export type GameAssetAvailability = {
   fighterArenaPresentationBaked?: boolean;
   /** A generated racing game requires its complete artwork pack. */
   racingArtRequired?: boolean;
-} & Record<GeneratedGameAssetRole, boolean>;
+  /** The platformer2 level paintings hold the levels' hazards too, so the
+   * game draws no hazard tile over them. */
+  platformer2TerrainHazards?: boolean;
+} & Record<Exclude<GeneratedGameAssetRole, Platformer2HeroAssetRole>, boolean> &
+  Partial<Record<Platformer2HeroAssetRole, boolean>>;
+
+/** The platformer2-only roles (the hero's and the recorded music): listed
+ * only in a stored platformer2 game's detail (absent for every other game). */
+export type Platformer2HeroAssetRole =
+  | 'platformer2HeroManifest'
+  | 'platformer2HeroSheet1x'
+  | 'platformer2HeroSheet2x'
+  | 'platformer2MusicLevel'
+  | 'platformer2MusicBoss'
+  | 'platformer2TerrainLevel1'
+  | 'platformer2TerrainLevel2'
+  | 'platformer2TerrainLevel3'
+  | 'platformer2TerrainBoss';
+
+export interface LateArtState {
+  finishing: boolean;
+  pending: string[];
+  versions: Record<string, string>;
+}
 
 export interface GameDetail {
   item: GameListItem;
@@ -61,6 +84,10 @@ export interface GameDetail {
   publicGame?: PublicGameLink;
   publication?: PublicGamePublication;
   assets: GameAssetAvailability;
+  /** Only for a game the server opened once its first level was ready
+   * (see late-art.ts): whether art is still being made, the asset roles
+   * still on the way, and a content version per stored role. */
+  lateArt?: LateArtState;
   usage: {
     stage: string;
     model: string;
@@ -686,3 +713,6 @@ export function subscribePlatformerLevelLab(
   source.onerror = () => onDisconnect?.();
   return () => source.close();
 }
+
+/** The name of a stored game file `api.assetUrl` serves. */
+export type AssetFileName = Parameters<typeof api.assetUrl>[1];

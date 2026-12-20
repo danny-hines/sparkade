@@ -416,6 +416,28 @@ export class Db {
     };
   }
 
+  /** Jobs cut off by a restart AFTER their game was opened early (the game row
+   * is already `ready`, see the runner's "open early"): the job is closed as
+   * done and the game stays playable with the art it has. Returns their ids. */
+  closeInterruptedOpenJobs(): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT j.id FROM jobs j JOIN games g ON g.id = j.game_id
+         WHERE j.status IN ('running','waiting-network') AND g.status = 'ready' AND g.job_id = j.id`,
+      )
+      .all() as { id: string }[];
+    for (const r of rows) {
+      if (this.getSetting(`cloud-mirror:${r.id}`)) continue;
+      this.updateJob(r.id, {
+        status: 'done',
+        stage: 'done',
+        detail: 'Ready to play (some art was not finished)',
+        finishedAt: nowIso(),
+      });
+    }
+    return rows.map((r) => r.id);
+  }
+
   /** Interrupted jobs (queued/running/waiting) found at boot → failed-retryable. */
   reconcileInterruptedJobs(): string[] {
     const rows = this.db
@@ -735,7 +757,11 @@ function toJobRecord(r: Record<string, unknown>, costSoFarUsd: number | null): J
     promptText: String(r.prompt_text),
     sourceKind: String(r.source_kind) as JobRecord['sourceKind'],
     ...(r.requested_archetype
-      ? { requestedArchetype: String(r.requested_archetype) as ArchetypeId }
+      ? {
+          requestedArchetype: String(r.requested_archetype) as NonNullable<
+            JobRecord['requestedArchetype']
+          >,
+        }
       : {}),
     ...(r.creation_brief_json
       ? { creationBrief: JSON.parse(String(r.creation_brief_json)) as JobRecord['creationBrief'] }

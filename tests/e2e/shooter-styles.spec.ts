@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { checkShooterCombat } from '../helpers/shooter-combat.js';
-import { trackErrors, tap } from './helpers';
+import { DEV_SHELL, trackErrors, tap } from './helpers';
 
 for (const style of ['weaponSwitch', 'chargeSpecialist', 'lockOnStriker']) {
   test(`shooter ${style} controls, combat and lifecycle`, async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto(`http://127.0.0.1:5198/?dev=playtest&shooterStyle=${style}`);
+    await page.goto(`${DEV_SHELL}/?dev=playtest&shooterStyle=${style}`);
     await page.waitForFunction(() => !!(window as any).sparkadePlaytest?.instance);
     await expect(page.getByRole('navigation', { name: 'Shooter play styles' })).toBeVisible();
     // Exercise cabinet keyboard routing before controlled collision scenarios.

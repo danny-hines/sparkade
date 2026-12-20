@@ -780,7 +780,20 @@ export interface RacingSpec extends GameSpecBase {
   identity?: RacingIdentity;
 }
 
-export type GameSpec = PlatformerSpec | ShooterSpec | AdventureSpec | HShooterSpec | FighterSpec | RacingSpec;
+export type GameSpec =
+  PlatformerSpec | ShooterSpec | AdventureSpec | HShooterSpec | FighterSpec | RacingSpec;
+
+/** Today's platformer, with its hero drawn from one character sheet. Same
+ * fields as a platformer. It is deliberately not part of `GameSpec`: nothing
+ * offers one, only a local server with the platformer2 generation setting on
+ * generates one (as a platformer, stored as platformer2), and code that reads a stored game's spec handles a
+ * stored platformer2 game explicitly (docs/platformer2-hero-manifest.md). */
+export interface Platformer2Spec extends Omit<PlatformerSpec, 'archetype'> {
+  archetype: 'platformer2';
+}
+
+/** What the engine can run: every stored game, plus dev-only archetypes. */
+export type RuntimeGameSpec = GameSpec | Platformer2Spec;
 
 // ---------------------------------------------------------------------------
 // Design doc (output of the design pass; design.schema.json)
@@ -813,7 +826,9 @@ export interface DesignDoc {
    *  generation; absent on legacy designs and every other archetype. */
   racingIdentity?: RacingIdentity;
   story: StoryBlock;
-  levelPlan: { name: string; summary: string }[];
+  /** `look` (platformer): what the level's ground and platforms are made of,
+   * for the painter of its terrain. Absent on older designs. */
+  levelPlan: { name: string; summary: string; look?: string }[];
   cast: { role: string; concept: string }[];
   musicBrief: { key: string; bpm: number; themeMood: string; bossMood: string };
   scoring: ScoringBlock;
@@ -1098,8 +1113,127 @@ export interface GameMetaFile {
     mode: 'generated';
     attempted: true;
   };
+  /** Present only on a generated platformer2 game: how its hero was made
+   * (packages/server/src/pipeline/platformer2-hero.ts). */
+  platformer2Hero?: Platformer2HeroRecord;
+  /** Present only on a platformer2 game that was opened early
+   * (`platformer2.openEarly`): how long after the job started it became
+   * playable, how long until all its art was finished (absent while the
+   * background work is still running, or when it was cut short), and the
+   * level 1 pieces that had not arrived when it opened. */
+  earlyOpen?: {
+    playableAfterMs: number;
+    finishedAfterMs?: number;
+    notReadyAtOpen: string[];
+    /** Why the background work stopped before finishing, when it did. */
+    stopped?: string;
+  };
   golden?: boolean;
   failure?: { code: string; message: string; stage: string };
+}
+
+/** Provenance of a generated platformer2 game's hero (meta.json). */
+export interface Platformer2HeroRecord {
+  /** Character pipeline that drew the head (`head-edit`, ...). */
+  pipeline: string;
+  body: {
+    /** Library body id, or null for the built-in plain mannequin. */
+    id: string | null;
+    name: string | null;
+    reason: string;
+    method: string;
+    fit: 'good' | 'poor';
+    /** Every library body considered, best first. */
+    candidates: { bodyId: string; score: number; missing: string[] }[];
+    /** The library folder read, or null when none is configured. */
+    library: string | null;
+    /** Why the model's answer was not used, when one was asked for. */
+    modelError?: string;
+    /** Whether the body-choice text call was made, and why (it is skipped
+     * when the keyword scorer's own choice is a good, untied fit). */
+    ask?: { asked: boolean; reason: string };
+  };
+  /** The outfit sentence added to the key art, portrait and story prompts. */
+  artDescription: string | null;
+  /** What the head was drawn from; null when no head step ran. */
+  headReference: 'photo' | 'picture' | null;
+  /** With a key-art reference: how the head and shoulders were cut from it. */
+  headReferenceCrop?: Platformer2HeadReferenceCrop;
+  /** A hero redrawn whole from a model sheet (`sheet-repaint`): how many
+   * views were found on the sheet (3: front, side and back were cut out; any
+   * other number: the whole sheet was the reference). */
+  characterSheet?: { views: number };
+  /** Each board of the head step: tries made and the kept one. */
+  boards: { label: string; tries: number; chosen: number }[];
+  /** Frames the head step's checks still flagged on the kept tries. */
+  flaggedFrames: { animation: string; sourceFrame: number; faults: string[] }[];
+  /** Why the head step was not ok (empty when it was, or did not run). */
+  reasons: string[];
+  /** What the stored hero is: the generated head, the chosen body with a
+   * plain head, or the built-in plain mannequin. */
+  outcome: 'generated' | 'plain-head' | 'builtin-plain';
+  fallback: { used: boolean; reason: string | null };
+  /** Animations the play style and abilities use, and what plays for each
+   * one the hero lacks. */
+  animations: {
+    available: string[];
+    needed: string[];
+    fallbacks: Record<string, string>;
+  };
+  /** When the hero's own work began (the body choice started). */
+  startedAt: string;
+  /** When the body was chosen. */
+  bodyChosenAt?: string;
+  /** When the head step was given its reference (photo, or the key art). */
+  headStartedAt?: string;
+  finishedAt: string;
+  /** Usage rows of the hero's own calls (body choice, head edits, face
+   * segmentations), every attempt of the job. */
+  paidCalls: number;
+  costUsd: number | null;
+  /** Whether the game goes to the website: never from a local server, whose
+   * platformer2 games stay on their cabinet; true for a game cloud generation
+   * made, which its host publishes. */
+  website: { published: boolean; reason: string };
+  /** The head step's retries (absent on games stored by older builds). */
+  retries?: Platformer2HeroRetries;
+  /** Frames of a generated hero carrying another frame's head (empty with a
+   * fallback; absent on games stored by older builds). */
+  borrowedHeads?: Platformer2HeroBorrowedHead[];
+}
+
+/** Retries of the platformer2 head step: asked for by its checks, made, not
+ * made because the call budget could not cover them, and not made because of
+ * the time limit. */
+export interface Platformer2HeroRetries {
+  wanted: number;
+  made: number;
+  skippedForBudget: number;
+  skippedForTime: number;
+}
+
+/** A frame of the platformer2 hero carrying another frame's head (the model
+ * drew none usable for it); see the server's character-pipelines engine.ts
+ * `chooseHeadDonors`. */
+export interface Platformer2HeroBorrowedHead {
+  animation: string;
+  frame: number;
+  fromAnimation: string;
+  fromFrame: number;
+  why: string;
+}
+
+/** How the platformer2 head step's key-art reference was cut, so a wrong
+ * crop can be seen afterwards. `outfit`: the head found on top of the hero's
+ * suit; `outfit+face`: a face found there too, used for its centre; `face`:
+ * no suit found, a face patch with a wider crop; `whole`: nothing found, the
+ * whole picture. Boxes in picture pixels. */
+export interface Platformer2HeadReferenceCrop {
+  method: 'outfit' | 'outfit+face' | 'face' | 'whole';
+  picture: { width: number; height: number } | null;
+  crop: { left: number; top: number; width: number; height: number } | null;
+  head: { x: number; y: number; size: number } | null;
+  figure: { left: number; top: number; width: number; height: number } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1129,8 +1263,10 @@ export interface JobRecord {
   detail: string;
   promptText: string;
   sourceKind: 'voice' | 'preset' | 'surprise' | 'typed';
-  /** Explicit engine selected by the player; survives retries. */
-  requestedArchetype?: ArchetypeId;
+  /** Explicit engine selected by the player; survives retries. `platformer2`
+   * only on a local server with the platformer2 generation switch on (see
+   * packages/server/src/pipeline/platformer2-settings.ts). */
+  requestedArchetype?: import('./constants').RuntimeArchetypeId;
   /** Structured guided-creation inputs. Absent on legacy jobs. */
   creationBrief?: CreationBrief;
   presetId?: string;
@@ -1215,7 +1351,13 @@ export interface CoverData {
 export interface GeneratedGameAsset {
   role: GeneratedGameAssetRole;
   filename: string;
-  mimeType: 'image/png';
+  /** 'application/json' only for the platformer2 hero manifest and
+   * 'audio/wav' only for a platformer2 music track
+   * (`generatedGameAssetMimeType`); every other role is a PNG. For the JSON
+   * entry `width` and `height` are the scale-1 sheet size it describes; for a
+   * music track `width` is its length in milliseconds and `height` its sample
+   * rate in Hz. */
+  mimeType: 'image/png' | 'application/json' | 'audio/wav';
   width: number;
   height: number;
   model: string;
@@ -1405,6 +1547,54 @@ export interface SparkadeConfig {
     cameraLabel?: string;
     micId?: string;
     micLabel?: string;
+  };
+  /** Server-only platformer2 generation settings; absent means all defaults.
+   * Read ONLY through packages/server/src/pipeline/platformer2-settings.ts,
+   * which also applies the environment overrides and validates values. */
+  platformer2?: {
+    /** Accept `requestedArchetype=platformer2` (local generation only). Default false. */
+    generation?: boolean;
+    /** With `generation` on, make a local request for `platformer` as a
+     * platformer2 game. Default false. */
+    replacePlatformer?: boolean;
+    /** Mark a platformer2 game ready once its hero and level 1 art exist and
+     * finish the rest in the background. Default false. */
+    openEarly?: boolean;
+    /** `generated` (the default) asks a music model for a recorded level
+     * theme and boss theme; `composed` plays the spec's note data only. */
+    music?: 'composed' | 'generated';
+    /** A model id that writes a platformer2 game's levels, entities and
+     * composed music in place of those stages' own models. Default none. */
+    textModel?: string | null;
+    /** The image model that draws a platformer2 hero, as `<provider>:<model
+     * id>`. Default `google:gemini-nano-banana-3`; `server` keeps the hero
+     * on the server's own image model (`imageGeneration`). */
+    heroImageModel?: string | null;
+    /** Character pipeline id for the hero's head. Default `sheet-repaint`. */
+    headPipeline?: string;
+    /** How a hero redrawn whole is rendered: `pixel` (the default, 16-bit
+     * pixel art) or `painted` (a hand-painted illustration). */
+    heroStyle?: 'pixel' | 'painted';
+    /** Player body library folder. Default none (built-in mannequin). */
+    bodyLibrary?: string | null;
+    /** Raise each section of a horizontal level to its own height instead of
+     * one flat floor. Default false. */
+    shapedGround?: boolean;
+    /** `painted` draws each horizontal level's ground and platforms from one
+     * picture made by `terrainImageModel`; `tiles` (the default) from tile art. */
+    terrain?: 'tiles' | 'painted';
+    /** The image model that paints a level's terrain, as `<provider>:<model
+     * id>`. Default `google:gemini-nano-banana-3`. */
+    terrainImageModel?: string | null;
+    /** The size of the picture a level's terrain is painted in. Default `2K`. */
+    terrainImageSize?: '2K' | '4K';
+    /** `painted` makes the background plates hazy painted panoramas at the
+     * painted ground's density; `pixel` (the default) today's pixel-art plates. */
+    backdrops?: 'pixel' | 'painted';
+    /** `painted` makes the enemies, pickups, projectiles and boss hand-painted
+     * art, stored smooth at twice the size; `pixel` (the default) today's
+     * pixel art. */
+    spriteStyle?: 'pixel' | 'painted';
   };
 }
 

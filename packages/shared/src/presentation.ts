@@ -1,4 +1,4 @@
-import type { GameSpec, SfxBlock } from './types';
+import type { RuntimeGameSpec, SfxBlock } from './types';
 
 export const PRESENTATION_FAMILIES = ['storybook', 'tech', 'arcade'] as const;
 export type PresentationFamily = (typeof PRESENTATION_FAMILIES)[number];
@@ -46,8 +46,10 @@ export const PRESENTATION_CATALOG = {
   },
 } as const;
 
-export function gamePresentationFamily(spec: GameSpec): PresentationFamily | undefined {
-  return spec.archetype === 'platformer' ? spec.presentationFamily : undefined;
+export function gamePresentationFamily(spec: RuntimeGameSpec): PresentationFamily | undefined {
+  return spec.archetype === 'platformer' || spec.archetype === 'platformer2'
+    ? spec.presentationFamily
+    : undefined;
 }
 
 export function presentationPreference(

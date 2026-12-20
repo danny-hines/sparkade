@@ -7,6 +7,7 @@ import {
   ENGINE_VERSION,
   SPEC_VERSION,
   knownGameAssets,
+  platformer2HeroRoleProblem,
   type CloudGameBundle,
   type CloudGenerationSession,
   type CloudGenerationSnapshot,
@@ -18,7 +19,7 @@ import type { NewJobInputs } from '../pipeline/runner';
 import type { Db } from '../storage/db';
 import type { GameFiles } from '../storage/files';
 import type { SseHub } from '../pipeline/sse';
-import { archetypes } from '@sparkade/archetypes';
+import { playableArchetypeIds, runtimeArchetypes } from '@sparkade/archetypes';
 
 export interface CloudMirrorState {
   costUsd: number | null;
@@ -216,7 +217,9 @@ export class CloudGenerationClient {
   async createJob(inputs: NewJobInputs) {
     const { photo, ...input } = inputs;
     const form = new FormData();
-    form.set('input', JSON.stringify(input));
+    // The cloud may answer with any type named here, so the list is this
+    // build's own registry, the one `validateBundle` accepts.
+    form.set('input', JSON.stringify({ ...input, playableArchetypes: playableArchetypeIds }));
     if (photo)
       form.set('photo', new Blob([Uint8Array.from(photo)], { type: 'image/jpeg' }), 'photo.jpg');
     const response = await this.request('/v1/jobs', { method: 'POST', body: form });
@@ -479,6 +482,9 @@ export class CloudGenerationClient {
         ...row,
         status: 'ready',
         failure: null,
+        // The cloud may make a type other than the one the job was listed
+        // under while it ran (a Platformer request made as platformer2).
+        archetype: bundle.meta.archetype,
         title: bundle.meta.title,
         tagline: bundle.meta.tagline,
         cover: this.files.coverFor(bundle.spec, gameId),
@@ -503,7 +509,9 @@ export class CloudGenerationClient {
 
 /** Checks a cloud bundle and returns it with only the asset entries this
  * build knows: entries a newer build added are dropped (and never downloaded)
- * instead of rejecting the game. */
+ * instead of rejecting the game. Any type the engine can run is accepted
+ * (`runtimeArchetypes`, which this cabinet names to the cloud with each job),
+ * not only the ones the menus offer. */
 export function validateBundle(bundle: CloudGameBundle, gameId: string): CloudGameBundle {
   if (
     !bundle?.meta ||
@@ -514,12 +522,19 @@ export function validateBundle(bundle: CloudGameBundle, gameId: string): CloudGa
     bundle.meta.specVersion !== SPEC_VERSION ||
     bundle.spec.specVersion !== SPEC_VERSION ||
     bundle.meta.archetype !== bundle.spec.archetype ||
-    !Object.hasOwn(archetypes, bundle.spec.archetype) ||
+    !Object.hasOwn(runtimeArchetypes, bundle.spec.archetype) ||
     bundle.meta.archetypeVersion?.split('.')[0] !==
-      archetypes[bundle.spec.archetype].version.split('.')[0]
+      runtimeArchetypes[bundle.spec.archetype].version.split('.')[0]
   )
     throw new Error('This game requires a cabinet update before installation.');
   const assets = bundle.manifest?.version === 1 ? knownGameAssets(bundle.manifest.assets) : null;
   if (!assets) throw new Error('Invalid generated asset manifest');
+  if (
+    platformer2HeroRoleProblem(
+      bundle.spec.archetype,
+      assets.map((asset) => asset.role),
+    )
+  )
+    throw new Error('Invalid generated asset manifest');
   return { ...bundle, manifest: { version: 1, assets } satisfies GameAssetManifest };
 }

@@ -45,6 +45,28 @@ unknown entries instead (`knownGameAssets`). Until every kiosk runs such a build
 first and keep anything that writes a new role switched off. The platformer run in-betweens wait
 behind `SPARKADE_PLATFORMER_RUN_RIG=1` for this reason.
 
+### Adding a game type
+
+A kiosk refuses a bundle whose game type its engine cannot run ("requires a cabinet update" /
+"requires a Sparkade app update"). Each kiosk build since the platformer2 install release sends
+`playableArchetypes` with every cloud job: the types in its own engine registry
+(`playableArchetypeIds`). The cloud must make a type outside `ARCHETYPE_IDS` only for a job that
+names it; a kiosk that sends no list gets the original six. Ship the kiosk release that can
+play the type first, then turn the cloud on. That release's manifest readers also skip unknown
+JSON and WAV entries, not only PNG, and the Portal's native layer installs those three file
+kinds; a new file kind needs a new APK first.
+
+For platformer2 the cloud side is `SPARKADE_PLATFORMER2_KIOSKS` (with
+`SPARKADE_PLATFORMER2_GENERATION`) in the site's environment, off by default: a Platformer job
+is made as platformer2 only when the job's list names it (`apps/site/lib/kiosk-platformer2.ts`).
+Deploying the site with the switch off changes nothing for any kiosk. Check both halves on real
+devices before calling it live: a kiosk on an older build still gets and plays a platformer,
+and an updated kiosk gets, installs and plays a platformer2 game.
+
+The Portal's native layer has its own allow-list of cloud requests (`CloudPolicy.cloudRequest`),
+checked on the exact text of each path. A new query field or file kind the web shell sends
+must be added there too, in the same APK; the shell's tests do not run that Java check.
+
 ## Check what is actually available
 
 Use live repository/release/device state, not a version remembered from a prior task.

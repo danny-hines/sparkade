@@ -7,7 +7,7 @@ import {
   type CloudGenerationSnapshot,
   type GameSpec,
 } from '@sparkade/shared';
-import { archetypes } from '@sparkade/archetypes';
+import { archetypes, runtimeArchetypes } from '@sparkade/archetypes';
 import { defaultConfig } from '../../server/src/storage/config';
 import {
   PortalRuntime,
@@ -85,7 +85,8 @@ async function setup() {
     if (operation === 'state.save') disk = structuredClone(args.state) as PortalState;
     if (operation === 'registration.cached' || operation === 'registration.status') {
       result = {
-        state: registrationState, origin: 'https://sparkade.dev',
+        state: registrationState,
+        origin: 'https://sparkade.dev',
         displayCopy: { title: 'Portal Party', tagline: 'Welcome!' },
       };
     }
@@ -96,6 +97,9 @@ async function setup() {
       else if (path === '/v1/sync')
         result = { status: 200, body: JSON.stringify({ cursor: 1, jobs: [snapshot] }) };
       else if (path.endsWith('/bundle')) result = { status: 200, body: JSON.stringify(bundle) };
+      else if (path === '/v1/jobs') result = { status: 202, body: JSON.stringify(snapshot) };
+      else if (path.startsWith('/v1/estimate'))
+        result = { status: 200, body: JSON.stringify({ usd: 0.1, label: 'about $0.10' }) };
       else if (path === '/v1/transcribe')
         result = { status: 200, body: JSON.stringify({ text: 'My actual speech' }) };
       else throw new Error(`Unexpected cloud call ${path}`);
@@ -153,8 +157,9 @@ async function setup() {
 
 it('serves saved display copy at startup without waiting on cloud registration', async () => {
   const { runtime, calls } = await setup();
-  expect(calls.filter((call) => call.operation.startsWith('registration.')))
-    .toEqual([{ operation: 'registration.cached', args: {} }]);
+  expect(calls.filter((call) => call.operation.startsWith('registration.'))).toEqual([
+    { operation: 'registration.cached', args: {} },
+  ]);
   expect(await (await runtime.handle('/api/cloud/registration?cached=1')).json()).toMatchObject({
     displayCopy: { title: 'Portal Party', tagline: 'Welcome!' },
   });
@@ -345,10 +350,20 @@ describe('cloud polling', () => {
 it('reads Wi-Fi status and opens the Portal Wi-Fi screen without handling credentials', async () => {
   const { runtime, calls } = await setup();
   const status = await (await runtime.handle('/api/system/wifi/status')).json();
-  expect(status).toEqual({ connected: true, ssid: 'Office Guest', ip: '10.0.0.7', signal: 3, mock: false });
-  expect(await (await runtime.handle('/api/system/wifi/settings', { method: 'POST' })).json()).toBe(true);
+  expect(status).toEqual({
+    connected: true,
+    ssid: 'Office Guest',
+    ip: '10.0.0.7',
+    signal: 3,
+    mock: false,
+  });
+  expect(await (await runtime.handle('/api/system/wifi/settings', { method: 'POST' })).json()).toBe(
+    true,
+  );
   // Only these two read/open operations exist; no network list or password crosses the bridge.
-  expect(calls.filter((c) => c.operation.startsWith('wifi.')).map((c) => [c.operation, c.args])).toEqual([
+  expect(
+    calls.filter((c) => c.operation.startsWith('wifi.')).map((c) => [c.operation, c.args]),
+  ).toEqual([
     ['wifi.status', {}],
     ['wifi.settings', {}],
   ]);
@@ -416,4 +431,118 @@ it('rejects incompatible bundles, asset path traversal and duplicate assets', ()
       'g-test',
     ),
   ).toThrow(/manifest/);
+});
+
+/** The starter platformer as a platformer2 bundle, as the cloud would send one. */
+function platformer2Bundle(base: CloudGameBundle): CloudGameBundle {
+  const platformer = JSON.parse(
+    readFileSync('packages/generation/golden/golden-platformer.json', 'utf8'),
+  ) as GameSpec;
+  return {
+    ...base,
+    spec: { ...platformer, archetype: 'platformer2' },
+    meta: {
+      ...base.meta,
+      archetype: 'platformer2',
+      archetypeVersion: runtimeArchetypes.platformer2.version,
+    },
+  } as unknown as CloudGameBundle;
+}
+const heroManifest = {
+  role: 'platformer2HeroManifest',
+  filename: 'platformer2-hero.json',
+  mimeType: 'application/json',
+  width: 1,
+  height: 1,
+  model: 'test',
+  promptVersion: 'v1',
+  promptSha256: 'a'.repeat(64),
+  sha256: 'b'.repeat(64),
+} as unknown as CloudGameBundle['manifest']['assets'][number];
+const levelMusic = {
+  ...heroManifest,
+  role: 'platformer2MusicLevel',
+  filename: 'platformer2-music-level.wav',
+  mimeType: 'audio/wav',
+} as unknown as CloudGameBundle['manifest']['assets'][number];
+
+it('accepts a platformer2 bundle with its hero data and music, and no type it cannot run', () => {
+  const { bundle } = fixture();
+  const p2 = platformer2Bundle(bundle);
+  expect(() => validatePortalBundle(p2, 'g-test')).not.toThrow();
+  const assets = [heroManifest, levelMusic];
+  expect(
+    validatePortalBundle({ ...p2, manifest: { version: 1, assets } }, 'g-test').manifest.assets,
+  ).toEqual(assets);
+  // The platformer2 files belong to platformer2 games only.
+  expect(() =>
+    validatePortalBundle({ ...bundle, manifest: { version: 1, assets } }, 'g-test'),
+  ).toThrow(/manifest/);
+  const unknown = {
+    ...p2,
+    spec: { ...p2.spec, archetype: 'shooter2' },
+    meta: { ...p2.meta, archetype: 'shooter2' },
+  } as unknown as CloudGameBundle;
+  expect(() => validatePortalBundle(unknown, 'g-test')).toThrow(
+    'This game requires a Sparkade app update before installation.',
+  );
+});
+
+it('names every game type it can play with each job, the same ones its bundle check accepts', async () => {
+  const test = await setup();
+  const form = new FormData();
+  form.set('promptText', 'A ninja courier');
+  form.set('idempotencyKey', 'key-1');
+  form.set('sourceKind', 'typed');
+  form.set('requestedArchetype', 'platformer');
+  expect((await test.runtime.handle('/api/games', { method: 'POST', body: form })).status).toBe(
+    200,
+  );
+  const call = test.calls.find((c) => c.args.path === '/v1/jobs')!;
+  const sent = JSON.parse((call.args.form as { fields: { input: string } }).fields.input);
+  expect(sent.requestedArchetype).toBe('platformer');
+  expect(sent.playableArchetypes).toEqual(Object.keys(runtimeArchetypes));
+  expect(sent.playableArchetypes).toContain('platformer2');
+});
+
+it('names the game types it can play with an estimate too, in the text the native layer allows', async () => {
+  const test = await setup();
+  // CloudPolicy.cloudRequest (Java): photo, archetype and playable, plain commas.
+  const allowed =
+    /^\/v1\/estimate(?:\?(?:photo=[01]|archetype=[a-z]+|playable=[a-z][a-z0-9]{0,31}(?:,[a-z][a-z0-9]{0,31}){0,31})(?:&(?:photo=[01]|archetype=[a-z]+|playable=[a-z][a-z0-9]{0,31}(?:,[a-z][a-z0-9]{0,31}){0,31}))*)?$/;
+  const playable = `playable=${Object.keys(runtimeArchetypes).join(',')}`;
+  for (const [asked, sent] of [
+    [
+      '/api/generation/estimate?photo=1&archetype=platformer',
+      `?photo=1&archetype=platformer&${playable}`,
+    ],
+    ['/api/generation/estimate', `?${playable}`],
+  ] as const) {
+    expect((await test.runtime.handle(asked)).status).toBe(200);
+    const path = String(test.calls.at(-1)!.args.path);
+    expect(path).toBe(`/v1/estimate${sent}`);
+    expect(path).toMatch(allowed);
+  }
+});
+
+it('installs a Platformer request the cloud made as platformer2, and lists it as that', async () => {
+  const test = await setup();
+  Object.assign(test.bundle, platformer2Bundle(test.bundle), {
+    manifest: { version: 1, assets: [heroManifest, levelMusic] },
+  });
+  test.snapshot.game.archetype = 'platformer';
+  await test.runtime.sync();
+  await test.runtime.settled();
+  expect(test.getInstalled()?.manifest.assets.map((asset) => asset.filename)).toEqual([
+    'platformer2-hero.json',
+    'platformer2-music-level.wav',
+  ]);
+  const [item] = await (await test.runtime.handle('/api/games')).json();
+  expect(item).toMatchObject({ status: 'ready', archetype: 'platformer2' });
+  const detail = await (await test.runtime.handle('/api/games/g-test')).json();
+  expect(detail.spec.archetype).toBe('platformer2');
+  expect(detail.assets).toMatchObject({
+    platformer2HeroManifest: true,
+    platformer2MusicLevel: true,
+  });
 });

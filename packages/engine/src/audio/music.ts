@@ -1,6 +1,11 @@
 // Chiptune music player: pulse channels via PeriodicWave (12.5/25/50% duty),
 // triangle lead/bass (bass an octave down), drums as filtered-noise bursts.
 // Bar-by-bar lookahead scheduling; switching songs never leaks voices.
+//
+// A game may also carry recorded loops (`setRecordedTrack`): `boss` replaces
+// the boss song and `level` every other song, each played end to start on the
+// same music bus, so volume, fades and jingle ducking work as for the notes.
+// A song without a recording plays from its notes as before.
 import { JINGLE_DUCK, type InstrumentsBlock, type MusicBlock } from '@sparkade/shared';
 import type { AudioSys } from './audio';
 import { parsePattern, parseSong, type ParsedPattern, type ParsedSong } from './music-parser';
@@ -8,6 +13,14 @@ import { renderSfx } from './sfx-render';
 
 const LOOKAHEAD_S = 0.35;
 const TICK_MS = 100;
+/** A recorded loop stops and starts over this long, so neither clicks. */
+const RECORDED_FADE_S = 0.03;
+
+/** The recorded loops a game may carry. */
+export type RecordedTrackName = 'level' | 'boss';
+/** Which recorded loop stands in for the song `name`. */
+export const recordedTrackFor = (name: string): RecordedTrackName =>
+  name === 'boss' ? 'boss' : 'level';
 
 interface LiveNode {
   osc: OscillatorNode;
@@ -27,6 +40,8 @@ export class ChiptunePlayer {
   private live: LiveNode[] = [];
   private claimedVoices = 0;
   private jingleUntil = 0;
+  private recorded: Partial<Record<RecordedTrackName, AudioBuffer>> = {};
+  private recordedLive: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
   constructor(
     private audio: AudioSys,
@@ -64,9 +79,49 @@ export class ChiptunePlayer {
     return this.songName;
   }
 
+  /** True while the current song plays from a recorded loop. */
+  playingRecorded(): boolean {
+    return this.recordedLive !== null;
+  }
+
+  /**
+   * Hand over a decoded recorded loop. If the song it stands in for is
+   * playing from its notes right now, it starts over as the recording.
+   */
+  setRecordedTrack(track: RecordedTrackName, buffer: AudioBuffer): void {
+    this.recorded[track] = buffer;
+    const name = this.songName;
+    if (name && this.timer && recordedTrackFor(name) === track) {
+      this.stopSong();
+      this.playSong(name);
+    }
+  }
+
+  private playRecorded(name: string, buffer: AudioBuffer): void {
+    const ctx = this.audio.context();
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const gain = ctx.createGain();
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(1, now + RECORDED_FADE_S);
+    src.connect(gain);
+    gain.connect(this.outputBus ?? this.audio.musicBus);
+    src.start(now + 0.02);
+    this.recordedLive = { src, gain };
+    this.songName = name;
+    this.claimedVoices = this.audio.claimVoice() ? 1 : 0;
+  }
+
   playSong(name: string): void {
-    if (this.songName === name && this.timer) return;
+    if (this.songName === name && (this.timer || this.recordedLive)) return;
     this.stopSong();
+    const recording = this.recorded[recordedTrackFor(name)];
+    if (recording) {
+      this.playRecorded(name, recording);
+      return;
+    }
     this.ensureWaves();
     const ctx = this.audio.context();
     let parsed: ParsedSong;
@@ -199,6 +254,22 @@ export class ChiptunePlayer {
       }
     }
     this.live = [];
+    if (this.recordedLive) {
+      const { src, gain } = this.recordedLive;
+      this.recordedLive = null;
+      try {
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(gain.gain.value, now);
+        gain.gain.linearRampToValueAtTime(0.0001, now + RECORDED_FADE_S);
+        src.stop(now + RECORDED_FADE_S + 0.01);
+      } catch {
+        /* already stopped */
+      }
+      src.onended = () => {
+        src.disconnect();
+        gain.disconnect();
+      };
+    }
     for (let i = 0; i < this.claimedVoices; i++) this.audio.releaseVoice();
     this.claimedVoices = 0;
     this.song = null;

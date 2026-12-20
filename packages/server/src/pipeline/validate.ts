@@ -16,6 +16,7 @@ import {
   type ArchetypeId,
   type GameSpec,
   type LintError,
+  type RuntimeArchetypeId,
   type ShooterSpec,
   type SpriteData,
 } from '@sparkade/shared';
@@ -75,7 +76,31 @@ export function validateAgainst(
   });
 }
 
-export function validateGameSchema(archetype: ArchetypeId, spec: unknown): LintError[] {
+export function validateGameSchema(archetype: RuntimeArchetypeId, spec: unknown): LintError[] {
+  // A stored platformer2 game is a platformer with its own hero art: it is
+  // checked against the platformer's schema, its archetype aside.
+  if (archetype === 'platformer2') {
+    const record = spec as { archetype?: unknown } | null;
+    if (typeof record !== 'object' || record === null || Array.isArray(record))
+      return validateAgainst('game:platformer', ARCHETYPE_SCHEMAS.platformer, spec);
+    const errors =
+      record.archetype === 'platformer2'
+        ? []
+        : [
+            {
+              code: 'SCHEMA',
+              path: '/archetype',
+              message: '/archetype must be equal to constant "platformer2"',
+            },
+          ];
+    return [
+      ...errors,
+      ...validateAgainst('game:platformer', ARCHETYPE_SCHEMAS.platformer, {
+        ...record,
+        archetype: 'platformer',
+      }),
+    ];
+  }
   return validateAgainst(`game:${archetype}`, ARCHETYPE_SCHEMAS[archetype], spec);
 }
 

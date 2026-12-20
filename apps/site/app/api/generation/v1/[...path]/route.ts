@@ -1,9 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { start } from 'workflow/api';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { verifyGenerationToken, type GenerationPrincipal } from '@sparkade/generation/service-auth';
 import {
   ARCHETYPE_IDS,
@@ -12,14 +9,13 @@ import {
   type ArchetypeId,
   type CloudGameBundle,
 } from '@sparkade/shared';
-import { GenerationRunner } from '@sparkade/server/pipeline/runner';
-import { JobState } from '@sparkade/server/pipeline/job-state';
-import { collectFiles, type PassCheckpoint } from '@sparkade/server/pipeline/durable-pass';
+import type { PassCheckpoint } from '@sparkade/server/pipeline/durable-pass';
 import { validateCloudInput } from '@sparkade/server/pipeline/cloud-input';
-import { generationEstimate } from '@sparkade/server/pipeline/generation-estimate';
-import { GameFiles } from '@sparkade/server/storage/files';
+import {
+  generationEstimate,
+  platformer2GenerationEstimate,
+} from '@sparkade/server/pipeline/generation-estimate';
 import { defaultConfig } from '@sparkade/server/storage/config';
-import { SseHub } from '@sparkade/server/pipeline/sse';
 import { stageProvider } from '@sparkade/server/providers/index';
 import { transcodeToWav } from '@sparkade/server/providers/audio';
 import ffmpeg from '@ffmpeg-installer/ffmpeg';
@@ -45,6 +41,7 @@ import { readPrivate, writePrivate } from '@/lib/generation/storage';
 import { generationLimits } from '@/lib/generation/limits';
 import { generateGameWorkflow } from '@/workflows/generate-game';
 import { resetJobForRetry } from '@/lib/generation/retry';
+import { kioskPlatformer2Config, newKioskJob, playableFromQuery } from '@/lib/kiosk-platformer2';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -105,10 +102,21 @@ async function handle(request: NextRequest, context: Context): Promise<Response>
     }
     if (path[0] === 'estimate' && method === 'GET') {
       const kind = request.nextUrl.searchParams.get('archetype');
+      const photo = request.nextUrl.searchParams.get('photo') === '1';
+      // A Platformer job this kiosk would get as a platformer2 game is priced
+      // as one (`playable` is the list it sends with the job itself).
+      if (
+        kind === 'platformer' &&
+        kioskPlatformer2Config({
+          requestedArchetype: 'platformer',
+          playableArchetypes: playableFromQuery(request.nextUrl.searchParams.get('playable')),
+        })
+      )
+        return NextResponse.json(platformer2GenerationEstimate(defaultConfig(), photo, false));
       return NextResponse.json(
         generationEstimate(
           defaultConfig(),
-          request.nextUrl.searchParams.get('photo') === '1',
+          photo,
           ARCHETYPE_IDS.includes(kind as ArchetypeId) ? (kind as ArchetypeId) : undefined,
           false,
         ),
@@ -264,22 +272,10 @@ async function createJob(request: NextRequest, principal: GenerationPrincipal): 
   // Reject disabled/unreadable overrides before accepting a paid generation.
   await withKioskMetaCredential(principal, metaCredentialId, async () => undefined);
   await assertMetaBudgetAvailable(metaCredentialId ?? SHARED_META_KEY);
-  const dir = mkdtempSync(join(tmpdir(), 'sparkade-new-'));
-  const db = new JobState();
-  db.state.config = defaultConfig();
-  let files: Record<string, string>;
-  try {
-    const runner = new GenerationRunner(
-      db,
-      new GameFiles(dir),
-      { get: defaultConfig },
-      new SseHub(),
-    );
-    runner.createJob({ ...input, photo }, { defer: true });
-    files = collectFiles(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  // Made as platformer2 only for a kiosk that says it can play one, and only
+  // while that switch is on here (lib/kiosk-platformer2.ts).
+  const db = newKioskJob(input, photo);
+  const files = db.files;
   const id = db.state.job!.id;
   const recent =
     await sql`SELECT state->'game' AS game,bundle FROM generation_jobs WHERE scope=${scope()}

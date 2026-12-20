@@ -19,7 +19,18 @@ export interface CloudGenerationInput {
   requestedArchetype?: ArchetypeId;
   creationBrief?: CreationBrief;
   presetId?: string;
+  /** Every game type the sending kiosk's build can install and play (its
+   * engine registry), so the cloud never answers with one it cannot. A kiosk
+   * that predates this field sends none and gets only the types in
+   * `ARCHETYPE_IDS`. The ids are not checked against this build's own list:
+   * a newer kiosk may name a type this cloud does not make yet. */
+  playableArchetypes?: string[];
 }
+
+/** The most ids a kiosk may list in `playableArchetypes`. */
+export const PLAYABLE_ARCHETYPES_LIMIT = 32;
+/** What one id in `playableArchetypes` looks like. */
+export const PLAYABLE_ARCHETYPE_ID = /^[a-z][a-z0-9]{0,31}$/;
 
 export interface CloudGenerationSnapshot {
   job: JobRecord;

@@ -11,6 +11,16 @@ import {
   MetaSamAdapter,
 } from '../providers/meta-sam';
 import { mockGeneratedImage } from '../assets/game-art';
+import { mockHeadEdit } from '../assets/character-pipelines';
+import { editImageWith, parseImageEditModel } from '../providers/image-edit';
+import {
+  FAL_MUSIC_CLIP_USD,
+  FalMusicError,
+  generateFalMusic,
+  mockMusicWav,
+} from '../providers/fal-music';
+import { ProviderAuthError } from '../providers/base';
+import { isTerrainRole, mockTerrainAnswer } from './platformer2-terrain';
 
 /** One external request, called only inside a durable workflow step. */
 export async function executeProviderTask(
@@ -36,6 +46,58 @@ export async function executeProviderTask(
       task.request.concept,
     );
     return { kind: 'segment', masks: [...result.masks] };
+  }
+  if (task.kind === 'image-edit') {
+    const image = Buffer.from(task.request.image, 'base64');
+    const { width, height, prompt } = task.request;
+    // A level's terrain: the mock paints the block picture's own shapes.
+    if (process.env.SPARKADE_PROVIDER === 'mock' && isTerrainRole(task.request.role))
+      return {
+        kind: 'image-edit',
+        image: (await mockTerrainAnswer(image)).toString('base64'),
+        costUsd: 0,
+      };
+    // The mock answer is the hero step's own: every head ball painted in.
+    if (process.env.SPARKADE_PROVIDER === 'mock')
+      return {
+        kind: 'image-edit',
+        image: (
+          await mockHeadEdit({
+            label: task.request.role,
+            image,
+            prompt,
+            width,
+            height,
+            board: 0,
+            attempt: 0,
+          })
+        ).toString('base64'),
+        costUsd: 0,
+      };
+    const answer = await editImageWith(parseImageEditModel(task.request.model), {
+      prompt,
+      image,
+      width,
+      height,
+      ...(task.request.imageSize ? { imageSize: task.request.imageSize } : {}),
+      ...(task.request.references?.length
+        ? {
+            references: task.request.references.map((picture) => Buffer.from(picture, 'base64')),
+          }
+        : {}),
+    });
+    return { kind: 'image-edit', image: answer.png.toString('base64'), costUsd: answer.costUsd };
+  }
+  if (task.kind === 'music') {
+    const { prompt, seconds, model } = task.request;
+    if (process.env.SPARKADE_PROVIDER === 'mock')
+      return { kind: 'music', audio: mockMusicWav(prompt, seconds).toString('base64'), costUsd: 0 };
+    const audio = await generateFalMusic({ prompt, seconds, model }).catch((error: unknown) => {
+      // A refused key is the same at every retry: an auth error ends the step.
+      if (error instanceof FalMusicError && error.auth) throw new ProviderAuthError(error.message);
+      throw error;
+    });
+    return { kind: 'music', audio: audio.toString('base64'), costUsd: FAL_MUSIC_CLIP_USD };
   }
   if (process.env.SPARKADE_PROVIDER === 'mock')
     return {
@@ -67,6 +129,32 @@ export function providerUsageEvent(
   attempt: number,
 ) {
   const config = state.config ?? defaultConfig();
+  // The platformer2 hero's edits by a named image model, and the music clips:
+  // the stage and provider names the local runner writes for the same calls.
+  if (task.kind === 'image-edit' || task.kind === 'music') {
+    const edit = task.kind === 'image-edit' ? parseImageEditModel(task.request.model) : null;
+    return {
+      requestId: `${attempt}:${task.id}`,
+      jobId: state.job!.id,
+      gameId: state.job!.gameId,
+      stage: `${edit ? 'image' : 'music-track'}:${task.request.role}`,
+      model: edit ? edit.model : task.request.model,
+      provider:
+        process.env.SPARKADE_PROVIDER === 'mock' ? 'mock' : edit ? `${edit.provider}-image` : 'fal',
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      costUsd:
+        result.kind === 'error' || process.env.SPARKADE_PROVIDER === 'mock'
+          ? 0
+          : result.kind === 'image-edit' || result.kind === 'music'
+            ? result.costUsd
+            : null,
+      failed: result.kind === 'error',
+      repair: false,
+      at: new Date().toISOString(),
+    };
+  }
   const model =
     result.kind === 'text'
       ? (result.response.model ?? (task.kind === 'text' ? task.model : ''))
@@ -101,7 +189,7 @@ export function providerUsageEvent(
           ? costOf(model, usage, state.pricing)
           : result.kind === 'segment'
             ? META_SAM_PRICE_PER_IMAGE_USD
-            : state.imagePricing?.perImageUsd == null
+            : result.kind !== 'image' || state.imagePricing?.perImageUsd == null
               ? null
               : result.imageCount * state.imagePricing.perImageUsd,
     failed: result.kind === 'error',

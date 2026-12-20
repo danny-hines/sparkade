@@ -1,5 +1,34 @@
-import { GENERATION, type ArchetypeId, type SparkadeConfig } from '@sparkade/shared';
-import { estimateGenerationCost, estimateImageCount, formatUsd } from './cost';
+import {
+  GENERATION,
+  PLATFORMER2_TERRAIN_ROLES,
+  type ArchetypeId,
+  type SparkadeConfig,
+} from '@sparkade/shared';
+import { FAL_MUSIC_CLIP_USD, falMusicKey } from '../providers/fal-music';
+import {
+  imageEditExpectedCost,
+  imageEditKeySet,
+  terrainPaintExpectedCost,
+} from '../providers/image-edit';
+import { META_SAM_PRICE_PER_IMAGE_USD } from '../providers/meta-sam';
+import {
+  PLATFORMER2_HEAD_BOARDS,
+  estimateGenerationCost,
+  estimateImageCount,
+  estimatePlatformer2ImageCount,
+  formatUsd,
+} from './cost';
+import {
+  PLATFORMER2_TEXT_PRICING,
+  platformer2HeroImageModel,
+  platformer2Music,
+  platformer2SpriteStyle,
+  platformer2Terrain,
+  platformer2TerrainImageModel,
+  platformer2TerrainImageSize,
+  platformer2TextConfig,
+  platformer2TextModel,
+} from './platformer2-settings';
 
 /** One estimate contract for local development and the cloud worker. */
 export function generationEstimate(
@@ -43,6 +72,83 @@ export function generationEstimate(
       usd === null
         ? 'cost unavailable'
         : `${conservativeUpperBound ? 'up to' : 'about'} ${formatUsd(usd)} (estimate)`,
+    model,
+    imageModel: c.imageGeneration.model,
+    busy,
+    maxRecordingSeconds: GENERATION.maxRecordingSeconds,
+  };
+}
+
+/** The platformer2 estimate: today's platformer without its generated player
+ * art and pose judges, plus the body-choice text call and the head step's
+ * image edits and face segmentations, priced with the platformer2 settings
+ * as a job would use them (text model, hero image model, recorded music; a
+ * setting whose key is missing costs nothing, as in the job). Same shape as
+ * `generationEstimate`. */
+export function platformer2GenerationEstimate(
+  server: SparkadeConfig,
+  hasPhoto: boolean,
+  busy: boolean,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const mock = env.SPARKADE_PROVIDER === 'mock';
+  const c = platformer2TextConfig(server, env);
+  const pricing =
+    platformer2TextModel(server, env) === null
+      ? c.pricing
+      : { ...PLATFORMER2_TEXT_PRICING, ...c.pricing };
+  const model = c.stages.design.model;
+  const stageModel = (stage: 'levels' | 'entities' | 'music' | 'review') =>
+    (c.stages[stage] ?? c.stages.design).model;
+  // The hero's edits (its boards and its model sheet) by another image model.
+  const heroImage = mock ? null : platformer2HeroImageModel(server, env);
+  const heroEdit =
+    heroImage && imageEditKeySet(heroImage, env) ? imageEditExpectedCost(heroImage) : null;
+  const serverImage = Math.max(0, c.imageGeneration.pricePerImageUsd);
+  const heroUsd =
+    heroEdit === null
+      ? 0
+      : (PLATFORMER2_HEAD_BOARDS + 1) * heroEdit - PLATFORMER2_HEAD_BOARDS * serverImage;
+  const musicUsd =
+    !mock && platformer2Music(server, env) === 'generated' && falMusicKey(env)
+      ? 2 * FAL_MUSIC_CLIP_USD
+      : 0;
+  // One painting for each of the three levels and one for the boss arena
+  // (`platformer2.terrain: painted`).
+  const terrainModel = platformer2TerrainImageModel(server, env);
+  const terrainUsd =
+    !mock && platformer2Terrain(server, env) === 'painted' && imageEditKeySet(terrainModel, env)
+      ? PLATFORMER2_TERRAIN_ROLES.length *
+        (terrainPaintExpectedCost(terrainModel, platformer2TerrainImageSize(server, env)) ?? 0)
+      : 0;
+  const textUsd = estimateGenerationCost(
+    {
+      design: model,
+      levels: stageModel('levels'),
+      entities: stageModel('entities'),
+      music: stageModel('music'),
+      review: stageModel('review'),
+    },
+    pricing,
+    {
+      platformerBossJudge: true,
+      platformerEnemyJudge: true,
+      heroBodyChoice: true,
+    },
+  );
+  // Painted sprites add one sheet: the exit gate, checkpoint and spring.
+  const fixtureUsd = !mock && platformer2SpriteStyle(server, env) === 'painted' ? serverImage : 0;
+  const imageUsd =
+    estimatePlatformer2ImageCount(hasPhoto) * serverImage +
+    PLATFORMER2_HEAD_BOARDS * META_SAM_PRICE_PER_IMAGE_USD +
+    heroUsd +
+    musicUsd +
+    terrainUsd +
+    fixtureUsd;
+  const usd = textUsd === null ? null : textUsd + imageUsd;
+  return {
+    usd,
+    label: usd === null ? 'cost unavailable' : `about ${formatUsd(usd)} (estimate)`,
     model,
     imageModel: c.imageGeneration.model,
     busy,

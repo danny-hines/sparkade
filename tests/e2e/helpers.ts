@@ -1,5 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 
+/** The dev shell that serves the DEV-only lab pages (see playwright.config.ts). */
+export const DEV_SHELL = `http://127.0.0.1:${process.env.SPARKADE_E2E_SHELL_PORT ?? '5198'}`;
+
 /**
  * Tap a key long enough to span at least one 60 Hz input poll.
  * Default keyboard map: arrows = d-pad, X=A, Z=B, Enter=START, RShift=SELECT.

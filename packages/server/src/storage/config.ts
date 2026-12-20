@@ -99,6 +99,45 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
 - presets: the six idea cards shown in the New Game wizard.
 - audio: shell + engine volumes (also editable in Settings).
 - input: saved control mappings (managed by the remap wizard; keys are KeyboardEvent codes or b<n>/a<n>+/-).
+- platformer2 (optional, absent by default): experimental library-hero platformer. generation
+  (default false; env SPARKADE_PLATFORMER2_GENERATION wins) lets local generation accept it;
+  replacePlatformer (default false; env SPARKADE_PLATFORMER2_REPLACE_PLATFORMER) makes a local
+  Platformer request a platformer2 game while generation is on;
+  openEarly (default false; env SPARKADE_PLATFORMER2_OPEN_EARLY) marks a platformer2 game ready once
+  its hero and level 1 art exist and finishes the rest in the background;
+  music (default "generated"; also "composed"; env SPARKADE_PLATFORMER2_MUSIC): "generated" adds a
+  recorded level theme and boss theme from a music model on fal.ai (needs FAL_KEY; without the key
+  the game plays its composed music);
+  textModel (default none; env SPARKADE_PLATFORMER2_TEXT_MODEL): a model id, such as
+  muse-ember-1.1, that writes a platformer2 game's levels, entities and composed music in place of
+  those stages' models (same provider);
+  headPipeline (default "sheet-repaint"; also "head-edit"; env SPARKADE_PLATFORMER2_HEAD_PIPELINE);
+  heroImageModel (default google:gemini-nano-banana-3; env SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL):
+  the image model that draws the hero, as <provider>:<model id>: google:<id> (needs GEMINI_API_KEY),
+  openrouter:<id> (needs OPENROUTER_API_KEY), meta:<id> (such as meta:muse-image-2.0, a cent a
+  picture, needs META_API_KEY; it is also sent the hero's whole model sheet and the photo with every
+  pose picture), or "server" for the server's own image model, which also draws the hero when the
+  key is missing; the player's photo is sent to that provider;
+  heroStyle ("pixel" or "painted"; unset, the hero image model's profile decides; env SPARKADE_PLATFORMER2_HERO_STYLE): "painted" draws
+  a sheet-repaint hero as a hand-painted illustration instead of 16-bit pixel art; bodyLibrary
+  (default none = built-in mannequin; env SPARKADE_BODY_LIBRARY);
+  shapedGround (default false; env SPARKADE_PLATFORMER2_SHAPED_GROUND) raises each section of a
+  horizontal level to its own height instead of one flat floor;
+  terrain (default "tiles"; also "painted"; env SPARKADE_PLATFORMER2_TERRAIN): "painted" has
+  terrainImageModel (default google:gemini-nano-banana-3; env SPARKADE_PLATFORMER2_TERRAIN_IMAGE_MODEL)
+  paint each horizontal level's ground and platforms as one picture, at terrainImageSize (default
+  "2K", about 7 cents a level; also "4K", about 13; env SPARKADE_PLATFORMER2_TERRAIN_IMAGE_SIZE);
+  only the level's block shapes, title, tagline and level name are sent; a level whose painting
+  fails its checks keeps its tiles;
+  backdrops (default "pixel"; also "painted"; env SPARKADE_PLATFORMER2_BACKDROPS): "painted" makes
+  the four background plates hazy painted panoramas of far scenery (same image model and price),
+  stretched to the painted ground's density and scrolled over the whole level;
+  spriteStyle (default "pixel"; also "painted"; env SPARKADE_PLATFORMER2_SPRITE_STYLE): "painted"
+  makes the enemies, pickups, projectiles and boss hand-painted art (same image model and price),
+  stored smooth and in full colour at twice the pixel-art size and drawn smoothed by the game.
+  It also adds one image call that paints the exit gate, checkpoint and spring on one sheet, and
+  the game draws its particles and attack effects soft instead of on the pixel grid.
+  See README "platformer2 generation".
 `;
 
 const HISTORICAL_DEFAULT_TEXT_MODELS = new Set(['muse-spark-1.1', 'muse-spark-1.2-contributor']);

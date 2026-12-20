@@ -74,6 +74,8 @@ export function estimateGenerationCost(
     adventureBossJudge?: boolean;
     adventureEnemyJudge?: boolean;
     adventureObjectJudge?: boolean;
+    /** platformer2: the one text call that picks the hero's library body. */
+    heroBodyChoice?: boolean;
   } = {},
 ): number | null {
   const judges: ProviderUsage[] = [
@@ -122,6 +124,9 @@ export function estimateGenerationCost(
     ...(options.adventureObjectJudge
       ? [{ input: 2100, output: 2200 }] // one eight-candidate board selects four themed gameplay objects
       : []),
+    ...(options.heroBodyChoice
+      ? [{ input: 1500, output: 200 }] // platformer2: catalogue + brief -> one body id and reason
+      : []),
   ];
   const typical: [EstimateStage, ProviderUsage][] = [
     ['design', { input: 5200, output: 1800 }],
@@ -142,6 +147,20 @@ export function estimateGenerationCost(
 export function formatUsd(v: number | null): string {
   if (v === null) return 'cost unavailable';
   return `$${v.toFixed(3)}`;
+}
+
+/** platformer2 drops today's generated player art: the happy path's five-pose
+ * base set (3 front-idle candidates, side anchor, 6 run candidates, 3 jumps =
+ * 13) plus the average action poses (4) counted in the platformer's total. */
+export const PLATFORMER_PLAYER_IMAGES = 17;
+/** platformer2's head step on a library body: about five boards, one image
+ * edit and one face segmentation each on the happy path. */
+export const PLATFORMER2_HEAD_BOARDS = 5;
+
+/** Happy-path image edits for a platformer2 game (its segmentations are
+ * priced separately, per SAM call). */
+export function estimatePlatformer2ImageCount(hasPhoto: boolean): number {
+  return estimateImageCount(hasPhoto, 'platformer') - PLATFORMER_PLAYER_IMAGES + PLATFORMER2_HEAD_BOARDS;
 }
 
 /** Happy-path returned image count. Fighter action states use two six-pose

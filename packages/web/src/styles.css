@@ -1701,6 +1701,12 @@ h2.pixel {
   image-rendering: auto;
 }
 
+/* A preview that failed to load is hidden by its error handler; `display:
+   block` above would otherwise keep the broken picture on screen. */
+.gen-feed-asset[hidden] {
+  display: none;
+}
+
 .gen-feed-asset.compact {
   width: min(50%, 360px);
   max-height: 130px;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GenerationFeedEvent } from '@sparkade/shared';
 import {
+  generationAssetKind,
   isCompactGenerationAssetRole,
   isNearFeedBottom,
   mergeGenerationEvents,
@@ -36,5 +37,22 @@ describe('generation feed merging', () => {
     expect(isCompactGenerationAssetRole('platformerEnemyWalker')).toBe(false);
     expect(isCompactGenerationAssetRole('platformerBackdropLevel1')).toBe(false);
     expect(isCompactGenerationAssetRole(null)).toBe(false);
+  });
+});
+
+describe('what a finished asset can be shown as', () => {
+  it('previews only pictures: recorded music and hero data are announced without one', () => {
+    expect(generationAssetKind('key-art.png')).toBe('picture');
+    expect(generationAssetKind('platformer2-hero-sheet.png')).toBe('picture');
+    // A platformer2 game's two music tracks and its hero's frame data.
+    expect(generationAssetKind('platformer2-music-level.wav')).toBe('music');
+    expect(generationAssetKind('platformer2-music-boss.wav')).toBe('music');
+    expect(generationAssetKind('platformer2-hero.json')).toBe('data');
+    // A file kind a later build adds is not assumed to be a picture.
+    expect(generationAssetKind('something-new.bin')).toBe('data');
+    // The hero's "written" notice names no file at all.
+    expect(generationAssetKind(null)).toBeNull();
+    expect(generationAssetKind(undefined)).toBeNull();
+    expect(generationAssetKind('')).toBeNull();
   });
 });

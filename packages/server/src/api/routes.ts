@@ -11,6 +11,7 @@ import {
   GENERATED_GAME_ASSET_FILES,
   PLATFORMER2_ONLY_ROLES,
   PLATFORMER2_TERRAIN_ROLES,
+  gameAssetContentType,
   platformer2TerrainPaintsHazards,
   type ArchetypeId,
   type GeneratedGameAssetRole,
@@ -488,8 +489,10 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
       const response = await cloudGeneration.request(
         `/v1/jobs/${encodeURIComponent(jobId)}/assets/${encodeURIComponent(name)}`,
       );
+      // Served as the kind of file it is: music or hero data is never called
+      // a picture. (A cloud answer that is not a success throws above.)
       return reply
-        .type('image/png')
+        .type(gameAssetContentType(name) ?? 'image/png')
         .send(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream));
     }
     const assetsDir =

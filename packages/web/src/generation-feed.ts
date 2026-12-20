@@ -20,6 +20,19 @@ export function isNearFeedBottom(
   return scrollHeight - clientHeight - scrollTop <= 48;
 }
 
+/** What a finished asset is, from its filename: only a picture can be shown
+ * as one. A platformer2 game also stores recorded music (WAV) and its hero's
+ * frame data (JSON), which are announced like any other asset. */
+export type GenerationAssetKind = 'picture' | 'music' | 'data';
+export function generationAssetKind(
+  filename: string | null | undefined,
+): GenerationAssetKind | null {
+  if (!filename) return null;
+  const name = filename.toLowerCase();
+  if (name.endsWith('.png')) return 'picture';
+  return name.endsWith('.wav') ? 'music' : 'data';
+}
+
 /** Small gameplay props do not need the full-width showcase used by hero,
  * enemy, arena, and backdrop art. */
 export function isCompactGenerationAssetRole(role: string | null | undefined): boolean {

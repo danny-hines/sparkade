@@ -154,7 +154,13 @@ export class StoryCards {
             : card.artRole === 'defeat'
               ? f.lost
               : f.intro;
-      r.text(kicker, 40, layout.kickerY, r.theme.dim);
+      // The arcade layout's kicker sits above the panel, on the screen itself.
+      r.text(
+        kicker,
+        40,
+        layout.kickerY,
+        this.family === 'arcade' ? (r.theme.screenText ?? r.theme.dim) : r.theme.dim,
+      );
       familyHeading(r, card.title ?? '', layout.title.x, layout.title.y, layout.title.w);
       const scene = card.artRole ? this.art[card.artRole] : null;
       const picture = scene ?? card.illustration ?? card.portrait;

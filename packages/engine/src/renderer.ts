@@ -13,6 +13,7 @@ import {
 import { drawText, textWidth, wrapText, type TextOpts } from './font';
 import type { SilhouetteAura, SilhouetteAuraBand } from './sprites';
 import { DEFAULT_THEME, type UiTheme } from './theme';
+import type { UiKit } from './ui-kit';
 import type { WorldZoom } from './types';
 
 export interface WorldZoomRect {
@@ -109,6 +110,9 @@ export class Renderer {
   /** Per-game chrome colors; set by the host from the game's palette. */
   theme: UiTheme = DEFAULT_THEME;
   presentationFamily?: PresentationFamily;
+  /** How this game's panels are framed, coloured and backed; unset = the
+   * family's own fixed look. */
+  uiKit?: UiKit;
   /** Per-game VFX intensity (screen-shake) multiplier; 1 = default feel. */
   juice = 1;
   /** Player-facing button names (e.g. keyboard keys on the web). Empty = gamepad

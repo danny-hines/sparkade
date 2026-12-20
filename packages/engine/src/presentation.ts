@@ -2,6 +2,7 @@ import { PRESENTATION_CATALOG, type ControlLabel, type PresentationFamily } from
 import { wrapText } from './font';
 import type { Renderer } from './renderer';
 import type { HudState } from './types';
+import type { UiFrame, UiPattern } from './ui-kit';
 
 export const shortLabel = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, Math.max(0, max - 3))}...`;
@@ -10,13 +11,45 @@ export function runClock(seconds: number): string {
   return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
 }
 
+/** The frame and backdrop pattern a family had before games got their own. */
+const FAMILY_FRAME: Record<PresentationFamily, UiFrame> = {
+  storybook: 'corners',
+  tech: 'brackets',
+  arcade: 'marquee',
+};
+const FAMILY_PATTERN: Record<PresentationFamily, UiPattern> = {
+  storybook: 'plain',
+  tech: 'dots',
+  arcade: 'bars',
+};
+
 /** Rectangular pixel clusters only; no gradients, vector curves, or gameplay RNG. */
 export function familyPanel(r: Renderer, x: number, y: number, w: number, h: number): void {
-  const f = r.presentationFamily;
+  const frame = r.uiKit?.frame ?? FAMILY_FRAME[r.presentationFamily ?? 'arcade'];
   const t = r.theme;
+  if (frame === 'round') {
+    // A window with stepped corners: nothing is drawn in the corner pixels.
+    r.rect(x + 4, y + 5, w - 2, h - 2, '#00000088');
+    r.rect(x + 2, y + 2, w - 4, h - 4, t.panelBg);
+    r.rect(x + 3, y, w - 6, 2, t.panelBorder);
+    r.rect(x + 3, y + h - 2, w - 6, 2, t.panelBorder);
+    r.rect(x, y + 3, 2, h - 6, t.panelBorder);
+    r.rect(x + w - 2, y + 3, 2, h - 6, t.panelBorder);
+    for (const cx of [x + 1, x + w - 3])
+      for (const cy of [y + 1, y + h - 3]) r.rect(cx, cy, 2, 2, t.panelBorder);
+    r.rect(x + 3, y + 2, w - 6, 1, t.panelHi);
+    return;
+  }
+  if (frame === 'block') {
+    // A thick outline over a hard, coloured drop shadow.
+    r.rect(x + 4, y + 4, w, h, t.cursor);
+    r.rect(x, y, w, h, t.panelBg);
+    r.frame(x, y, w, h, t.heading, 2);
+    return;
+  }
   r.rect(x + 3, y + 4, w, h, '#00000088');
   r.rect(x, y, w, h, t.panelBg);
-  if (f === 'storybook') {
+  if (frame === 'corners') {
     r.frame(x, y, w, h, t.panelBorder);
     r.frame(x + 3, y + 3, w - 6, h - 6, t.barBg);
     for (const cx of [x + 5, x + w - 9])
@@ -24,37 +57,88 @@ export function familyPanel(r: Renderer, x: number, y: number, w: number, h: num
         r.rect(cx, cy, 4, 4, t.panelBorder);
         r.rect(cx + 1, cy + 1, 2, 2, t.panelBg);
       }
-  } else if (f === 'tech') {
+  } else if (frame === 'brackets') {
     r.frame(x, y, w, h, t.panelBorder);
     r.rect(x, y, 18, 2, t.dim);
     r.rect(x, y, 2, 8, t.dim);
     r.rect(x + w - 18, y + h - 2, 18, 2, t.dim);
     r.rect(x + w - 2, y + h - 8, 2, 8, t.dim);
-  } else {
+  } else if (frame === 'marquee') {
     r.frame(x, y, w, h, t.heading);
     r.rect(x - 2, y + 4, 3, h - 8, t.cursor);
     r.rect(x + w - 1, y + 4, 3, h - 8, t.cursor);
     r.rect(x + 4, y - 2, w - 8, 3, t.heading);
+  } else if (frame === 'double') {
+    // The role-playing-game window: a heavy rim and a fine line inside it.
+    r.frame(x, y, w, h, t.panelBorder, 2);
+    r.frame(x + 3, y + 3, w - 6, h - 6, t.heading);
+  } else if (frame === 'bevel') {
+    // A raised slab: lit along the top and left, shaded bottom and right.
+    r.frame(x, y, w, h, t.barBg);
+    r.rect(x + 1, y + 1, w - 2, 2, t.panelHi);
+    r.rect(x + 1, y + 1, 2, h - 2, t.panelHi);
+    r.rect(x + 1, y + h - 3, w - 2, 2, t.panelLo);
+    r.rect(x + w - 3, y + 1, 2, h - 2, t.panelLo);
+  } else if (frame === 'tape') {
+    // Dashed strips above and below, like warning tape.
+    r.frame(x, y, w, h, t.panelBorder);
+    for (const sy of [y - 3, y + h]) {
+      r.rect(x, sy, w, 3, t.barBg);
+      for (let sx = x; sx < x + w - 4; sx += 12) r.rect(sx, sy, 6, 3, t.heading);
+    }
+  } else {
+    // A plate held on by rivets.
+    r.frame(x, y, w, h, t.barMid, 2);
+    r.frame(x + 3, y + 3, w - 6, h - 6, t.panelLo);
+    for (const cy of [y + 6, y + h - 8]) {
+      r.rect(x + 6, cy, 2, 2, t.dim);
+      r.rect(x + w - 8, cy, 2, 2, t.dim);
+    }
+  }
+}
+
+/** The pattern behind a full screen's panel: a few dozen flat rectangles. */
+function backdropPattern(r: Renderer, pattern: UiPattern): void {
+  const t = r.theme;
+  if (pattern === 'dots') {
+    for (let x = 16; x < 512; x += 24)
+      for (let y = 16; y < 300; y += 24) r.rect(x, y, 1, 1, t.barMid);
+  } else if (pattern === 'bars') {
+    for (let i = 0; i < 7; i++) {
+      r.rect(i * 80 - 60, 18 + i * 3, 100, 3, t.barMid);
+      r.rect(i * 80 - 20, 276 - i * 3, 70, 3, t.accent);
+    }
+  } else if (pattern === 'checker') {
+    for (let row = 0; row < 10; row++)
+      for (let col = row % 2; col < 16; col += 2) r.rect(col * 32, row * 32, 32, 32, t.screenAlt);
+  } else if (pattern === 'diagonal') {
+    for (let row = 0; row < 15; row++)
+      for (let x = -64 + ((row * 20) % 64); x < 512; x += 64)
+        r.rect(x, row * 20, 32, 20, t.screenAlt);
+  } else if (pattern === 'scanlines') {
+    for (let y = 0; y < 300; y += 4) r.rect(0, y, 512, 2, t.screenAlt);
+  } else if (pattern === 'stars') {
+    // Fixed scatter: the same sky every frame and on every device.
+    for (let i = 0; i < 70; i++) {
+      const x = (i * 197 + 31) % 512;
+      const y = (i * 131 + (i % 7) * 29) % 300;
+      r.rect(x, y, i % 9 === 0 ? 2 : 1, i % 9 === 0 ? 2 : 1, i % 4 === 0 ? t.dim : t.barMid);
+    }
   }
 }
 
 export function familyBackdrop(r: Renderer): void {
   r.clear(r.theme.screenBg);
   const f = r.presentationFamily;
+  backdropPattern(r, r.uiKit?.pattern ?? FAMILY_PATTERN[f ?? 'arcade']);
   if (f === 'storybook') {
     familyPanel(r, 18, 18, 476, 264);
     r.rect(28, 26, 2, 248, r.theme.barBg);
     r.rect(482, 26, 2, 248, r.theme.barBg);
   } else if (f === 'tech') {
-    for (let x = 16; x < 512; x += 24)
-      for (let y = 16; y < 300; y += 24) r.rect(x, y, 1, 1, r.theme.barMid);
     familyPanel(r, 18, 18, 476, 264);
     r.rect(30, 32, 3, 232, r.theme.accent);
   } else {
-    for (let i = 0; i < 7; i++) {
-      r.rect(i * 80 - 60, 18 + i * 3, 100, 3, r.theme.barMid);
-      r.rect(i * 80 - 20, 276 - i * 3, 70, 3, r.theme.accent);
-    }
     familyPanel(r, 24, 32, 464, 234);
   }
 }
@@ -266,7 +350,7 @@ export function familyHud(
   const f = r.presentationFamily!;
   const tech = f === 'tech',
     arcade = f === 'arcade';
-  if (arcade) r.rect(0, 0, 512, 44, '#05070eef');
+  if (arcade) r.rect(0, 0, 512, 44, r.theme.hudBand ?? '#05070eef');
   else {
     familyPanel(r, 5, 4, 155, 38);
     familyPanel(r, 166, 4, 176, 38);

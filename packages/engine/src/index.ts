@@ -81,6 +81,16 @@ export {
 } from './weather';
 export { ParticleSystem } from './particles';
 export {
+  uiKitFor,
+  UI_FRAMES,
+  UI_PATTERNS,
+  UI_SCHEMES,
+  type UiFrame,
+  type UiKit,
+  type UiPattern,
+  type UiScheme,
+} from './ui-kit';
+export {
   BossDeath,
   whiteSilhouette,
   BOSS_DEATH_BLAST_AT_S,

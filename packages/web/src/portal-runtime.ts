@@ -593,7 +593,14 @@ export class PortalRuntime {
     }
     if (path === '/api/system/wifi/settings' && method === 'POST')
       return this.native<boolean>('wifi.settings');
-    if (path === '/api/generation/estimate') return this.cloud(`/v1/estimate${url.search}`);
+    if (path === '/api/generation/estimate') {
+      // The types this build can play, as with a job, so a Platformer the
+      // cloud would make as a newer type is priced as that type.
+      // Written out by hand: the native layer checks this exact text, with
+      // plain commas (CloudPolicy.cloudRequest).
+      const sent = url.search ? `${url.search}&` : '?';
+      return this.cloud(`/v1/estimate${sent}playable=${playableArchetypeIds.join(',')}`);
+    }
     if (path === '/api/transcribe' && init.body instanceof FormData) {
       const audio = init.body.get('audio');
       if (!(audio instanceof Blob)) throw new Error('No recording provided');

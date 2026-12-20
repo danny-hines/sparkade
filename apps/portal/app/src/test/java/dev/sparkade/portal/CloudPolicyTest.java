@@ -9,6 +9,13 @@ public class CloudPolicyTest {
         assertTrue(CloudPolicy.cloudRequest("GET", "/v1/estimate?photo=1&archetype=shooter"));
         assertTrue(CloudPolicy.cloudRequest("GET", "/v1/jobs/j-abc/assets/story-intro.png"));
         assertTrue(CloudPolicy.cloudRequest("POST", "/v1/jobs/j-abc/cancel"));
+        // An estimate also names the game types this build can play.
+        assertTrue(CloudPolicy.cloudRequest("GET",
+                "/v1/estimate?photo=1&archetype=platformer&playable=platformer,shooter,platformer2"));
+        assertTrue(CloudPolicy.cloudRequest("GET", "/v1/estimate?playable=platformer2"));
+        for (String query : new String[]{"playable=", "playable=Platformer", "playable=a,,b", "playable=a%2Cb",
+                "playable=a,b&redirect=https://evil.example", "playable=../secret"})
+            assertFalse(query, CloudPolicy.cloudRequest("GET", "/v1/estimate?" + query));
         for (String path : new String[]{"https://evil.example/v1/jobs", "//evil.example/v1/jobs",
                 "/api/generation/session", "/api/kiosk/registration", "/v1/jobs/../secret",
                 "/v1/jobs/j-abc/assets/../../secret", "/v1/jobs/j-abc/assets/%2e%2e.png",
@@ -28,6 +35,14 @@ public class CloudPolicyTest {
         assertEquals("audio/wav", CloudPolicy.assetMime("platformer2-music-level.wav"));
         for (String name : new String[]{"index.html", "shell.js", "notes.txt", "hero.json.exe", "hero.JSON", "a/b.wav"})
             assertFalse(name, CloudPolicy.asset(name));
+        // Installing a game downloads each file through cloudRequest: every
+        // kind a game may store must be fetchable, and nothing else.
+        for (String name : new String[]{"fighter-player-atlas.png", "platformer2-hero.json", "platformer2-music-level.wav"}) {
+            assertTrue(name, CloudPolicy.asset(name));
+            assertTrue(name, CloudPolicy.cloudRequest("GET", "/v1/jobs/j-abc/assets/" + name));
+        }
+        for (String name : new String[]{"index.html", "shell.js", "hero.json.exe", "hero.JSON"})
+            assertFalse(name, CloudPolicy.cloudRequest("GET", "/v1/jobs/j-abc/assets/" + name));
         assertFalse(CloudPolicy.asset(".reference.png"));
         assertFalse(CloudPolicy.asset("../key-art.png"));
         assertFalse(CloudPolicy.gameId("../kiosk-identity.enc"));

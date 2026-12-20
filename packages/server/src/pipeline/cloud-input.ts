@@ -8,7 +8,7 @@ import {
 /** A kiosk's `playableArchetypes`: a short list of distinct, well-formed ids.
  * The ids themselves are not checked against this build's types, so a newer
  * kiosk naming one this cloud does not know is still accepted. */
-function isPlayableArchetypeList(value: unknown): value is string[] {
+export function isPlayableArchetypeList(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
     value.length <= PLAYABLE_ARCHETYPES_LIMIT &&
@@ -57,8 +57,8 @@ export function validateCloudInput(value: unknown): CloudGenerationInput {
     ...(v.creationBrief
       ? { creationBrief: v.creationBrief as CloudGenerationInput['creationBrief'] }
       : {}),
-    // Kept as sent. Nothing reads it yet: a job is still made as the type it
-    // asks for, whatever the kiosk can play.
+    // Kept as sent. The cloud host reads it to decide whether a Platformer
+    // job may be made as a platformer2 game (apps/site/lib/kiosk-platformer2.ts).
     ...(v.playableArchetypes ? { playableArchetypes: v.playableArchetypes as string[] } : {}),
   };
 }

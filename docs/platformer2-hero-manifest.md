@@ -317,10 +317,13 @@ cannot ask the cloud for one, and the cabinet does not publish one to the cloud
 bundle with its hero data (JSON) and recorded music (WAV); the Portal's native layer downloads
 and serves those two file kinds beside PNG (`CloudPolicy.asset`). Both name the same list to
 the cloud with each job (`CloudGenerationInput.playableArchetypes`, from
-`playableArchetypeIds`). The cloud accepts the list and does not act on it yet: no kiosk job
-is made as platformer2. Kiosk builds before this refuse a platformer2 bundle ("requires a
-cabinet update" / "requires a Sparkade app update"), which is why the cloud must make one
-only for a kiosk that named the type.
+`playableArchetypeIds`), and with each estimate request (`playable=`). The cloud makes a
+Platformer job as platformer2 only when the job's list names it and
+`SPARKADE_PLATFORMER2_KIOSKS` is on in the site's environment
+(`apps/site/lib/kiosk-platformer2.ts`); off by default. Kiosk builds before this refuse a
+platformer2 bundle ("requires a cabinet update" / "requires a Sparkade app update"), which is
+why the cloud makes one only for a kiosk that named the type. The Portal's native layer fetches
+a game's files through `CloudPolicy.cloudRequest`, which allows the same three file kinds.
 
 **Playing.** The play screen, the library demo and the dev playtest page (`&game=<id>`) load
 the hero with `loadStoredPlatformer2` (`packages/web/src/platformer2-hero.ts`, imported on

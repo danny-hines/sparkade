@@ -18,8 +18,9 @@
 // The body library is not stored: each pass points it at the mannequin
 // shipped with this deployment (withBodyLibrary).
 //
-// Kiosk jobs (the /v1 generation API) are not touched: no installed kiosk
-// accepts a platformer2 game yet.
+// Kiosk jobs (the /v1 generation API) have their own switch and are decided
+// in kiosk-platformer2.ts, which fits the settings to this host the same way
+// (hostedPlatformer2Config).
 import type { SparkadeConfig } from '@sparkade/shared';
 import { packagedBodyLibrary } from '@sparkade/generation';
 import { defaultConfig } from '@sparkade/server/storage/config';
@@ -33,23 +34,36 @@ import { falMusicKey } from '@sparkade/server/providers/fal-music';
 
 type Env = Record<string, string | undefined>;
 
-/** The config a website Platformer job runs with when it is made as a
- * platformer2 game, or null when the switch is off. A setting this host does
- * not understand turns the switch off (and is logged) rather than stopping
- * every website game from being created. */
-export function websitePlatformer2Config(env: Env = process.env): SparkadeConfig | null {
-  const config = defaultConfig();
-  let settings: ReturnType<typeof resolvedPlatformer2Settings>;
+type Platformer2Settings = ReturnType<typeof resolvedPlatformer2Settings>;
+
+/** Every platformer2 setting as this deployment resolves it, or null (with
+ * the reason logged) when one is not valid: a setting this host does not
+ * understand turns platformer2 off for `who` rather than stopping every game
+ * from being created. */
+export function hostedPlatformer2Settings(
+  config: SparkadeConfig,
+  env: Env,
+  who: 'website games' | 'kiosk games',
+): Platformer2Settings | null {
   try {
-    settings = resolvedPlatformer2Settings(config, env);
+    return resolvedPlatformer2Settings(config, env);
   } catch (error) {
     console.error(
-      'platformer2 is off for website games: a setting is not valid:',
+      `platformer2 is off for ${who}: a setting is not valid:`,
       error instanceof Error ? error.message : error,
     );
     return null;
   }
-  if (!settings.replacePlatformer) return null;
+}
+
+/** The config a platformer2 job is admitted with on this host: the settings
+ * fitted to the keys this deployment has, never opening early, and without a
+ * stored body library. */
+export function hostedPlatformer2Config(
+  config: SparkadeConfig,
+  settings: Platformer2Settings,
+  env: Env,
+): SparkadeConfig {
   // With the mock provider (local, no-spend testing) no key is needed.
   const mock = env.SPARKADE_PROVIDER === 'mock';
   const heroImageModel =
@@ -81,6 +95,15 @@ export function websitePlatformer2Config(env: Env = process.env): SparkadeConfig
       bodyLibrary: null,
     },
   };
+}
+
+/** The config a website Platformer job runs with when it is made as a
+ * platformer2 game, or null when the switch is off. */
+export function websitePlatformer2Config(env: Env = process.env): SparkadeConfig | null {
+  const config = defaultConfig();
+  const settings = hostedPlatformer2Settings(config, env, 'website games');
+  if (!settings?.replacePlatformer) return null;
+  return hostedPlatformer2Config(config, settings, env);
 }
 
 /** A job's config for one pass: a platformer2 job's body library is the one

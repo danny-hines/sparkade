@@ -444,10 +444,17 @@ created at the website is made as a platformer2 game by cloud generation
 steps of their own, counted by the website's spend caps, the hero is drawn over the plain
 mannequin in `packages/generation/body-library`, open early does not apply, and the site's
 player plays the result. It needs `GEMINI_API_KEY` and `FAL_KEY` in the site's environment (without
-one, that part falls back to the host's image model or composed music). Kiosk requests to the
-cloud are still made as the type they ask for, never platformer2. A kiosk build that sends
-`playableArchetypes` with each job can install and play a platformer2 bundle; the cloud
-accepts that list and does not act on it yet, and older kiosk builds refuse such a bundle.
+one, that part falls back to the host's image model or composed music).
+
+Kiosks have their own switch. A kiosk build that sends `playableArchetypes` with each job can
+install and play a platformer2 bundle; older builds refuse one. With
+`SPARKADE_PLATFORMER2_GENERATION` and `SPARKADE_PLATFORMER2_KIOSKS` both on in the site's
+environment, a Platformer job from a kiosk whose list names `platformer2` is made as a
+platformer2 game (`apps/site/lib/kiosk-platformer2.ts`), with the same settings and fallbacks as
+a website game; its estimate is priced the same way. A kiosk that sends no list, or a list
+without `platformer2`, gets a platformer as before, and no other game type changes. Off (the
+default), every kiosk job is made as the type it asks for. A kiosk game's Google and fal calls
+are not counted by the kiosk Meta budgets, which cover Meta's API only.
 
 Mock mode only: `SPARKADE_MOCK_HERO_FAIL=head|all` forces the plain-head (`head`) or built-in
 mannequin (`all`) fallback, and `SPARKADE_MOCK_IMAGE_DUMP=<dir>` writes each image call's prompt

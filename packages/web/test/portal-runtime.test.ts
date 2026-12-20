@@ -98,6 +98,8 @@ async function setup() {
         result = { status: 200, body: JSON.stringify({ cursor: 1, jobs: [snapshot] }) };
       else if (path.endsWith('/bundle')) result = { status: 200, body: JSON.stringify(bundle) };
       else if (path === '/v1/jobs') result = { status: 202, body: JSON.stringify(snapshot) };
+      else if (path.startsWith('/v1/estimate'))
+        result = { status: 200, body: JSON.stringify({ usd: 0.1, label: 'about $0.10' }) };
       else if (path === '/v1/transcribe')
         result = { status: 200, body: JSON.stringify({ text: 'My actual speech' }) };
       else throw new Error(`Unexpected cloud call ${path}`);
@@ -501,6 +503,26 @@ it('names every game type it can play with each job, the same ones its bundle ch
   expect(sent.requestedArchetype).toBe('platformer');
   expect(sent.playableArchetypes).toEqual(Object.keys(runtimeArchetypes));
   expect(sent.playableArchetypes).toContain('platformer2');
+});
+
+it('names the game types it can play with an estimate too, in the text the native layer allows', async () => {
+  const test = await setup();
+  // CloudPolicy.cloudRequest (Java): photo, archetype and playable, plain commas.
+  const allowed =
+    /^\/v1\/estimate(?:\?(?:photo=[01]|archetype=[a-z]+|playable=[a-z][a-z0-9]{0,31}(?:,[a-z][a-z0-9]{0,31}){0,31})(?:&(?:photo=[01]|archetype=[a-z]+|playable=[a-z][a-z0-9]{0,31}(?:,[a-z][a-z0-9]{0,31}){0,31}))*)?$/;
+  const playable = `playable=${Object.keys(runtimeArchetypes).join(',')}`;
+  for (const [asked, sent] of [
+    [
+      '/api/generation/estimate?photo=1&archetype=platformer',
+      `?photo=1&archetype=platformer&${playable}`,
+    ],
+    ['/api/generation/estimate', `?${playable}`],
+  ] as const) {
+    expect((await test.runtime.handle(asked)).status).toBe(200);
+    const path = String(test.calls.at(-1)!.args.path);
+    expect(path).toBe(`/v1/estimate${sent}`);
+    expect(path).toMatch(allowed);
+  }
 });
 
 it('installs a Platformer request the cloud made as platformer2, and lists it as that', async () => {

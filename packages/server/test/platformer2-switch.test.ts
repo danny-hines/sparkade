@@ -1,5 +1,6 @@
 // The platformer2 generation switch: off by default, one function reads it,
 // local generation only, and nothing outside the switch ever offers platformer2.
+import { playableArchetypeIds } from '@sparkade/archetypes';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -216,6 +217,7 @@ async function apiHarness(options: {
   cleanup.push(() => db.close());
   const runner = new GenerationRunner(db, new GameFiles(dir), configStore, new SseHub());
   const cloudCalls: unknown[] = [];
+  const cloudPaths: string[] = [];
   const app = Fastify();
   await app.register(multipart);
   registerRoutes(app, {
@@ -236,7 +238,10 @@ async function apiHarness(options: {
               cloudCalls.push(input);
               return { jobId: 'j-cloud', gameId: 'g-cloud' };
             },
-            request: async () => new Response(JSON.stringify({ cloud: true })),
+            request: async (path: string) => {
+              cloudPaths.push(path);
+              return new Response(JSON.stringify({ cloud: true }));
+            },
           } as never,
         }
       : {}),
@@ -256,7 +261,7 @@ async function apiHarness(options: {
         idempotencyKey: key,
       },
     });
-  return { app, db, cloudCalls, create };
+  return { app, db, cloudCalls, cloudPaths, create };
 }
 
 describe('POST /api/games with platformer2', () => {
@@ -432,6 +437,25 @@ describe('GET /api/generation/estimate with platformer2 replacing the platformer
           await body(off.app, `archetype=${id}&${q}`),
         );
     }
+  });
+});
+
+describe('GET /api/generation/estimate on a cabinet in cloud generation mode', () => {
+  it('asks the cloud, naming the game types this cabinet can play', async () => {
+    const { app, cloudPaths } = await apiHarness({ cloud: true });
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/generation/estimate?archetype=platformer&photo=1',
+    });
+    expect(response.json()).toEqual({ cloud: true });
+    expect(cloudPaths).toHaveLength(1);
+    const sent = new URL(cloudPaths[0]!, 'https://sparkade.dev');
+    expect(sent.pathname).toBe('/v1/estimate');
+    expect(sent.searchParams.get('archetype')).toBe('platformer');
+    expect(sent.searchParams.get('photo')).toBe('1');
+    // The same list a job carries: what this build's engine can run.
+    expect(sent.searchParams.get('playable')?.split(',')).toEqual([...playableArchetypeIds]);
+    expect(sent.searchParams.get('playable')).toContain('platformer2');
   });
 });
 

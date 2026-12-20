@@ -8,6 +8,7 @@
 // | ---------------------- | --------------------------- | ---------------------------------- | ---------- |
 // | generation on/off      | platformer2.generation      | SPARKADE_PLATFORMER2_GENERATION    | off        |
 // | Platformer makes one   | platformer2.replacePlatformer | SPARKADE_PLATFORMER2_REPLACE_PLATFORMER | off   |
+// | kiosks get one (cloud) | none: environment only      | SPARKADE_PLATFORMER2_KIOSKS        | off        |
 // | open at level 1        | platformer2.openEarly       | SPARKADE_PLATFORMER2_OPEN_EARLY    | off        |
 // | music                  | platformer2.music           | SPARKADE_PLATFORMER2_MUSIC         | generated  |
 // | text model             | platformer2.textModel       | SPARKADE_PLATFORMER2_TEXT_MODEL    | none       |
@@ -28,7 +29,8 @@
 //
 // With generation OFF (the default) `platformer2` is just an unknown archetype
 // id everywhere. With it ON, local generation accepts `requestedArchetype=
-// platformer2`; a kiosk's request to cloud generation is still refused.
+// platformer2`; a kiosk's request to cloud generation for that id is still
+// refused.
 // `platformer2` never joins ARCHETYPE_IDS, so the kiosk wizard, "surprise me"
 // and the website never offer it.
 // With `replacePlatformer` ON as well, a local request for `platformer` (the
@@ -38,6 +40,13 @@
 // The website reads the same two switches from its own environment: with
 // both on, a Platformer game created there is made as a platformer2 game by
 // cloud generation (apps/site/lib/website-platformer2.ts).
+// A cloud host reads one more, from its environment only:
+// SPARKADE_PLATFORMER2_KIOSKS. With it and generation on, a kiosk's Platformer
+// job is made as a platformer2 game when that kiosk says it can play one
+// (`playableArchetypes` on the job, apps/site/lib/kiosk-platformer2.ts). A
+// kiosk that sends no list, or a list without `platformer2`, gets a platformer
+// as before. It is separate from `replacePlatformer`, so the website and the
+// kiosks can be switched on one at a time.
 // With `openEarly` ON, a platformer2 game is marked ready as soon as its hero
 // and level 1 art exist; the later levels, the boss, the ending pictures and
 // any art still missing are finished in the background and copied into the
@@ -169,6 +178,20 @@ export function platformer2ReplacesPlatformer(
     'platformer2.replacePlatformer',
   );
   return platformer2GenerationEnabled(config, env) && replace;
+}
+
+/** Whether a cloud host makes a kiosk's Platformer job as a platformer2 game
+ * when the kiosk can play one. Needs both `SPARKADE_PLATFORMER2_KIOSKS` (the
+ * environment only: a kiosk's own config never decides this) and generation
+ * on. Throws on a bad value of either. */
+export function platformer2ForKiosks(config: Platformer2Config, env: Env = process.env): boolean {
+  const kiosks = onOff(
+    env.SPARKADE_PLATFORMER2_KIOSKS,
+    'SPARKADE_PLATFORMER2_KIOSKS',
+    undefined,
+    'platformer2.kiosks',
+  );
+  return platformer2GenerationEnabled(config, env) && kiosks;
 }
 
 /** Whether a platformer2 game is marked ready once its hero and level 1 art

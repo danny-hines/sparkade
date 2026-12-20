@@ -17,8 +17,11 @@ final class CloudPolicy {
         if ("POST".equals(method)) return path.equals("/v1/jobs") || path.equals("/v1/sync")
                 || path.equals("/v1/transcribe")
                 || path.matches("/v1/jobs/j-[A-Za-z0-9_-]{1,100}/(retry|cancel)");
-        return "GET".equals(method) && (path.matches("/v1/estimate(?:\\?(?:photo=[01]|archetype=[a-z]+)(?:&(?:photo=[01]|archetype=[a-z]+))*)?")
+        // An estimate names the photo, the game type asked for and the types this build can play.
+        String estimate = "(?:photo=[01]|archetype=[a-z]+|playable=[a-z][a-z0-9]{0,31}(?:,[a-z][a-z0-9]{0,31}){0,31})";
+        // A game's files are fetched here too when it is installed, so every kind asset() stores is allowed.
+        return "GET".equals(method) && (path.matches("/v1/estimate(?:\\?" + estimate + "(?:&" + estimate + ")*)?")
                 || path.matches("/v1/jobs/j-[A-Za-z0-9_-]{1,100}/bundle")
-                || path.matches("/v1/jobs/j-[A-Za-z0-9_-]{1,100}/assets/[a-z0-9][a-z0-9-]{0,100}\\.png"));
+                || path.matches("/v1/jobs/j-[A-Za-z0-9_-]{1,100}/assets/[a-z0-9][a-z0-9-]{0,100}\\.(png|json|wav)"));
     }
 }

@@ -357,10 +357,12 @@ export type ArchetypeId = (typeof ARCHETYPE_IDS)[number];
  * platformer2 generation setting is on (README, "platformer2 generation"), and
  * a game stored as platformer2 plays on its cabinet (docs/platformer2-hero-manifest.md, "Stored platformer2
  * games"). The website makes and plays one only while the same setting is on
- * in its environment. A kiosk request to the cloud still cannot ask for one,
- * and the cloud never makes one for a kiosk. A kiosk build with
- * `playableArchetypeIds` installs and plays a platformer2 bundle and names
- * the type to the cloud with each job; builds before it refuse the bundle. */
+ * in its environment. A kiosk request to the cloud still cannot ask for one.
+ * A kiosk build with `playableArchetypeIds` installs and plays a platformer2
+ * bundle and names the type to the cloud with each job; builds before it
+ * refuse the bundle. The cloud makes a kiosk's Platformer job as platformer2
+ * only for a job that names the type, and only while its kiosk switch is on
+ * (apps/site/lib/kiosk-platformer2.ts). */
 export const DEV_ARCHETYPE_IDS = ['platformer2'] as const;
 export type DevArchetypeId = (typeof DEV_ARCHETYPE_IDS)[number];
 /** Every archetype id the engine registry holds. */

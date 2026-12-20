@@ -5,6 +5,7 @@ import { existsSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { MultipartFile } from '@fastify/multipart';
+import { playableArchetypeIds } from '@sparkade/archetypes';
 import {
   ARCHETYPE_IDS,
   GENERATED_GAME_ASSET_FILES,
@@ -649,6 +650,9 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.get('/api/generation/estimate', async (req) => {
     if (cloudGeneration) {
       const query = new URLSearchParams(req.query as Record<string, string>);
+      // The types this cabinet can play, as with a job, so a Platformer the
+      // cloud would make as a newer type is priced as that type.
+      query.set('playable', playableArchetypeIds.join(','));
       return (await cloudGeneration.request(`/v1/estimate?${query}`)).json();
     }
     const c = configStore.get();

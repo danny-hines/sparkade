@@ -652,6 +652,7 @@ import {
   buildEntitiesPrompt,
   buildLevelRegenerationPrompt,
   buildLevelsPrompt,
+  type LevelPromptOptions,
   buildMusicPrompt,
   buildPlatformerAbilityLoadoutPrompt,
   buildRepairPrompt,
@@ -660,6 +661,7 @@ import {
   type BuiltPrompt,
   type RepairOwner,
 } from './prompts';
+import { plainPlatformer2Ground } from './platformer2-plain-ground';
 import { compileTileRunsStage, TileRunsError } from './tile-runs';
 import { repairEncounterAdjacency } from './platformer2-level-repair';
 import {
@@ -2681,6 +2683,9 @@ export class GenerationRunner {
       // steps: its paid calls are the host's resumable steps, and it never
       // opens early.
       const libraryHero = wantsLibraryHero(job) && design.archetype === 'platformer';
+      // platformer2 levels have plain ground: no ice, no conveyors
+      // (platformer2-plain-ground.ts).
+      const levelPrompt: LevelPromptOptions = { plainGround: libraryHero };
       // platformer2's `spriteStyle: painted`: the enemies, pickups,
       // projectiles and boss as painted art in place of pixel art (the same
       // calls, other words, and stored smooth at twice the size).
@@ -3554,7 +3559,7 @@ export class GenerationRunner {
           if (resumedLevels !== undefined) return resumedLevels;
           const raw = await callLlm(
             'levels',
-            buildLevelsPrompt(archetype, design, [], recentMechanics),
+            buildLevelsPrompt(archetype, design, [], recentMechanics, levelPrompt),
             {
               stage: 'writing-spec',
               checkpoint: 'levels',
@@ -3573,7 +3578,7 @@ export class GenerationRunner {
             try {
               const retryRaw = await callLlm(
                 'levels',
-                buildLevelsPrompt(archetype, design, [diagnostic], recentMechanics),
+                buildLevelsPrompt(archetype, design, [diagnostic], recentMechanics, levelPrompt),
                 {
                   stage: 'writing-spec',
                   checkpoint: 'levels',
@@ -3741,6 +3746,8 @@ export class GenerationRunner {
         // form fails a check its flat form passed stays flat.
         let shapedGround = false;
         if (libraryHero && spec.archetype === 'platformer') {
+          // Plain ground first: shaping rebuilds a level from its route.
+          spec = plainPlatformer2Ground(spec).spec;
           try {
             shapedGround = platformer2ShapedGround(config, settingsEnv);
           } catch (error) {
@@ -3771,7 +3778,11 @@ export class GenerationRunner {
           recentUse,
           { jobId, gameId, attempt: job.attempt },
           recentMechanics,
+          levelPrompt,
         );
+        // A level a repair rewrote may carry ice or a conveyor again.
+        if (libraryHero && spec.archetype === 'platformer')
+          spec = plainPlatformer2Ground(spec).spec;
         // A level a repair rewrote comes back flat: shape it now, the way it
         // would have been, or it goes to the painter as a thin floor under
         // an empty sky (measured 2026-12-16: Muse Image 2.0 filled that sky
@@ -3888,6 +3899,7 @@ export class GenerationRunner {
                 recentUse,
                 { jobId, gameId, attempt: job.attempt },
                 recentMechanics,
+                levelPrompt,
               )
             ).music;
             const problems = this.collectDiagnostics(withMusic(checked), archetype);
@@ -12190,6 +12202,7 @@ export class GenerationRunner {
     recentUse?: RecentUse,
     repairContext?: { jobId: string; gameId: string; attempt: number },
     recentMechanics: readonly MechanicalFingerprint[] = [],
+    levelPrompt: LevelPromptOptions = {},
   ): Promise<GameSpec> {
     const fallbackOptions = { recentBosses: recentUse?.bosses };
     const passByOwner = new Map<string, number>();
@@ -12464,6 +12477,7 @@ export class GenerationRunner {
                       currentLevels,
                       issues,
                       recentMechanics,
+                      levelPrompt,
                     ),
                     { label, stage: 'writing-spec', reasoningEffort: 'minimal' },
                   );
@@ -12540,7 +12554,7 @@ export class GenerationRunner {
           } else {
             let raw = await callLlm(
               'levels',
-              buildLevelsPrompt(archetype, design, before, recentMechanics),
+              buildLevelsPrompt(archetype, design, before, recentMechanics, levelPrompt),
               {
                 label: 'Levels rebuilt',
                 stage: 'writing-spec',
@@ -12563,6 +12577,7 @@ export class GenerationRunner {
                   design,
                   [...before, compileDiagnostic],
                   recentMechanics,
+                  levelPrompt,
                 ),
                 {
                   label: 'Correcting rebuilt level rows…',

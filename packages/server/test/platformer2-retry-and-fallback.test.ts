@@ -684,7 +684,8 @@ describe('route fallback through a whole job (mock)', () => {
       ).toEqual([]);
 
     // The stored platformer2 spec carries the laid route: playable, not the
-    // carved tiles, and equal to the platformer's apart from the archetype id.
+    // carved tiles, and equal to the platformer's apart from the archetype id
+    // and its plain ground (a platformer2 game has no ice and no conveyors).
     expect(p2.spec.archetype).toBe('platformer2');
     expect(platformer.spec.archetype).toBe('platformer');
     expect(p2.spec.levels[0]!.tiles).not.toEqual(handed[1]!.carved.levels[0]!.tiles);
@@ -692,6 +693,21 @@ describe('route fallback through a whole job (mock)', () => {
     expect(
       archetypes.platformer.lint({ ...p2.spec, archetype: 'platformer' } as PlatformerSpec),
     ).toEqual([]);
-    expect(p2.spec.levels).toEqual(platformer.spec.levels);
+    const plainGround = (levels: PlatformerSpec['levels']): PlatformerSpec['levels'] =>
+      levels.map((level) => {
+        const legend = Object.entries(level.legend);
+        const surface = legend.filter(([, kind]) => /^(ice|conveyor)/.test(kind)).map(([ch]) => ch);
+        const solid = legend.find(([, kind]) => kind === 'solid')![0];
+        return {
+          ...level,
+          legend: Object.fromEntries(legend.filter(([ch]) => !surface.includes(ch))),
+          tiles: level.tiles.map((row) =>
+            [...row].map((ch) => (surface.includes(ch) ? solid : ch)).join(''),
+          ),
+        };
+      });
+    expect(plainGround(platformer.spec.levels)).not.toEqual(platformer.spec.levels);
+    expect(plainGround(p2.spec.levels)).toEqual(p2.spec.levels);
+    expect(p2.spec.levels).toEqual(plainGround(platformer.spec.levels));
   }, 300_000);
 });

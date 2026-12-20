@@ -177,6 +177,21 @@ describe('a platformer2 job with a body library (mock)', () => {
     expect(meta.archetype).toBe('platformer2');
     expect(meta.requestedArchetype).toBe('platformer2');
     expect(h.db.getGame(gameId)?.archetype).toBe('platformer2');
+    // Plain ground: the mock level writer asks for ice and conveyors (the
+    // ordinary job below keeps them); a platformer2 game has neither.
+    const levels = (spec as unknown as PlatformerSpec).levels;
+    const surfaces = (all: PlatformerSpec['levels']) => ({
+      tiles: all.flatMap((level) =>
+        Object.values(level.legend ?? {}).filter((kind) => /^(ice|conveyor)/.test(kind)),
+      ),
+      modifiers: all.flatMap((level) =>
+        (level.encounters?.sections ?? [])
+          .map((section) => section.modifier)
+          .filter((modifier) => /^(ice|conveyor)/.test(modifier ?? '')),
+      ),
+    });
+    expect(levels.some((level) => level.encounters)).toBe(true);
+    expect(surfaces(levels)).toEqual({ tiles: [], modifiers: [] });
     const fingerprint = JSON.parse(
       readFileSync(join(h.files.gameDir(gameId), 'mechanics.json'), 'utf8'),
     );

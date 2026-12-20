@@ -26,6 +26,13 @@ export const PLATFORMER_ENCOUNTER_MODIFIERS = [
   'conveyor-backward',
 ] as const;
 export type PlatformerEncounterModifier = (typeof PLATFORMER_ENCOUNTER_MODIFIERS)[number];
+/** The modifiers that change the ground itself. platformer2 levels leave
+ * these out; the game still plays them for games already made. */
+export const PLATFORMER_SURFACE_MODIFIERS = [
+  'ice',
+  'conveyor-forward',
+  'conveyor-backward',
+] as const satisfies readonly PlatformerEncounterModifier[];
 export interface PlatformerEncounterSection {
   pattern: PlatformerEncounterId;
   variant: 0 | 1 | 2;

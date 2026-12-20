@@ -3,6 +3,7 @@
 // B spin jump, START pause (host-owned).
 import {
   aabbOverlap,
+  BossDeath,
   cellsUnder,
   createSilhouetteAura,
   drawTileLayer,
@@ -11,6 +12,7 @@ import {
   generatedBackdropIsStretched,
   makeGeneratedBackdrop,
   moveAABB,
+  whiteSilhouette,
   platformerHdMovingPlatformRef,
   platformerHdSpringRef,
   platformerHdTileRef,
@@ -301,6 +303,14 @@ const GENERATED_ENEMY_GROUND_OVERLAP = 1;
 const ABILITY_NOTICE_DURATION_S = 1.8;
 const ABILITY_NOTICE_RISE_PX = 18;
 export const GENERATED_PLATFORMER_BACKDROP_DIM_ALPHA = 0.22;
+
+/** `input` with every button up: what the hero is given while the boss dies. */
+function idleInput(input: InputSnapshot): InputSnapshot {
+  const idle = {} as InputSnapshot;
+  for (const button of Object.keys(input) as Array<keyof InputSnapshot>)
+    idle[button] = { held: false, pressed: false, released: false };
+  return idle;
+}
 /** How long the next level's art may be awaited before the notice shows. */
 const BUILDING_LEVEL_NOTICE_DELAY_S = 0.4;
 
@@ -677,6 +687,8 @@ class PlatformerGame implements GameInstance {
   result: GameResult | null = null;
 
   private phase: 'cards' | 'play' | 'over' = 'cards';
+  /** The boss's death playing out, from the final blow to the victory cards. */
+  private bossDeath: BossDeath | null = null;
   /** Waiting for the next level's art (only with `engine.lateArt`). */
   private buildingLevel = false;
   private buildingLevelT = 0;
@@ -1457,14 +1469,31 @@ class PlatformerGame implements GameInstance {
       this.abilityNotice.elapsed += dt;
       if (this.abilityNotice.elapsed >= ABILITY_NOTICE_DURATION_S) this.abilityNotice = null;
     }
+    const dying = this.bossDeath;
+    if (dying) {
+      // The fight is won: the hero takes no orders and no harm, and only
+      // settles where they are while the boss goes up.
+      input = idleInput(input);
+      this.invulnT = 0;
+    }
     this.updatePlayer(dt, input);
-    this.updateEntities(dt);
-    if (this.boss) this.updateBoss(dt);
+    if (!dying) this.updateEntities(dt);
+    if (this.boss && !dying) this.updateBoss(dt);
     this.updateProjectiles(dt);
     if (this.hero) this.hero.step(this.heroState(input), dt);
+    if (dying) this.updateBossDeath(dying, dt);
+    if (this.phase !== 'play') return;
 
     const bounds = { w: this.grid.cols * TILE_SIZE, h: this.grid.rows * TILE_SIZE };
-    this.engine.camera.follow(this.playerCenterX(), this.playerCenterY(), this.facing, bounds, dt, {
+    // While the boss dies the view holds on the hero, drawn toward the boss.
+    const watch = dying && this.boss ? this.boss : null;
+    const followX = watch
+      ? (this.playerCenterX() + watch.x + watch.w / 2) / 2
+      : this.playerCenterX();
+    const followY = watch
+      ? (this.playerCenterY() + watch.y + watch.h / 2) / 2
+      : this.playerCenterY();
+    this.engine.camera.follow(followX, followY, watch ? 0 : this.facing, bounds, dt, {
       w: this.viewW,
       h: this.viewH,
       lookahead: 40 / this.worldScale,
@@ -2112,7 +2141,7 @@ class PlatformerGame implements GameInstance {
   }
 
   private hurtPlayer(): void {
-    if (this.invulnT > 0) return;
+    if (this.invulnT > 0 || this.bossDeath) return;
     if (this.power.shield) {
       this.setAbilityActive('shield', false);
       this.invulnT = 1;
@@ -2155,6 +2184,7 @@ class PlatformerGame implements GameInstance {
   }
 
   private killPlayer(): void {
+    if (this.bossDeath) return;
     this.hud.lives--;
     this.engine.sfx.play('die');
     this.engine.particles.burst(this.playerCenterX(), this.playerCenterY(), 18, {
@@ -2616,34 +2646,98 @@ class PlatformerGame implements GameInstance {
     }
     this.hud.boss = { hp: Math.max(0, b.hp), maxHp: b.maxHp, name: this.spec.boss.name };
 
-    if (b.hp <= 0) {
-      b.active = false;
-      this.hud.boss = undefined;
-      this.hud.score += this.spec.scoring.events.levelClear;
-      this.engine.particles.burst(b.x + b.w / 2, b.y + b.h / 2, 40, {
-        color: this.spec.palette[12],
-        speed: 160,
-        life: 1,
+    if (b.hp <= 0) this.startBossDeath(b);
+  }
+
+  /** The final blow: the boss stops, and its death plays out before the
+   * victory cards. */
+  private startBossDeath(b: Ent): void {
+    b.active = false;
+    // The boss's name stays up over an empty bar until it has blown up.
+    this.hud.boss = { hp: 0, maxHp: Math.max(1, this.spec.boss.hp), name: this.spec.boss.name };
+    this.hud.score += this.spec.scoring.events.levelClear;
+    for (const p of this.projs) if (!p.friendly) p.active = false;
+    this.charge = 0;
+    this.meleeT = 0;
+    this.bossDeath = new BossDeath(this.bossDrawRect(b), () => this.engine.rng.next());
+    this.engine.particles.burst(b.x + b.w / 2, b.y + b.h / 2, 18, {
+      color: this.spec.palette[15] ?? '#ffffff',
+      speed: 130,
+      life: 0.6,
+      size: 2,
+    });
+    this.engine.sfx.play('hit');
+    this.engine.hitStop(140);
+    this.engine.shake(260, 4);
+    this.engine.music.stopSong();
+  }
+
+  private updateBossDeath(death: BossDeath, dt: number): void {
+    const events = death.step(dt);
+    for (const pop of events.pops) {
+      this.engine.particles.burst(pop.x, pop.y, pop.big ? 14 : 8, {
+        color: this.spec.palette[pop.big ? 12 : 14] ?? '#ffcd75',
+        speed: pop.big ? 150 : 95,
+        life: pop.big ? 0.65 : 0.45,
+        gravity: 120,
+        size: pop.big ? 3 : 2,
       });
-      this.engine.shake(500, 5);
-      this.engine.music.stopSong();
-      this.phase = 'cards';
-      this.engine.cards.show(
-        this.spec.story.victory.map((line) => ({
-          lines: [line],
-          portrait: this.engine.portrait,
-          artRole: 'victory' as const,
-        })),
-        () => {
-          const par = estimatePlatformerDurationS(this.spec) * 1.35;
-          this.result = {
-            outcome: 'won',
-            score: this.hud.score,
-            timeBonusSeconds: Math.max(0, Math.round(par - this.playT)),
-          };
-        },
-      );
+      this.engine.sfx.play('hit', { gain: pop.big ? 0.8 : 0.5 });
+      if (pop.big) this.engine.shake(120, 2.5);
     }
+    if (events.blast && this.boss) {
+      const b = this.boss;
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      for (const [slot, speed, size] of [
+        [15, 240, 4],
+        [12, 190, 3],
+        [14, 130, 3],
+      ] as const)
+        this.engine.particles.burst(cx, cy, 22, {
+          color: this.spec.palette[slot] ?? '#ffffff',
+          speed,
+          life: 1.1,
+          gravity: 160,
+          size,
+        });
+      this.engine.sfx.play('hit');
+      this.engine.sfx.play('die', { gain: 0.7 });
+      this.engine.hitStop(110);
+      this.engine.shake(750, 7);
+    }
+    if (events.done) {
+      this.bossDeath = null;
+      this.hud.boss = undefined;
+      this.showVictoryCards();
+    }
+  }
+
+  private showVictoryCards(): void {
+    this.engine.sfx.play('win');
+    this.phase = 'cards';
+    this.engine.cards.show(
+      this.spec.story.victory.map((line) => ({
+        lines: [line],
+        portrait: this.engine.portrait,
+        artRole: 'victory' as const,
+      })),
+      () => {
+        const par = estimatePlatformerDurationS(this.spec) * 1.35;
+        this.result = {
+          outcome: 'won',
+          score: this.hud.score,
+          timeBonusSeconds: Math.max(0, Math.round(par - this.playT)),
+        };
+      },
+    );
+  }
+
+  /** Where the boss's picture is drawn, in world units. */
+  private bossDrawRect(b: Ent): { x: number; y: number; w: number; h: number } {
+    if (this.generatedBoss) return generatedPlatformerBossDrawRect(b.x, b.y, b.w, b.h);
+    const sprite = this.sprites['boss']!;
+    return { x: b.x - (sprite.w - b.w) / 2, y: b.y - (sprite.h - b.h), w: sprite.w, h: sprite.h };
   }
 
   // ------------------------------------------------------------- projectiles
@@ -3130,26 +3224,27 @@ class PlatformerGame implements GameInstance {
 
     // boss
     const b = this.boss;
-    if (b && b.active) {
+    const dying = this.bossDeath?.bossVisible ? this.bossDeath : null;
+    if (b && (b.active || dying)) {
       const sprite = this.sprites['boss']!;
-      const anim =
-        b.attack.name !== 'idle' && b.attack.t < b.attack.telegraph + 0.3
+      const anim = dying
+        ? 'hurt'
+        : b.attack.name !== 'idle' && b.attack.t < b.attack.telegraph + 0.3
           ? 'attack'
           : b.invulnT > 0
             ? 'hurt'
             : 'idle';
-      const telegraphing = b.attack.name !== 'idle' && b.attack.t < b.attack.telegraph;
+      const telegraphing = !dying && b.attack.name !== 'idle' && b.attack.t < b.attack.telegraph;
       const bossImage = this.generatedBoss
         ? this.generatedBoss
         : this.engine.sprites.frame(sprite, anim, this.animT);
-      const bossRect = this.generatedBoss
-        ? generatedPlatformerBossDrawRect(b.x, b.y, b.w, b.h)
-        : {
-            x: b.x - (sprite.w - b.w) / 2,
-            y: b.y - (sprite.h - b.h),
-            w: sprite.w,
-            h: sprite.h,
-          };
+      const bossRect = this.bossDrawRect(b);
+      if (dying) {
+        // A dying boss shakes harder and harder where it stands.
+        const shake = dying.shake(3 / this.worldScale + 1.5);
+        bossRect.x += shake.x;
+        bossRect.y += shake.y;
+      }
       const paintedBoss =
         this.generatedBoss && isPaintedSprite(this.generatedBoss, 'boss')
           ? this.generatedBoss
@@ -3188,7 +3283,7 @@ class PlatformerGame implements GameInstance {
         // The generated foundation is intentionally one excellent signature
         // silhouette. Movement, telegraphs, particles, hit-stop, and a brief
         // damage flicker provide animation without risking identity drift.
-        if (b.invulnT <= 0 || Math.floor(this.animT * 16) % 2 === 0) {
+        if (dying || b.invulnT <= 0 || Math.floor(this.animT * 16) % 2 === 0) {
           drawGeneratedSprite(r.ctx, bossImage, 'boss', () =>
             r.drawScaledFlipped(
               bossImage,
@@ -3209,6 +3304,21 @@ class PlatformerGame implements GameInstance {
           bossRect.h,
           b.dir > 0,
         );
+      }
+      const white = dying ? whiteSilhouette(bossImage) : null;
+      if (dying && white && dying.white > 0) {
+        // The blink: the boss's own shape in white, laid over it.
+        r.ctx.save();
+        r.ctx.globalAlpha *= dying.white;
+        // Placed as `drawScaledFlipped` places the boss: on whole units.
+        const x = Math.round(bossRect.x - cam.x);
+        const y = Math.round(bossRect.y - cam.y);
+        if (b.dir > 0) {
+          r.ctx.translate(x * 2 + bossRect.w, 0);
+          r.ctx.scale(-1, 1);
+        }
+        r.ctx.drawImage(white, x, y, bossRect.w, bossRect.h);
+        r.ctx.restore();
       }
     }
 
@@ -3355,8 +3465,20 @@ class PlatformerGame implements GameInstance {
       }
     }
 
+    if (this.bossDeath)
+      this.bossDeath.draw(
+        r.ctx,
+        cam.x,
+        cam.y,
+        { hot: this.spec.palette[12] ?? '#ffa300', core: '#ffffff' },
+        Math.max(this.viewW, this.viewH) * 0.75,
+      );
+
     // Close foreground scenery, drawn in front of gameplay (parallax > 1) for depth.
     this.backdrop.drawForeground(r.ctx, cam.x, cam.y);
+
+    const blastFlash = this.bossDeath?.flash ?? 0;
+    if (blastFlash > 0) r.rect(0, 0, this.viewW, this.viewH, `rgba(255, 255, 255, ${blastFlash})`);
 
     if (this.abilityNotice) {
       const notice = this.abilityNotice;

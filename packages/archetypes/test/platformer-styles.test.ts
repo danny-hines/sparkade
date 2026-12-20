@@ -68,6 +68,7 @@ interface Harness extends GameInstance {
   updateEntities(dt: number): void;
   updateBoss(dt: number): void;
   updateProjectiles(dt: number): void;
+  update(dt: number, input: InputSnapshot): void;
   enterBoss(withCard: boolean): void;
   enterLevel(index: number): void;
   spawnPlayer(x: number, y: number): void;
@@ -209,6 +210,53 @@ describe('platformer packages in the real controller', () => {
     g.py = 212;
     for (let i = 0; i < 20; i++) g.updateEntities(DT);
     expect(chaser.x).toBeLessThan(start - 10);
+  });
+
+  it("plays out the boss's death before the victory cards, with the hero safe", () => {
+    let cards = 0;
+    let result: unknown = null;
+    const g = harness('runAndGun', false, {
+      cards: {
+        show: (_cards: unknown, done: () => void) => {
+          cards++;
+          done();
+        },
+      },
+    } as unknown as Partial<EngineContext>);
+    g.enterBoss(false);
+    // The story cards shown on the way into the fight are not the victory.
+    cards = 0;
+    const boss = g.boss!;
+    const shot = g.projs[0]!;
+    Object.assign(shot, { active: true, friendly: false, x: 0, y: 0, vx: 0, vy: 0 });
+    const score = g.hud.score;
+    boss.hp = 0;
+    g.update(DT, input());
+    // The final blow: the boss is out of the fight, but the game goes on.
+    expect(boss.active).toBe(false);
+    expect(g.hud.boss).toMatchObject({ hp: 0 });
+    expect(g.hud.score).toBeGreaterThan(score);
+    expect(shot.active).toBe(false);
+    expect(g.phase).toBe('play');
+    expect(cards).toBe(0);
+
+    // Nothing hurts the hero while it plays, and the buttons do nothing.
+    const health = g.hud.health;
+    const lives = g.hud.lives;
+    g.hurtPlayer();
+    const x = g.px;
+    for (let i = 0; i < 60; i++) g.update(DT, input(['RIGHT', 'X'], ['A']));
+    expect(g.hud.health).toBe(health);
+    expect(g.hud.lives).toBe(lives);
+    expect(g.px).toBeCloseTo(x, 0);
+    expect(g.projs.some((p) => p.active && p.friendly)).toBe(false);
+    expect(cards).toBe(0);
+
+    for (let i = 0; i < 200 && cards === 0; i++) g.update(DT, input());
+    expect(cards).toBe(1);
+    expect(g.hud.boss).toBeUndefined();
+    result = (g as unknown as { result: unknown }).result;
+    expect(result).toMatchObject({ outcome: 'won' });
   });
 
   it.each(['meleeAction', 'runAndGun', 'towerClimber'] as const)(

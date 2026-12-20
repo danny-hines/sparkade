@@ -81,6 +81,16 @@ export {
 } from './weather';
 export { ParticleSystem } from './particles';
 export {
+  BossDeath,
+  whiteSilhouette,
+  BOSS_DEATH_BLAST_AT_S,
+  BOSS_DEATH_DURATION_S,
+  type BossDeathColors,
+  type BossDeathEvents,
+  type BossDeathPop,
+  type BossDeathRect,
+} from './boss-death';
+export {
   aabbOverlap,
   moveAABB,
   cellsUnder,

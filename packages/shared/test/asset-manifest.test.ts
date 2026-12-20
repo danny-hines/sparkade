@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  gameAssetContentType,
   isForeignGameAsset,
   isGeneratedGameAsset,
   knownGameAssets,
@@ -88,5 +89,15 @@ describe('platformer2 hero roles', () => {
           new RegExp(`${role}.*cannot be stored in a ${archetype} game`),
         );
     }
+  });
+});
+
+describe('the content type a game asset file is served with', () => {
+  it('follows the file kind, and is null for anything else', () => {
+    expect(gameAssetContentType('key-art.png')).toBe('image/png');
+    expect(gameAssetContentType('platformer2-hero.json')).toBe('application/json');
+    expect(gameAssetContentType('platformer2-music-level.wav')).toBe('audio/wav');
+    for (const name of ['notes.txt', 'index.html', 'no-extension', 'hero.JSON', ''])
+      expect(gameAssetContentType(name), name).toBeNull();
   });
 });

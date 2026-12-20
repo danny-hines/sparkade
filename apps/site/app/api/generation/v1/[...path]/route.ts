@@ -5,6 +5,7 @@ import { verifyGenerationToken, type GenerationPrincipal } from '@sparkade/gener
 import {
   ARCHETYPE_IDS,
   GENERATION,
+  gameAssetContentType,
   selectGenerationHistory,
   type ArchetypeId,
   type CloudGameBundle,
@@ -185,7 +186,7 @@ async function handle(request: NextRequest, context: Context): Promise<Response>
         const bytes = await readGenerationAssetPreview(row, path[3]);
         if (!bytes) return NextResponse.json({ error: 'Asset not ready' }, { status: 404, headers });
         return new Response(new Uint8Array(bytes), {
-          headers: { ...headers, 'content-type': 'image/png' },
+          headers: { ...headers, 'content-type': gameAssetContentType(path[3]) ?? 'image/png' },
         });
       }
       const result = await readPrivate<{ bundle: CloudGameBundle; assets: Record<string, string> }>(

@@ -240,8 +240,12 @@ async function apiHarness(options: {
             },
             request: async (path: string) => {
               cloudPaths.push(path);
-              return new Response(JSON.stringify({ cloud: true }));
+              // An in-progress asset is whatever bytes the cloud holds for it.
+              return new Response(
+                path.includes('/assets/') ? 'asset bytes' : JSON.stringify({ cloud: true }),
+              );
             },
+            owns: (jobId: string) => jobId === 'j-cloud',
           } as never,
         }
       : {}),
@@ -436,6 +440,43 @@ describe('GET /api/generation/estimate with platformer2 replacing the platformer
         expect(await body(on.app, `archetype=${id}&${q}`), id).toEqual(
           await body(off.app, `archetype=${id}&${q}`),
         );
+    }
+  });
+});
+
+describe('GET /api/jobs/:id/assets/:name on a cabinet in cloud generation mode', () => {
+  it('serves a cloud job’s in-progress file as the kind it is, not always as a picture', async () => {
+    const { app, db, cloudPaths } = await apiHarness({ cloud: true });
+    // A job the cloud owns, mirrored here while it is still being made.
+    db.insertJob(
+      {
+        id: 'j-cloud',
+        gameId: 'g-cloud',
+        status: 'running',
+        stage: 'building-assets',
+        detail: '',
+        promptText: 'A ninja courier',
+        sourceKind: 'typed',
+        seed: 1,
+        idempotencyKey: 'cloud-assets',
+        hasPhoto: false,
+        createdAt: new Date().toISOString(),
+        costSoFarUsd: 0,
+        attempt: 1,
+      },
+      {},
+      { model: 'muse-image-1.0', perImageUsd: 0.01 },
+    );
+    for (const [name, type] of [
+      ['key-art.png', 'image/png'],
+      ['platformer2-music-level.wav', 'audio/wav'],
+      ['platformer2-hero.json', 'application/json'],
+    ] as const) {
+      const response = await app.inject({ method: 'GET', url: `/api/jobs/j-cloud/assets/${name}` });
+      expect(response.statusCode, name).toBe(200);
+      expect(response.headers['content-type'], name).toContain(type);
+      expect(response.body).toBe('asset bytes');
+      expect(cloudPaths.at(-1)).toBe(`/v1/jobs/j-cloud/assets/${name}`);
     }
   });
 });

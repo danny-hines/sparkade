@@ -101,6 +101,50 @@ describe('kiosk generation asset previews', () => {
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
+  it('serves a platformer2 job’s music and hero data as what they are, not as pictures', async () => {
+    // A kiosk's building screen is told about every finished asset. These two
+    // were served as image/png, which the screen then drew as broken pictures.
+    const files = [
+      {
+        role: 'platformer2MusicLevel',
+        filename: 'platformer2-music-level.wav',
+        mimeType: 'audio/wav',
+        bytes: Buffer.from('RIFF....WAVEfmt '),
+      },
+      {
+        role: 'platformer2HeroManifest',
+        filename: 'platformer2-hero.json',
+        mimeType: 'application/json',
+        bytes: Buffer.from('{"version":1}'),
+      },
+    ];
+    checkpoint.files[`staging/${jobId}/assets/manifest.json`] = Buffer.from(
+      JSON.stringify({
+        version: 1,
+        assets: [
+          asset,
+          ...files.map((file) => ({
+            ...asset,
+            role: file.role,
+            filename: file.filename,
+            mimeType: file.mimeType,
+            sha256: hash(file.bytes),
+          })),
+        ],
+      }),
+    ).toString('base64');
+    for (const file of files) {
+      checkpoint.files[`staging/${jobId}/assets/${file.filename}`] = file.bytes.toString('base64');
+      const response = await request(file.filename);
+      expect(response.status, file.filename).toBe(200);
+      expect(response.headers.get('content-type'), file.filename).toBe(file.mimeType);
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(file.bytes);
+    }
+    // A picture beside them is still a picture.
+    expect((await request()).headers.get('content-type')).toBe('image/png');
+  });
+
   it('loads a preview from an integrity-checked checkpoint pack', async () => {
     const data = png.toString('base64');
     const path = `staging/${jobId}/assets/${filename}`;

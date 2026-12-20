@@ -13,6 +13,7 @@ import {
 import { api, subscribeJob } from '../api';
 import { FooterLegend, fmtElapsed, usd, useNow } from '../components';
 import {
+  generationAssetKind,
   isCompactGenerationAssetRole,
   isNearFeedBottom,
   mergeGenerationEvents,
@@ -193,16 +194,19 @@ function FeedCard(props: {
   }
 
   if (event.kind === 'asset') {
+    // Only a picture gets a preview: recorded music and the hero's frame data
+    // are announced too, and neither is something an <img> can show.
+    const assetKind = generationAssetKind(filename);
     return (
       <article class="gen-feed-card asset">
         <div class="gen-feed-card-head">
           <span class="gen-feed-icon">
-            <Icon name="camera" />
+            <Icon name={assetKind === 'music' ? 'play' : 'camera'} />
           </span>
-          <span>ASSET READY</span>
+          <span>{assetKind === 'music' ? 'MUSIC READY' : 'ASSET READY'}</span>
           <time>{eventTime(event.at)}</time>
         </div>
-        {filename ? (
+        {filename && assetKind === 'picture' ? (
           <img
             src={api.jobAssetUrl(props.jobId, filename)}
             alt={role ? `${role} preview` : 'Generated asset preview'}

@@ -78,6 +78,13 @@ const ASSET_KINDS: Readonly<Record<string, string>> = {
   wav: 'audio/wav',
 };
 
+/** The content type a game asset file is served with, from its extension, or
+ * null for a file that is none of the three kinds. */
+export function gameAssetContentType(filename: string): string | null {
+  const kind = /\.([a-z0-9]+)$/.exec(filename)?.[1];
+  return (kind !== undefined && ASSET_KINDS[kind]) || null;
+}
+
 /** A well-formed entry for a role this build doesn't know (added later): a
  * picture, or a data (JSON) or sound (WAV) file as a later game type may add,
  * the way platformer2 did. Its filename can never collide with a known role's

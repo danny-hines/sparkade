@@ -9,6 +9,12 @@
 // every response equals the fixture; with it on, only the documented
 // POST /api/games platformer2 acceptance differs. A stored platformer2 game's
 // detail (a game none of the fixture's servers has) lists its hero roles.
+//
+// One change since the fixture is not platformer2's and is listed by name
+// (textModelChange): on 2026-12-20 the default text model became Muse Ember
+// 1.1, because Meta stopped serving the Spark Contributor models. Settings
+// name the new model and its prices, and each estimate moves by a fraction of
+// a cent. Nothing else may differ.
 import { createHash, randomUUID } from 'node:crypto';
 import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,6 +26,9 @@ import sharp from 'sharp';
 import { archetypes, heroSheetSizeNeeded, toPlatformer2Spec } from '@sparkade/archetypes';
 import { loadGolden } from '@sparkade/generation';
 import {
+  DEFAULT_FALLBACK_MODEL,
+  DEFAULT_MODEL,
+  DEFAULT_PRICING,
   PLATFORMER2_HERO_ROLES,
   PLATFORMER2_MUSIC_ROLES,
   PLATFORMER2_ONLY_ROLES,
@@ -87,6 +96,36 @@ function differences(fixture: RecordedResponse[], current: RecordedResponse[]): 
   fixture.forEach((before, i) => walk(before.name, '', before, current[i]));
   return out;
 }
+
+const TEXT_STAGE_MODEL = /^\/body\/stages\/(levels|entities|music|repair|review)\/model$/;
+/** True for a difference the 2026-12-20 default text model change explains,
+ * and for nothing else: the five stage rows, the two Ember price rows, and an
+ * estimate's amount (under a cent) with the label that prints it. */
+function textModelChange(d: Difference): boolean {
+  if (d.name === 'settings') {
+    if (TEXT_STAGE_MODEL.test(d.path))
+      return d.before === 'muse-spark-1.3-contributor' && d.after === DEFAULT_MODEL;
+    const priced = [DEFAULT_MODEL, DEFAULT_FALLBACK_MODEL].find(
+      (model) => d.path === `/body/pricing/${model}`,
+    );
+    return (
+      !!priced &&
+      d.before === undefined &&
+      JSON.stringify(d.after) === JSON.stringify(DEFAULT_PRICING[priced])
+    );
+  }
+  if (!/^estimate( |$)/.test(d.name)) return false;
+  if (d.path === '/body/usd')
+    return (
+      typeof d.before === 'number' &&
+      typeof d.after === 'number' &&
+      Math.abs(d.after - d.before) < 0.01
+    );
+  return d.path === '/body/label' && typeof d.before === 'string' && typeof d.after === 'string';
+}
+/** The responses the text model change does not touch, for the byte check. */
+const untouchedByTextModel = (responses: RecordedResponse[]): RecordedResponse[] =>
+  responses.filter((r) => r.name !== 'settings' && !/^estimate( |$)/.test(r.name));
 
 const cleanup: (() => void | Promise<void>)[] = [];
 beforeEach(() => {
@@ -205,21 +244,31 @@ describe('routes are unchanged from c2718d6', () => {
   it('with the setting absent: every response equals the fixture', async () => {
     const { responses, goldenIds } = await startServer();
     expect(goldenIds).toEqual(GOLDEN_IDS);
-    expect(differences(FIXTURE.responses, responses)).toEqual([]);
+    const all = differences(FIXTURE.responses, responses);
+    expect(all.filter((d) => !textModelChange(d))).toEqual([]);
+    // The text model change, in full: five stage rows, two price rows, and
+    // the amount and label of each of the eighteen estimates.
+    expect(all.filter(textModelChange)).toHaveLength(5 + 2 + 18 * 2);
     // Byte-identical too, not only equal as values (key order included).
-    expect(JSON.stringify(responses)).toBe(JSON.stringify(FIXTURE.responses));
+    expect(JSON.stringify(untouchedByTextModel(responses))).toBe(
+      JSON.stringify(untouchedByTextModel(FIXTURE.responses)),
+    );
   }, 180_000);
 
   it('with the setting explicitly off: the same', async () => {
     const { responses } = await startServer({ platformer2: false });
-    expect(differences(FIXTURE.responses, responses)).toEqual([]);
-    expect(JSON.stringify(responses)).toBe(JSON.stringify(FIXTURE.responses));
+    expect(differences(FIXTURE.responses, responses).filter((d) => !textModelChange(d))).toEqual(
+      [],
+    );
+    expect(JSON.stringify(untouchedByTextModel(responses))).toBe(
+      JSON.stringify(untouchedByTextModel(FIXTURE.responses)),
+    );
   }, 180_000);
 
   it('with the setting on: the same, except POST /api/games with platformer2 is accepted', async () => {
     const { responses, db } = await startServer({ platformer2: true });
     const accepted = 'create, requestedArchetype platformer2';
-    expect(differences(FIXTURE.responses, responses)).toEqual([
+    expect(differences(FIXTURE.responses, responses).filter((d) => !textModelChange(d))).toEqual([
       { name: accepted, path: '/status', before: 400, after: 202 },
       {
         name: accepted,

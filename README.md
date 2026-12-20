@@ -370,7 +370,8 @@ direction) and defaults to `muse-wonder-1.0`; `review` makes the vision judgemen
 generated art candidates, plus the website's content checks. A blind 12-brief A/B (2026-10-12)
 preferred Wonder's designs, while Wonder everywhere cost about 2.9× per game with no reliability,
 speed or repair gain, so only the design pass uses it. Providers: `meta` (Meta Model API, default
-`muse-spark-1.3-contributor` for every other text stage),
+`muse-ember-1.1` for every other text stage since 2026-12-20, when Meta stopped serving the Spark
+Contributor models; a saved config still naming one is moved to the default),
 `compat` (any OpenAI-compatible server — set `baseUrl`), `anthropic`, `mock`. Capability flags
 (`structuredOutput`, `audioIn`, `imageIn`) control what the pipeline sends. Add pricing rows under
 `pricing` or the UI shows "cost unavailable" (never $0.00). The Meta `stt` stage defaults to

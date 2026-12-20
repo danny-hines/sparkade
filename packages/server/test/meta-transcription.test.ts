@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 describe('MetaProvider completion', () => {
-  it('falls back from Muse Spark 1.3 Contributor to 1.2 Contributor on a temporary text outage', async () => {
+  it('falls back from Muse Ember 1.1 to Ember 1.0 on a temporary text outage', async () => {
     process.env.META_API_KEY = 'meta-test-key';
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -27,13 +27,13 @@ describe('MetaProvider completion', () => {
 
     const result = await provider().complete(textRequest());
 
-    expect(result).toMatchObject({ text: '{"ok":true}', model: 'muse-spark-1.2-contributor' });
+    expect(result).toMatchObject({ text: '{"ok":true}', model: 'muse-ember-1.0' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(requestModel(fetchMock, 0)).toBe('muse-spark-1.3-contributor');
-    expect(requestModel(fetchMock, 1)).toBe('muse-spark-1.2-contributor');
+    expect(requestModel(fetchMock, 0)).toBe('muse-ember-1.1');
+    expect(requestModel(fetchMock, 1)).toBe('muse-ember-1.0');
   });
 
-  it('temporarily remembers a missing 1.3 rollout and selects modality-safe fallbacks', async () => {
+  it('temporarily remembers a missing default and uses the fallback for text and pictures alike', async () => {
     process.env.META_API_KEY = 'meta-test-key';
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -48,19 +48,19 @@ describe('MetaProvider completion', () => {
     const second = await meta.complete(textRequest());
     const vision = await meta.complete(visionRequest());
 
-    expect(first.model).toBe('muse-spark-1.2-contributor');
-    expect(second.model).toBe('muse-spark-1.2-contributor');
-    expect(vision.model).toBe('muse-spark-1.1');
+    expect(first.model).toBe('muse-ember-1.0');
+    expect(second.model).toBe('muse-ember-1.0');
+    expect(vision.model).toBe('muse-ember-1.0');
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect([0, 1, 2, 3].map((index) => requestModel(fetchMock, index))).toEqual([
-      'muse-spark-1.3-contributor',
-      'muse-spark-1.2-contributor',
-      'muse-spark-1.2-contributor',
-      'muse-spark-1.1',
+      'muse-ember-1.1',
+      'muse-ember-1.0',
+      'muse-ember-1.0',
+      'muse-ember-1.0',
     ]);
   });
 
-  it('falls back from Muse Wonder design calls to Spark 1.3 Contributor on an outage', async () => {
+  it('falls back from Muse Wonder design calls to Ember 1.1 on an outage', async () => {
     process.env.META_API_KEY = 'meta-test-key';
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -75,12 +75,12 @@ describe('MetaProvider completion', () => {
 
     const result = await provider().complete(textRequest(), { model: 'muse-wonder-1.0' });
 
-    expect(result).toMatchObject({ text: '{"ok":true}', model: 'muse-spark-1.3-contributor' });
+    expect(result).toMatchObject({ text: '{"ok":true}', model: 'muse-ember-1.1' });
     expect(requestModel(fetchMock, 0)).toBe('muse-wonder-1.0');
-    expect(requestModel(fetchMock, 1)).toBe('muse-spark-1.3-contributor');
+    expect(requestModel(fetchMock, 1)).toBe('muse-ember-1.1');
   });
 
-  it('remembers a missing Wonder model while the Spark chain stays available', async () => {
+  it('remembers a missing Wonder model while the text chain stays available', async () => {
     process.env.META_API_KEY = 'meta-test-key';
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -96,15 +96,15 @@ describe('MetaProvider completion', () => {
     const judge = await meta.complete(visionRequest());
 
     expect([first.model, second.model, judge.model]).toEqual([
-      'muse-spark-1.3-contributor',
-      'muse-spark-1.3-contributor',
-      'muse-spark-1.3-contributor',
+      'muse-ember-1.1',
+      'muse-ember-1.1',
+      'muse-ember-1.1',
     ]);
     expect([0, 1, 2, 3].map((index) => requestModel(fetchMock, index))).toEqual([
       'muse-wonder-1.0',
-      'muse-spark-1.3-contributor',
-      'muse-spark-1.3-contributor',
-      'muse-spark-1.3-contributor',
+      'muse-ember-1.1',
+      'muse-ember-1.1',
+      'muse-ember-1.1',
     ]);
   });
 
@@ -122,11 +122,11 @@ describe('MetaProvider completion', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back to Muse Spark 1.1 when Contributor rejects an image-bearing request', async () => {
+  it('sends an image-bearing call down the same chain as a text call', async () => {
     process.env.META_API_KEY = 'meta-test-key';
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(modelNotFoundResponse())
+      .mockResolvedValueOnce(errorResponse(503, 'default backend unavailable'))
       .mockResolvedValueOnce(
         jsonResponse({
           choices: [{ message: { content: '{"visible":true}' } }],
@@ -135,45 +135,32 @@ describe('MetaProvider completion', () => {
       );
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await provider().complete(visionRequest(), {
-      model: 'muse-spark-1.2-contributor',
-    });
+    const result = await provider().complete(visionRequest());
 
     expect(result).toEqual({
       text: '{"visible":true}',
       usage: { input: 22, output: 7, cachedInput: 0 },
-      model: 'muse-spark-1.1',
+      model: 'muse-ember-1.0',
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(requestModel(fetchMock, 0)).toBe('muse-spark-1.2-contributor');
-    expect(requestModel(fetchMock, 1)).toBe('muse-spark-1.1');
+    expect(requestModel(fetchMock, 0)).toBe('muse-ember-1.1');
+    expect(requestModel(fetchMock, 1)).toBe('muse-ember-1.0');
   });
 
-  it('remembers the vision fallback while leaving later text calls on Contributor', async () => {
+  it('never falls back from a model a config names itself, missing or not', async () => {
     process.env.META_API_KEY = 'meta-test-key';
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(modelNotFoundResponse())
-      .mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: '{"ok":true}' } }] }))
-      .mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: '{"ok":true}' } }] }))
-      .mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: '{"ok":true}' } }] }));
-    vi.stubGlobal('fetch', fetchMock);
-    const meta = provider();
-
-    await meta.complete(visionRequest(), { model: 'muse-spark-1.2-contributor' });
-    const secondVision = await meta.complete(visionRequest(), {
-      model: 'muse-spark-1.2-contributor',
-    });
-    const text = await meta.complete(
-      { system: 'Return JSON.', user: 'Return ok.', maxTokens: 20 },
-      { model: 'muse-spark-1.2-contributor' },
-    );
-
-    expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(requestModel(fetchMock, 2)).toBe('muse-spark-1.1');
-    expect(requestModel(fetchMock, 3)).toBe('muse-spark-1.2-contributor');
-    expect(secondVision.model).toBe('muse-spark-1.1');
-    expect(text.model).toBe('muse-spark-1.2-contributor');
+    // A retired model a job's stored config still names: the answer is the
+    // provider's own 404, not a silent switch to a model the job has no price for.
+    for (const request of [textRequest(), visionRequest()]) {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(modelNotFoundResponse());
+      vi.stubGlobal('fetch', fetchMock);
+      const error = await provider()
+        .complete(request, { model: 'muse-spark-1.3-contributor' })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ProviderHttpError);
+      expect(error).toMatchObject({ status: 404 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('does not mask unrelated image-request 404s', async () => {
@@ -182,7 +169,7 @@ describe('MetaProvider completion', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const error = await provider()
-      .complete(visionRequest(), { model: 'muse-spark-1.2-contributor' })
+      .complete(visionRequest(), { model: 'muse-ember-1.0' })
       .catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(ProviderHttpError);
@@ -223,7 +210,7 @@ describe('MetaProvider transcription', () => {
     expect((form.get('audio') as Blob).type).toBe('audio/wav');
   });
 
-  it('falls back directly to Muse Spark chat audio when the voice preview is transiently down', async () => {
+  it('falls back directly to chat audio on the default text model when the voice preview is transiently down', async () => {
     process.env.META_API_KEY = 'meta-test-key';
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -243,11 +230,11 @@ describe('MetaProvider transcription', () => {
     expect(result).toEqual({
       text: 'fallback transcript',
       usage: { input: 18, output: 5, cachedInput: 0 },
-      model: 'muse-spark-1.3-contributor',
+      model: 'muse-ember-1.1',
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[1]?.[0]).endsWith('/chat/completions')).toBe(true);
-    expect(requestModel(fetchMock, 1)).toBe('muse-spark-1.3-contributor');
+    expect(requestModel(fetchMock, 1)).toBe('muse-ember-1.1');
   });
 
   it('does not hide authoritative Muse Voice request errors behind the fallback', async () => {
@@ -286,14 +273,14 @@ describe('MetaProvider transcription', () => {
     expect(result).toEqual({
       text: 'a castle in space',
       usage: { input: 12, output: 4, cachedInput: 0 },
-      model: 'muse-spark-1.3-contributor',
+      model: 'muse-ember-1.1',
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[0]?.[0]).endsWith('/audio/transcriptions')).toBe(true);
     expect(String(fetchMock.mock.calls[1]?.[0]).endsWith('/chat/completions')).toBe(true);
   });
 
-  it('falls back from 1.3 Contributor to 1.2 Contributor after a transient audio failure', async () => {
+  it('falls back from Ember 1.1 to Ember 1.0 after a transient audio failure', async () => {
     process.env.META_API_KEY = 'meta-test-key';
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -308,14 +295,14 @@ describe('MetaProvider transcription', () => {
 
     expect(result).toMatchObject({
       text: 'underwater detective',
-      model: 'muse-spark-1.2-contributor',
+      model: 'muse-ember-1.0',
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(requestModel(fetchMock, 1)).toBe('muse-spark-1.3-contributor');
-    expect(requestModel(fetchMock, 2)).toBe('muse-spark-1.2-contributor');
+    expect(requestModel(fetchMock, 1)).toBe('muse-ember-1.1');
+    expect(requestModel(fetchMock, 2)).toBe('muse-ember-1.0');
   });
 
-  it('uses 1.1 only after both Contributor models have transient audio failures', async () => {
+  it('uses Spark 1.1 only after both Ember models have transient audio failures', async () => {
     process.env.META_API_KEY = 'meta-test-key';
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -335,13 +322,13 @@ describe('MetaProvider transcription', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect([1, 2, 3].map((index) => requestModel(fetchMock, index))).toEqual([
-      'muse-spark-1.3-contributor',
-      'muse-spark-1.2-contributor',
+      'muse-ember-1.1',
+      'muse-ember-1.0',
       'muse-spark-1.1',
     ]);
   });
 
-  it('falls back to 1.2 when the preferred audio request reaches its 12 second timeout', async () => {
+  it('falls back to Ember 1.0 when the preferred audio request reaches its 12 second timeout', async () => {
     vi.useFakeTimers();
     process.env.META_API_KEY = 'meta-test-key';
     const fetchMock = vi
@@ -358,7 +345,7 @@ describe('MetaProvider transcription', () => {
 
     await expect(pending).resolves.toMatchObject({
       text: 'fallback transcript',
-      model: 'muse-spark-1.2-contributor',
+      model: 'muse-ember-1.0',
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });

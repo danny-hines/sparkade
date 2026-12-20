@@ -90,12 +90,14 @@ describe('the platformer2.textModel setting', () => {
     expect({ ...made, stages: config.stages }).toEqual(config);
   });
 
-  it('has a price for both Muse Ember models, outside the table every server lists', () => {
+  it('has a price for both Muse Ember models, the same as the table every server lists', () => {
     const usage = { input: 1_000_000, output: 1_000_000, cachedInput: 0 };
     expect(costOf('muse-ember-1.1', usage, PLATFORMER2_TEXT_PRICING)).toBeCloseTo(0.42, 6);
     expect(costOf('muse-ember-1.0', usage, PLATFORMER2_TEXT_PRICING)).toBeCloseTo(0.6, 6);
+    // Ember 1.1 became the default text model on 2026-12-20, so its rows are
+    // in the shared table too; a job still adds them to its own snapshot.
     for (const model of Object.keys(PLATFORMER2_TEXT_PRICING))
-      expect(Object.hasOwn(DEFAULT_PRICING, model), model).toBe(false);
+      expect(DEFAULT_PRICING[model], model).toEqual(PLATFORMER2_TEXT_PRICING[model]);
   });
 });
 

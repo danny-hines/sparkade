@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_MODEL, DEFAULT_PRICING, DEFAULT_STT_MODEL } from '@sparkade/shared';
+import {
+  DEFAULT_FALLBACK_MODEL,
+  DEFAULT_MODEL,
+  DEFAULT_PRICING,
+  DEFAULT_STT_MODEL,
+  RETIRED_DEFAULT_TEXT_MODELS,
+} from '@sparkade/shared';
 import {
   costOf,
   estimateGenerationCost,
@@ -127,11 +133,11 @@ describe('cost calculator', () => {
     expect(estimateGenerationCost('unknown', SNAPSHOT)).toBeNull();
   });
 
-  it('uses the published Contributor pricing for the new default', () => {
-    expect(DEFAULT_MODEL).toBe('muse-spark-1.3-contributor');
+  it('uses the published Ember 1.1 pricing for the default text model', () => {
+    expect(DEFAULT_MODEL).toBe('muse-ember-1.1');
     expect(DEFAULT_PRICING[DEFAULT_MODEL]).toEqual({
-      inputPerM: 0.1,
-      outputPerM: 0.2,
+      inputPerM: 0.07,
+      outputPerM: 0.35,
       cachedInputPerM: 0.002,
     });
     expect(
@@ -140,7 +146,13 @@ describe('cost calculator', () => {
         { input: 1_000_000, cachedInput: 750_000, output: 1_000_000 },
         DEFAULT_PRICING,
       ),
-    ).toBeCloseTo(0.2265, 9);
+    ).toBeCloseTo(0.369, 9);
+    // The model tried when the default is unavailable is priced too, or a
+    // cloud host would refuse the request; so are the retired rows, which
+    // keep old game ledgers readable.
+    expect(DEFAULT_PRICING[DEFAULT_FALLBACK_MODEL]).toBeDefined();
+    for (const retired of RETIRED_DEFAULT_TEXT_MODELS)
+      expect(DEFAULT_PRICING[retired], retired).toBeDefined();
     const estimate = estimateGenerationCost(DEFAULT_MODEL, DEFAULT_PRICING);
     expect(estimate).not.toBeNull();
     expect(estimate!).toBeGreaterThan(0.001);

@@ -30,3 +30,11 @@ The file holds only mock and golden data: built-in game specs and default
 settings. It has no keys and no paths, because the data folder is normalised
 to `<dataDir>`. The normaliser's rules are documented on `normalise()` in
 `route-replay.ts`.
+
+## One difference that is not platformer2's
+
+On 2026-12-20 the default text model became `muse-ember-1.1`, because Meta's API stopped serving
+the Spark Contributor models the fixture's server named. The settings response names the new
+model on five stages and lists two Ember price rows, and each of the eighteen estimates moves by
+a fraction of a cent. The test lists exactly those differences (`textModelChange`) and still
+fails on any other; the fixture itself was not recaptured.

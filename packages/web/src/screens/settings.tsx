@@ -833,8 +833,8 @@ export function SettingsScreen(props: {
                 </div>
               </div>
               <p style="color:var(--text-dim);font-size:16px;margin-top:12px">
-                Tap the network and enter its password on the Portal's screen. Press Back or Home
-                to return to Sparkade; this tab updates by itself.
+                Tap the network and enter its password on the Portal's screen. Press Back or Home to
+                return to Sparkade; this tab updates by itself.
               </p>
             </div>
           )}
@@ -1108,8 +1108,7 @@ export function SettingsScreen(props: {
                     Read-only here — change providers and models with <b>sparkade config</b> on the
                     command line. API keys live in the env file and never appear on this screen.
                   </>
-                )}{' '}
-                Contributor-tier text inputs and responses may be used by Meta for model training.
+                )}
               </p>
             </div>
           )}
@@ -1238,7 +1237,9 @@ function DeviceMonitor(props: { cameraId?: string; micId?: string }): ComponentC
       <div class="device-preview">
         <video ref={videoRef} autoplay muted playsinline hidden={!!camErr} />
         {camErr && (
-          <div class="device-preview-err" role="alert">{camErr}</div>
+          <div class="device-preview-err" role="alert">
+            {camErr}
+          </div>
         )}
       </div>
       <div class="mic-meter">

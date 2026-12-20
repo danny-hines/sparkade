@@ -403,7 +403,7 @@ export const GENERATION = {
   softBudgetMs: 6 * 60 * 1000, // "taking longer than usual"
   hardBudgetMs: 12 * 60 * 1000, // image-aware fail timeout (retryable)
   maxRepairAttemptsPerStage: 2,
-  /** Surgical patches are cheap on Contributor tier. Keep following useful
+  /** Surgical patches are cheap on the default text model. Keep following useful
    * progress, but cap both calls and cumulative job spend before falling back. */
   maxRepairCallsPerAttempt: 8,
   repairCostBudgetUsd: 0.25,
@@ -458,13 +458,31 @@ export const DEFAULT_PRICING: Record<string, PriceRow> = {
   'muse-spark-1.2-contributor': { inputPerM: 0.1, outputPerM: 0.2, cachedInputPerM: 0.002 },
   'muse-spark-1.3-contributor': { inputPerM: 0.1, outputPerM: 0.2, cachedInputPerM: 0.002 },
   'muse-wonder-1.0': { inputPerM: 4, outputPerM: 20, cachedInputPerM: 0.2 },
+  // List prices, 2026-12-12. Ember 1.0's is for requests up to 200K input
+  // tokens (every pipeline prompt is far below that).
+  'muse-ember-1.1': { inputPerM: 0.07, outputPerM: 0.35, cachedInputPerM: 0.002 },
+  'muse-ember-1.0': { inputPerM: 0.1, outputPerM: 0.5, cachedInputPerM: 0.004 },
   'muse-voice-transcribe-1.0': { audioPerHour: 0.18 },
 };
 
-export const DEFAULT_MODEL = 'muse-spark-1.3-contributor';
+/** Every text stage but the design: levels, entities, music, repair, review.
+ * Muse Ember 1.1 since 2026-12-20, when Meta's API stopped serving the Spark
+ * Contributor models that held this place (`model_not_found` for both
+ * `muse-spark-1.3-contributor` and `muse-spark-1.2-contributor`). Ember takes
+ * the same requests: structured output, pictures and audio (checked live). */
+export const DEFAULT_MODEL = 'muse-ember-1.1';
+/** Tried when the default is missing, timed out or unhealthy. */
+export const DEFAULT_FALLBACK_MODEL = 'muse-ember-1.0';
+/** Text models that were once a default and that Meta no longer serves. A
+ * saved config still naming one is moved to the default. */
+export const RETIRED_DEFAULT_TEXT_MODELS: readonly string[] = [
+  'muse-spark-1.2-contributor',
+  'muse-spark-1.3-contributor',
+];
 /** The design pass writes the title, story, cast and art direction players
- * see. A blind A/B (2026-10-12) preferred Muse Wonder there; every other
- * stage stays on Spark, where Wonder showed no gain for 40-100x the price. */
+ * see. A blind A/B (2026-10-12) preferred Muse Wonder there over Spark, which
+ * ran every other stage then; Wonder showed no gain there for 40-100x the
+ * price. */
 export const DEFAULT_DESIGN_MODEL = 'muse-wonder-1.0';
 export const DEFAULT_STT_MODEL = 'muse-voice-transcribe-1.0';
 

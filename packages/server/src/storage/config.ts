@@ -10,6 +10,7 @@ import {
   DEFAULT_PRICING,
   DEFAULT_STT_MODEL,
   IDEA_CARDS,
+  RETIRED_DEFAULT_TEXT_MODELS,
   STAGE_NAMES,
   type SparkadeConfig,
   type StageName,
@@ -80,9 +81,8 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
 - stages: which provider+model runs each pipeline stage (design/levels/entities/music/repair/review/stt).
   design (the game design document: title, story, cast, art direction) defaults to muse-wonder-1.0.
   levels/entities/music/repair and review (art-candidate and content judgements) default to
-  muse-spark-1.3-contributor; stt defaults to muse-voice-transcribe-1.0.
-  Contributor-tier inputs and responses may be used by Meta for model training; choose another
-  configured model/provider if that is unsuitable.
+  muse-ember-1.1; stt defaults to muse-voice-transcribe-1.0. A saved row still naming a Spark
+  Contributor model, which Meta no longer serves, is moved to that default.
 - pricing: token models use USD per million tokens; speech models use USD per processed audio hour.
   Jobs snapshot these rows; editing prices never rewrites history.
   A model missing from this table shows "cost unavailable" (never $0.00).
@@ -140,7 +140,7 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   See README "platformer2 generation".
 `;
 
-const HISTORICAL_DEFAULT_TEXT_MODELS = new Set(['muse-spark-1.1', 'muse-spark-1.2-contributor']);
+const HISTORICAL_DEFAULT_TEXT_MODELS = new Set(['muse-spark-1.1', ...RETIRED_DEFAULT_TEXT_MODELS]);
 
 /** Upgrade only known historical Meta defaults. Models on another provider
  * and unrecognized Meta model ids are intentional customizations. */
@@ -148,7 +148,7 @@ function migrateDefaultStages(onDisk: Partial<SparkadeConfig>): boolean {
   let changed = false;
   // Review calls used the design stage before it had its own row. Keep a
   // customized design provider/model judging as before; a stock design row
-  // is upgraded below and its copy follows the Spark text default.
+  // is upgraded below and its copy follows the text default.
   const design = onDisk.stages?.design;
   if (onDisk.stages && design && !onDisk.stages.review) {
     onDisk.stages.review = { ...design };

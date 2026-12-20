@@ -83,11 +83,43 @@ describe('config defaults and migrations', () => {
     expect(persisted.audio.musicVol).toBe(0.123);
   });
 
-  it('moves a stock Spark 1.3 design row to Wonder and keeps review calls on Spark', () => {
+  it('moves a config saved with the Spark 1.3 Contributor defaults to Ember, and keeps the rest', () => {
+    // What a cabinet's config.json holds if it was written before 2026-12-20:
+    // Meta no longer serves that model, so every stage naming it would fail.
+    const dir = tempDir();
+    const path = join(dir, 'config.json');
+    const saved = defaultConfig();
+    for (const stage of ['levels', 'entities', 'music', 'repair', 'review'] as const)
+      saved.stages[stage] = { provider: 'meta', model: 'muse-spark-1.3-contributor' };
+    saved.stages.repair.reasoningEffort = 'minimal';
+    writeFileSync(path, JSON.stringify(saved, null, 2));
+
+    const config = new ConfigStore(dir).get();
+
+    expect(DEFAULT_MODEL).toBe('muse-ember-1.1');
+    for (const stage of ['levels', 'entities', 'music', 'review'] as const)
+      expect(config.stages[stage], stage).toMatchObject({ provider: 'meta', model: DEFAULT_MODEL });
+    expect(config.stages.repair).toMatchObject({
+      provider: 'meta',
+      model: DEFAULT_MODEL,
+      reasoningEffort: 'minimal',
+    });
+    expect(config.stages.design.model).toBe(DEFAULT_DESIGN_MODEL);
+    expect(config.stages.stt.model).toBe(DEFAULT_STT_MODEL);
+    // The new default and its fallback are priced, so costs still show.
+    expect(config.pricing[DEFAULT_MODEL]).toBeDefined();
+    expect(config.pricing['muse-ember-1.0']).toBeDefined();
+    // The saved file itself is rewritten, so the next start does not migrate again.
+    const persisted = JSON.parse(readFileSync(path, 'utf8')) as typeof saved;
+    for (const stage of ['levels', 'entities', 'music', 'repair', 'review'] as const)
+      expect(persisted.stages[stage].model, stage).toBe(DEFAULT_MODEL);
+  });
+
+  it('moves a stock Spark 1.3 design row to Wonder and its review copy to the text default', () => {
     const dir = tempDir();
     const previous = defaultConfig();
     delete (previous.stages as Partial<typeof previous.stages>).review;
-    previous.stages.design = { provider: 'meta', model: DEFAULT_MODEL };
+    previous.stages.design = { provider: 'meta', model: 'muse-spark-1.3-contributor' };
     writeFileSync(join(dir, 'config.json'), JSON.stringify(previous, null, 2));
 
     const config = new ConfigStore(dir).get();

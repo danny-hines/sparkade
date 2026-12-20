@@ -99,7 +99,7 @@ import type {
   SparkadeConfig,
   StageName,
 } from '@sparkade/shared';
-import { ARCHETYPE_IDS } from '@sparkade/shared';
+import { ARCHETYPE_IDS, DEFAULT_PRICING } from '@sparkade/shared';
 import {
   CHARACTER_PIPELINE_IDS,
   HERO_STYLES,
@@ -269,16 +269,14 @@ export function platformer2TextConfig(
   return { ...config, stages };
 }
 
-/** Meta's published prices (USD per million tokens, 2026-12-12) for the models
- * `platformer2.textModel` is expected to name. They are not in the shared
- * DEFAULT_PRICING table, which every server's settings response lists; a
- * platformer2 job with a text model adds them under its own price snapshot,
- * so a `pricing` row in config.json for the same model wins. */
+/** Meta's published prices for the models `platformer2.textModel` is expected
+ * to name: the shared table's Ember rows (Ember 1.1 is the default text model
+ * since 2026-12-20). A platformer2 job with a text model adds them under its
+ * own price snapshot, so a job whose config predates those rows is still
+ * priced, and a `pricing` row in config.json for the same model wins. */
 export const PLATFORMER2_TEXT_PRICING: Readonly<Record<string, PriceRow>> = {
-  // List price; Meta served it free from 2026-12-08 through 2026-12-15.
-  'muse-ember-1.1': { inputPerM: 0.07, outputPerM: 0.35, cachedInputPerM: 0.002 },
-  // Requests up to 200K input tokens (every pipeline prompt is far below that).
-  'muse-ember-1.0': { inputPerM: 0.1, outputPerM: 0.5, cachedInputPerM: 0.004 },
+  'muse-ember-1.1': DEFAULT_PRICING['muse-ember-1.1']!,
+  'muse-ember-1.0': DEFAULT_PRICING['muse-ember-1.0']!,
 };
 
 /** The character pipeline id that makes the platformer2 hero's head.

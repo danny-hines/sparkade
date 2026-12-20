@@ -4,7 +4,9 @@
 //
 // Originally verified LIVE against api.meta.ai with a real key on 2026-07-10
 // using Muse Spark 1.1; Muse Spark 1.2/1.3 and Muse Wonder 1.0 (verified live
-// 2026-10-12, structured output + minimal/low effort) retain this protocol:
+// 2026-10-12, structured output + minimal/low effort) and Muse Ember 1.1/1.0
+// (verified live 2026-12-20: structured output, a picture, audio) retain this
+// protocol:
 //   endpoint   POST {baseUrl}/chat/completions        (baseUrl default https://api.meta.ai/v1)
 //   auth       Authorization: Bearer $META_API_KEY
 //   body       { model, messages:[{role, content}], max_completion_tokens,
@@ -37,7 +39,13 @@ import type {
   ProviderUsage,
   TranscriptionResult,
 } from '@sparkade/shared';
-import { DEFAULT_DESIGN_MODEL, DEFAULT_MODEL, DEFAULT_STT_MODEL, GENERATION } from '@sparkade/shared';
+import {
+  DEFAULT_DESIGN_MODEL,
+  DEFAULT_FALLBACK_MODEL,
+  DEFAULT_MODEL,
+  DEFAULT_STT_MODEL,
+  GENERATION,
+} from '@sparkade/shared';
 import { sleep } from '../util';
 import { needsWavTranscode, transcodeToWav } from './audio';
 import { metaApiKeyFor, httpJson, ProviderHttpError, ProviderNetworkError } from './base';
@@ -64,7 +72,9 @@ interface VoiceTranscriptionResponse {
 const DEFAULT_BASE_URL = 'https://api.meta.ai/v1';
 
 const DEFAULT_REASONING_EFFORT = 'low';
-const CONTRIBUTOR_FALLBACK_MODEL = 'muse-spark-1.2-contributor';
+/** Tried after the default text model; takes pictures and audio as it does. */
+const FALLBACK_MODEL = DEFAULT_FALLBACK_MODEL;
+/** The model the chat-audio path was first proven on: voice's last resort. */
 const LEGACY_FALLBACK_MODEL = 'muse-spark-1.1';
 const MODEL_UNAVAILABLE_COOLDOWN_MS = 5 * 60 * 1_000;
 const VOICE_TRANSCRIPTION_MODEL = DEFAULT_STT_MODEL;
@@ -89,10 +99,6 @@ export class MetaProvider implements Provider {
   readonly kind = 'meta' as const;
   readonly capabilities: ProviderCapabilities;
   private baseUrl: string;
-  /** Spark 1.2 Contributor currently returns model_not_found for image-bearing chat
-   * requests even while text requests remain healthy. Remember the first
-   * authoritative rejection so later art-director calls avoid a doomed probe. */
-  private visionFallbackRequired = false;
   /** A newly rolled-out default can briefly be absent in one serving region.
    * Avoid probing it on every generation call, but retry it without requiring
    * a cabinet restart once the short rollout cooldown expires. */
@@ -175,22 +181,15 @@ export class MetaProvider implements Provider {
       };
     };
 
-    // Default chain: Wonder (design) -> Spark 1.3 Contributor -> 1.2 Contributor,
-    // or 1.1 for image-bearing calls because 1.2 Contributor rejects that modality.
-    const sparkChain = [
-      ...(this.available(DEFAULT_MODEL) ? [DEFAULT_MODEL] : []),
-      req.image ? LEGACY_FALLBACK_MODEL : CONTRIBUTOR_FALLBACK_MODEL,
-    ];
+    // Default chain: Wonder (design) -> Ember 1.1 -> Ember 1.0. Both Embers
+    // take a picture, so an image-bearing call follows the same chain.
+    const textChain = [...(this.available(DEFAULT_MODEL) ? [DEFAULT_MODEL] : []), FALLBACK_MODEL];
     const candidateModels =
       requestedModel === DEFAULT_DESIGN_MODEL
-        ? [...(this.available(requestedModel) ? [requestedModel] : []), ...sparkChain]
+        ? [...(this.available(requestedModel) ? [requestedModel] : []), ...textChain]
         : requestedModel === DEFAULT_MODEL
-          ? sparkChain
-          : req.image && requestedModel === CONTRIBUTOR_FALLBACK_MODEL
-            ? this.visionFallbackRequired
-              ? [LEGACY_FALLBACK_MODEL]
-              : [requestedModel, LEGACY_FALLBACK_MODEL]
-            : [requestedModel];
+          ? textChain
+          : [requestedModel];
 
     let lastError: unknown;
     for (const [index, model] of candidateModels.entries()) {
@@ -201,13 +200,10 @@ export class MetaProvider implements Provider {
         const hasFallback = index < candidateModels.length - 1;
         const defaultModel = model === DEFAULT_MODEL || model === DEFAULT_DESIGN_MODEL;
         const primaryFallback = defaultModel && isModelAvailabilityError(error);
-        const missingContributorVision =
-          req.image && model === CONTRIBUTOR_FALLBACK_MODEL && isModelNotFoundError(error);
-        if (!hasFallback || (!primaryFallback && !missingContributorVision)) throw error;
-        if (defaultModel && isModelNotFoundError(error)) {
+        if (!hasFallback || !primaryFallback) throw error;
+        if (isModelNotFoundError(error)) {
           this.unavailableUntil.set(model, Date.now() + MODEL_UNAVAILABLE_COOLDOWN_MS);
         }
-        if (missingContributorVision) this.visionFallbackRequired = true;
       }
     }
     throw lastError;
@@ -343,12 +339,8 @@ export class MetaProvider implements Provider {
       });
     const candidateModels =
       model === TRANSCRIPTION_PRIMARY_MODEL
-        ? [
-            ...(this.available(model) ? [model] : []),
-            CONTRIBUTOR_FALLBACK_MODEL,
-            LEGACY_FALLBACK_MODEL,
-          ]
-        : model === CONTRIBUTOR_FALLBACK_MODEL
+        ? [...(this.available(model) ? [model] : []), FALLBACK_MODEL, LEGACY_FALLBACK_MODEL]
+        : model === FALLBACK_MODEL
           ? [model, LEGACY_FALLBACK_MODEL]
           : [model];
     let lastRetryableError: unknown;

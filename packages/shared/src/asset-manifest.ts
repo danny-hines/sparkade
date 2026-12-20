@@ -69,17 +69,31 @@ export function isGeneratedGameAsset(value: unknown): value is GeneratedGameAsse
   );
 }
 
-/** A well-formed entry for a role this build doesn't know (added later). Its
- * filename can never collide with a known role's file. */
+/** The file kinds a game asset may be, with each one's content type: what a
+ * kiosk can download, store and serve (the Portal's native `CloudPolicy`
+ * allows the same three). */
+const ASSET_KINDS: Readonly<Record<string, string>> = {
+  png: 'image/png',
+  json: 'application/json',
+  wav: 'audio/wav',
+};
+
+/** A well-formed entry for a role this build doesn't know (added later): a
+ * picture, or a data (JSON) or sound (WAV) file as a later game type may add,
+ * the way platformer2 did. Its filename can never collide with a known role's
+ * file. */
 export function isForeignGameAsset(value: unknown): boolean {
   if (!isRecord(value) || typeof value.role !== 'string' || !/^[A-Za-z0-9]{1,64}$/.test(value.role))
     return false;
   if (Object.prototype.hasOwnProperty.call(GENERATED_GAME_ASSET_FILES, value.role)) return false;
+  const kind =
+    typeof value.filename === 'string'
+      ? /^[a-z0-9][a-z0-9-]{0,95}\.(png|json|wav)$/.exec(value.filename)?.[1]
+      : undefined;
   return (
-    typeof value.filename === 'string' &&
-    /^[a-z0-9][a-z0-9-]{0,95}\.png$/.test(value.filename) &&
+    kind !== undefined &&
     !Object.values(GENERATED_GAME_ASSET_FILES).includes(value.filename as never) &&
-    value.mimeType === 'image/png' &&
+    value.mimeType === ASSET_KINDS[kind] &&
     typeof value.sha256 === 'string' &&
     SHA256.test(value.sha256)
   );

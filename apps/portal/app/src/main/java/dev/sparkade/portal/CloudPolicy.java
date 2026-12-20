@@ -6,7 +6,12 @@ final class CloudPolicy {
     static final String LOCAL_ORIGIN = "https://appassets.androidplatform.net";
     static boolean gameId(String id) { return id != null && id.matches("g-[A-Za-z0-9_-]{1,100}"); }
     static boolean jobId(String id) { return id != null && id.matches("j-[A-Za-z0-9_-]{1,100}"); }
-    static boolean asset(String name) { return name != null && name.matches("[a-z0-9][a-z0-9-]{0,100}\\.png"); }
+    /** A stored game file: a picture, or a platformer2 game's hero data (JSON) or recorded music (WAV). */
+    static boolean asset(String name) { return name != null && name.matches("[a-z0-9][a-z0-9-]{0,100}\\.(png|json|wav)"); }
+    /** The content type a stored game file is served with, from its extension alone. */
+    static String assetMime(String name) {
+        return name.endsWith(".json") ? "application/json" : name.endsWith(".wav") ? "audio/wav" : "image/png";
+    }
     static boolean cloudRequest(String method, String path) {
         if (path == null) return false;
         if ("POST".equals(method)) return path.equals("/v1/jobs") || path.equals("/v1/sync")

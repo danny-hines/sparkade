@@ -27,6 +27,11 @@ export const runtimeArchetypes: Record<RuntimeArchetypeId, Archetype> = {
   platformer2,
 };
 
+/** The game types this build can install and play, as a kiosk tells the cloud
+ * with each job (`CloudGenerationInput.playableArchetypes`). Read from the
+ * same registry the kiosks' bundle checks use, so the two cannot disagree. */
+export const playableArchetypeIds: readonly string[] = Object.keys(runtimeArchetypes);
+
 export type { Archetype } from './types';
 export { platformerStyleExample, towerExampleLevel } from './platformer/examples';
 export {

@@ -232,11 +232,22 @@ describe('cloud bundles', () => {
       manifest: { version: 1, assets },
     }) as unknown as CloudGameBundle;
 
-  it('refuses a platformer2 bundle', () => {
+  it('accepts a platformer2 bundle, and no type the engine cannot run', () => {
     expect(() => validateBundle(bundle('platformer'), 'g-test')).not.toThrow();
-    expect(() => validateBundle(bundle('platformer2'), 'g-test')).toThrow(
+    expect(() => validateBundle(bundle('platformer2'), 'g-test')).not.toThrow();
+    expect(() => validateBundle(bundle('shooter2'), 'g-test')).toThrow(
       'This game requires a cabinet update before installation.',
     );
+  });
+
+  it("keeps a platformer2 bundle's hero files", async () => {
+    const dir = tempDir();
+    await writePlatformer2Hero(dir, 'platformer2', {
+      manifest: MANIFEST,
+      sheets: await sheets(),
+    });
+    const assets = readGameAssetManifest(dir)!.assets;
+    expect(validateBundle(bundle('platformer2', assets), 'g-test').manifest.assets).toEqual(assets);
   });
 
   it('refuses hero roles in a bundle of another archetype', async () => {

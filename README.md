@@ -445,7 +445,9 @@ steps of their own, counted by the website's spend caps, the hero is drawn over 
 mannequin in `packages/generation/body-library`, open early does not apply, and the site's
 player plays the result. It needs `GEMINI_API_KEY` and `FAL_KEY` in the site's environment (without
 one, that part falls back to the host's image model or composed music). Kiosk requests to the
-cloud are still refused: no installed kiosk accepts a platformer2 game yet.
+cloud are still made as the type they ask for, never platformer2. A kiosk build that sends
+`playableArchetypes` with each job can install and play a platformer2 bundle; the cloud
+accepts that list and does not act on it yet, and older kiosk builds refuse such a bundle.
 
 Mock mode only: `SPARKADE_MOCK_HERO_FAIL=head|all` forces the plain-head (`head`) or built-in
 mannequin (`all`) fallback, and `SPARKADE_MOCK_IMAGE_DUMP=<dir>` writes each image call's prompt

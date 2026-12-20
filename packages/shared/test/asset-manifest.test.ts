@@ -27,6 +27,22 @@ describe('asset manifest validation', () => {
     expect(knownGameAssets([known, foreign])).toEqual([known]);
   });
 
+  it("skips a newer build's data and sound files too, each only with its own content type", () => {
+    const data = { ...foreign, filename: 'future-thing.json', mimeType: 'application/json' };
+    const sound = {
+      ...foreign,
+      role: 'futureSong',
+      filename: 'future-song.wav',
+      mimeType: 'audio/wav',
+    };
+    expect(knownGameAssets([known, data, sound])).toEqual([known]);
+    expect(knownGameAssets([{ ...data, mimeType: 'image/png' }])).toBeNull();
+    expect(knownGameAssets([{ ...sound, mimeType: 'application/json' }])).toBeNull();
+    expect(knownGameAssets([{ ...foreign, filename: 'future-thing.js' }])).toBeNull();
+    // A known role's JSON or WAV file is still not an unknown role's to claim.
+    expect(knownGameAssets([{ ...data, filename: 'platformer2-hero.json' }])).toBeNull();
+  });
+
   it('still rejects malformed, impostor, and duplicate entries', () => {
     // A known role with a bad field is corruption, not a newer build.
     expect(knownGameAssets([{ ...known, sha256: 'nope' }])).toBeNull();

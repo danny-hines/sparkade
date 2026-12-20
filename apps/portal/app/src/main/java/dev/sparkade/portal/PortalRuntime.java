@@ -332,11 +332,11 @@ final class PortalRuntime {
             if (parts[2].equals("games") && CloudPolicy.gameId(parts[3])) {
                 File dir = new File(games, parts[3]);
                 if (!new File(dir, "bundle.json").exists()) return null;
-                return new WebResourceResponse("image/png", null, new FileInputStream(new File(new File(dir, "assets"), parts[5])));
+                return new WebResourceResponse(CloudPolicy.assetMime(parts[5]), null, new FileInputStream(new File(new File(dir, "assets"), parts[5])));
             }
             if (parts[2].equals("jobs") && CloudPolicy.jobId(parts[3])) {
                 HttpResult response = cloud("/v1/jobs/" + parts[3] + "/assets/" + parts[5], "GET", null, null, ASSET_LIMIT);
-                if (response.status == 200) return new WebResourceResponse("image/png", null, new ByteArrayInputStream(response.bytes));
+                if (response.status == 200) return new WebResourceResponse(CloudPolicy.assetMime(parts[5]), null, new ByteArrayInputStream(response.bytes));
             }
         } catch (Exception ignored) { /* A missing preview never interrupts the game shell. */ }
         return null;

@@ -21,7 +21,8 @@ import {
   type CloudGameBundle,
   type CloudGenerationSnapshot,
 } from '@sparkade/shared';
-import { archetypes } from '@sparkade/archetypes';
+import { archetypes, runtimeArchetypes } from '@sparkade/archetypes';
+import { validateCloudInput } from '../src/pipeline/cloud-input';
 
 const secret = 'unit-test-generation-secret-32-characters';
 const alice: GenerationPrincipal = {
@@ -419,6 +420,116 @@ describe('cloud generation boundary', () => {
       expect(createHash('sha256').update(downloaded.rawPayload).digest('hex')).toBe(asset.sha256);
     }
   }, 65_000);
+
+  it("accepts a kiosk's list of playable types as sent, and still makes only the offered types", async () => {
+    const playableArchetypes = ['platformer', 'platformer2', 'futuretype9'];
+    expect(validateCloudInput({ ...input, playableArchetypes })).toEqual({
+      ...input,
+      playableArchetypes,
+    });
+    // A kiosk that predates the list sends none.
+    expect(validateCloudInput(input)).toEqual(input);
+    for (const bad of [
+      'platformer',
+      ['Platformer'],
+      ['platformer', 'platformer'],
+      ['../x'],
+      [7],
+      Array.from({ length: 33 }, (_, i) => `type${i}`),
+    ])
+      expect(() => validateCloudInput({ ...input, playableArchetypes: bad })).toThrow(
+        'Invalid creation inputs',
+      );
+    // Being able to play platformer2 does not make it requestable.
+    expect(() =>
+      validateCloudInput({ ...input, requestedArchetype: 'platformer2', playableArchetypes }),
+    ).toThrow('Invalid creation inputs');
+    const service = await setup();
+    const response = await service.app.inject({
+      method: 'POST',
+      url: '/v1/jobs',
+      headers: auth(),
+      payload: { ...input, playableArchetypes },
+    });
+    expect(response.statusCode).toBe(202);
+    expect(response.json<CloudGenerationSnapshot>().game.archetype).toBe('platformer');
+    expect(service.db.getJob(response.json().job.id)?.requestedArchetype).toBe('platformer');
+  });
+
+  it('a cabinet names its playable types with each job and installs a platformer2 answer', async () => {
+    const service = await setup();
+    await service.app.listen({ host: '127.0.0.1', port: 0 });
+    const origin = service.app.listeningOrigin;
+    const localDir = directory();
+    const localDb = new Db(localDir);
+    cleanup.push(() => localDb.close());
+    let sent: Record<string, unknown> | null = null;
+    let gameId = '';
+    const fetchImpl: typeof fetch = async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/api/generation/session')
+        return Response.json({
+          origin,
+          token: signGenerationToken(alice, 'generation', secret),
+          expiresAt: Date.now() + 300_000,
+        });
+      if (path === '/v1/jobs') {
+        sent = JSON.parse(String((init!.body as FormData).get('input')));
+        // The real service accepts the request; the answer is shown finished.
+        const snapshot = (await (await fetch(url, init)).json()) as CloudGenerationSnapshot;
+        gameId = snapshot.game.id;
+        return Response.json({
+          ...snapshot,
+          job: { ...snapshot.job, status: 'done', stage: 'done', detail: 'Ready' },
+        });
+      }
+      if (path.endsWith('/bundle'))
+        return Response.json({
+          meta: {
+            id: gameId,
+            status: 'ready',
+            engineVersion: ENGINE_VERSION,
+            archetypeVersion: runtimeArchetypes.platformer2.version,
+            specVersion: SPEC_VERSION,
+            archetype: 'platformer2',
+            title: 'Moon Garden',
+            tagline: 'Made as platformer2',
+          },
+          spec: { ...loadGolden('platformer'), archetype: 'platformer2' },
+          manifest: { version: 1, assets: [] },
+        });
+      return fetch(url, init);
+    };
+    const client = new CloudGenerationClient(
+      'https://portal.example',
+      () => 'device-token',
+      localDb,
+      new GameFiles(localDir),
+      new SseHub(),
+      fetchImpl,
+    );
+    cleanup.push(() => client.stop());
+    const created = await client.createJob({
+      promptText: input.promptText,
+      sourceKind: 'voice',
+      idempotencyKey: 'cabinet-1',
+      requestedArchetype: 'platformer',
+    });
+    expect(sent).toMatchObject({
+      requestedArchetype: 'platformer',
+      playableArchetypes: Object.keys(runtimeArchetypes),
+    });
+    expect(Object.keys(runtimeArchetypes)).toContain('platformer2');
+    // Listed as a platformer while it was made, stored as what the bundle holds.
+    expect(localDb.getGame(created.gameId)?.archetype).toBe('platformer');
+    await client.settled();
+    expect(localDb.getJob(created.jobId)?.error ?? null).toBeNull();
+    expect(localDb.getGame(created.gameId)).toMatchObject({
+      status: 'ready',
+      archetype: 'platformer2',
+      title: 'Moon Garden',
+    });
+  });
 
   it('rejects traversal manifests and incompatible engines before touching files', () => {
     const bundle = {

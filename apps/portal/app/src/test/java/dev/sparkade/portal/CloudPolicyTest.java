@@ -21,6 +21,13 @@ public class CloudPolicyTest {
     @Test public void rejectsFilesystemEscapesAndPrivateAssets() {
         assertTrue(CloudPolicy.asset("fighter-player-atlas.png"));
         assertTrue(CloudPolicy.gameId("g-example"));
+        assertTrue(CloudPolicy.asset("platformer2-hero.json"));
+        assertTrue(CloudPolicy.asset("platformer2-music-level.wav"));
+        assertEquals("image/png", CloudPolicy.assetMime("fighter-player-atlas.png"));
+        assertEquals("application/json", CloudPolicy.assetMime("platformer2-hero.json"));
+        assertEquals("audio/wav", CloudPolicy.assetMime("platformer2-music-level.wav"));
+        for (String name : new String[]{"index.html", "shell.js", "notes.txt", "hero.json.exe", "hero.JSON", "a/b.wav"})
+            assertFalse(name, CloudPolicy.asset(name));
         assertFalse(CloudPolicy.asset(".reference.png"));
         assertFalse(CloudPolicy.asset("../key-art.png"));
         assertFalse(CloudPolicy.gameId("../kiosk-identity.enc"));

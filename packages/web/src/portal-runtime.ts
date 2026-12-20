@@ -6,6 +6,7 @@ import {
   GENERATED_GAME_ASSET_FILES,
   PLATFORMER2_ONLY_ROLES,
   knownGameAssets,
+  platformer2HeroRoleProblem,
   platformer2TerrainPaintsHazards,
   type CloudGameBundle,
   type CloudGenerationInput,
@@ -16,7 +17,7 @@ import {
   type ScoreRow,
   type WifiStatus,
 } from '@sparkade/shared';
-import { archetypes } from '@sparkade/archetypes';
+import { playableArchetypeIds, runtimeArchetypes } from '@sparkade/archetypes';
 import type { GameDetail, SettingsPayload } from './api';
 
 /** Follow-up interval while one of this kiosk's games is still building in the cloud. */
@@ -101,7 +102,9 @@ function bridgeCall(bridge: NativeBridge): NativeCall {
 
 /** Checks a downloaded bundle and returns it with only the asset entries
  * this build knows: entries a newer build added are dropped (and never
- * downloaded) instead of rejecting the game. */
+ * downloaded) instead of rejecting the game. Any type the engine can run is
+ * accepted (`runtimeArchetypes`, which this Portal names to the cloud with
+ * each job), not only the ones the menus offer. */
 export function validatePortalBundle(bundle: CloudGameBundle, gameId: string): CloudGameBundle {
   const version = (value: unknown) => (typeof value === 'string' ? value.split('.')[0] : null);
   if (
@@ -113,13 +116,21 @@ export function validatePortalBundle(bundle: CloudGameBundle, gameId: string): C
     bundle.meta.specVersion !== SPEC_VERSION ||
     bundle.spec.specVersion !== SPEC_VERSION ||
     bundle.meta.archetype !== bundle.spec.archetype ||
-    !Object.hasOwn(archetypes, bundle.spec.archetype) ||
-    version(bundle.meta.archetypeVersion) !== version(archetypes[bundle.spec.archetype].version)
+    !Object.hasOwn(runtimeArchetypes, bundle.spec.archetype) ||
+    version(bundle.meta.archetypeVersion) !==
+      version(runtimeArchetypes[bundle.spec.archetype].version)
   ) {
     throw new Error('This game requires a Sparkade app update before installation.');
   }
   const assets = bundle.manifest?.version === 1 ? knownGameAssets(bundle.manifest.assets) : null;
   if (!assets) throw new Error('Invalid game asset manifest');
+  if (
+    platformer2HeroRoleProblem(
+      bundle.spec.archetype,
+      assets.map((asset) => asset.role),
+    )
+  )
+    throw new Error('Invalid game asset manifest');
   return { ...bundle, manifest: { version: 1, assets } };
 }
 
@@ -362,6 +373,10 @@ export class PortalRuntime {
             current.snapshot.game = {
               ...current.snapshot.game,
               status: 'ready',
+              // The cloud may make a type other than the one the job was
+              // listed under while it ran (a Platformer request made as
+              // platformer2).
+              archetype: bundle.meta.archetype,
               title: bundle.meta.title,
               tagline: bundle.meta.tagline,
             };
@@ -593,6 +608,9 @@ export class PortalRuntime {
         promptText: value('promptText').slice(0, 1200),
         idempotencyKey: value('idempotencyKey'),
         sourceKind: value('sourceKind') as CloudGenerationInput['sourceKind'],
+        // The cloud may answer with any type named here, so the list is this
+        // build's own registry, the one `validatePortalBundle` accepts.
+        playableArchetypes: [...playableArchetypeIds],
       };
       if (!input.promptText || !input.idempotencyKey) throw new Error('A game idea is required');
       if (value('requestedArchetype'))

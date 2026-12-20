@@ -45,6 +45,17 @@ unknown entries instead (`knownGameAssets`). Until every kiosk runs such a build
 first and keep anything that writes a new role switched off. The platformer run in-betweens wait
 behind `SPARKADE_PLATFORMER_RUN_RIG=1` for this reason.
 
+### Adding a game type
+
+A kiosk refuses a bundle whose game type its engine cannot run ("requires a cabinet update" /
+"requires a Sparkade app update"). Each kiosk build since the platformer2 install release sends
+`playableArchetypes` with every cloud job: the types in its own engine registry
+(`playableArchetypeIds`). The cloud must make a type outside `ARCHETYPE_IDS` only for a job that
+names it; a kiosk that sends no list gets the original six. Ship the kiosk release that can
+play the type first, then turn the cloud on. That release's manifest readers also skip unknown
+JSON and WAV entries, not only PNG, and the Portal's native layer installs those three file
+kinds; a new file kind needs a new APK first.
+
 ## Check what is actually available
 
 Use live repository/release/device state, not a version remembered from a prior task.

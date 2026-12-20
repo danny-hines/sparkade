@@ -308,10 +308,19 @@ asset manifest, before the atomic rename), and by the cloud bundle check
 
 **Validation.** `validateGameSchema('platformer2', spec)` checks the spec against the
 platformer's schema with its archetype set aside, and `diagnosticsForSpec` lints it as the
-platformer it plays as. Platformer2 stays out of `ARCHETYPE_IDS`: nothing offers it, the
-cloud bundle check and the Portal's bundle check (`validatePortalBundle`) still refuse it,
-and the cabinet does not publish one to the cloud (`publishExisting`; the library hides the
-publish action). In menus it shows as a Platformer.
+platformer it plays as. Platformer2 stays out of `ARCHETYPE_IDS`: nothing offers it, a kiosk
+cannot ask the cloud for one, and the cabinet does not publish one to the cloud
+(`publishExisting`; the library hides the publish action). In menus it shows as a Platformer.
+
+**Cloud bundles.** The cabinet's and the Portal's bundle checks (`validateBundle`,
+`validatePortalBundle`) accept any type in `runtimeArchetypes`, so both install a platformer2
+bundle with its hero data (JSON) and recorded music (WAV); the Portal's native layer downloads
+and serves those two file kinds beside PNG (`CloudPolicy.asset`). Both name the same list to
+the cloud with each job (`CloudGenerationInput.playableArchetypes`, from
+`playableArchetypeIds`). The cloud accepts the list and does not act on it yet: no kiosk job
+is made as platformer2. Kiosk builds before this refuse a platformer2 bundle ("requires a
+cabinet update" / "requires a Sparkade app update"), which is why the cloud must make one
+only for a kiosk that named the type.
 
 **Playing.** The play screen, the library demo and the dev playtest page (`&game=<id>`) load
 the hero with `loadStoredPlatformer2` (`packages/web/src/platformer2-hero.ts`, imported on

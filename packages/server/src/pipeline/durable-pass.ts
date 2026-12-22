@@ -6,6 +6,7 @@ import { join, dirname } from 'node:path';
 import type {
   CompleteRequest,
   CompleteResponse,
+  GameAssetManifest,
   GameSpec,
   SparkadeConfig,
   StageName,
@@ -86,6 +87,25 @@ export function collectFiles(root: string): Record<string, string> {
   return files;
 }
 
+/** A value that changes when the game a kiosk would download changes: its
+ * spec, or any of its files. Its meta.json is left out, because the running
+ * cost in it changes at every step. */
+function gameVersion(files: Record<string, string>, gameId: string): string {
+  const text = (name: string) =>
+    Buffer.from(files[`games/${gameId}/${name}`] ?? '', 'base64').toString('utf8');
+  const { assets } = JSON.parse(text('assets/manifest.json')) as GameAssetManifest;
+  return createHash('sha256')
+    .update(text('game.json'))
+    .update(
+      assets
+        .map((asset) => `${asset.role}:${asset.sha256}`)
+        .sort()
+        .join('\n'),
+    )
+    .digest('hex')
+    .slice(0, 16);
+}
+
 export function restoreFiles(root: string, files: Record<string, string>) {
   for (const [path, data] of Object.entries(files)) {
     if (path.startsWith('/') || path.split('/').some((p) => p === '..' || !p))
@@ -111,6 +131,7 @@ export async function advancePipeline(
   const pending = new Map<string, ProviderTask>();
   const responseReadFailures: unknown[] = [];
   const occurrences = new Map<string, number>();
+  let stillToCome: string[] | null = null;
   const request = async (
     task:
       | Omit<Extract<ProviderTask, { kind: 'text' }>, 'id'>
@@ -160,6 +181,9 @@ export async function advancePipeline(
       {
         abort,
         suspended: () => pending.size > 0,
+        opened: (roles) => {
+          stillToCome = roles;
+        },
         complete: async (stage, req, model) => {
           const { id, result } = await request({
             kind: 'text',
@@ -232,6 +256,8 @@ export async function advancePipeline(
     if (responseReadFailures.length) throw responseReadFailures[0];
     const collectStart = performance.now();
     const files = collectFiles(root);
+    if (stillToCome)
+      db.state.early = { version: gameVersion(files, job.gameId), pending: stillToCome };
     return {
       history: checkpoint.history,
       state: db.state,

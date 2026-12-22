@@ -659,11 +659,25 @@ export interface PlatformerHeroRenderer {
 /** Seconds the shot pose shows after a shot or throw. */
 const SHOT_POSE_S = 0.18;
 
+/** A level that is a place and not a stage (the loading room): it draws its
+ * own walls, ground and scenery, and has no exit gate. World units, inside
+ * the game's own world transform. */
+export interface PlatformerRoom {
+  /** In place of the backdrop and the tiles, behind everything that moves. */
+  drawBehind(ctx: CanvasRenderingContext2D, camX: number, camY: number): void;
+  /** In front of the hero. */
+  drawFront(ctx: CanvasRenderingContext2D, camX: number, camY: number): void;
+  /** Its moving platforms, by the top left corner of the platform's body. */
+  drawPlatform(ctx: CanvasRenderingContext2D, x: number, y: number): void;
+}
+
 export interface PlatformerGameOptions {
   /** Omitted: today's generated pose drawing, unchanged. */
   hero?: PlatformerHeroRenderer;
   /** Omitted: every level draws its ground and platforms from tile art. */
   terrain?: PaintedTerrainSource;
+  /** Omitted: every level is an ordinary stage with an exit. */
+  room?: PlatformerRoom;
 }
 
 export function createPlatformerGame(
@@ -671,7 +685,13 @@ export function createPlatformerGame(
   spec: PlatformerSpec,
   options: PlatformerGameOptions = {},
 ): GameInstance {
-  return new PlatformerGame(engine, spec, options.hero ?? null, options.terrain ?? null);
+  return new PlatformerGame(
+    engine,
+    spec,
+    options.hero ?? null,
+    options.terrain ?? null,
+    options.room ?? null,
+  );
 }
 
 class PlatformerGame implements GameInstance {
@@ -818,6 +838,7 @@ class PlatformerGame implements GameInstance {
     private spec: PlatformerSpec,
     private hero: PlatformerHeroRenderer | null = null,
     private terrainSource: PaintedTerrainSource | null = null,
+    private room: PlatformerRoom | null = null,
   ) {
     this.diff = difficultyScale(this.spec.difficulty);
     this.movement = resolvePlatformerMovement(this.spec.movementProfile, this.spec.feel);
@@ -1082,9 +1103,10 @@ class PlatformerGame implements GameInstance {
     );
     this.syncPaintedLook();
     // A painting carries its own surface detail.
-    this.decorations = this.paintedTerrain
-      ? []
-      : surfaceDecorations(level, this.spec.seed + ix * 101 + 0xdec0);
+    this.decorations =
+      this.paintedTerrain || this.room
+        ? []
+        : surfaceDecorations(level, this.spec.seed + ix * 101 + 0xdec0);
     const generatedBackdrop = this.generatedBackdrops?.[`level${ix + 1}`];
     this.generatedBackdropDimmed = false;
     this.backdrop = generatedBackdrop
@@ -1726,8 +1748,8 @@ class PlatformerGame implements GameInstance {
       }
     }
 
-    // exit (levels only)
-    if (this.levelIndex < 3) {
+    // exit (levels only; a room has none)
+    if (this.levelIndex < 3 && !this.room) {
       if (aabbOverlap(this.playerBox(), platformerDoorRect(this.level.exit))) {
         this.levelClear();
         return;
@@ -2952,24 +2974,26 @@ class PlatformerGame implements GameInstance {
     r.clear(this.spec.palette[2]);
     if (this.phase === 'cards' && !this.level && !this.boss) return; // pre-first-level intro
     if (!this.grid) return;
-    this.backdrop.draw(r.ctx, cam.x, cam.y);
-    if (this.generatedBackdropDimmed) {
-      r.rect(
-        0,
-        0,
-        this.viewW,
-        this.viewH,
-        `rgba(0, 0, 0, ${GENERATED_PLATFORMER_BACKDROP_DIM_ALPHA})`,
-      );
-    }
-
     const frameIx = Math.floor(this.animT * 4) % 2;
-    if (this.paintedTerrain)
-      drawPaintedTerrain(r.ctx, this.paintedTerrain, cam.x, cam.y, this.viewW);
-    drawTileLayer(r, cam, this.grid.cols, this.grid.rows, TILE_SIZE, (tx, ty) => {
-      return this.tileCanvasAt(tx, ty, frameIx);
-    });
-    this.drawSurfaceMaterialCues(cam.x, cam.y);
+    if (this.room) this.room.drawBehind(r.ctx, cam.x, cam.y);
+    else {
+      this.backdrop.draw(r.ctx, cam.x, cam.y);
+      if (this.generatedBackdropDimmed) {
+        r.rect(
+          0,
+          0,
+          this.viewW,
+          this.viewH,
+          `rgba(0, 0, 0, ${GENERATED_PLATFORMER_BACKDROP_DIM_ALPHA})`,
+        );
+      }
+      if (this.paintedTerrain)
+        drawPaintedTerrain(r.ctx, this.paintedTerrain, cam.x, cam.y, this.viewW);
+      drawTileLayer(r, cam, this.grid.cols, this.grid.rows, TILE_SIZE, (tx, ty) => {
+        return this.tileCanvasAt(tx, ty, frameIx);
+      });
+      this.drawSurfaceMaterialCues(cam.x, cam.y);
+    }
 
     const paintedCheckpoint = this.generatedProps?.checkpoint;
     if (paintedCheckpoint) {
@@ -3034,7 +3058,7 @@ class PlatformerGame implements GameInstance {
     }
 
     // exit marker
-    if (this.levelIndex < 3 && this.level) {
+    if (this.levelIndex < 3 && this.level && !this.room) {
       const exitFrames = this.tileCanvases.get('exit')!;
       const door = platformerDoorRect(this.level.exit);
       const distance = Math.abs(this.playerCenterX() - (door.x + door.w / 2));
@@ -3175,6 +3199,10 @@ class PlatformerGame implements GameInstance {
       if (!sprite) continue;
       const anim = e.type === 'spring' ? (e.t > 0 && e.t < 0.25 ? 'bounce' : 'idle') : 'walk';
       const img = this.engine.sprites.frame(sprite, anim, e.t + this.animT, e.dir > 0);
+      if (e.type === 'movingPlatform' && this.room) {
+        this.room.drawPlatform(r.ctx, e.x - cam.x, e.y - cam.y);
+        continue;
+      }
       if (e.type === 'movingPlatform') {
         // A painted level brings its own picture of the platform.
         const paintedPlatform = this.paintedTerrain?.movingPlatform;
@@ -3475,7 +3503,8 @@ class PlatformerGame implements GameInstance {
       );
 
     // Close foreground scenery, drawn in front of gameplay (parallax > 1) for depth.
-    this.backdrop.drawForeground(r.ctx, cam.x, cam.y);
+    if (this.room) this.room.drawFront(r.ctx, cam.x, cam.y);
+    else this.backdrop.drawForeground(r.ctx, cam.x, cam.y);
 
     const blastFlash = this.bossDeath?.flash ?? 0;
     if (blastFlash > 0) r.rect(0, 0, this.viewW, this.viewH, `rgba(255, 255, 255, ${blastFlash})`);

@@ -8,6 +8,7 @@ import {
   knownGameAssets,
   platformer2HeroRoleProblem,
   platformer2TerrainPaintsHazards,
+  type CloudEarlyGame,
   type CloudGameBundle,
   type CloudGenerationInput,
   type CloudGenerationSnapshot,
@@ -22,6 +23,10 @@ import type { GameDetail, SettingsPayload } from './api';
 
 /** Follow-up interval while one of this kiosk's games is still building in the cloud. */
 const CLOUD_POLL_MS = 5000;
+/** A version of an unfinished game that would not install is left after this many tries. */
+const EARLY_TRIES = 3;
+/** An opened game whose finished version would not install is left as it is after this many. */
+const FINISH_TRIES = 5;
 /** A failed poll rechecks registration at most this often, so a revoked kiosk stops polling. */
 const REGISTRATION_RECHECK_MS = 60_000;
 
@@ -35,6 +40,10 @@ export interface PortalBootstrap {
 interface StoredGame {
   snapshot: CloudGenerationSnapshot;
   installed?: boolean;
+  /** The game is here and can be played, and the cloud is still making its
+   * later levels: the version of it that is stored, and what is to come.
+   * Absent once the finished game is installed. */
+  opened?: CloudEarlyGame;
   deleted?: boolean;
   installError?: string;
 }
@@ -165,6 +174,14 @@ export class PortalRuntime {
   private saveTail: Promise<void> = Promise.resolve();
   private syncTask: Promise<void> | null = null;
   private installs = new Set<string>();
+  /** Jobs whose unfinished game is being downloaded. */
+  private opening = new Set<string>();
+  /** Failed installs: by job for a finished game, by job and version for an unfinished one. */
+  private tries = new Map<string, number>();
+  /** The last game opened early, as installed. The play screen asks for it
+   * every few seconds while it is finished, and reading it back would take the
+   * whole file over the native bridge, on the thread that draws. */
+  private openBundle: { gameId: string; bundle: CloudGameBundle } | null = null;
   private installTail: Promise<void> = Promise.resolve();
   private listeners = new Map<string, Set<(event: JobEvent) => void>>();
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -334,16 +351,31 @@ export class PortalRuntime {
     const cursor = Math.max(0, ...(old?.snapshot.events ?? []).map((e) => e.id));
     const added = snapshot.events.filter((e) => e.id > cursor);
     const summary = (s: CloudGenerationSnapshot) =>
-      JSON.stringify([s.job, s.game, s.publicGame, s.publication]);
+      JSON.stringify([s.job, s.game, s.publicGame, s.publication, s.early]);
     const changed = !old || added.length > 0 || summary(old.snapshot) !== summary(snapshot);
     const entry: StoredGame = {
       ...old,
       snapshot: { ...snapshot, events: [...(old?.snapshot.events ?? []), ...added].slice(-1000) },
     };
+    if (entry.opened && ['failed', 'canceled'].includes(snapshot.job.status)) {
+      // The cloud gave this game up after it was opened: it stays as it is.
+      entry.installed = true;
+      entry.opened = undefined;
+    } else if (entry.opened && entry.opened.version === snapshot.early?.version)
+      // A piece that will not come after all changes nothing but this list.
+      entry.opened = snapshot.early;
     this.state.games[snapshot.job.id] = entry;
     for (const event of added)
       this.emit(snapshot.job.id, { type: 'feed', jobId: snapshot.job.id, event });
-    if (changed || !poll) this.emitStatus(entry);
+    // An opened game is ready, whatever its job does: that was said already.
+    if ((changed || !poll) && !entry.opened) this.emitStatus(entry);
+    if (
+      snapshot.early &&
+      !entry.installed &&
+      !['done', 'failed', 'canceled'].includes(snapshot.job.status) &&
+      entry.opened?.version !== snapshot.early.version
+    )
+      this.openEarly(snapshot.job.id, snapshot.game.id, snapshot.early);
     if (
       snapshot.job.status === 'done' &&
       !entry.installed &&
@@ -356,35 +388,27 @@ export class PortalRuntime {
         .then(async () => {
           try {
             if (entry.deleted || this.state.games[snapshot.job.id]?.deleted || this.stopped) return;
-            const bundle = await this.cloud<CloudGameBundle>(`/v1/jobs/${snapshot.job.id}/bundle`);
-            const known = validatePortalBundle(bundle, snapshot.game.id);
-            await this.native('game.install', {
-              jobId: snapshot.job.id,
-              gameId: snapshot.game.id,
-              bundle: known,
-            });
-            const current = this.state.games[snapshot.job.id]!;
-            if (current.deleted) {
-              await this.native('game.remove', { gameId: snapshot.game.id });
-              return;
-            }
+            const current = await this.install(snapshot.job.id, snapshot.game.id);
+            if (!current) return;
             current.installed = true;
+            current.opened = undefined;
             current.installError = undefined;
-            current.snapshot.game = {
-              ...current.snapshot.game,
-              status: 'ready',
-              // The cloud may make a type other than the one the job was
-              // listed under while it ran (a Platformer request made as
-              // platformer2).
-              archetype: bundle.meta.archetype,
-              title: bundle.meta.title,
-              tagline: bundle.meta.tagline,
-            };
             await this.persist();
             this.emitStatus(current);
           } catch (error) {
             const current = this.state.games[snapshot.job.id];
-            if (current && !current.deleted) {
+            if (current?.opened && !current.deleted) {
+              // Being played: it stays ready. The next poll tries again.
+              const tries = (this.tries.get(snapshot.job.id) ?? 0) + 1;
+              this.tries.set(snapshot.job.id, tries);
+              console.warn(`could not finish ${snapshot.game.id} (try ${tries}):`, error);
+              if (tries >= FINISH_TRIES) {
+                current.installed = true;
+                current.opened = undefined;
+                await this.persist();
+                this.emitStatus(current);
+              }
+            } else if (current && !current.deleted) {
               current.installed = false;
               current.installError = (error as Error).message;
               await this.persist();
@@ -392,12 +416,64 @@ export class PortalRuntime {
             }
           } finally {
             this.installs.delete(snapshot.job.id);
+            this.schedule();
           }
         });
     }
     // A new job or cloud retry resumes polling; a started download does not need it.
     this.schedule();
     return changed;
+  }
+  /** Download what the cloud has of a game. Native code skips the files that
+   * are here already, and lists the new ones only once all of them are. */
+  private async install(jobId: string, gameId: string): Promise<StoredGame | null> {
+    const bundle = validatePortalBundle(
+      await this.cloud<CloudGameBundle>(`/v1/jobs/${jobId}/bundle`),
+      gameId,
+    );
+    await this.native('game.install', { jobId, gameId, bundle });
+    const current = this.state.games[jobId]!;
+    if (current.deleted) {
+      await this.native('game.remove', { gameId });
+      return null;
+    }
+    if (bundle.meta.earlyOpen) this.openBundle = { gameId, bundle };
+    current.snapshot.game = {
+      ...current.snapshot.game,
+      status: 'ready',
+      // The cloud may make a type other than the one the job was listed under
+      // while it ran (a Platformer request made as platformer2).
+      archetype: bundle.meta.archetype,
+      title: bundle.meta.title,
+      tagline: bundle.meta.tagline,
+    };
+    return current;
+  }
+  /** Fetch an unfinished game that can be played already, or what has been
+   * made of it since. One that does not arrive is offered again at the next
+   * poll; at worst the finished game is installed, as if none was offered. */
+  private openEarly(jobId: string, gameId: string, early: CloudEarlyGame): void {
+    const attempt = `${jobId}:${early.version}`;
+    if (this.opening.has(jobId) || (this.tries.get(attempt) ?? 0) >= EARLY_TRIES) return;
+    this.opening.add(jobId);
+    this.installTail = this.installTail
+      .catch(() => {})
+      .then(async () => {
+        try {
+          if (this.state.games[jobId]?.deleted || this.stopped) return;
+          const current = await this.install(jobId, gameId);
+          if (!current) return;
+          const first = !current.opened;
+          current.opened = early;
+          await this.persist();
+          if (first) this.emitStatus(current);
+        } catch (error) {
+          this.tries.set(attempt, (this.tries.get(attempt) ?? 0) + 1);
+          console.warn(`could not open ${gameId} early:`, error);
+        } finally {
+          this.opening.delete(jobId);
+        }
+      });
   }
   async settled(): Promise<void> {
     await this.installTail;
@@ -409,13 +485,14 @@ export class PortalRuntime {
   private emitStatus(entry: StoredGame): void {
     const job = entry.snapshot.job,
       elapsedMs = job.startedAt ? Date.now() - Date.parse(job.startedAt) : 0;
-    if (entry.installed)
+    if (entry.installed || entry.opened)
       this.emit(job.id, {
         type: 'done',
         jobId: job.id,
         gameId: job.gameId,
         elapsedMs,
         costUsd: job.costSoFarUsd,
+        ...(entry.installed ? {} : { finishing: true }),
       });
     else if (entry.installError || job.status === 'failed' || job.status === 'canceled')
       this.emit(job.id, {
@@ -458,9 +535,10 @@ export class PortalRuntime {
   }
   private item(entry: StoredGame): GameListItem {
     const game = entry.snapshot.game;
+    const playable = entry.installed || !!entry.opened;
     return {
       ...game,
-      status: entry.installed
+      status: playable
         ? 'ready'
         : entry.installError
           ? 'failed'
@@ -469,7 +547,9 @@ export class PortalRuntime {
             : game.status,
       failure: entry.installError
         ? { code: 'install-failed', message: entry.installError }
-        : (game.failure ?? undefined),
+        : playable
+          ? undefined
+          : (game.failure ?? undefined),
       topScore: this.state.scores[game.id]?.[0] ?? null,
       publication: entry.snapshot.publication,
     };
@@ -481,17 +561,35 @@ export class PortalRuntime {
     }
     const entry = this.find(id);
     if (!entry) throw new Error('Unknown game');
-    const saved = entry.installed
-      ? await this.native<CloudGameBundle | null>('game.read', { gameId: id })
-      : null;
+    const held = this.openBundle?.gameId === id ? this.openBundle.bundle : null;
+    const saved =
+      held ??
+      (entry.installed || entry.opened
+        ? await this.native<CloudGameBundle | null>('game.read', { gameId: id })
+        : null);
     if (entry.installed && !saved) {
       entry.installed = false;
       entry.installError = 'Saved game files are missing. Retry the download.';
       await this.persist();
+    } else if (entry.opened && !saved) {
+      // The next poll downloads it again.
+      entry.opened = undefined;
+      await this.persist();
     }
-    const bundle = saved ? validatePortalBundle(saved, id) : null;
+    const bundle = held ?? (saved ? validatePortalBundle(saved, id) : null);
     const job = { ...entry.snapshot.job };
-    if (job.status === 'done' && !entry.installed) {
+    if (entry.installed && job.status !== 'done') {
+      // Opened early, and then the cloud gave up on the rest.
+      job.status = 'done';
+      job.stage = 'done';
+      job.detail = 'Ready to play (some art was not finished)';
+      job.error = undefined;
+    } else if (entry.opened) {
+      job.status = 'running';
+      job.stage = 'building-assets';
+      job.detail = 'Ready to play; finishing the later levels';
+      job.error = undefined;
+    } else if (job.status === 'done' && !entry.installed) {
       job.status = entry.installError ? 'failed' : 'running';
       job.stage = entry.installError ? 'failed' : 'building-assets';
       job.detail = entry.installError ?? 'Downloading game to this Portal';
@@ -502,6 +600,20 @@ export class PortalRuntime {
       meta: bundle?.meta ?? null,
       job,
       assets: bundle ? bundleAssets(bundle) : ({} as GameDetail['assets']),
+      // As GET /api/games/:id on a cabinet: see late-art.ts.
+      ...(bundle?.meta.earlyOpen
+        ? {
+            lateArt: {
+              finishing: !!entry.opened,
+              pending: (entry.opened?.pending ?? []).filter(
+                (role) => !bundle.manifest.assets.some((asset) => asset.role === role),
+              ),
+              versions: Object.fromEntries(
+                bundle.manifest.assets.map((asset) => [asset.role, asset.sha256.slice(0, 12)]),
+              ),
+            },
+          }
+        : {}),
       usage: bundle?.meta.costBreakdown ?? [],
       publicGame: entry.snapshot.publicGame,
       publication: entry.snapshot.publication,
@@ -683,8 +795,9 @@ export class PortalRuntime {
         if (!['done', 'failed', 'canceled'].includes(entry.snapshot.job.status))
           await this.cloud(`/v1/jobs/${entry.snapshot.job.id}/cancel`, 'POST');
         this.state.games[entry.snapshot.job.id]!.deleted = true;
+        if (this.openBundle?.gameId === id) this.openBundle = null;
         await this.persist();
-        if (!this.installs.has(entry.snapshot.job.id))
+        if (!this.installs.has(entry.snapshot.job.id) && !this.opening.has(entry.snapshot.job.id))
           await this.native('game.remove', { gameId: id });
         return { ok: true };
       }

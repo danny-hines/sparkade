@@ -14,8 +14,12 @@
 //
 // The settings are resolved once, when the job is admitted, and stored in the
 // job's own config, fitted to this host as a website game's are
-// (website-platformer2.ts): a key this deployment lacks falls back now, and a
-// kiosk game is never opened early.
+// (website-platformer2.ts): a key this deployment lacks falls back now.
+//
+// SPARKADE_PLATFORMER2_OPEN_EARLY (off by default) offers the game to the
+// kiosk as soon as its first level is whole (snapshot `early`), while the rest
+// is still being made. A kiosk build that does not know the offer ignores it
+// and installs the finished game as before.
 //
 // The website's switch (SPARKADE_PLATFORMER2_REPLACE_PLATFORMER) is separate,
 // so the website and the kiosks can be turned on one at a time.
@@ -58,7 +62,9 @@ export function kioskPlatformer2Config(
     return null;
   }
   const settings = hostedPlatformer2Settings(config, env, 'kiosk games');
-  return settings ? hostedPlatformer2Config(config, settings, env) : null;
+  if (!settings) return null;
+  const hosted = hostedPlatformer2Config(config, settings, env);
+  return { ...hosted, platformer2: { ...hosted.platformer2, openEarly: settings.openEarly } };
 }
 
 /** The `playable` value of a kiosk's estimate request (its job list, joined

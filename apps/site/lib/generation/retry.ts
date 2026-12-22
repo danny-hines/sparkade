@@ -44,6 +44,36 @@ export function autoRetryEligible(
 }
 
 /**
+ * A kiosk may already be playing this game (`openEarly`), so a job that will
+ * not be tried again ends with the game as it was opened, not with a failure:
+ * art that never came keeps the stand-in the game draws for it. The caller
+ * publishes what the checkpoint has. False when there is no such game.
+ */
+export function keepEarlyGame(state: PipelineState, reason: string): boolean {
+  if (!state.early) return false;
+  const job = state.job!;
+  job.status = 'done';
+  job.stage = 'done';
+  job.detail = 'Ready to play (some art was not finished)';
+  job.error = undefined;
+  job.finishedAt = new Date().toISOString();
+  state.game!.status = 'ready';
+  state.game!.failure = null;
+  state.events.push({
+    id: state.events.length + 1,
+    jobId: job.id,
+    gameId: job.gameId,
+    attempt: job.attempt,
+    kind: 'complete',
+    stage: 'done',
+    message: 'Some of the later art could not be finished; the game keeps what it has',
+    payload: { finishing: false, reason: reason.slice(0, 300) },
+    at: job.finishedAt,
+  });
+  return true;
+}
+
+/**
  * Turns a failed state into the next queued attempt in place, keeping the
  * failure's feed event and noting the automatic pass so kiosks and phones
  * never see a terminal failure. The kiosk's next sync dispatches the queued

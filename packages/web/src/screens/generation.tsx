@@ -1,6 +1,9 @@
 // Durable generation feed. History is loaded from SQLite, new cards arrive by
 // SSE, and the player can scroll away from live updates without being yanked
 // back to the bottom.
+//
+// While a painted platformer is being made, a playable loading room stands in
+// front of the list (loading-room/view.tsx); SELECT goes from one to the other.
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import QRCode from 'qrcode';
@@ -10,7 +13,7 @@ import {
   type JobStage,
   type PublicGameLink,
 } from '@sparkade/shared';
-import { api, subscribeJob } from '../api';
+import { api, subscribeJob, type SettingsPayload } from '../api';
 import { FooterLegend, fmtElapsed, usd, useNow } from '../components';
 import {
   generationAssetKind,
@@ -19,8 +22,11 @@ import {
   mergeGenerationEvents,
 } from '../generation-feed';
 import { Icon } from '../icons';
+import { makesPaintedPlatformer } from '../loading-room/feed';
 import { shellInput } from '../shell-input';
 import type { Screen } from '../app';
+
+type RoomView = (typeof import('../loading-room/view'))['default'];
 
 const STAGE_LABELS: Record<JobStage, string> = {
   queued: 'Queued',
@@ -305,6 +311,8 @@ export function GenerationScreen(props: {
   jobId: string;
   gameId: string;
   publicGame?: PublicGameLink;
+  settings: SettingsPayload | null;
+  onSettingsChanged: () => void;
 }): ComponentChildren {
   const [jobEvent, setJobEvent] = useState<JobEvent | null>(null);
   const [events, setEvents] = useState<GenerationFeedEvent[]>([]);
@@ -337,6 +345,52 @@ export function GenerationScreen(props: {
     });
   }, []);
 
+  // The loading room: opened while the job runs, kept until the player walks
+  // through its door, and gone when the job fails (the list has the retry).
+  // `View` is null until its code is here; null for good when it cannot open.
+  const [room, setRoom] = useState<{ View: RoomView | null } | 'none'>('none');
+  const [listOpen, setListOpen] = useState(false);
+  const roomBroken = useRef(false);
+  const wantsRoom = jobEvent?.type === 'progress' && makesPaintedPlatformer(events);
+  // From the first look at a job that has one: the list never shows before it.
+  const opening = wantsRoom && room === 'none' && !roomBroken.current;
+  const roomOn = opening || room !== 'none';
+  const roomShown = opening || (roomOn && !listOpen);
+  const roomShownRef = useRef(false);
+  roomShownRef.current = roomShown;
+  const roomOnRef = useRef(false);
+  roomOnRef.current = roomOn;
+  const closeRoom = useCallback(() => {
+    roomBroken.current = true;
+    setRoom('none');
+  }, []);
+  useEffect(() => {
+    if (!opening) return;
+    setListOpen(false);
+    setRoom({ View: null });
+    import('../loading-room/view').then(
+      // Still wanted: the job has not failed in the meantime.
+      ({ default: View }) => setRoom((current) => (current === 'none' ? current : { View })),
+      closeRoom,
+    );
+  }, [opening, closeRoom]);
+  useEffect(() => {
+    if (jobEvent?.type === 'failed') setRoom('none');
+  }, [jobEvent?.type]);
+  // The list was not laid out behind the room: open it at the QR code, or at
+  // its newest card when there is none or the job has failed.
+  const wasRoomShown = useRef(false);
+  useEffect(() => {
+    if (wasRoomShown.current && !roomShown) {
+      jumpToBottom();
+      if (listOpen && props.publicGame && feedRef.current) {
+        followRef.current = false;
+        feedRef.current.scrollTop = 0;
+      }
+    }
+    wasRoomShown.current = roomShown;
+  }, [roomShown, listOpen, jumpToBottom, props.publicGame]);
+
   useEffect(() => {
     let alive = true;
     void api
@@ -350,10 +404,23 @@ export function GenerationScreen(props: {
         setEvents((current) => mergeGenerationEvents(current, [incoming.event]));
         return;
       }
+      // A game that opened with its first level is `done` twice: then, and
+      // when its later levels are in.
+      const wasReady = eventRef.current?.type === 'done';
       baseElapsed.current = incoming.elapsedMs;
       startClock.current = Date.now() - incoming.elapsedMs;
       setJobEvent(incoming);
-      if (incoming.type === 'done') shellInput.blip('success');
+      // The room has a sound of its own for this.
+      if (incoming.type === 'done' && !wasReady && !roomShownRef.current)
+        shellInput.blip('success');
+      // Any card a dropped connection lost, before the room closes its books.
+      if (incoming.type === 'done' && roomOnRef.current)
+        void api
+          .getGenerationFeed(props.jobId)
+          .then(({ events: all }) => {
+            if (alive) setEvents((current) => mergeGenerationEvents(current, all));
+          })
+          .catch(() => {});
       if (incoming.type === 'failed') shellInput.blip('error');
     });
     return () => {
@@ -441,6 +508,13 @@ export function GenerationScreen(props: {
     () =>
       shellInput.pushHandler((button) => {
         const current = eventRef.current;
+        // The room has the buttons itself once it is open; not yet, here.
+        if (roomShownRef.current && button !== 'B') return;
+        if (button === 'SELECT' && roomOnRef.current) {
+          shellInput.blip('select');
+          setListOpen(false);
+          return;
+        }
         if (button === 'UP' || button === 'DOWN') {
           const element = feedRef.current;
           if (element) {
@@ -519,6 +593,7 @@ export function GenerationScreen(props: {
           ? jobEvent.costSoFarUsd
           : 0;
   const terminal = jobEvent?.type === 'done' || jobEvent?.type === 'failed';
+  const finishing = jobEvent?.type === 'done' && !!jobEvent.finishing;
   const shownEvents = events.length
     ? events
     : [
@@ -538,8 +613,10 @@ export function GenerationScreen(props: {
       ? [...events].reverse().find((event) => event.kind === 'failure')?.id
       : undefined;
 
-  return (
-    <div class="screen generation-feed-screen">
+  const RoomView = room === 'none' ? null : room.View;
+  const backToRoom: [string, string][] = roomOn ? [['SELECT', 'Lab']] : [];
+  const list = (
+    <div class="screen generation-feed-screen" style={roomShown ? 'display:none' : undefined}>
       <div class="screen-title generation-feed-header">
         <h2 class="pixel">MUSE IS BUILDING</h2>
         <span class="status-chips">
@@ -589,9 +666,10 @@ export function GenerationScreen(props: {
             </div>
           );
         })}
-        {!terminal ? (
+        {!terminal || finishing ? (
           <div class="gen-feed-live">
-            <Icon name="sparkle" class="spin" /> Live updates
+            <Icon name="sparkle" class="spin" />{' '}
+            {finishing ? 'Level 1 is ready to play; making the rest' : 'Live updates'}
           </div>
         ) : null}
       </div>
@@ -610,24 +688,43 @@ export function GenerationScreen(props: {
       <FooterLegend
         items={
           jobEvent?.type === 'done'
-            ? [
-                ['↑/↓', 'Scroll'],
-                ['A', 'Play'],
-                ['B', 'Details'],
-              ]
+            ? [['↑/↓', 'Scroll'], ['A', 'Play'], ...backToRoom, ['B', 'Details']]
             : jobEvent?.type === 'failed'
               ? [
                   ['↑/↓', 'Scroll'],
                   ['A', retrying ? 'Starting retry' : 'Retry now'],
                   ['B', 'Menu'],
                 ]
-              : [
-                  ['↑/↓', 'Scroll'],
-                  ['B', 'Back (keeps generating)'],
-                ]
+              : [['↑/↓', 'Scroll'], ...backToRoom, ['B', 'Back (keeps generating)']]
         }
       />
     </div>
+  );
+  return (
+    <>
+      {list}
+      {roomShown && !RoomView ? <div class="screen play-screen" /> : null}
+      {RoomView ? (
+        <RoomView
+          key={props.jobId}
+          jobId={props.jobId}
+          gameId={props.gameId}
+          events={events}
+          ready={jobEvent?.type === 'done' && (finishing ? 'finishing' : 'done')}
+          covered={listOpen}
+          listLabel={props.publicGame ? 'Build list + QR code' : 'Build list'}
+          settings={props.settings}
+          onSettingsChanged={props.onSettingsChanged}
+          onList={() => {
+            shellInput.blip('select');
+            setListOpen(true);
+          }}
+          onLeave={() => props.go({ name: 'home', id: props.gameId })}
+          onEnter={() => props.go({ name: 'play', id: props.gameId })}
+          onUnavailable={closeRoom}
+        />
+      ) : null}
+    </>
   );
 }
 

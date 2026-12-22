@@ -1,4 +1,4 @@
-import { GENERATED_GAME_ASSET_FILES } from '@sparkade/shared';
+import { GENERATED_GAME_ASSET_FILES, type CloudGameBundle } from '@sparkade/shared';
 import { isGeneratedGameAsset, sha256 } from '@sparkade/server/assets/manifest';
 import { readCheckpointFile, type StoredCheckpoint } from './checkpoints';
 import { readPrivate } from './storage';
@@ -15,7 +15,10 @@ export async function readGenerationAssetPreview(
   const checkpoint = await readPrivate<StoredCheckpoint>(row.checkpoint);
   const directories = [`staging/${row.id}/assets`];
   // The last pipeline pass moves files before the final bundle is published.
-  if (row.state.job?.gameId) directories.push(`games/${row.state.job.gameId}/assets`);
+  // A game that is offered early is fetched file by file from its own folder,
+  // which its bundle lists; staging has only what is newer.
+  if (row.state.job?.gameId)
+    directories[row.state.early ? 'unshift' : 'push'](`games/${row.state.job.gameId}/assets`);
   for (const directory of directories) {
     const raw = await readCheckpointFile(checkpoint, `${directory}/manifest.json`);
     if (!raw) continue;
@@ -37,4 +40,24 @@ export async function readGenerationAssetPreview(
     return sha256(bytes) === asset.sha256 ? bytes : null;
   }
   return null;
+}
+
+/** The unfinished game a kiosk may already play (snapshot `early`), as the
+ * latest checkpoint has it. Null when the job offers none. */
+export async function readEarlyBundle(
+  row: Pick<GenerationRow, 'state' | 'checkpoint' | 'status'>,
+): Promise<CloudGameBundle | null> {
+  const gameId = row.state.job?.gameId;
+  if (!row.state.early || !gameId || !row.checkpoint || row.status === 'canceled') return null;
+  const checkpoint = await readPrivate<StoredCheckpoint>(row.checkpoint);
+  const read = async <T>(name: string): Promise<T | null> => {
+    const raw = await readCheckpointFile(checkpoint, `games/${gameId}/${name}`);
+    return raw ? (JSON.parse(Buffer.from(raw, 'base64').toString('utf8')) as T) : null;
+  };
+  const [spec, meta, manifest] = await Promise.all([
+    read<CloudGameBundle['spec']>('game.json'),
+    read<CloudGameBundle['meta']>('meta.json'),
+    read<CloudGameBundle['manifest']>('assets/manifest.json'),
+  ]);
+  return spec && meta && manifest ? { spec, meta, manifest } : null;
 }

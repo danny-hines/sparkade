@@ -29,7 +29,12 @@ import { reservePublicGame } from '../public-games';
 import { getJob, scope, prefix, acquireSlot, releaseSlot, syncPublicProgress } from './store';
 import { readPrivate, readOptionalPrivate, writePrivate, cleanPrivate } from './storage';
 import { readCheckpoint, writeCheckpoint } from './checkpoints';
-import { autoRetryEligible, prepareAutoRetry, transientProviderDelayMs } from './retry';
+import {
+  autoRetryEligible,
+  keepEarlyGame,
+  prepareAutoRetry,
+  transientProviderDelayMs,
+} from './retry';
 
 export async function claimGeneration(id: string, attempt: number) {
   'use step';
@@ -133,11 +138,13 @@ export async function advanceGeneration(
       }),
     );
   }
-  const status = output.state.job!.status;
   const failure = output.state.job!.error;
   const retry =
-    status === 'failed' &&
+    output.state.job!.status === 'failed' &&
     autoRetryEligible({ ...row, checkpoint: savedCheckpoint.url }, failure?.code);
+  if (output.state.job!.status === 'failed' && !retry)
+    keepEarlyGame(output.state, failure?.message ?? 'Generation failed');
+  const status = output.state.job!.status;
   if (retry)
     prepareAutoRetry(output.state, {
       code: failure?.code ?? 'failed',
@@ -290,6 +297,11 @@ export async function publishGeneration(id: string, attempt: number) {
     meta: parse('meta.json'),
     manifest: parse('assets/manifest.json'),
   };
+  // Opened early, and then the work stopped (keepEarlyGame): the file still
+  // says it is being finished.
+  const { earlyOpen } = bundle.meta;
+  if (earlyOpen && earlyOpen.finishedAfterMs === undefined && !earlyOpen.stopped)
+    bundle.meta.earlyOpen = { ...earlyOpen, stopped: 'The later art could not be finished' };
   if (row.owner.startsWith('website:')) {
     await stageWebsiteResult(row, checkpoint, bundle);
     return;
@@ -334,7 +346,14 @@ export async function publishGeneration(id: string, attempt: number) {
 
 publishGeneration.maxRetries = 8640;
 
-export async function failGeneration(id: string, attempt: number, message: string) {
+/** Returns 'publish' when the job ends with the game it opened early: the
+ * caller publishes that. `keepEarly` off: publishing it is what failed. */
+export async function failGeneration(
+  id: string,
+  attempt: number,
+  message: string,
+  keepEarly = true,
+): Promise<'publish' | void> {
   'use step';
   const row = await getJob(id);
   if (!row || row.attempt !== attempt || ['done', 'canceled', 'review'].includes(row.status))
@@ -344,6 +363,13 @@ export async function failGeneration(id: string, attempt: number, message: strin
     await getSql()`UPDATE generation_jobs SET status='queued',attempt=attempt+1,run_id=NULL,
       state=${JSON.stringify(row.state)}::jsonb,updated_at=now()
       WHERE id=${id} AND attempt=${attempt} AND checkpoint<>'' AND status NOT IN ('done','canceled','failed')`;
+    return;
+  }
+  if (keepEarly && row.status !== 'failed' && keepEarlyGame(row.state, message)) {
+    const kept = await getSql()`UPDATE generation_jobs SET status='publishing',
+      state=${JSON.stringify(row.state)}::jsonb,updated_at=now()
+      WHERE id=${id} AND attempt=${attempt} AND status NOT IN ('done','canceled','failed') RETURNING id`;
+    if (kept.length) return 'publish';
     return;
   }
   row.state.job!.status = 'failed';

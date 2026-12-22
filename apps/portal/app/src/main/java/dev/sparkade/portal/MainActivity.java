@@ -153,7 +153,7 @@ public final class MainActivity extends Activity {
                     String filename = path.equals("/") ? "/index.html" : path;
                     String mime = filename.endsWith(".js") ? "application/javascript"
                             : filename.endsWith(".css") ? "text/css" : filename.endsWith(".json") ? "application/json"
-                            : filename.endsWith(".png") ? "image/png" : filename.endsWith(".svg") ? "image/svg+xml"
+                            : filename.endsWith(".png") ? "image/png" : filename.endsWith(".webp") ? "image/webp" : filename.endsWith(".svg") ? "image/svg+xml"
                             : filename.endsWith(".woff2") ? "font/woff2" : "text/html";
                     WebResourceResponse response = new WebResourceResponse(mime, "UTF-8", getAssets().open("www" + filename));
                     Map<String, String> headers = new HashMap<>();

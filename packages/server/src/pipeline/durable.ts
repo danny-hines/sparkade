@@ -85,6 +85,10 @@ export interface DurableMusicRequest {
 export interface DurablePipelineCalls {
   abort: AbortController;
   suspended(): boolean;
+  /** The job's game folder now holds a playable, unfinished game (a
+   * platformer2 job with `openEarly`): called in each pass that ends with one
+   * and more work to come, with the asset roles that may still arrive. */
+  opened?(pending: string[]): void;
   complete(stage: StageName, request: CompleteRequest, model: string): Promise<CompleteResponse>;
   image(request: DurableImageRequest): Promise<{ image: Buffer; imageCount: number }>;
   /** SAM 3.1 concept segmentation. Hosts without it skip optional

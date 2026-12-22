@@ -620,6 +620,7 @@ import {
   GeneratedAssetStorageError,
   imagePromptHash,
   RACING_MOTION_OUTCOME_ROLES,
+  readGameAssetManifest,
   sha256,
   type PrivateGeneratedAssetRole,
 } from '../assets/manifest';
@@ -1581,12 +1582,19 @@ export class GenerationRunner {
       kind: 'progress',
       stage: 'queued',
       message: 'Creation brief approved — waiting in line',
-      ...(inputs.creationBrief
+      ...(inputs.creationBrief || wantsLibraryHero(inputs)
         ? {
             payload: {
-              archetype: inputs.creationBrief.archetype ?? null,
-              heroName: inputs.creationBrief.heroName ?? null,
-              details: inputs.creationBrief.details ?? null,
+              ...(inputs.creationBrief
+                ? {
+                    archetype: inputs.creationBrief.archetype ?? null,
+                    heroName: inputs.creationBrief.heroName ?? null,
+                    details: inputs.creationBrief.details ?? null,
+                  }
+                : {}),
+              // The brief says `platformer` for a platformer2 job too. The
+              // building screen opens its loading room on this.
+              ...(wantsLibraryHero(inputs) ? { makes: inputs.requestedArchetype } : {}),
             },
           }
         : {}),
@@ -2680,8 +2688,7 @@ export class GenerationRunner {
       // ---- platformer2 hero (platformer2-hero.ts): body choice now, the head
       // as soon as its reference exists. Everything else stays a platformer
       // until the game is stored. A cloud job (durable passes) runs the same
-      // steps: its paid calls are the host's resumable steps, and it never
-      // opens early.
+      // steps: its paid calls are the host's resumable steps.
       const libraryHero = wantsLibraryHero(job) && design.archetype === 'platformer';
       // platformer2 levels have plain ground: no ice, no conveyors
       // (platformer2-plain-ground.ts).
@@ -2701,9 +2708,11 @@ export class GenerationRunner {
         }
       }
       // platformer2.openEarly: the game opens on first results (see the
-      // "open early" section near the end of this method). Local only: a
-      // cloud job is published whole.
+      // "open early" section near the end of this method). A cloud job opens
+      // at the end of the first pass that has all of level 1, and makes its
+      // art as it always did: no first tries only, no stand-ins.
       const opensEarly = libraryHero && !this.durable && platformer2OpensEarly(config, settingsEnv);
+      const opensInCloud = libraryHero && !!this.durable && platformer2OpensEarly(config, settingsEnv);
       // The game's asset workspace (staging). A platformer2 job opens it here,
       // before the spec passes, so its early key art can be stored in it;
       // every other job opens it at the asset stage, as before (a job that
@@ -3804,7 +3813,11 @@ export class GenerationRunner {
       }
 
       spec = ensurePlatformerImageCharacterFallbacks(spec, recentUse.bosses);
-      if (this.durable?.suspended() && !musicPending) return;
+      // The spec is whole here: a text step still unanswered throws above. What
+      // may still wait is work beside it, such as the recorded music. A game
+      // that opens at level 1 goes on to its art; any other starts its art
+      // once that work is in.
+      if (this.durable?.suspended() && !musicPending && !opensInCloud) return;
       // Repairs may alter geometry, but the committed presentation remains design-owned.
       if (spec.archetype === 'platformer')
         spec.presentationFamily = design.presentationFamily ?? 'arcade';
@@ -3944,6 +3957,8 @@ export class GenerationRunner {
       // job stored for the same level is kept, unpaid; one for a level that
       // has changed since, or that is no longer wanted, is thrown away, so a
       // painting never sits over a level it was not made from.
+      /** The levels whose ground is decided: painted, or keeping its tiles. */
+      const terrainDone = new Set<number>();
       const platformer2TerrainTask: Promise<void> = (async () => {
         if (!libraryHero || spec.archetype !== 'platformer') return;
         const game = spec;
@@ -4123,23 +4138,29 @@ export class GenerationRunner {
         };
         if (paint)
           feed('progress', 'Painting each level’s ground as one picture…', 'building-assets');
-        await Promise.all(
+        // All of them settle, so a cloud pass never ends while one is still
+        // being stored.
+        await settleAll(
           PLATFORMER2_TERRAIN_ROLES.map((role, index) =>
-            paintLevel(role, index).catch((error: unknown) => {
-              // A painting the cloud host has not answered yet: this branch waits.
-              throwIfSuspended(error);
-              if (error instanceof GeneratedAssetStorageError) throw error;
-              if (!abort.signal.aborted) {
-                const what =
-                  index === PLATFORMER2_BOSS_TERRAIN_INDEX ? 'The boss arena' : `Level ${index + 1}`;
-                console.warn(`could not paint the ground of ${what.toLowerCase()}:`, error);
-                feed(
-                  'progress',
-                  `${what} keeps its tiles: its ground could not be painted`,
-                  'building-assets',
-                );
-              }
-            }),
+            paintLevel(role, index)
+              .catch((error: unknown) => {
+                // A painting the cloud host has not answered yet: this branch waits.
+                throwIfSuspended(error);
+                if (error instanceof GeneratedAssetStorageError) throw error;
+                if (!abort.signal.aborted) {
+                  const what =
+                    index === PLATFORMER2_BOSS_TERRAIN_INDEX
+                      ? 'The boss arena'
+                      : `Level ${index + 1}`;
+                  console.warn(`could not paint the ground of ${what.toLowerCase()}:`, error);
+                  feed(
+                    'progress',
+                    `${what} keeps its tiles: its ground could not be painted`,
+                    'building-assets',
+                  );
+                }
+              })
+              .then(() => terrainDone.add(index)),
           ),
         );
       })();
@@ -11620,7 +11641,35 @@ export class GenerationRunner {
       // whole-folder swap, and the roles still on the way are kept in
       // `finishing` for GET /api/games/:id. After the open nothing fails the
       // game: work that cannot finish leaves the stand-in it already has.
-      let opened: { playableAfterMs: number; notReadyAtOpen: string[] } | null = null;
+      //
+      // A cloud job (opensInCloud) has no background: each pass runs until
+      // everything left waits for its host. The first pass that ends with all
+      // of level 1 made puts the game in place, every later one puts it there
+      // again with what has landed since, and the host offers it to the kiosk
+      // from its checkpoint (durable-pass.ts, `early`). There is no grace
+      // period, so level 1 never opens with stand-ins: a piece of it that is
+      // late only makes the game open later, at worst when it is finished. A
+      // failure after the open is the host's to settle (lib/generation/steps.ts
+      // in apps/site): it tries again, then keeps the game as it was opened.
+      let opened: { playableAfterMs: number; notReadyAtOpen: string[] } | null =
+        (opensInCloud && this.files.readMeta(gameId)?.earlyOpen) || null;
+      const lateArt: ReadonlyArray<readonly [Promise<unknown>, readonly string[]]> = [
+        [platformerBackdropTask, Object.values(PLATFORMER_BACKDROP_ASSET_ROLES)],
+        [storyTask, ['storyIntro', 'storyBoss', 'storyVictory', 'storyDefeat']],
+        [platformerBossTask, ['platformerBoss']],
+        [platformerEnemyTask, Object.values(PLATFORMER_ENEMY_ASSET_ROLES)],
+        [
+          platformerPropTask,
+          [
+            ...Object.values(PLATFORMER_PROP_ASSET_ROLES),
+            ...Object.values(PLATFORMER_FIXTURE_ASSET_ROLES),
+          ],
+        ],
+        [portraitTask, ['generatedPortrait']],
+        [portraitDefeatTask, ['generatedPortraitDefeat']],
+        [platformer2HeroRepairTask, []],
+        [platformer2TerrainTask, PLATFORMER2_TERRAIN_ROLES],
+      ];
       let syncing: Promise<void> = Promise.resolve();
       let syncQueued = false;
       let stopSyncing = false;
@@ -11657,26 +11706,14 @@ export class GenerationRunner {
             () => {},
           );
         for (const task of finishingTasks) void settled(task);
-        const late = (task: Promise<unknown>, roles: readonly string[]): void => {
+        for (const [task, roles] of lateArt) {
           const work = { roles, settled: false };
           lateWork.push(work);
           void settled(task).then(() => {
             work.settled = true;
             scheduleSync();
           });
-        };
-        late(platformerBackdropTask, Object.values(PLATFORMER_BACKDROP_ASSET_ROLES));
-        late(storyTask, ['storyIntro', 'storyBoss', 'storyVictory', 'storyDefeat']);
-        late(platformerBossTask, ['platformerBoss']);
-        late(platformerEnemyTask, Object.values(PLATFORMER_ENEMY_ASSET_ROLES));
-        late(platformerPropTask, [
-          ...Object.values(PLATFORMER_PROP_ASSET_ROLES),
-          ...Object.values(PLATFORMER_FIXTURE_ASSET_ROLES),
-        ]);
-        late(portraitTask, ['generatedPortrait']);
-        late(portraitDefeatTask, ['generatedPortraitDefeat']);
-        late(platformer2HeroRepairTask, []);
-        late(platformer2TerrainTask, PLATFORMER2_TERRAIN_ROLES);
+        }
         const level1Art = [
           {
             name: 'level 1 background',
@@ -11773,6 +11810,7 @@ export class GenerationRunner {
               gameId,
               elapsedMs: opening.playableAfterMs,
               costUsd: stored.meta.costUsd,
+              finishing: true,
             });
             this.openedJobs.add(jobId);
             opened = opening;
@@ -11782,13 +11820,85 @@ export class GenerationRunner {
         }
       }
 
+      /** The end of a cloud pass with work still to come: put the game in
+       * place if level 1 is whole, or again if it already is. */
+      const openInCloud = async (): Promise<void> => {
+        const outcomes = new Map<Promise<unknown>, PromiseSettledResult<unknown>>();
+        const tasks = [...finishingTasks, keyArtTask, storyAssets.intro, recordedMusicTask];
+        for (const task of tasks)
+          if (task) outcomes.set(task, (await Promise.allSettled([task]))[0]!);
+        const made = (task: Promise<unknown> | null): boolean =>
+          !task || outcomes.get(task)?.status === 'fulfilled';
+        const waiting = (task: Promise<unknown>): boolean => {
+          const outcome = outcomes.get(task);
+          return outcome?.status === 'rejected' && outcome.reason instanceof PipelineSuspended;
+        };
+        // A piece that failed for good fails the attempt once the rest is in.
+        if (finishingTasks.some((task) => !made(task) && !waiting(task))) return;
+        const stored = new Set<string>(
+          readGameAssetManifest(assetWorkspace.dir)?.assets.map((asset) => asset.role),
+        );
+        const level1IsWhole =
+          made(platformer2HeroTask) &&
+          made(keyArtTask) &&
+          (made(platformerBackdropTask) || stored.has(PLATFORMER_BACKDROP_ASSET_ROLES.level1)) &&
+          (made(platformer2TerrainTask) || terrainDone.has(0)) &&
+          made(storyAssets.intro) &&
+          made(platformerEnemyTask) &&
+          made(platformerPropTask) &&
+          made(portraitTask) &&
+          // A game opens with its own music (the composed music is in: this
+          // is not called while it is pending).
+          made(recordedMusicTask);
+        if (!level1IsWhole) return;
+        const opening = opened ?? {
+          playableAfterMs: Date.now() - startedAt,
+          notReadyAtOpen: [],
+        };
+        const game = storeGame(opening);
+        await assetWorkspace.whileQuiet(() => this.files.publishCopy(jobId, gameId));
+        this.db.upsertGame({
+          ...this.db.getGame(gameId)!,
+          title: spec.meta.title,
+          tagline: spec.meta.tagline,
+          archetype: game.storedArchetype,
+          costUsd: game.meta.costUsd,
+          cover: this.files.coverFor(spec, gameId),
+          engineVersion: ENGINE_VERSION,
+          archetypeVersion: game.storedArchetypeVersion,
+        });
+        if (!opened)
+          feed('progress', 'Level 1 is ready to play; making the rest', 'building-assets', {
+            finishing: true,
+            elapsedMs: opening.playableAfterMs,
+          });
+        this.durable?.opened?.(
+          lateArt
+            .filter(([task]) => waiting(task))
+            .flatMap(([, roles]) => roles)
+            .filter((role) => !stored.has(role)),
+        );
+      };
+
       const finishingAssets = await Promise.allSettled(finishingTasks);
-      if (this.durable?.suspended()) return;
+      if (this.durable?.suspended()) {
+        if (opensInCloud && !musicPending) {
+          try {
+            await openInCloud();
+          } catch (error) {
+            // The kiosk gets this game, or this much more of it, later.
+            console.warn(`could not open ${gameId} early:`, error);
+          }
+        }
+        return;
+      }
       const finishingFailure = finishingAssets.find(
         (result): result is PromiseRejectedResult => result.status === 'rejected',
       );
       if (this.canceled.has(jobId)) throw new PipelineError('canceled', 'canceled', 'failed');
-      if (finishingFailure && !opened) throw finishingFailure.reason;
+      // A cloud job fails here even when its game is open: its host tries
+      // again, and in the end keeps the opened game as it stands.
+      if (finishingFailure && (!opened || this.durable)) throw finishingFailure.reason;
       // Music composed behind the art is in the game before it is stored. A
       // game that opened on its recorded tracks alone keeps the built-in
       // notes if the composed music then fails: nothing fails an opened game.
@@ -11872,7 +11982,8 @@ export class GenerationRunner {
           console.warn('could not update generation incident retry outcome:', error);
         }
       }
-      if (opened)
+      // A cloud job's last event stays `complete`: its host and kiosks wait for it.
+      if (opened && !this.durable)
         feed(
           'progress',
           finishingFailure

@@ -14,7 +14,8 @@
 //   - a hero image model or recorded music whose key is not set here is
 //     switched to the fallback now (the host's own image model, composed
 //     music) instead of being asked for and refused at every step;
-//   - open early is off: a website game is published whole.
+//   - open early is off: a website game is published whole. (A kiosk game
+//     may be opened early: kiosk-platformer2.ts puts the setting back.)
 // The body library is not stored: each pass points it at the mannequin
 // shipped with this deployment (withBodyLibrary).
 //

@@ -27,6 +27,7 @@ import {
   platformer2GenerationEstimate,
 } from '@sparkade/server/pipeline/generation-estimate';
 import { defaultConfig } from '@sparkade/server/storage/config';
+import { makesPaintedPlatformer } from '../../../packages/web/src/loading-room/feed';
 import { validatePortalBundle } from '../../../packages/web/src/portal-runtime';
 import { kioskPlatformer2Config, newKioskJob, playableFromQuery } from '../lib/kiosk-platformer2';
 import { websitePlatformer2Config, withBodyLibrary } from '../lib/website-platformer2';
@@ -93,11 +94,10 @@ describe('the kiosk platformer2 switch', () => {
     expect(kioskPlatformer2Config(platformer(NEW_KIOSK), ON)).not.toBeNull();
   });
 
-  it('fits the settings to this host as a website game’s are, and never opens early', () => {
+  it('fits the settings to this host as a website game’s are', () => {
     const config = kioskPlatformer2Config(platformer(NEW_KIOSK), {
       ...ON,
       ...KEYS,
-      SPARKADE_PLATFORMER2_OPEN_EARLY: '1',
       SPARKADE_BODY_LIBRARY: '/somewhere/else',
     });
     expect(config?.platformer2).toMatchObject({
@@ -112,6 +112,20 @@ describe('the kiosk platformer2 switch', () => {
       music: 'composed',
       heroImageModel: 'server',
     });
+  });
+
+  it('opens a kiosk game early only when that switch is on, and a website game never', () => {
+    const env = {
+      ...ON,
+      SPARKADE_PLATFORMER2_REPLACE_PLATFORMER: '1',
+      SPARKADE_PLATFORMER2_OPEN_EARLY: '1',
+    };
+    expect(kioskPlatformer2Config(platformer(NEW_KIOSK), env)?.platformer2?.openEarly).toBe(true);
+    expect(websitePlatformer2Config(env)?.platformer2?.openEarly).toBe(false);
+    for (const off of [{}, { SPARKADE_PLATFORMER2_OPEN_EARLY: '0' }])
+      expect(
+        kioskPlatformer2Config(platformer(NEW_KIOSK), { ...ON, ...off })?.platformer2?.openEarly,
+      ).toBe(false);
   });
 
   it('stays off, with a logged reason, for a value it does not understand', () => {
@@ -161,6 +175,7 @@ describe('a kiosk job', () => {
       expect(job.state.job?.requestedArchetype).toBe('platformer');
       expect(job.state.config?.platformer2).toBeUndefined();
       expect(job.state.config).toEqual(defaultConfig());
+      expect(makesPaintedPlatformer(job.state.events)).toBe(false);
     }
   });
 
@@ -191,6 +206,14 @@ describe('a kiosk job', () => {
     });
     expect(state.config?.platformer2).toMatchObject({ generation: true, music: 'generated' });
     expect(state.pricing['muse-ember-1.1']).toBeDefined();
+  });
+
+  it('tells the kiosk at once that a painted platformer is coming: its loading room opens', () => {
+    const { state } = newKioskJob(input(NEW_KIOSK), undefined, { ...ON, ...KEYS });
+    expect(state.events).toHaveLength(1);
+    // What the player chose reads as before.
+    expect(state.events[0]!.payload).toMatchObject({ archetype: 'platformer', heroName: 'Fern' });
+    expect(makesPaintedPlatformer(state.events)).toBe(true);
   });
 
   it('keeps the photo with the job either way', async () => {

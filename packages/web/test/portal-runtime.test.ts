@@ -2,12 +2,14 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ENGINE_VERSION,
+  GENERATED_GAME_ASSET_FILES,
   SPEC_VERSION,
   type CloudGameBundle,
   type CloudGenerationSnapshot,
   type GameSpec,
 } from '@sparkade/shared';
 import { archetypes, runtimeArchetypes } from '@sparkade/archetypes';
+import type { GameDetail } from '../src/api';
 import { defaultConfig } from '../../server/src/storage/config';
 import {
   PortalRuntime,
@@ -97,6 +99,7 @@ async function setup() {
       else if (path === '/v1/sync')
         result = { status: 200, body: JSON.stringify({ cursor: 1, jobs: [snapshot] }) };
       else if (path.endsWith('/bundle')) result = { status: 200, body: JSON.stringify(bundle) };
+      else if (path.endsWith('/cancel')) result = { status: 200, body: JSON.stringify(snapshot) };
       else if (path === '/v1/jobs') result = { status: 202, body: JSON.stringify(snapshot) };
       else if (path.startsWith('/v1/estimate'))
         result = { status: 200, body: JSON.stringify({ usd: 0.1, label: 'about $0.10' }) };
@@ -266,6 +269,169 @@ it('saves and re-announces a polled job only when its cloud snapshot changes', a
   await test.runtime.sync();
   expect(saves()).toBe(2);
   expect(statuses).toEqual(['progress', 'progress']);
+});
+describe('a cloud game that opens at level 1', () => {
+  const asset = (role: 'keyArt' | 'platformerBoss', text: string) => ({
+    role,
+    filename: GENERATED_GAME_ASSET_FILES[role],
+    mimeType: 'image/png' as const,
+    width: 1,
+    height: 1,
+    model: 'mock',
+    promptVersion: 'v1',
+    promptSha256: 'a'.repeat(64),
+    sha256: text.repeat(64).slice(0, 64),
+  });
+  /** A game being made, whose first level can be played already. */
+  const opened = async () => {
+    const test = await setup();
+    Object.assign(test.snapshot.job, { status: 'running', stage: 'building-assets' });
+    Object.assign(test.snapshot.game, { status: 'generating' });
+    test.snapshot.early = { version: 'one', pending: ['platformerBoss'] };
+    test.bundle.meta.earlyOpen = { playableAfterMs: 60_000, notReadyAtOpen: [] };
+    test.bundle.manifest.assets = [asset('keyArt', 'a')];
+    const said: string[] = [];
+    test.runtime.subscribe('j-test', (event) =>
+      said.push(event.type === 'done' && event.finishing ? 'open' : event.type),
+    );
+    const look = async (runtime = test.runtime) => {
+      test.calls.length = 0;
+      await runtime.sync();
+      await runtime.settled();
+    };
+    const detail = async (runtime = test.runtime): Promise<GameDetail> =>
+      (await runtime.handle('/api/games/g-test')).json() as Promise<GameDetail>;
+    const finish = () => {
+      Object.assign(test.snapshot.job, { status: 'done', stage: 'done' });
+      delete test.snapshot.early;
+      test.bundle.meta.earlyOpen = { ...test.bundle.meta.earlyOpen!, finishedAfterMs: 90_000 };
+      test.bundle.manifest.assets = [asset('keyArt', 'a'), asset('platformerBoss', 'b')];
+    };
+    return { ...test, said, look, detail, finish };
+  };
+
+  it('is playable at once, takes on each later piece, and ends as the finished game', async () => {
+    const test = await opened();
+    await test.look();
+    let detail = await test.detail();
+    expect(detail.item).toMatchObject({ status: 'ready', title: 'Portal Test' });
+    expect(detail.spec).toEqual(test.bundle.spec);
+    expect(detail.job).toMatchObject({ status: 'running' });
+    expect(detail.lateArt).toEqual({
+      finishing: true,
+      pending: ['platformerBoss'],
+      versions: { keyArt: 'a'.repeat(12) },
+    });
+    // The play screen asks every few seconds: that never reads the file back
+    // over the bridge, which shares a thread with drawing.
+    expect(test.count('game.read')).toBe(0);
+
+    // Nothing new: nothing is fetched or said again.
+    await test.look();
+    expect(test.count('cloud')).toBe(1);
+    expect(test.count('game.install')).toBe(0);
+
+    test.snapshot.early = { version: 'two', pending: ['platformerBoss'] };
+    test.bundle.manifest.assets = [asset('keyArt', 'c')];
+    await test.look();
+    expect(test.count('game.install')).toBe(1);
+    detail = await test.detail();
+    expect(detail.lateArt?.versions).toEqual({ keyArt: 'c'.repeat(12) });
+
+    test.finish();
+    await test.look();
+    detail = await test.detail();
+    expect(detail.lateArt).toMatchObject({ finishing: false, pending: [] });
+    expect(detail.assets.platformerBoss).toBe(true);
+    expect(detail.job).toMatchObject({ status: 'done' });
+    expect(test.said).toEqual(['progress', 'open', 'done']);
+  });
+
+  it('is still there after a restart without the cloud, and is finished later', async () => {
+    const test = await opened();
+    await test.look();
+    test.failSync(503);
+    const restarted = await test.create();
+    await expect(restarted.sync()).rejects.toThrow();
+    const detail = await test.detail(restarted);
+    expect(detail.item.status).toBe('ready');
+    expect(detail.lateArt?.finishing).toBe(true);
+    test.failSync(200);
+    test.finish();
+    await test.look(restarted);
+    expect((await test.detail(restarted)).lateArt?.finishing).toBe(false);
+  });
+
+  it('stays as it is when the cloud gives up on the rest', async () => {
+    const test = await opened();
+    await test.look();
+    Object.assign(test.snapshot.job, {
+      status: 'failed',
+      stage: 'failed',
+      error: { code: 'x', message: 'the cloud gave up', stage: 'failed' },
+    });
+    Object.assign(test.snapshot.game, {
+      status: 'failed',
+      failure: { code: 'x', message: 'the cloud gave up' },
+    });
+    await test.look();
+    const detail = await test.detail();
+    expect(detail.item.status).toBe('ready');
+    expect(detail.item.failure).toBeUndefined();
+    expect(detail.job).toMatchObject({ status: 'done' });
+    expect(detail.job?.error).toBeUndefined();
+    expect(detail.lateArt?.finishing).toBe(false);
+    expect(test.said).toEqual(['progress', 'open', 'done']);
+  });
+
+  it('waits for the finished game when the offer will not install', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const test = await opened();
+    test.failInstall(true);
+    for (let poll = 0; poll < 5; poll++) await test.look();
+    expect(test.count('game.install')).toBe(0); // given up after three
+    expect((await test.detail()).item.status).toBe('generating');
+    test.failInstall(false);
+    test.finish();
+    await test.look();
+    expect((await test.detail()).item.status).toBe('ready');
+    expect(test.said).not.toContain('failed');
+    warn.mockRestore();
+  });
+
+  it('keeps an opened game playable when its finished version will not install', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const test = await opened();
+    await test.look();
+    test.finish();
+    test.failInstall(true);
+    for (let poll = 0; poll < 4; poll++) {
+      await test.look();
+      expect((await test.detail()).item.status).toBe('ready');
+      expect((await test.detail()).lateArt?.finishing).toBe(true);
+    }
+    await test.look();
+    expect((await test.detail()).item.status).toBe('ready');
+    expect((await test.detail()).lateArt?.finishing).toBe(false);
+    await test.look();
+    expect(test.count('game.install')).toBe(0);
+    expect(test.said).toEqual(['progress', 'open', 'done']);
+    warn.mockRestore();
+  });
+
+  it('does not come back when it is deleted while it is opened', async () => {
+    const test = await opened();
+    let release!: () => void;
+    test.blockInstall(new Promise<void>((resolve) => (release = resolve)));
+    await test.runtime.sync();
+    await vi.waitFor(() => expect(test.count('game.install')).toBe(1));
+    await test.runtime.handle('/api/games/g-test', { method: 'DELETE' });
+    release();
+    await test.runtime.settled();
+    await test.look();
+    expect(await (await test.runtime.handle('/api/games')).json()).toEqual([]);
+    expect(test.getInstalled()).toBeNull();
+  });
 });
 describe('cloud polling', () => {
   // Each request wakes Sparkade's database; an idle kiosk must let it suspend.

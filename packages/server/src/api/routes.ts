@@ -83,6 +83,8 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     const job = db.getJobForGame(id);
     return job && cloudGeneration?.owns(job.id) ? cloudGeneration.state(job.id) : null;
   };
+  /** A game that can be played while the rest of it is made, here or in the cloud. */
+  const lateArtFor = (id: string) => runner.lateArt(id) ?? cloudGeneration?.lateArt(id) ?? null;
   app.setErrorHandler((error, _req, reply) => {
     if (error instanceof CloudGenerationError)
       return reply.code(error.status).send({ error: error.message });
@@ -375,8 +377,8 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     // it past its cache (`?v=`). Absent for every other game.
     const lateArt = meta?.earlyOpen
       ? {
-          finishing: !!runner.lateArt(id),
-          pending: runner.lateArt(id)?.pending ?? [],
+          finishing: !!lateArtFor(id),
+          pending: lateArtFor(id)?.pending ?? [],
           versions: Object.fromEntries(
             (readGameAssetManifest(assetsDir)?.assets ?? []).map((asset) => [
               asset.role,
@@ -526,13 +528,15 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     };
     // Synthesize current state so reloads instantly reflect reality. A job
     // still finishing a game it opened early counts as done: it is playable.
-    if (job.status === 'done' || (job.status === 'running' && runner.lateArt(job.gameId))) {
+    const finishing = job.status === 'running' && !!lateArtFor(job.gameId);
+    if (job.status === 'done' || finishing) {
       send({
         type: 'done',
         jobId,
         gameId: job.gameId,
         elapsedMs: 0,
         costUsd: db.gameCost(job.gameId),
+        ...(finishing ? { finishing } : {}),
       });
     } else if (job.status === 'failed' || job.status === 'canceled') {
       send({

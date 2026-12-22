@@ -25,7 +25,7 @@ import { kioskMetaCredentialId, withKioskMetaCredential } from '@/lib/kiosk-meta
 import { ProviderAuthError } from '@sparkade/server/providers/base';
 import { assertMetaBudgetAvailable, MetaBudgetError, MetaCapacityError, SHARED_META_KEY } from '@/lib/kiosk-meta-spend';
 import { readCheckpointFile } from '@/lib/generation/checkpoints';
-import { readGenerationAssetPreview } from '@/lib/generation/asset-preview';
+import { readEarlyBundle, readGenerationAssetPreview } from '@/lib/generation/asset-preview';
 import { reservePublicGame } from '@/lib/public-games';
 import {
   scope,
@@ -174,7 +174,10 @@ async function handle(request: NextRequest, context: Context): Promise<Response>
       return NextResponse.json(await snapshot((await getJob(row.id))!));
     }
     if (path[2] === 'bundle' && method === 'GET') {
-      if (row.status !== 'done' || !row.bundle) return error('Game is not ready', 409);
+      if (row.status !== 'done' || !row.bundle) {
+        const early = await readEarlyBundle(row);
+        return early ? NextResponse.json(early) : error('Game is not ready', 409);
+      }
       return NextResponse.json((await readPrivate<{ bundle: CloudGameBundle }>(row.bundle)).bundle);
     }
     if (path[2] === 'assets' && path[3] && method === 'GET') {

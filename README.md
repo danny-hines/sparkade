@@ -452,7 +452,11 @@ install and play a platformer2 bundle; older builds refuse one. With
 `SPARKADE_PLATFORMER2_GENERATION` and `SPARKADE_PLATFORMER2_KIOSKS` both on in the site's
 environment, a Platformer job from a kiosk whose list names `platformer2` is made as a
 platformer2 game (`apps/site/lib/kiosk-platformer2.ts`), with the same settings and fallbacks as
-a website game; its estimate is priced the same way. A kiosk that sends no list, or a list
+a website game; its estimate is priced the same way. With `SPARKADE_PLATFORMER2_OPEN_EARLY` also
+on there (off by default), a kiosk can play the game as soon as all of level 1 is made: it
+installs that much, and each later piece as it lands. A kiosk build that does not know the offer
+waits for the finished game as before. If the rest cannot be made, the job is tried again as
+usual and then ends with the game as it was opened. A kiosk that sends no list, or a list
 without `platformer2`, gets a platformer as before, and no other game type changes. Off (the
 default), every kiosk job is made as the type it asks for. A kiosk game's Google and fal calls
 are not counted by the kiosk Meta budgets, which cover Meta's API only.

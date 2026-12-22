@@ -344,6 +344,15 @@ export class GameHost {
     this.loop.start();
   }
 
+  /** Stand still, last frame and all, while something of the shell's covers the
+   * game and has the buttons; then go on from there. No time passes. */
+  setHeld(held: boolean): void {
+    if (this.disposed) return;
+    if (held) this.loop.stop();
+    else this.loop.start();
+    this.startHeldMs = 0;
+  }
+
   private update(dt: number): void {
     const input = this.opts.input.poll();
     this.audio.resume(); // autoplay fallback: resume on any tick after first gesture

@@ -3,8 +3,16 @@
 // publish a partial game: everything is written to staging/<jobId>/ and
 // renamed into games/<gameId>/ in one atomic operation only after every gate
 // passes.
-import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  cpSync,
+  existsSync,
+  linkSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { LIBRARY } from '@sparkade/engine';
 import {
   ENGINE_VERSION,
@@ -17,6 +25,7 @@ import {
   type SpriteData,
 } from '@sparkade/shared';
 import {
+  GAME_ASSET_MANIFEST_FILE,
   gameAssetsArchetypeProblem,
   generatedAssetForRole,
   PRIVATE_GENERATED_ASSET_FILENAMES,
@@ -266,8 +275,12 @@ export class GameFiles {
    * same private-file rules as `publish`. The copy is built beside staging
    * and swapped in with two renames, so the stored game is always one whole
    * snapshot; a game folder that is already there is replaced.
+   *
+   * `linkAssets`: share the asset files with staging instead of writing them
+   * to disk again. Only for a staging folder whose assets are replaced whole
+   * (renamed into place), never written over.
    */
-  publishCopy(jobId: string, gameId: string): void {
+  publishCopy(jobId: string, gameId: string, options: { linkAssets?: boolean } = {}): void {
     const staging = join(this.stagingDir, jobId);
     const archetype = readJson<{ archetype?: unknown }>(join(staging, 'game.json'))?.archetype;
     const misplaced = gameAssetsArchetypeProblem(join(staging, 'assets'), String(archetype));
@@ -287,7 +300,26 @@ export class GameFiles {
         ],
       ),
     ]);
-    cpSync(staging, next, { recursive: true, filter: (source) => !leftOut.has(source) });
+    const assets = join(staging, 'assets');
+    cpSync(staging, next, {
+      recursive: true,
+      filter: (source, target) => {
+        if (leftOut.has(source)) return false;
+        if (
+          !options.linkAssets ||
+          dirname(source) !== assets ||
+          basename(source) === GAME_ASSET_MANIFEST_FILE
+        )
+          return true;
+        try {
+          linkSync(source, target);
+          return false;
+        } catch {
+          // A file system without links: copied like the rest.
+          return true;
+        }
+      },
+    });
     const target = this.gameDir(gameId);
     if (existsSync(target)) renameSync(target, previous);
     renameSync(next, target);

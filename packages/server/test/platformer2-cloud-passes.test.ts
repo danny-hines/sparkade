@@ -14,7 +14,7 @@ import {
   PLATFORMER2_MUSIC_ROLES,
   PLATFORMER2_TERRAIN_ROLES,
 } from '@sparkade/shared';
-import type { SparkadeConfig } from '@sparkade/shared';
+import type { GameMetaFile, SparkadeConfig } from '@sparkade/shared';
 import {
   advancePipeline,
   collectFiles,
@@ -91,9 +91,17 @@ async function hostConfig(settings: SparkadeConfig['platformer2'] = {}): Promise
 
 type Answer = (task: ProviderTask, gameId: string) => Promise<ProviderResult>;
 
+type PassOutput = Awaited<ReturnType<typeof advancePipeline>>;
+
 /** A platformer2 job with a photo, run to its end as cloud passes. Every
- * pending step is answered once by `answer` (the mock provider by default). */
-async function runAsCloudPasses(config: SparkadeConfig, answer?: Answer, withPhoto = true) {
+ * pending step is answered once by `answer` (the mock provider by default).
+ * Steps `hold` names are answered last, one a pass, once nothing else waits. */
+async function runAsCloudPasses(
+  config: SparkadeConfig,
+  answer?: Answer,
+  withPhoto = true,
+  watch: { hold?: (task: ProviderTask) => boolean; onPass?: (output: PassOutput) => void } = {},
+) {
   vi.stubEnv('SPARKADE_PROVIDER', 'mock');
   vi.stubEnv('SPARKADE_MOCK_FAST', '1');
   const photo = await sharp({
@@ -119,6 +127,7 @@ async function runAsCloudPasses(config: SparkadeConfig, answer?: Answer, withPho
   const responses: Record<string, ProviderResult> = {};
   const tasks: ProviderTask[] = [];
   const passMs: number[] = [];
+  const held = new Map<string, ProviderTask>();
   let passes = 0;
   for (; passes < 60; passes++) {
     const started = performance.now();
@@ -129,11 +138,20 @@ async function runAsCloudPasses(config: SparkadeConfig, answer?: Answer, withPho
     );
     passMs.push(performance.now() - started);
     checkpoint = output;
+    watch.onPass?.(output);
     if (output.state.job?.status === 'failed')
       throw new Error(`job failed: ${JSON.stringify(output.state.job.error)}`);
     if (output.state.job?.status === 'done') break;
     expect(output.pending.length).toBeGreaterThan(0);
-    for (const task of output.pending) {
+    let due = output.pending.filter((task) => !held.has(task.id));
+    for (const task of due) if (watch.hold?.(task)) held.set(task.id, task);
+    due = due.filter((task) => !held.has(task.id));
+    if (!due.length) {
+      const [next] = held.values();
+      due = [next!];
+      held.delete(next!.id);
+    }
+    for (const task of due) {
       // A step that was answered is never asked for again.
       expect(responses[task.id]).toBeUndefined();
       tasks.push(task);
@@ -364,6 +382,150 @@ describe('a platformer2 job as cloud passes (mock)', () => {
     const ids = run.checkpoint.state.usage.flatMap((row) => (row.requestId ? [row.requestId] : []));
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.length).toBe(run.tasks.length);
+  }, 240_000);
+});
+
+describe('a platformer2 job as cloud passes that opens early (mock)', () => {
+  /** What only the later levels and the endings need. */
+  const later = (task: ProviderTask) =>
+    /boss|Boss|Level[23]|level-[23]|storyVictory|storyDefeat|PortraitDefeat|portrait-defeat/.test(
+      roleOf(task),
+    ) && task.kind !== 'music';
+  const rolesIn = (output: PassOutput, folder: string) => {
+    const raw = output.files[`${folder}/assets/manifest.json`];
+    return raw
+      ? (
+          JSON.parse(Buffer.from(raw, 'base64').toString()) as { assets: { role: string }[] }
+        ).assets.map((asset) => asset.role)
+      : [];
+  };
+
+  it('offers the game once level 1 is whole, then with each later piece, then finished', async () => {
+    const config = await hostConfig({ openEarly: true, terrain: 'painted' });
+    const seen: Array<{ early: PassOutput['state']['early']; roles: string[]; photo: boolean }> =
+      [];
+    const run = await runAsCloudPasses(config, undefined, true, {
+      hold: later,
+      onPass: (output) => {
+        const folder = `games/${output.state.job!.gameId}`;
+        seen.push({
+          early: structuredClone(output.state.early),
+          roles: rolesIn(output, folder),
+          photo: Object.keys(output.files).some((name) => name === `${folder}/photo.jpg`),
+        });
+        // Until then nothing says so, and there is no game to fetch.
+        if (!output.state.early) expect(rolesIn(output, folder)).toEqual([]);
+      },
+    });
+    const first = seen.findIndex((pass) => pass.early);
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(seen.length - 2);
+    const opened = seen[first]!;
+    // All of level 1, with the hero and the music it plays to.
+    for (const role of [
+      ...PLATFORMER2_HERO_ROLES,
+      ...Object.values(PLATFORMER2_MUSIC_ROLES),
+      'keyArt',
+      'storyIntro',
+      'generatedPortrait',
+      'platformerBackdropLevel1',
+      'platformerEnemyWalker',
+      'platformerPropCollectible',
+      PLATFORMER2_TERRAIN_ROLES[0]!,
+    ])
+      expect(opened.roles, role).toContain(role);
+    expect(opened.roles).not.toContain('platformerBoss');
+    expect(opened.early!.pending).toEqual(
+      expect.arrayContaining(['platformerBoss', 'platformerBackdropLevel2', 'storyVictory']),
+    );
+    expect(opened.early!.pending).not.toContain('platformerBackdropLevel1');
+    // The player's photo is never in what a kiosk or the public can fetch.
+    expect(seen.some((pass) => pass.photo)).toBe(false);
+
+    // Each later piece is offered: a new version, and it is not awaited any more.
+    const offers = seen.slice(first, -1);
+    offers.forEach((pass, index) => {
+      expect(pass.early!.pending.some((role) => pass.roles.includes(role))).toBe(false);
+      const before = offers[index - 1];
+      if (before && before.roles.length !== pass.roles.length)
+        expect(pass.early!.version).not.toBe(before.early!.version);
+    });
+    expect(new Set(offers.map((pass) => pass.early!.version)).size).toBeGreaterThan(2);
+
+    // The finished game is the one it would have been.
+    expect(run.checkpoint.state.job?.status).toBe('done');
+    const roles = rolesIn(run.checkpoint as PassOutput, `games/${run.gameId}`);
+    expect(roles).toEqual(expect.arrayContaining(['platformerBoss', 'storyVictory']));
+    const meta = run.read<GameMetaFile>('meta.json');
+    expect(meta.earlyOpen).toMatchObject({ notReadyAtOpen: [] });
+    expect(meta.earlyOpen!.finishedAfterMs).toBeGreaterThanOrEqual(meta.earlyOpen!.playableAfterMs);
+    expect(run.read<{ archetype: string }>('game.json').archetype).toBe('platformer2');
+    const events = run.checkpoint.state.events;
+    expect(events.filter((event) => event.kind === 'complete')).toHaveLength(1);
+    expect(events.filter((event) => /^Level 1 is ready/.test(event.message))).toHaveLength(1);
+    expect(Object.keys(run.checkpoint.files).some((name) => name.startsWith('staging/'))).toBe(
+      false,
+    );
+  }, 240_000);
+
+  it('paints while the recorded music is still being made, and opens once it is in', async () => {
+    const config = await hostConfig({ openEarly: true });
+    const passes: { waits: string[]; early: boolean }[] = [];
+    await runAsCloudPasses(config, undefined, true, {
+      hold: (task) => task.kind === 'music',
+      onPass: (output) =>
+        passes.push({
+          waits: output.pending.map((task) => `${task.kind}:${roleOf(task)}`),
+          early: !!output.state.early,
+        }),
+    });
+    const tracksLate = passes.filter(({ waits }) => waits.some((id) => id.startsWith('music:')));
+    const asked = new Set(tracksLate.flatMap(({ waits }) => waits));
+    expect([...asked]).toEqual(
+      expect.arrayContaining([expect.stringMatching(/keyArt/), expect.stringMatching(/Boss|boss/)]),
+    );
+    // Every picture was made before the tracks, and the game waited for them.
+    expect(tracksLate.at(-1)!.waits.every((id) => id.startsWith('music:'))).toBe(true);
+    expect(tracksLate.some(({ early }) => early)).toBe(false);
+  }, 240_000);
+
+  it('is made with the same steps as one that does not, which is never offered', async () => {
+    const steps = async (openEarly: boolean) => {
+      let offered = false;
+      const run = await runAsCloudPasses(await hostConfig({ openEarly }), undefined, true, {
+        hold: later,
+        onPass: (output) => (offered ||= !!output.state.early),
+      });
+      expect(run.read<GameMetaFile>('meta.json').earlyOpen !== undefined).toBe(openEarly);
+      return { offered, asked: run.tasks.map((task) => `${task.kind}:${roleOf(task)}`).sort() };
+    };
+    const [early, whole] = [await steps(true), await steps(false)];
+    expect(early.offered).toBe(true);
+    expect(whole.offered).toBe(false);
+    expect(early.asked).toEqual(whole.asked);
+  }, 240_000);
+
+  it('leaves the opened game in the checkpoint when a later piece fails the attempt', async () => {
+    const config = await hostConfig({ openEarly: true });
+    let last: PassOutput | null = null;
+    await expect(
+      runAsCloudPasses(
+        config,
+        async (task, gameId) => {
+          if (roleOf(task) === 'storyVictory')
+            return { kind: 'error', message: 'refused', status: 400 };
+          return executeProviderTask(task, config, gameId);
+        },
+        true,
+        { hold: later, onPass: (output) => (last = output) },
+      ),
+    ).rejects.toThrow(/job failed/);
+    const failed = last as unknown as PassOutput;
+    expect(failed.state.early).toBeDefined();
+    const roles = rolesIn(failed, `games/${failed.state.job!.gameId}`);
+    expect(roles).toContain('platformerBackdropLevel1');
+    // What the host needs for another attempt is still there too.
+    expect(Object.keys(failed.files).some((name) => name.startsWith('staging/'))).toBe(true);
   }, 240_000);
 });
 

@@ -301,6 +301,8 @@ describe('a platformer2 job that opens early (mock)', () => {
 
 describe('platformer2 music composed behind the art (mock)', () => {
   it('starts the art before a slow music pass and opens only with the music in', async () => {
+    // Without recorded tracks; a game that has both opens before its notes.
+    vi.stubEnv('SPARKADE_PLATFORMER2_MUSIC', 'composed');
     vi.stubEnv('SPARKADE_MOCK_TEXT_DELAY', '^music$=4000');
     const h = harness();
     const { jobId, gameId } = await start(h, 'music-behind-art');
@@ -320,6 +322,7 @@ describe('platformer2 music composed behind the art (mock)', () => {
   }, 180_000);
 
   it('a late song that fails its checks is composed again before the game opens', async () => {
+    vi.stubEnv('SPARKADE_PLATFORMER2_MUSIC', 'composed');
     const original = MockProvider.prototype.complete;
     let musicCalls = 0;
     vi.spyOn(MockProvider.prototype, 'complete').mockImplementation(async function (

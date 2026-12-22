@@ -426,16 +426,16 @@ export class Db {
          WHERE j.status IN ('running','waiting-network') AND g.status = 'ready' AND g.job_id = j.id`,
       )
       .all() as { id: string }[];
-    for (const r of rows) {
-      if (this.getSetting(`cloud-mirror:${r.id}`)) continue;
+    // A cloud game's work goes on in the cloud: the cabinet picks it up again.
+    const cutOff = rows.filter((r) => !this.getSetting(`cloud-mirror:${r.id}`));
+    for (const r of cutOff)
       this.updateJob(r.id, {
         status: 'done',
         stage: 'done',
         detail: 'Ready to play (some art was not finished)',
         finishedAt: nowIso(),
       });
-    }
-    return rows.map((r) => r.id);
+    return cutOff.map((r) => r.id);
   }
 
   /** Interrupted jobs (queued/running/waiting) found at boot → failed-retryable. */

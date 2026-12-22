@@ -1311,7 +1311,16 @@ export type JobEvent =
       waitingForNetwork?: boolean;
       slow?: boolean;
     }
-  | { type: 'done'; jobId: string; gameId: string; elapsedMs: number; costUsd: number | null }
+  | {
+      type: 'done';
+      jobId: string;
+      gameId: string;
+      elapsedMs: number;
+      costUsd: number | null;
+      /** The game can be played, and its later levels are still being made
+       * (a platformer2 game opened early). Absent when all of it is made. */
+      finishing?: boolean;
+    }
   | {
       type: 'failed';
       jobId: string;

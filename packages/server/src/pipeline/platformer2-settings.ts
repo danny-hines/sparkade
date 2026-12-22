@@ -50,7 +50,10 @@
 // With `openEarly` ON, a platformer2 game is marked ready as soon as its hero
 // and level 1 art exist; the later levels, the boss, the ending pictures and
 // any art still missing are finished in the background and copied into the
-// stored game as they land (see "open early" in pipeline/runner.ts).
+// stored game as they land (see "open early" in pipeline/runner.ts). A kiosk's
+// cloud job does the same when its host has this on: the kiosk installs the
+// game once level 1 is whole, and each later piece as it is made. A website
+// game is published whole whatever this says.
 // With `music` at `generated` (the default since 2026-12-12), a platformer2
 // game also gets a recorded level theme and boss theme from a music model
 // (pipeline/platformer2-music.ts, needs FAL_KEY); `composed` plays the spec's

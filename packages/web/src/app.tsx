@@ -25,6 +25,7 @@ import { AssetsGalleryScreen } from './screens/assets-gallery';
 import { LikenessLabScreen } from './screens/likeness-lab';
 import { SpriteEditorScreen } from './screens/sprite-editor';
 import { PlaytestScreen } from './screens/playtest';
+import { LoadingRoomLabScreen } from './screens/loading-room-lab';
 import { RacingDevScreen } from './screens/racing-dev';
 import { PresentationLabScreen } from './screens/presentation-lab';
 import { PlatformerPosesLabScreen } from './screens/platformer-poses-lab';
@@ -57,6 +58,7 @@ export function App(): ComponentChildren {
     if (dev === 'likeness') return <LikenessLabScreen />;
     if (dev === 'sprite-editor') return <SpriteEditorScreen />;
     if (dev === 'playtest') return <PlaytestScreen />;
+    if (dev === 'loading-room') return <LoadingRoomLabScreen />;
     if (dev === 'racing') return <RacingDevScreen />;
     if (dev === 'presentation') return <PresentationLabScreen />;
     if (dev === 'platformer-poses') return <PlatformerPosesLabScreen />;
@@ -252,6 +254,8 @@ function KioskApp(): ComponentChildren {
           jobId={screen.jobId}
           gameId={screen.gameId}
           publicGame={screen.publicGame}
+          settings={settings}
+          onSettingsChanged={reloadSettings}
         />
       );
       break;

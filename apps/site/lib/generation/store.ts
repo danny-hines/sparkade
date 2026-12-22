@@ -92,6 +92,10 @@ export async function snapshot(row: GenerationRow, cursor = 0): Promise<CloudGen
     events: row.state.events
       .filter((e) => e.id > cursor && (row.status === 'done' || e.kind !== 'complete'))
       .slice(0, 500),
+    // Level 1 can be played while the rest is made (lib/kiosk-platformer2.ts).
+    ...(row.state.early && !['done', 'failed', 'canceled'].includes(row.status)
+      ? { early: row.state.early }
+      : {}),
     ...(link
       ? {
           publicGame: link,

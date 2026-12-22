@@ -175,6 +175,63 @@ describe('kiosk generation asset previews', () => {
     expect(Buffer.from(await response.arrayBuffer())).toEqual(png);
   });
 
+  describe('a game that can be played before it is finished', () => {
+    const later = Buffer.from('a newer picture, not offered yet');
+    const file = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64');
+    const bundle = async () =>
+      GET(
+        new NextRequest(`https://sparkade.dev/api/generation/v1/jobs/${jobId}/bundle`, {
+          headers: {
+            authorization: `Bearer ${signGenerationToken(principal, 'generation', secret)}`,
+          },
+        }),
+        { params: Promise.resolve({ path: ['jobs', jobId, 'bundle'] }) },
+      );
+    beforeEach(async () => {
+      // The game as offered, beside a workspace that has moved on.
+      Object.assign(checkpoint.files, {
+        [`games/${gameId}/game.json`]: file({ specVersion: 1 }),
+        [`games/${gameId}/meta.json`]: file({ id: gameId, status: 'ready' }),
+        [`games/${gameId}/assets/manifest.json`]: manifest,
+        [`games/${gameId}/assets/${filename}`]: png.toString('base64'),
+        [`staging/${jobId}/assets/manifest.json`]: file({
+          version: 1,
+          assets: [{ ...asset, sha256: hash(later) }],
+        }),
+        [`staging/${jobId}/assets/${filename}`]: later.toString('base64'),
+      });
+    });
+
+    it('is not handed out until the job offers it', async () => {
+      expect((await bundle()).status).toBe(409);
+      expect(Buffer.from(await (await request()).arrayBuffer())).toEqual(later);
+    });
+
+    it('is handed out as offered: its files are the ones its bundle lists', async () => {
+      (await mocks.getJob()).state.early = { version: 'one', pending: [] };
+      const response = await bundle();
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body).toEqual({
+        spec: { specVersion: 1 },
+        meta: { id: gameId, status: 'ready' },
+        manifest: { version: 1, assets: [asset] },
+      });
+      const served = Buffer.from(await (await request()).arrayBuffer());
+      expect(hash(served)).toBe(body.manifest.assets[0].sha256);
+    });
+
+    it('is handed out neither for a canceled job nor to another kiosk', async () => {
+      const row = await mocks.getJob();
+      row.state.early = { version: 'one', pending: [] };
+      row.status = 'canceled';
+      expect((await bundle()).status).toBe(409);
+      row.status = 'running';
+      row.owner = 'kiosk:another-device';
+      expect((await bundle()).status).toBe(404);
+    });
+  });
+
   it('does not cache an unavailable preview and serves it on a later request', async () => {
     delete checkpoint.files[`staging/${jobId}/assets/${filename}`];
     const response = await request();

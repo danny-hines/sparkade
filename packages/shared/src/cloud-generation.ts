@@ -52,6 +52,20 @@ export interface CloudGenerationSnapshot {
   events: GenerationFeedEvent[];
   publicGame?: PublicGameLink;
   publication?: PublicGamePublication;
+  /** The game can be played already, though the job is still running: its
+   * first level is whole and the later ones are being made (a platformer2
+   * game with `openEarly`). A kiosk that predates this field ignores it and
+   * installs the finished game as before. */
+  early?: CloudEarlyGame;
+}
+
+/** An unfinished game that can be played. While it is offered, the job's
+ * `bundle` and `assets` answer with the game as it stands. */
+export interface CloudEarlyGame {
+  /** Changes whenever more of the game is there to be fetched. */
+  version: string;
+  /** The asset roles that may still arrive. */
+  pending: string[];
 }
 
 export interface CloudGameBundle {

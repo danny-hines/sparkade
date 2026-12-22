@@ -7,6 +7,18 @@ import {
   cleanupGeneration,
 } from '@/lib/generation/steps';
 
+/** Ends a job that cannot be finished. One whose game a kiosk may already be
+ * playing ends with that game, published as it stands. */
+async function endUnfinished(jobId: string, attempt: number, message: string) {
+  if ((await failGeneration(jobId, attempt, message)) !== 'publish') return;
+  try {
+    await publishGeneration(jobId, attempt);
+    await cleanupGeneration(jobId);
+  } catch {
+    await failGeneration(jobId, attempt, message, false);
+  }
+}
+
 export async function generateGameWorkflow(jobId: string, attempt: number) {
   'use workflow';
   const requests = new Map<string, Promise<{ id: string; error?: unknown }>>();
@@ -45,9 +57,9 @@ export async function generateGameWorkflow(jobId: string, attempt: number) {
       requests.delete(completed.id);
       if (completed.error) throw completed.error;
     }
-    await failGeneration(jobId, attempt, 'Generation exceeded its step budget. Retry to continue.');
+    await endUnfinished(jobId, attempt, 'Generation exceeded its step budget. Retry to continue.');
   } catch (error) {
-    await failGeneration(
+    await endUnfinished(
       jobId,
       attempt,
       error instanceof Error ? error.message : 'Generation failed',

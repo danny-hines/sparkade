@@ -1,4 +1,10 @@
-import type { GenerationFeedEvent, JobRecord, PriceRow, SparkadeConfig } from '@sparkade/shared';
+import type {
+  CloudEarlyGame,
+  GenerationFeedEvent,
+  JobRecord,
+  PriceRow,
+  SparkadeConfig,
+} from '@sparkade/shared';
 import type { Db, GameRow, RepairEvent } from '../storage/db';
 import type { PipelineStore } from './durable';
 
@@ -11,6 +17,8 @@ export interface PipelineState {
   usage: Array<Parameters<Db['insertUsage']>[0] & { at: string; cachedTokens: number }>;
   repairs: RepairEvent[];
   events: GenerationFeedEvent[];
+  /** The checkpoint's game folder holds a playable, unfinished game. */
+  early?: CloudEarlyGame;
 }
 
 function canonicalJson(value: unknown): string {

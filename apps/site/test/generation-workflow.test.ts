@@ -115,6 +115,26 @@ describe('cloud generation scheduling', () => {
     expect(steps.publishGeneration).not.toHaveBeenCalled();
   });
 
+  it('publishes the game a kiosk already plays when the rest of it cannot be made', async () => {
+    steps.advanceGeneration.mockResolvedValue(pass(['boss']));
+    steps.runProviderRequest.mockRejectedValue(new Error('Provider unavailable'));
+    steps.failGeneration.mockResolvedValue('publish');
+    await generateGameWorkflow('job', 2);
+    expect(steps.failGeneration).toHaveBeenCalledExactlyOnceWith('job', 2, 'Provider unavailable');
+    expect(steps.publishGeneration).toHaveBeenCalledExactlyOnceWith('job', 2);
+    expect(steps.cleanupGeneration).toHaveBeenCalledOnce();
+  });
+
+  it('fails the job when that game cannot be published either', async () => {
+    steps.advanceGeneration.mockResolvedValue(pass(['boss']));
+    steps.runProviderRequest.mockRejectedValue(new Error('Provider unavailable'));
+    steps.failGeneration.mockResolvedValueOnce('publish');
+    steps.publishGeneration.mockRejectedValue(new Error('No storage'));
+    await generateGameWorkflow('job', 2);
+    expect(steps.failGeneration).toHaveBeenLastCalledWith('job', 2, 'Provider unavailable', false);
+    expect(steps.cleanupGeneration).not.toHaveBeenCalled();
+  });
+
   it('stops canceled work without publishing', async () => {
     steps.advanceGeneration.mockResolvedValue({ ...pass([]), stopped: true });
     await generateGameWorkflow('job', 1);

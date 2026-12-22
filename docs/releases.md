@@ -63,6 +63,13 @@ Deploying the site with the switch off changes nothing for any kiosk. Check both
 devices before calling it live: a kiosk on an older build still gets and plays a platformer,
 and an updated kiosk gets, installs and plays a platformer2 game.
 
+`SPARKADE_PLATFORMER2_OPEN_EARLY` in the site's environment (off by default) lets a kiosk play a
+platformer2 game once level 1 is made. The job then carries `early` in its snapshot, and the same
+bundle and asset addresses serve the unfinished game. No capability is declared for it: a kiosk
+build that does not know the field installs the finished game as before, so the order of the
+releases does not matter. The switch is read when a job is admitted; turning it off changes only
+new jobs.
+
 The Portal's native layer has its own allow-list of cloud requests (`CloudPolicy.cloudRequest`),
 checked on the exact text of each path. A new query field or file kind the web shell sends
 must be added there too, in the same APK; the shell's tests do not run that Java check.

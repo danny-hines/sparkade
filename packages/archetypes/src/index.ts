@@ -55,6 +55,11 @@ export {
   terrainAtlasFrame,
 } from './platformer/autotile';
 export { lintShooter, estimateShooterDurationS } from './shooter/lint';
+export { createShooterGame, type ShooterV2Art } from './shooter/game';
+export type { ShooterRollSheet } from './shooter/flight';
+export type { ShooterFlyover } from './shooter/flyover';
+export type { CastFrame, ShooterCastArt } from './shooter/cast';
+export type { CraftSizes, ShooterStage } from './shooter/stages';
 export { lintHShooter, estimateHShooterDurationS } from './hshooter/lint';
 export {
   analyzeHShooterRoute,

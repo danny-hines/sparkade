@@ -16,9 +16,11 @@ import {
   type ScrollBackdrop,
   type ScrollBackdropVariant,
   type SilhouetteAura,
+  type RecordedTrackName,
 } from '@sparkade/engine';
 import {
   shooterPlayStyle,
+  DISPLAY_SCALE,
   FEEL,
   INTERNAL_HEIGHT,
   INTERNAL_WIDTH,
@@ -30,7 +32,7 @@ import {
   type ShooterPath,
   type ShooterPickupType,
   type ShooterSpec,
-  type ShooterWave,
+  type WeatherKind,
 } from '@sparkade/shared';
 import {
   ShooterLocks,
@@ -39,7 +41,41 @@ import {
   type ShooterTarget,
 } from './weapons';
 import { estimateShooterDurationS } from './lint';
-import { planShooterWaveCenterX, shooterFormationOffsets } from './encounters';
+import {
+  SHOOTER_SPAWN_MARGIN_PX,
+  planShooterWaveCenterX,
+  shooterFormationBounds,
+  shooterFormationOffsets,
+} from './encounters';
+import { ROLL_FRAMES, ShooterFlight, drawRollFrame, type ShooterRollSheet } from './flight';
+import { drawFlyover, flyoverTravel, type ShooterFlyover } from './flyover';
+import {
+  ShooterCast,
+  bossStage,
+  castFormationSpread,
+  flatCopy,
+  resizeCast,
+  resizeRoll,
+  type ShooterCastArt,
+} from './cast';
+import {
+  LANCE,
+  MINE_BLAST,
+  MINE_FUSE_S,
+  MINE_RING,
+  MineField,
+  STRIKE_HALF,
+  STRIKE_S,
+  STRIKE_WARN_S,
+  StrikeField,
+  craftSizes,
+  lanceStep,
+  type CraftSizes,
+  type Mine,
+  type ShooterStage,
+  type StageFoe,
+  type StageWave,
+} from './stages';
 
 const W = INTERNAL_WIDTH;
 const H = INTERNAL_HEIGHT;
@@ -47,6 +83,21 @@ const SPEED_LOW = 110;
 const SPEED_HIGH = 170;
 const MIN_Y = 30;
 const MAX_Y = 290;
+/** How much higher a V2 ship stays: it is taller, and its flame must show. */
+const V2_FLOOR = 24;
+// A painted boss is nearly four times as wide as the old one, so it is hit far
+// more often: it has more to lose, and its wings are armour.
+const V2_BOSS_Y = 88;
+const V2_BOSS_HP = 2.2;
+const V2_BOSS_ARMOUR = 1 / 3;
+/** Half the width of the hull, where a shot does its full damage. */
+const V2_BOSS_HULL = 44;
+const V2_BOSS_SWAY = 46;
+const V2_BOSS_DEFEAT_S = 3.4;
+const V2_FOE_SHOWN_Y = 16;
+/** What a V2 ship can be hit on, at the size it is painted: its hull. Shots
+ * pass its wings, as before. */
+const V2_HURT = { w: 9, h: 23 } as const;
 const FIRE_RATE = 8; // shots/s held
 const RAPID_RATE = 12; // with the rapid pickup
 const PLAYER_SHOT_SPEED = 340;
@@ -72,6 +123,24 @@ const ST_APPROACH = 0;
 const ST_HOLD = 1;
 const ST_LEAVE = 2;
 const ST_HOMING = 3;
+/** A V2 lancer, in place above the player. */
+const ST_LANCE = 4;
+/** How white a painted enemy is `left` seconds before its hit flash ends. */
+const hitWhite = (left: number) => Math.max(0, Math.min(1, left / 0.1)) * 0.7;
+/** Where a lancer keeps, how fast it follows, and how far apart two come in
+ * and stay. The second of two is this much later, so they fire in turn. */
+const LANCER_Y = 62;
+const LANCER_SPEED = 95;
+const LANCER_GAP = 120;
+const LANCER_NEAR = 58;
+const LANCER_TURN_S = 1.3;
+/** What a mine and a lightning strike do to an enemy. */
+const MINE_DMG = 6;
+const STRIKE_DMG = 8;
+/** Seconds between the mines a layer drops, and its speed across the screen. */
+const LAYER_DROP_S = 0.95;
+const LAYER_SPEED = 78;
+const MINE_SHOT_SPEED = 78;
 
 export const SHOOTER_GENERATED_BACKDROP_ALPHA = 1;
 export const SHOOTER_PROCEDURAL_BACKDROP_ALPHA = 0.34;
@@ -122,7 +191,7 @@ export interface ShooterCraftAnchors {
 interface Foe {
   spawnId: number;
   active: boolean;
-  type: ShooterEnemyType;
+  type: StageFoe;
   path: ShooterPath;
   x: number; // center
   y: number;
@@ -143,6 +212,10 @@ interface Foe {
   speedMul: number;
   flashT: number;
   chargeSeq: number;
+  /** -1 to 1: how hard it flies sideways, for a V2 craft's lean. */
+  bank: number;
+  /** Seconds at its own work: a lancer's rounds, a mine layer's next drop. */
+  workT: number;
 }
 
 interface PShot {
@@ -208,6 +281,8 @@ interface BossState {
   telegraphTargetX: number;
   telegraphTargetY: number;
   telegraphGapX: number;
+  /** Seconds it has spent swaying: a V2 boss stops and goes on from there. */
+  swayT: number;
 }
 
 const ROLE_FALLBACK: Record<string, string> = {
@@ -239,6 +314,7 @@ export function shooterCraftAnchorsFromRgba(
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
+  drawn: { w: number; h: number } = GENERATED_SHOOTER_PLAYER_DRAW_SIZE,
 ): ShooterCraftAnchors {
   const w = Math.max(0, Math.floor(width));
   const h = Math.max(0, Math.floor(height));
@@ -272,15 +348,27 @@ export function shooterCraftAnchorsFromRgba(
     }
     return count > 0 ? total / count : w / 2;
   };
-  const localX = (x: number) => (x / w - 0.5) * GENERATED_SHOOTER_PLAYER_DRAW_SIZE.w;
-  const localY = (y: number) => ((y + 0.5) / h - 0.5) * GENERATED_SHOOTER_PLAYER_DRAW_SIZE.h;
+  const localX = (x: number) => (x / w - 0.5) * drawn.w;
+  const localY = (y: number) => ((y + 0.5) / h - 0.5) * drawn.h;
   return {
     muzzle: { x: localX(averageX(minY, minY + band)), y: localY(minY) },
     rear: { x: localX(averageX(maxY - band, maxY)), y: localY(maxY) },
   };
 }
 
-function generatedShooterCraftAnchors(source: CanvasImageSource): ShooterCraftAnchors {
+/** The level frame of a V2 ship's sheet, as a picture of its own. */
+function levelShip(sheet: ShooterRollSheet): CanvasImageSource {
+  const canvas = document.createElement('canvas');
+  canvas.width = sheet.frameWidth;
+  canvas.height = sheet.frameHeight;
+  canvas.getContext('2d')?.drawImage(sheet.image, 0, 0);
+  return canvas;
+}
+
+function generatedShooterCraftAnchors(
+  source: CanvasImageSource,
+  drawn: { w: number; h: number } = GENERATED_SHOOTER_PLAYER_DRAW_SIZE,
+): ShooterCraftAnchors {
   try {
     const sized = source as {
       naturalWidth?: number;
@@ -300,7 +388,12 @@ function generatedShooterCraftAnchors(source: CanvasImageSource): ShooterCraftAn
     if (!ctx) return fallbackShooterCraftAnchors();
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(source, 0, 0, width, height);
-    return shooterCraftAnchorsFromRgba(ctx.getImageData(0, 0, width, height).data, width, height);
+    return shooterCraftAnchorsFromRgba(
+      ctx.getImageData(0, 0, width, height).data,
+      width,
+      height,
+      drawn,
+    );
   } catch {
     return fallbackShooterCraftAnchors();
   }
@@ -357,8 +450,29 @@ function hitDims(s: ResolvedSprite): { w: number; h: number } {
   return { w: Math.max(8, s.w - 4), h: Math.max(8, s.h - 4) };
 }
 
-export function createShooterGame(engine: EngineContext, spec: ShooterSpec): GameInstance {
-  return new ShooterGame(engine, spec);
+/** What a V2 game adds: a ship that leans and rolls, and painted ground to fly
+ * over. Without it the game is exactly today's shooter. */
+export interface ShooterV2Art {
+  ship: ShooterRollSheet;
+  /** By level role (`level1`...); a level with none keeps its backdrop. */
+  flyovers: Readonly<Record<string, ShooterFlyover>>;
+  /** Painted enemies, shots, pickups, blasts and boss; without it, the old ones. */
+  cast?: ShooterCastArt;
+  /** How each level plays, by level role; a level with none plays as the spec
+   * has it. Needs `cast`. */
+  stages?: Readonly<Record<string, ShooterStage>>;
+  /** How large the ship and the enemies are drawn; the usual size without it. */
+  sizes?: Partial<CraftSizes>;
+  /** Trials: the level to begin at, 0 the first, the number of levels the boss. */
+  startAt?: number;
+}
+
+export function createShooterGame(
+  engine: EngineContext,
+  spec: ShooterSpec,
+  v2: ShooterV2Art | null = null,
+): GameInstance {
+  return new ShooterGame(engine, spec, v2);
 }
 
 class ShooterGame implements GameInstance {
@@ -367,7 +481,16 @@ class ShooterGame implements GameInstance {
 
   private phase: 'cards' | 'play' = 'cards';
   private levelIndex = 0; // 0..2 levels, spec.levels.length = boss
-  private level!: ShooterLevel;
+  private level!: Omit<ShooterLevel, 'waves' | 'pickups'> & {
+    waves: readonly StageWave[];
+    pickups: ShooterStage['pickups'];
+  };
+  private stage: ShooterStage | null = null;
+  private mines = new MineField();
+  private strikes: StrikeField | null = null;
+  /** A strike lights the ground up, 1 down to 0. */
+  private litT = 0;
+  weather: WeatherKind | undefined;
   private backdrop!: ScrollBackdrop;
   private generatedBackdrop: Backdrop | null = null;
   /** One vertical-scroll scene for the whole game (levels vary only the seed, so
@@ -404,6 +527,8 @@ class ShooterGame implements GameInstance {
     speedMul: 1,
     flashT: 0,
     chargeSeq: 0,
+    bank: 0,
+    workT: 0,
   }));
   private pshots: PShot[] = Array.from({ length: 8 }, () => ({
     missile: false,
@@ -460,6 +585,9 @@ class ShooterGame implements GameInstance {
   private animT = 0;
   private playT = 0;
   private bombFlashT = 0;
+  private quakeT = 0;
+  private quakeS = 1;
+  private quakeSize = 0;
   private bossDefeatT = 0;
   private bossDefeatBurstT = 0;
   private bossDefeatBurstIndex = 0;
@@ -476,26 +604,58 @@ class ShooterGame implements GameInstance {
   private generatedBackdrops: Readonly<Record<string, CanvasImageSource>> | null;
   private playerCraftAnchors: ShooterCraftAnchors;
   private playerShieldAura: SilhouetteAura;
+  /** The ship's drawn size in world units. */
+  private craftSize: { w: number; h: number };
+  private flight: ShooterFlight | null;
+  private flyover: ShooterFlyover | null = null;
+  private cast: ShooterCast | null;
   private pickupSprites: Record<ShooterPickupType, ResolvedSprite>;
-  private foeDims: Record<ShooterEnemyType, { w: number; h: number }>;
+  private foeDims: Record<StageFoe, { w: number; h: number }>;
+  private ship: ShooterRollSheet | null = null;
   private bossDims: { w: number; h: number };
+  private podHit: { w: number; h: number };
+  private hurt: { w: number; h: number };
+  /** The ship's nine frames in one flat light colour: its shield. */
+  private shieldSheet: ShooterRollSheet | null = null;
 
   private diff!: DifficultyScale;
 
   constructor(
     private engine: EngineContext,
     private spec: ShooterSpec,
+    private v2: ShooterV2Art | null,
   ) {
     this.diff = difficultyScale(this.spec.difficulty);
     if (!engine.shooterPlayerCraft) {
       throw new Error('Vertical-shooter games require a generated player craft');
     }
-    this.generatedPlayerCraft = engine.shooterPlayerCraft;
-    this.playerCraftAnchors = generatedShooterCraftAnchors(this.generatedPlayerCraft);
+    this.flight = v2 ? new ShooterFlight() : null;
+    const sizes = craftSizes(v2?.sizes);
+    this.ship = v2 ? resizeRoll(v2.ship, sizes.ship) : null;
+    this.generatedPlayerCraft = this.ship ? levelShip(this.ship) : engine.shooterPlayerCraft;
+    this.craftSize = this.ship
+      ? { w: this.ship.frameWidth / DISPLAY_SCALE, h: this.ship.frameHeight / DISPLAY_SCALE }
+      : GENERATED_SHOOTER_PLAYER_DRAW_SIZE;
+    this.cast = v2?.cast
+      ? new ShooterCast(resizeCast(v2.cast, sizes.enemies), DISPLAY_SCALE)
+      : null;
+    if (v2?.cast && this.ship) {
+      engine.particles.soft = true;
+      const { image, frameWidth, frameHeight } = this.ship;
+      this.shieldSheet = {
+        image: flatCopy(image, frameWidth * ROLL_FRAMES, frameHeight, 1, v2.cast.glow.player),
+        frameWidth,
+        frameHeight,
+      };
+    }
+    this.playerCraftAnchors = generatedShooterCraftAnchors(
+      this.generatedPlayerCraft,
+      this.craftSize,
+    );
     this.playerShieldAura = createSilhouetteAura(
       this.generatedPlayerCraft,
-      GENERATED_SHOOTER_PLAYER_DRAW_SIZE.w,
-      GENERATED_SHOOTER_PLAYER_DRAW_SIZE.h,
+      this.craftSize.w,
+      this.craftSize.h,
       this.spec.palette[14] ?? '#94e7ff',
       4,
     );
@@ -520,19 +680,43 @@ class ShooterGame implements GameInstance {
       shield: engine.sprites.byRole('pickup_shield', 'lib:pickup_shield'),
       bomb: engine.sprites.byRole('pickup_bomb', 'lib:pickup_bomb'),
     };
+    const none = { minelayer: { w: 0, h: 0 }, lancer: { w: 0, h: 0 } };
     this.foeDims = this.generatedEnemyAtlas
-      ? GENERATED_SHOOTER_ENEMY_HIT_SIZE
+      ? { ...GENERATED_SHOOTER_ENEMY_HIT_SIZE, ...none }
       : {
+          ...none,
           popcorn: hitDims(this.sprites['popcorn']!),
           weaver: hitDims(this.sprites['weaver']!),
           tank: hitDims(this.sprites['tank']!),
           turret: hitDims(this.sprites['turret']!),
           kamikaze: hitDims(this.sprites['kamikaze']!),
         };
+    this.callFleet('');
     const bossSprite = this.sprites['boss']!;
     this.bossDims = this.generatedBoss
       ? GENERATED_SHOOTER_BOSS_HIT_SIZE
       : { w: bossSprite.w - 8, h: bossSprite.h - 8 };
+    this.podHit = this.cast?.hit('pod') ?? { w: 12, h: 12 };
+    this.hurt = this.cast
+      ? { w: V2_HURT.w * sizes.ship, h: V2_HURT.h * sizes.ship }
+      : { w: 4, h: 4 };
+  }
+
+  /** The craft that fly from here on: a level's own, where it has any. */
+  private callFleet(level: string): void {
+    const { cast } = this;
+    if (!cast) return;
+    cast.fleet = level;
+    const hit = (name: StageFoe) => (cast.has(name) ? cast.hit(name) : { w: 0, h: 0 });
+    this.foeDims = {
+      popcorn: hit('popcorn'),
+      weaver: hit('weaver'),
+      tank: hit('tank'),
+      turret: hit('turret'),
+      kamikaze: hit('kamikaze'),
+      minelayer: hit('minelayer'),
+      lancer: hit('lancer'),
+    };
   }
 
   start(): void {
@@ -543,7 +727,7 @@ class ShooterGame implements GameInstance {
       portrait: this.engine.portrait,
       artRole: 'intro' as const,
     }));
-    this.engine.cards.show(cards, () => this.enterLevel(0));
+    this.engine.cards.show(cards, () => this.enterLevel(this.v2?.startAt ?? 0));
   }
 
   restart(): void {
@@ -580,15 +764,28 @@ class ShooterGame implements GameInstance {
       ],
       () => {
         this.loadLevel(ix);
-        this.engine.music.playSong(this.spec.levels[ix]!.musicSong);
+        this.engine.music.playSong(this.spec.levels[ix]!.musicSong, this.levelTrack(ix));
         this.phase = 'play';
       },
     );
   }
 
+  /** The recording a V2 level asks for: its own. */
+  private levelTrack(ix: number): RecordedTrackName | undefined {
+    return this.v2 ? (['level1', 'level2', 'level3'] as const)[ix] : undefined;
+  }
+
   private loadLevel(ix: number): void {
-    const level = this.spec.levels[ix]!;
+    const role = `level${ix + 1}`;
+    this.stage = (this.cast && this.v2?.stages?.[role]) || null;
+    const level = this.stage ? { ...this.spec.levels[ix]!, ...this.stage } : this.spec.levels[ix]!;
     this.level = level;
+    this.callFleet(role);
+    this.weather = this.stage?.weather;
+    this.strikes = this.stage?.strikes
+      ? new StrikeField(this.stage.strikes, level.durationS, () => this.engine.rng.next())
+      : null;
+    this.flyover = this.v2?.flyovers[`level${ix + 1}`] ?? null;
     const generatedBackdrop = this.generatedBackdrops?.[`level${ix + 1}`];
     const usesGeneratedPresentation = this.spec.shooterGameplayArtVersion === 1;
     this.backdrop = makeScrollBackdrop(
@@ -618,6 +815,11 @@ class ShooterGame implements GameInstance {
 
   private enterBoss(withCard: boolean): void {
     this.levelIndex = this.spec.levels.length;
+    this.flyover = this.v2?.cast?.bossGround ?? null;
+    this.stage = null;
+    this.strikes = null;
+    if (this.v2?.stages) this.weather = 'rain';
+    this.callFleet('');
     const build = () => {
       this.buildBoss();
       this.engine.music.playSong('boss');
@@ -650,13 +852,15 @@ class ShooterGame implements GameInstance {
     this.clearPools();
     this.spawnPlayer();
     const b = this.spec.boss;
+    const hp = this.cast ? Math.round(b.hp * V2_BOSS_HP) : b.hp;
+    this.scrollY = this.flyover ? 0 : this.scrollY;
     this.boss = {
       active: true,
       x: W / 2,
-      y: -60,
+      y: this.bossStartY(),
       t: 0,
-      hp: b.hp,
-      maxHp: b.hp,
+      hp,
+      maxHp: hp,
       phaseIx: 0,
       entranceT: 0,
       fireT: 0,
@@ -670,6 +874,7 @@ class ShooterGame implements GameInstance {
       telegraphTargetX: this.px,
       telegraphTargetY: this.py,
       telegraphGapX: W / 2 - 24,
+      swayT: 0,
     };
     this.generatedBackdrop = generatedBackdrop
       ? makeGeneratedBackdrop(generatedBackdrop, W, H, {
@@ -686,15 +891,29 @@ class ShooterGame implements GameInstance {
       this.pods.push({
         alive: true,
         hp: b.podHp,
-        ox: side * (bossVisualWidth / 2 + 8 + (rank - 1) * 24),
-        oy: 8 + (rank - 1) * 10,
+        ox: this.cast
+          ? side * this.castPodX(65, rank - 1)
+          : side * (bossVisualWidth / 2 + 8 + (rank - 1) * 24),
+        oy: this.cast ? 34 + (rank - 1) * 38 : 8 + (rank - 1) * 10,
         fireT: i * 0.4,
         flashT: 0,
         chargeSeq: 0,
       });
     }
-    this.hud.boss = { hp: b.hp, maxHp: b.hp, name: b.name };
+    this.hud.boss = { hp, maxHp: hp, name: b.name };
     this.engine.camera.snap(0, 0);
+  }
+
+  /** Where the boss waits, above the screen. */
+  private bossStartY(): number {
+    return this.cast ? -this.cast.boss.h / 2 - 12 : -60;
+  }
+
+  /** How far from the middle of a painted boss a pod keeps, from the distance
+   * the old, narrower boss had it at. */
+  private castPodX(distance: number, rank: number): number {
+    const wing = this.cast!.boss.w / GENERATED_SHOOTER_BOSS_DRAW_SIZE.w;
+    return Math.min(W / 2 - V2_BOSS_SWAY - 20, distance * wing * 0.58 + rank * 30);
   }
 
   private clearPools(): void {
@@ -702,16 +921,21 @@ class ShooterGame implements GameInstance {
     for (const p of this.pshots) p.active = false;
     for (const s of this.eshots) s.active = false;
     for (const p of this.picks) p.active = false;
+    this.mines.clear();
+    this.strikes?.clear();
+    this.litT = 0;
+    this.cast?.clearBlasts();
   }
 
   private spawnPlayer(): void {
     this.px = W / 2;
-    this.py = MAX_Y - 20;
+    this.py = MAX_Y - 20 - (this.flight ? V2_FLOOR : 0);
     this.pvx = 0;
     this.fireCd = 0;
     this.chargeT = 0;
     this.chargeReady = false;
     this.invulnT = 0;
+    this.flight?.reset();
     this.locks.clear();
     this.targeting = false;
     this.salvoCd = 0;
@@ -727,6 +951,8 @@ class ShooterGame implements GameInstance {
     this.playT += dt;
     this.animT += dt;
     this.bombFlashT = Math.max(0, this.bombFlashT - dt);
+    this.cast?.step(dt);
+    this.quakeT = Math.max(0, this.quakeT - dt);
     this.scrollY += (this.isBoss() ? 40 : this.level.scroll) * dt;
 
     if (this.bossDefeatT > 0) {
@@ -739,6 +965,8 @@ class ShooterGame implements GameInstance {
     if (!this.isBoss()) this.updateTimeline(dt);
     this.updateFoes(dt);
     if (this.phase !== 'play') return;
+    if (this.stage) this.updateHazards(dt);
+    if (this.phase !== 'play') return;
     if (this.boss) this.updateBoss(dt);
     if (this.phase !== 'play') return;
     this.updatePlayerShots(dt);
@@ -750,7 +978,39 @@ class ShooterGame implements GameInstance {
     if (!this.isBoss()) this.checkLevelEnd();
   }
 
+  /** Shakes the screen. A painted world shakes behind a steady score bar, and
+   * has ground to show past its edges. */
+  private quake(ms: number, strength: number): void {
+    if (!this.cast) {
+      this.engine.shake(ms, strength);
+      return;
+    }
+    if (strength < this.quakeSize * (this.quakeT / this.quakeS)) return;
+    this.quakeS = ms / 1000;
+    this.quakeT = this.quakeS;
+    this.quakeSize = strength * this.engine.renderer.juice;
+  }
+
+  private startRoll(dir: number): void {
+    this.engine.sfx.play('jump');
+    this.engine.particles.burst(this.px - dir * 14, this.py + 4, 8, {
+      color: this.spec.palette[15],
+      speed: 70,
+      life: 0.28,
+      gravity: 0,
+      angle: dir > 0 ? Math.PI : 0,
+      spread: 0.9,
+    });
+  }
+
+  /** Whether shots and enemies pass the ship by now: after a hit, or rolling. */
+  private untouchable(): boolean {
+    return this.invulnT > 0 || (this.flight?.rolling ?? 0) !== 0;
+  }
+
   private playerCraftBank(): number {
+    // A V2 ship leans by turning over, not by swinging on the screen.
+    if (this.flight) return 0;
     return clamp(this.pvx / SPEED_HIGH, -1, 1) * 0.14;
   }
 
@@ -785,9 +1045,14 @@ class ShooterGame implements GameInstance {
       this.engine.sfx.play('uiSelect');
     }
     const norm = ax !== 0 && ay !== 0 ? 0.7071 : 1;
-    this.pvx = ax * speed * norm;
+    if (this.flight) {
+      const rolled = this.flight.step(dt, input);
+      if (rolled) this.startRoll(rolled);
+    }
+    const rolling = (this.flight?.rolling ?? 0) !== 0;
+    this.pvx = rolling ? this.flight!.rollSpeed : ax * speed * norm;
     this.px = clamp(this.px + this.pvx * dt, 10, W - 10);
-    this.py = clamp(this.py + ay * speed * norm * dt, MIN_Y, MAX_Y);
+    this.py = clamp(this.py + ay * speed * norm * dt, MIN_Y, MAX_Y - (this.flight ? V2_FLOOR : 0));
 
     // engine thruster puffs
     this.thrustT += dt;
@@ -819,7 +1084,7 @@ class ShooterGame implements GameInstance {
 
     // Y: autofire
     this.fireCd = Math.max(0, this.fireCd - dt);
-    if (input.Y.held && !committed && this.fireCd <= 0) {
+    if (input.Y.held && !committed && !rolling && this.fireCd <= 0) {
       const muzzle = this.playerMuzzleAt();
       if (this.fireNormalShot(muzzle.x, muzzle.y, 0, -PLAYER_SHOT_SPEED)) {
         if (style === 'weaponSwitch' ? this.weaponMode === 'spread' : this.spread) {
@@ -865,7 +1130,7 @@ class ShooterGame implements GameInstance {
         const muzzle = this.playerMuzzleAt();
         if (this.fireChargeShot(muzzle.x, muzzle.y, 0, -CHARGE_SHOT_SPEED)) {
           this.engine.sfx.play('shoot');
-          this.engine.shake(80, 1);
+          this.quake(80, 1);
           this.engine.particles.burst(muzzle.x, muzzle.y - 2, 10, {
             color: this.spec.palette[15],
             speed: 90,
@@ -932,7 +1197,7 @@ class ShooterGame implements GameInstance {
       .map((f) => ({ key: `foe:${f.spawnId}`, x: f.x, y: f.y }));
     const boss = this.boss;
     if (boss?.active && boss.entranceT >= BOSS_ENTRANCE_S) {
-      targets.push({ key: 'boss', x: boss.x, y: boss.y });
+      targets.push({ key: 'boss', x: boss.x, y: boss.y + (this.cast?.boss.core.y ?? 0) });
       for (const [index, pod] of this.pods.entries()) {
         if (pod.alive)
           targets.push({ key: `pod:${index}`, x: boss.x + pod.ox, y: boss.y + pod.oy });
@@ -995,7 +1260,7 @@ class ShooterGame implements GameInstance {
     for (const target of this.targets()) {
       const count = this.locks.keys.filter((key) => key === target.key).length;
       if (!count) continue;
-      const radius = 12 + Math.round(Math.sin(this.animT * 12));
+      const radius = (this.cast ? 20 : 12) + Math.round(Math.sin(this.animT * 12));
       for (const dx of [-1, 1])
         for (const dy of [-1, 1]) {
           const x = Math.round(target.x + dx * radius),
@@ -1035,6 +1300,7 @@ class ShooterGame implements GameInstance {
       });
       if (e.hp <= 0) this.killFoe(e);
     }
+    for (const mine of this.mines.mines) if (mine.active) this.mines.hit(mine, BOMB_DMG);
     const b = this.boss;
     if (b && b.active && b.entranceT >= BOSS_ENTRANCE_S) {
       b.hp -= BOMB_DMG;
@@ -1048,7 +1314,7 @@ class ShooterGame implements GameInstance {
       }
     }
     this.engine.sfx.play('hit');
-    this.engine.shake(400, 5);
+    this.quake(400, 5);
     this.engine.hitStop(60);
     this.engine.particles.burst(this.px, this.py - 20, 24, {
       color: this.spec.palette[12],
@@ -1083,14 +1349,68 @@ class ShooterGame implements GameInstance {
     }
   }
 
-  private spawnWave(w: ShooterWave): void {
+  /** A V2 mine layer or lancer comes in its own way, not in a formation. */
+  private spawnSpecial(w: StageWave, side: number): void {
+    const pace = this.stage?.pace ?? 1;
+    for (let i = 0; i < w.count; i++) {
+      const e = this.claimFoe();
+      if (!e) return;
+      const layer = w.enemyType === 'minelayer';
+      const { h } = this.cast!.size(w.enemyType);
+      const from = i % 2 === 0 ? side : -side;
+      const place = (i - (w.count - 1) / 2) * LANCER_GAP;
+      Object.assign(e, {
+        spawnId: ++this.spawnSerial,
+        type: w.enemyType,
+        path: w.path,
+        x: layer ? W / 2 - from * (W / 2 + 34) : W / 2 + place,
+        y: layer ? 58 + i * 46 : -h / 2 - 4,
+        vx: layer ? from * LAYER_SPEED * pace : 0,
+        vy: layer ? 0 : 80 * pace,
+        baseX: 0,
+        t: 0,
+        hp: Math.max(1, Math.round(w.hp * this.diff.hp)),
+        fireRate: 0,
+        fireT: 0,
+        state: ST_APPROACH,
+        holdY: -9999,
+        holdT: 0,
+        holdDur: 0,
+        phase: 0,
+        speedMul: pace,
+        flashT: 0,
+        chargeSeq: 0,
+        bank: 0,
+        workT: layer ? LAYER_DROP_S * 0.4 : -i * LANCER_TURN_S,
+      } satisfies Partial<Foe>);
+    }
+  }
+
+  private spawnWave(w: StageWave): void {
     const rng = this.engine.rng;
+    if (w.enemyType === 'minelayer' || w.enemyType === 'lancer') {
+      if (this.cast?.has(w.enemyType)) this.spawnSpecial(w, rng.chance(0.5) ? 1 : -1);
+      return;
+    }
     const sweepDir = rng.chance(0.5) ? 1 : -1;
     const preferredCenterX =
       w.path === 'sweep' ? (sweepDir > 0 ? 80 : W - 80) : rng.range(120, W - 120);
-    const centerX = planShooterWaveCenterX(w, w.centerX ?? preferredCenterX);
+    let centerX = planShooterWaveCenterX(w, w.centerX ?? preferredCenterX);
     if (centerX === null) return;
     const offsets = shooterFormationOffsets(w);
+    const castSize = this.cast?.size(w.enemyType);
+    if (castSize) {
+      // Larger craft keep a wider formation, still wholly on the screen.
+      const { width } = shooterFormationBounds(w);
+      const room = W - 2 * SHOOTER_SPAWN_MARGIN_PX;
+      const spread = castFormationSpread(castSize.w, castSize.h, width, room);
+      for (const offset of offsets) {
+        offset.x *= spread.x;
+        offset.y *= spread.y;
+      }
+      const half = (width * spread.x) / 2 + SHOOTER_SPAWN_MARGIN_PX;
+      centerX = clamp(centerX, Math.min(half, W / 2), Math.max(W - half, W / 2));
+    }
     for (let i = 0; i < w.count; i++) {
       const e = this.claimFoe();
       if (!e) break; // budget: skip spawns beyond the 24-entity cap
@@ -1099,7 +1419,8 @@ class ShooterGame implements GameInstance {
       e.type = w.enemyType;
       e.path = w.path;
       e.x = centerX + ox;
-      e.y = -16 + oy;
+      e.y = (castSize ? -castSize.h / 2 - 4 : -16) + oy;
+      e.bank = 0;
       e.baseX = e.x;
       e.t = 0;
       e.hp = Math.max(1, Math.round(w.hp * this.diff.hp));
@@ -1110,7 +1431,8 @@ class ShooterGame implements GameInstance {
       e.phase = rng.range(0, Math.PI * 2);
       e.flashT = 0;
       e.chargeSeq = 0;
-      e.speedMul = e.type === 'popcorn' ? 1.2 : e.type === 'tank' ? 0.6 : 1;
+      e.speedMul =
+        (e.type === 'popcorn' ? 1.2 : e.type === 'tank' ? 0.6 : 1) * (this.stage?.pace ?? 1);
       switch (w.path) {
         case 'dive':
           e.vx = 0;
@@ -1171,6 +1493,7 @@ class ShooterGame implements GameInstance {
     for (const e of this.foes) {
       if (!e.active) continue;
       const prevT = e.t;
+      const prevX = e.x;
       e.t += dt;
       e.flashT = Math.max(0, e.flashT - dt);
 
@@ -1179,7 +1502,9 @@ class ShooterGame implements GameInstance {
         e.state = ST_HOMING;
       }
 
-      if (e.state === ST_HOLD) {
+      if (e.type === 'minelayer') this.flyLayer(e, dt);
+      else if (e.type === 'lancer') this.flyLancer(e, dt);
+      else if (e.state === ST_HOLD) {
         e.holdT += dt;
         if (e.holdT >= e.holdDur) {
           e.state = ST_LEAVE;
@@ -1227,6 +1552,10 @@ class ShooterGame implements GameInstance {
         }
       }
 
+      if (this.cast)
+        e.bank +=
+          (clamp((e.x - prevX) / Math.max(0.001, dt) / 130, -1, 1) - e.bank) * Math.min(1, dt * 9);
+
       // fire aimed shots at the player
       if (e.fireRate > 0) {
         const onScreen = e.y > 12 && e.y < 264 && e.x > 8 && e.x < W - 8;
@@ -1236,24 +1565,34 @@ class ShooterGame implements GameInstance {
           const interval = 1 / e.fireRate;
           if (e.fireT >= interval) {
             e.fireT -= interval;
-            this.fireEnemyAimed(e.x, e.y + 6, ENEMY_SHOT_SPEED, e.type === 'tank' ? 2 : 1);
+            this.fireEnemyAimed(
+              e.x,
+              e.y + this.foeMuzzle(e.type),
+              ENEMY_SHOT_SPEED * (this.stage?.pace ?? 1),
+              e.type === 'tank' ? 2 : 1,
+              e.type === 'turret' ? this.stage?.volley : 1,
+            );
             this.engine.sfx.play('shoot');
           }
         }
       }
 
       // off-screen culling (below / sides; spawns above are still inbound)
-      if (e.y > H + 28 || e.x < -48 || e.x > W + 48) {
+      if (e.y > H + (this.cast ? 40 : 28) || e.x < -48 || e.x > W + 48) {
         e.active = false;
         continue;
       }
 
       // contact with the player
       const d = this.foeDims[e.type];
-      if (this.invulnT <= 0 && this.overlap(e.x, e.y, d.w, d.h, this.px, this.py, 4, 4)) {
+      if (
+        !this.untouchable() &&
+        this.overlap(e.x, e.y, d.w, d.h, this.px, this.py, this.hurt.w, this.hurt.h)
+      ) {
         this.hurtPlayer(1);
         if (e.type === 'popcorn' || e.type === 'weaver') {
           e.active = false;
+          this.cast?.blast(e.x, e.y, 50, 0, 5, e.type);
           this.engine.particles.burst(e.x, e.y, 8, {
             color: this.spec.palette[8],
             speed: 80,
@@ -1265,11 +1604,136 @@ class ShooterGame implements GameInstance {
     }
   }
 
+  /** Across the screen and out, a mine dropped every so often. */
+  private flyLayer(e: Foe, dt: number): void {
+    e.x += e.vx * dt;
+    e.y += Math.sin(e.t * 2) * 5 * dt;
+    e.workT += dt;
+    if (e.workT < LAYER_DROP_S) return;
+    e.workT -= LAYER_DROP_S;
+    if (e.x < 26 || e.x > W - 26) return;
+    this.mines.drop(e.x, e.y + 6);
+    this.engine.sfx.play('uiMove');
+  }
+
+  /** Down to its place, then rounds of follow, warn and fire, then away. */
+  private flyLancer(e: Foe, dt: number): void {
+    if (e.state === ST_APPROACH) {
+      e.y += e.vy * dt;
+      if (e.y >= LANCER_Y) e.state = ST_LANCE;
+      return;
+    }
+    if (e.state === ST_LEAVE) {
+      e.vy += 160 * dt;
+      e.y += e.vy * dt;
+      return;
+    }
+    const before = lanceStep(e.workT).step;
+    e.workT += dt;
+    const { step } = lanceStep(e.workT);
+    if (step === 'done') {
+      e.state = ST_LEAVE;
+      e.vy = 20;
+      return;
+    }
+    if (step === 'follow') {
+      let at = this.px;
+      const other = this.foes.find(
+        (f) => f !== e && f.active && f.state === ST_LANCE && f.spawnId < e.spawnId,
+      );
+      if (other && Math.abs(at - other.x) < LANCER_NEAR)
+        at = other.x + (e.x < other.x ? -LANCER_NEAR : LANCER_NEAR);
+      at = clamp(at, 24, W - 24);
+      e.x += clamp(at - e.x, -LANCER_SPEED * e.speedMul * dt, LANCER_SPEED * e.speedMul * dt);
+    } else if (step === 'fire') {
+      if (before !== 'fire') {
+        this.engine.sfx.play('hit');
+        this.quake(200, 1.6);
+      }
+      const reach = LANCE.half + this.hurt.w / 2;
+      if (this.py > e.y && Math.abs(this.px - e.x) < reach) this.hurtPlayer(1);
+      for (const mine of this.mines.mines)
+        if (mine.active && mine.y > e.y && Math.abs(mine.x - e.x) < 16) this.mines.hit(mine, 9);
+    }
+  }
+
+  // ---------------------------------------------------------------- hazards
+
+  /** Mines and lightning: what a V2 level's own place throws in. */
+  private updateHazards(dt: number): void {
+    this.litT = Math.max(0, this.litT - dt * 2.6);
+    for (const mine of this.mines.step(dt, this.px, this.py, H)) {
+      this.breakMine(mine);
+      if (this.phase !== 'play') return;
+    }
+    for (const mine of this.mines.mines) {
+      if (!mine.active || this.untouchable()) continue;
+      if (!this.overlap(mine.x, mine.y, 16, 16, this.px, this.py, this.hurt.w, this.hurt.h))
+        continue;
+      mine.active = false;
+      this.cast!.blast(mine.x, mine.y, 70, 0, 5, 'mine');
+      this.hurtPlayer(1);
+      if (this.phase !== 'play') return;
+    }
+    for (const strike of this.strikes?.step(dt, this.clock, this.px, W) ?? []) {
+      this.litT = 1;
+      this.engine.sfx.play('hit');
+      this.quake(260, 3);
+      for (const e of this.foes)
+        if (
+          e.active &&
+          e.y > 0 &&
+          Math.abs(e.x - strike.x) < STRIKE_HALF + this.foeDims[e.type].w / 2
+        )
+          this.wound(e, STRIKE_DMG);
+      for (const mine of this.mines.mines)
+        if (mine.active && Math.abs(mine.x - strike.x) < STRIKE_HALF + 10) this.mines.hit(mine, 9);
+      if (Math.abs(this.px - strike.x) < STRIKE_HALF - 2 + this.hurt.w / 2) this.hurtPlayer(1);
+      if (this.phase !== 'play') return;
+    }
+  }
+
+  /** A mine goes off: one that was shot takes what is near it along, one that
+   * was left alone throws a ring of shots. */
+  private breakMine(mine: Mine): void {
+    this.cast!.blast(mine.x, mine.y, mine.shot ? MINE_BLAST * 2 : 60, 0, 5, 'mine');
+    this.engine.sfx.play('hit');
+    if (!mine.shot) {
+      const speed = MINE_SHOT_SPEED * (this.stage?.pace ?? 1);
+      for (let n = 0; n < MINE_RING; n++) {
+        const angle = ((n + 0.5) / MINE_RING) * Math.PI * 2;
+        this.fireEnemyShot(mine.x, mine.y, Math.cos(angle) * speed, Math.sin(angle) * speed, 1);
+      }
+      return;
+    }
+    this.quake(120, 1.6);
+    this.mines.chain(mine.x, mine.y);
+    for (const shot of this.eshots)
+      if (shot.active && Math.hypot(shot.x - mine.x, shot.y - mine.y) < MINE_BLAST)
+        shot.active = false;
+    for (const e of this.foes)
+      if (
+        e.active &&
+        Math.hypot(e.x - mine.x, e.y - mine.y) < MINE_BLAST + this.foeDims[e.type].w / 2
+      )
+        this.wound(e, MINE_DMG);
+  }
+
+  private wound(e: Foe, damage: number): void {
+    e.hp -= damage;
+    e.flashT = 0.1;
+    if (e.hp <= 0) this.killFoe(e);
+  }
+
   private killFoe(e: Foe): void {
     e.active = false;
     this.hud.score += this.spec.scoring.events.enemyKill;
     this.engine.sfx.play('hit');
-    const heavy = e.type === 'tank' || e.type === 'turret';
+    const heavy = !['popcorn', 'weaver', 'kamikaze'].includes(e.type);
+    if (this.cast) {
+      this.breakFoe(e, heavy);
+      return;
+    }
     this.engine.particles.burst(e.x, e.y, heavy ? 15 : 10, {
       color: this.spec.palette[8],
       speed: heavy ? 120 : 95,
@@ -1284,13 +1748,45 @@ class ShooterGame implements GameInstance {
       gravity: 0,
       size: 2,
     });
-    if (heavy) this.engine.shake(110, 1.5);
+    if (heavy) this.quake(110, 1.5);
     if (e.type === 'tank') this.engine.hitStop(24);
+  }
+
+  /** How far below its middle an enemy fires from. */
+  private foeMuzzle(type: StageFoe): number {
+    return this.cast ? this.cast.size(type).h / 2 - 3 : 6;
+  }
+
+  /** A painted enemy blows up, and bits of it fly on. */
+  private breakFoe(e: Foe, heavy: boolean): void {
+    const cast = this.cast!;
+    const { w, h } = cast.size(e.type);
+    const size = Math.sqrt(w * h);
+    cast.blast(e.x, e.y, size * (heavy ? 1.7 : 1.45), 0, heavy ? 8 : 5, e.type);
+    if (e.type === 'tank') {
+      cast.blast(e.x - 14, e.y + 12, size, 0.09);
+      cast.blast(e.x + 13, e.y - 10, size, 0.16);
+    }
+    if (heavy) this.quake(130, 2);
+    if (e.type === 'tank') this.engine.hitStop(30);
   }
 
   // ------------------------------------------------------------------- boss
 
+  /** Whether a shot or ship of this size touches the boss. */
+  private touchesBoss(b: BossState, x: number, y: number, w: number, h: number): boolean {
+    if (!this.cast) return this.overlap(x, y, w, h, b.x, b.y, this.bossDims.w, this.bossDims.h);
+    const { solid } = this.cast;
+    return [-h / 2, 0, h / 2].some((dy) => solid.at(x - b.x, y + dy - b.y));
+  }
+
   private bossMuzzleY(b: BossState, inset = 6): number {
+    if (this.cast) {
+      // Sprays come out of the core, rows from the wings, aimed bursts off the prow.
+      const pattern = this.spec.boss.phases[b.phaseIx]?.pattern;
+      if (pattern === 'fan' || pattern === 'spiral') return b.y + this.cast.boss.core.y;
+      return pattern === 'walls' ? b.y + 22 : b.y + this.cast.boss.h / 2 - 8;
+    }
     return this.generatedBoss ? b.y + GENERATED_SHOOTER_BOSS_DRAW_SIZE.h / 2 - inset : b.y + inset;
   }
 
@@ -1340,13 +1836,20 @@ class ShooterGame implements GameInstance {
     // slow entrance from the top; invulnerable until parked
     if (b.entranceT < BOSS_ENTRANCE_S) {
       b.entranceT = Math.min(BOSS_ENTRANCE_S, b.entranceT + dt);
-      b.y = -60 + (BOSS_Y + 60) * (b.entranceT / BOSS_ENTRANCE_S);
+      const arrived = b.entranceT / BOSS_ENTRANCE_S;
+      if (this.cast) {
+        const from = this.bossStartY();
+        b.y = from + (V2_BOSS_Y - from) * (1 - (1 - arrived) ** 3);
+      } else b.y = -60 + (BOSS_Y + 60) * arrived;
       b.x = W / 2;
       this.hud.boss = { hp: Math.max(0, b.hp), maxHp: b.maxHp, name: this.spec.boss.name };
       return;
     }
     this.opening = shooterBossOpening(b.t, this.spec.shooterStyle !== undefined);
-    if (!this.opening) b.x = W / 2 + Math.sin(b.t * 0.9) * 30;
+    if (this.cast) {
+      if (!this.opening) b.swayT += dt;
+      b.x = W / 2 + Math.sin(b.swayT * 0.8) * V2_BOSS_SWAY;
+    } else if (!this.opening) b.x = W / 2 + Math.sin(b.t * 0.9) * 30;
     if (this.spec.shooterStyle) {
       const style = shooterPlayStyle(this.spec);
       for (const [index, pod] of this.pods.entries()) {
@@ -1361,8 +1864,14 @@ class ShooterGame implements GameInstance {
                 ? 84
                 : 48
               : 48;
-        const target = (index % 2 === 0 ? -1 : 1) * (distance + rank * 22);
+        const reach = this.cast ? this.castPodX(distance, rank) : distance + rank * 22;
+        const target = (index % 2 === 0 ? -1 : 1) * reach;
         pod.ox += (target - pod.ox) * Math.min(1, dt * 4);
+        if (this.cast) {
+          // Drawn in, they fly before the wings, beside the prow.
+          const oy = (reach < this.cast.boss.w / 3 ? 62 : 34) + rank * 38;
+          pod.oy += (oy - pod.oy) * Math.min(1, dt * 4);
+        }
       }
     }
 
@@ -1374,12 +1883,14 @@ class ShooterGame implements GameInstance {
       b.fireT = 0;
       b.burstLeft = 0;
       b.telegraphPrepared = false;
-      this.engine.shake(300, 4);
-      this.engine.particles.burst(b.x, b.y, 20, {
-        color: this.spec.palette[11],
-        speed: 130,
-        life: 0.6,
-      });
+      this.quake(300, 4);
+      if (this.cast) this.breakBoss(b);
+      else
+        this.engine.particles.burst(b.x, b.y, 20, {
+          color: this.spec.palette[11],
+          speed: 130,
+          life: 0.6,
+        });
     }
     const phase = phases[b.phaseIx]!;
     const cadenceS = shooterBossAttackCadenceS(phase.pattern, phase.fireIntervalMs);
@@ -1473,9 +1984,10 @@ class ShooterGame implements GameInstance {
         pod.fireT += dt;
         if (pod.fireT >= POD_FIRE_INTERVAL) {
           pod.fireT -= POD_FIRE_INTERVAL;
-          this.fireEnemyAimed(b.x + pod.ox, b.y + pod.oy + 6, ENEMY_SHOT_SPEED, 1);
-          this.engine.particles.burst(b.x + pod.ox, b.y + pod.oy + 6, 3, {
-            color: this.spec.palette[14],
+          const muzzle = b.y + pod.oy + (this.cast ? 12 : 6);
+          this.fireEnemyAimed(b.x + pod.ox, muzzle, ENEMY_SHOT_SPEED, 1);
+          this.engine.particles.burst(b.x + pod.ox, muzzle, 3, {
+            color: this.cast?.art.glow.enemy ?? this.spec.palette[14],
             speed: 38,
             life: 0.2,
             gravity: 0,
@@ -1495,10 +2007,7 @@ class ShooterGame implements GameInstance {
     }
 
     // ramming the boss hurts
-    if (
-      this.invulnT <= 0 &&
-      this.overlap(b.x, b.y, this.bossDims.w, this.bossDims.h, this.px, this.py, 4, 4)
-    ) {
+    if (!this.untouchable() && this.touchesBoss(b, this.px, this.py, this.hurt.w, this.hurt.h)) {
       this.hurtPlayer(1);
       if (this.phase !== 'play') return;
     }
@@ -1507,11 +2016,30 @@ class ShooterGame implements GameInstance {
     if (b.hp <= 0) this.defeatBoss(b);
   }
 
+  /** A painted boss loses a phase: blasts run along its wings, under which the
+   * next, more broken picture takes over. */
+  private breakBoss(b: BossState): void {
+    const { w } = this.cast!.boss;
+    for (let n = 0; n < 9; n++) {
+      const side = n % 2 === 0 ? -1 : 1;
+      this.cast!.blast(
+        b.x + side * (0.1 + n * 0.045) * w,
+        b.y + this.engine.rng.range(-28, 30),
+        this.engine.rng.range(60, 100),
+        n * 0.05,
+        n % 3 === 0 ? 5 : 0,
+      );
+    }
+    this.engine.hitStop(70);
+    this.engine.sfx.play('hit');
+  }
+
   private killPod(pod: Pod, b: BossState): void {
     pod.alive = false;
+    this.cast?.blast(b.x + pod.ox, b.y + pod.oy, 70, 0, 7, 'pod');
     this.hud.score += this.spec.scoring.events.bossHit;
     this.engine.sfx.play('hit');
-    this.engine.shake(150, 2);
+    this.quake(150, 2);
     this.engine.particles.burst(b.x + pod.ox, b.y + pod.oy, 14, {
       color: this.spec.palette[9],
       speed: 110,
@@ -1524,23 +2052,31 @@ class ShooterGame implements GameInstance {
     b.telegraphPrepared = false;
     this.hud.boss = undefined;
     this.hud.score += this.spec.scoring.events.levelClear;
-    this.bossDefeatT = BOSS_DEFEAT_DURATION_S;
+    this.bossDefeatT = this.cast ? V2_BOSS_DEFEAT_S : BOSS_DEFEAT_DURATION_S;
     this.bossDefeatBurstT = 0;
     this.bossDefeatBurstIndex = 0;
     this.bossDefeatFinaleFired = false;
     for (const shot of this.pshots) shot.active = false;
     for (const shot of this.eshots) shot.active = false;
     for (const pod of this.pods) pod.alive = false;
-    this.engine.particles.burst(b.x, b.y, 22, {
-      color: this.spec.palette[15],
-      speed: 125,
-      life: 0.7,
-      size: 3,
-    });
-    this.engine.shake(260, 4);
+    if (this.cast) this.breakBoss(b);
+    else
+      this.engine.particles.burst(b.x, b.y, 22, {
+        color: this.spec.palette[15],
+        speed: 125,
+        life: 0.7,
+        size: 3,
+      });
+    this.quake(260, 4);
     this.engine.hitStop(80);
     this.engine.sfx.play('hit');
     this.engine.music.stopSong();
+  }
+
+  /** Seconds before the end that the last blast goes off: a painted one is
+   * watched to its end. */
+  private bossFinaleLead(): number {
+    return this.cast ? 1.1 : BOSS_DEFEAT_FINALE_LEAD_S;
   }
 
   private updateBossDefeat(dt: number): void {
@@ -1550,11 +2086,25 @@ class ShooterGame implements GameInstance {
     this.bossDefeatBurstT += dt;
     while (
       this.bossDefeatBurstT >= BOSS_DEFEAT_BURST_INTERVAL_S &&
-      this.bossDefeatT > BOSS_DEFEAT_FINALE_LEAD_S
+      this.bossDefeatT > this.bossFinaleLead()
     ) {
       this.bossDefeatBurstT -= BOSS_DEFEAT_BURST_INTERVAL_S;
       this.bossDefeatBurstIndex++;
       const wide = this.bossDefeatBurstIndex % 3 === 0;
+      if (this.cast) {
+        this.cast.blast(
+          b.x + this.engine.rng.range(-0.4, 0.4) * this.cast.boss.w,
+          b.y + this.engine.rng.range(-0.34, 0.34) * this.cast.boss.h,
+          wide ? 120 : 74,
+          0,
+          wide ? 5 : 2,
+        );
+        if (wide) {
+          this.quake(130, 3);
+          this.engine.sfx.play('hit');
+        }
+        continue;
+      }
       this.engine.particles.burst(
         b.x +
           this.engine.rng.range(
@@ -1575,18 +2125,23 @@ class ShooterGame implements GameInstance {
           size: wide ? 3 : 2,
         },
       );
-      if (wide) this.engine.shake(110, 2.5);
+      if (wide) this.quake(110, 2.5);
     }
-    if (!this.bossDefeatFinaleFired && this.bossDefeatT <= BOSS_DEFEAT_FINALE_LEAD_S) {
+    if (!this.bossDefeatFinaleFired && this.bossDefeatT <= this.bossFinaleLead()) {
       this.bossDefeatFinaleFired = true;
-      this.engine.particles.burst(b.x, b.y, 36, {
-        color: this.spec.palette[15],
-        speed: 210,
-        life: 1,
-        gravity: 0,
-        size: 4,
-      });
-      this.engine.shake(650, 7);
+      if (this.cast) {
+        this.cast.blast(b.x, b.y, 300, 0, 16);
+        this.cast.blast(b.x - 66, b.y + 8, 170, 0.06, 7);
+        this.cast.blast(b.x + 66, b.y - 4, 170, 0.1, 7);
+      } else
+        this.engine.particles.burst(b.x, b.y, 36, {
+          color: this.spec.palette[15],
+          speed: 210,
+          life: 1,
+          gravity: 0,
+          size: 4,
+        });
+      this.quake(650, 7);
       this.engine.hitStop(100);
       this.engine.sfx.play('hit');
     }
@@ -1680,11 +2235,17 @@ class ShooterGame implements GameInstance {
     return false;
   }
 
-  private fireEnemyAimed(x: number, y: number, speed: number, dmg: number): void {
+  private fireEnemyAimed(x: number, y: number, speed: number, dmg: number, volley = 1): void {
     const dx = this.px - x;
     const dy = this.py - y;
     const len = Math.max(1, Math.hypot(dx, dy));
     this.fireEnemyShot(x, y, (dx / len) * speed, (dy / len) * speed, dmg);
+    // The rest of a volley goes to both sides of the one that is aimed.
+    const aim = Math.atan2(dy, dx);
+    for (let n = 1; n < volley; n++) {
+      const angle = aim + Math.ceil(n / 2) * (n % 2 ? 0.3 : -0.3);
+      this.fireEnemyShot(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg);
+    }
   }
 
   private updatePlayerShots(dt: number): void {
@@ -1716,6 +2277,9 @@ class ShooterGame implements GameInstance {
       for (const e of this.foes) {
         if (!e.active) continue;
         if (p.pierce && e.chargeSeq === p.seq) continue;
+        // A painted enemy cannot be shot down before it has come out from
+        // behind the score bar.
+        if (this.cast && e.y < V2_FOE_SHOWN_Y) continue;
         const d = this.foeDims[e.type];
         if (!this.overlap(p.x, p.y, pw, ph, e.x, e.y, d.w, d.h)) continue;
         e.hp -= p.dmg;
@@ -1727,12 +2291,23 @@ class ShooterGame implements GameInstance {
         if (!p.active) break;
       }
 
+      // vs mines
+      for (const mine of this.mines.mines) {
+        if (!p.active) break;
+        if (!mine.active || mine.y < V2_FOE_SHOWN_Y) continue;
+        if (!this.overlap(p.x, p.y, pw, ph, mine.x, mine.y, 20, 20)) continue;
+        this.mines.hit(mine, p.dmg);
+        if (!p.pierce) p.active = false;
+        this.engine.sfx.play('hit');
+      }
+
       // vs boss pods, then boss body (boss takes damage anytime after its entrance)
       if (p.active && b && b.active && b.entranceT >= BOSS_ENTRANCE_S) {
         for (const pod of this.pods) {
           if (!pod.alive) continue;
           if (p.pierce && pod.chargeSeq === p.seq) continue;
-          if (!this.overlap(p.x, p.y, pw, ph, b.x + pod.ox, b.y + pod.oy, 12, 12)) continue;
+          const { w: podW, h: podH } = this.podHit;
+          if (!this.overlap(p.x, p.y, pw, ph, b.x + pod.ox, b.y + pod.oy, podW, podH)) continue;
           pod.hp -= p.dmg;
           pod.flashT = 0.1;
           if (p.pierce) pod.chargeSeq = p.seq;
@@ -1744,16 +2319,19 @@ class ShooterGame implements GameInstance {
         if (
           p.active &&
           !(p.pierce && b.chargeSeq === p.seq) &&
-          this.overlap(p.x, p.y, pw, ph, b.x, b.y, this.bossDims.w, this.bossDims.h)
+          this.touchesBoss(b, p.x, p.y, pw, ph)
         ) {
+          const armoured = this.cast !== null && Math.abs(p.x - b.x) > V2_BOSS_HULL;
           b.hp -=
             p.dmg *
+            (armoured ? V2_BOSS_ARMOUR : 1) *
             (this.opening && p.pierce && this.spec.shooterStyle === 'chargeSpecialist' ? 2 : 1);
-          b.flashT = 0.12;
+          if (!this.cast) b.flashT = 0.12;
+          else if (!armoured) this.cast.spark(p.x, p.y - 6);
           this.hud.score += this.spec.scoring.events.bossHit;
           this.engine.sfx.play('hit');
-          this.engine.particles.burst(p.x, p.y, 5, {
-            color: this.spec.palette[9],
+          this.engine.particles.burst(p.x, p.y, armoured ? 2 : 5, {
+            color: this.cast?.art.glow.player ?? this.spec.palette[9],
             speed: 70,
             life: 0.3,
           });
@@ -1774,7 +2352,11 @@ class ShooterGame implements GameInstance {
         s.active = false;
         continue;
       }
-      if (this.invulnT <= 0 && this.overlap(s.x, s.y, 5, 5, this.px, this.py, 4, 4)) {
+      const reach = this.cast ? (s.dmg > 1 ? 10 : 7) : 5;
+      if (
+        !this.untouchable() &&
+        this.overlap(s.x, s.y, reach, reach, this.px, this.py, this.hurt.w, this.hurt.h)
+      ) {
         s.active = false;
         this.hurtPlayer(s.dmg);
         if (this.phase !== 'play') return;
@@ -1794,7 +2376,8 @@ class ShooterGame implements GameInstance {
         p.active = false;
         continue;
       }
-      if (!this.overlap(p.x, p.y, 12, 12, this.px, this.py, 14, 14)) continue;
+      const reach = this.cast ? 22 : 12;
+      if (!this.overlap(p.x, p.y, reach, reach, this.px, this.py, 14, 14)) continue;
       p.active = false;
       this.hud.score += this.spec.scoring.events.pickup;
       switch (p.type) {
@@ -1828,7 +2411,7 @@ class ShooterGame implements GameInstance {
   // ------------------------------------------------------------ damage/death
 
   private hurtPlayer(dmg: number): void {
-    if (this.invulnT > 0) return;
+    if (this.untouchable()) return;
     if (this.shieldUp) {
       // the shield absorbs one hit entirely
       this.shieldUp = false;
@@ -1845,7 +2428,8 @@ class ShooterGame implements GameInstance {
     this.hud.health -= dmg;
     this.invulnT = FEEL.invulnMs / 1000;
     this.engine.sfx.play('hurt');
-    this.engine.shake(FEEL.screenShakeMs, 3);
+    this.cast?.blast(this.px, this.py - 8, 44);
+    this.quake(FEEL.screenShakeMs, 3);
     this.engine.hitStop(FEEL.hitStopMs);
     if (this.hud.health <= 0) this.killPlayer();
   }
@@ -1853,6 +2437,7 @@ class ShooterGame implements GameInstance {
   private killPlayer(): void {
     this.hud.lives--;
     this.engine.sfx.play('die');
+    this.cast?.blast(this.px, this.py, 120);
     this.engine.particles.burst(this.px, this.py, 20, {
       color: this.spec.palette[5],
       speed: 130,
@@ -1893,6 +2478,8 @@ class ShooterGame implements GameInstance {
         b.burstLeft = 0;
       }
     } else {
+      this.mines.clear();
+      this.strikes?.clear();
       // rewind to the last wave group: despawn enemies, re-arm waves at t >= that time
       for (const e of this.foes) e.active = false;
       this.clock = this.lastWaveT;
@@ -2035,7 +2622,13 @@ class ShooterGame implements GameInstance {
     const warningS = Math.min(0.26, interval * 0.4);
     const progress = clamp((enemy.fireT - (interval - warningS)) / Math.max(0.01, warningS), 0, 1);
     if (progress <= 0) return;
-    const y = enemy.y + GENERATED_SHOOTER_ENEMY_DRAW_SIZE[enemy.type].h / 2 - 3;
+    if (this.cast) {
+      const { ctx } = this.engine.renderer;
+      const at = enemy.y + this.foeMuzzle(enemy.type);
+      this.cast.glow(ctx, 'enemy', enemy.x, at, 5 + progress * 12, 0.3 + progress * 0.7);
+      return;
+    }
+    const y = enemy.y + GENERATED_SHOOTER_ENEMY_DRAW_SIZE[enemy.type as ShooterEnemyType].h / 2 - 3;
     this.strokeRing(
       enemy.x,
       y,
@@ -2049,6 +2642,11 @@ class ShooterGame implements GameInstance {
   private drawPodMuzzleWarning(boss: BossState, pod: Pod): void {
     const progress = clamp((pod.fireT - (POD_FIRE_INTERVAL - 0.28)) / 0.28, 0, 1);
     if (progress <= 0) return;
+    if (this.cast) {
+      const { ctx } = this.engine.renderer;
+      this.cast.glow(ctx, 'enemy', boss.x + pod.ox, boss.y + pod.oy, 8 + progress * 14, progress);
+      return;
+    }
     this.strokeRing(
       boss.x + pod.ox,
       boss.y + pod.oy + 6,
@@ -2066,9 +2664,10 @@ class ShooterGame implements GameInstance {
     const progress = shooterBossTelegraphProgress(boss.fireT, phase.pattern, phase.fireIntervalMs);
     if (progress <= 0) return;
     const muzzleY = this.bossMuzzleY(boss);
-    const color = this.spec.palette[10] ?? '#ff5c5c';
-    const bright = this.spec.palette[15] ?? '#fff1a8';
+    const color = this.cast?.art.glow.enemy ?? this.spec.palette[10] ?? '#ff5c5c';
+    const bright = this.cast ? '#ffe4f4' : (this.spec.palette[15] ?? '#fff1a8');
     const alpha = 0.45 + progress * 0.5;
+    this.cast?.glow(this.engine.renderer.ctx, 'enemy', boss.x, muzzleY, 8 + progress * 22, alpha);
     switch (phase.pattern) {
       case 'fan':
         for (const offset of [-Math.PI / 6, 0, Math.PI / 6]) {
@@ -2150,16 +2749,33 @@ class ShooterGame implements GameInstance {
     const renderer = this.engine.renderer;
     const ctx = renderer.ctx;
     const breath = (Math.sin(this.animT * 4.5) + 1) / 2;
+    if (this.cast && this.shieldSheet && this.flight) {
+      // Its light follows the ship's own outline as it leans.
+      const { degrees } = this.flight;
+      this.cast.glow(ctx, 'player', this.px, this.py, this.craftSize.h * 0.55 + breath * 4, 0.45);
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      for (const [grow, alpha] of [
+        [1.3 + breath * 0.04, 0.22],
+        [1.18 + breath * 0.02, 0.4],
+        [1.08, 0.9],
+      ] as const) {
+        ctx.globalAlpha = alpha;
+        drawRollFrame(ctx, this.shieldSheet, degrees, this.px, this.py, DISPLAY_SCALE, grow);
+      }
+      ctx.restore();
+      return;
+    }
     ctx.save();
     ctx.translate(Math.round(this.px), Math.round(this.py));
     ctx.rotate(this.playerCraftBank());
     ctx.translate(-Math.round(this.px), -Math.round(this.py));
     renderer.drawSilhouetteAura(
       this.playerShieldAura,
-      this.px - GENERATED_SHOOTER_PLAYER_DRAW_SIZE.w / 2,
-      this.py - GENERATED_SHOOTER_PLAYER_DRAW_SIZE.h / 2,
-      GENERATED_SHOOTER_PLAYER_DRAW_SIZE.w,
-      GENERATED_SHOOTER_PLAYER_DRAW_SIZE.h,
+      this.px - this.craftSize.w / 2,
+      this.py - this.craftSize.h / 2,
+      this.craftSize.w,
+      this.craftSize.h,
       [
         { radius: 1, alpha: 0.76 + breath * 0.14 },
         { radius: 3, alpha: 0.3 + breath * 0.1 },
@@ -2172,6 +2788,15 @@ class ShooterGame implements GameInstance {
   private drawPlayerExhaust(): void {
     const rear = this.playerRearAt();
     const pulse = (Math.sin(this.animT * (this.fast ? 34 : 24)) + 1) * 0.5;
+    if (this.cast) {
+      const tall = (this.fast ? 0.95 : 0.66) + pulse * 0.2;
+      const { w, h } = this.cast.size('flame');
+      const { ctx } = this.engine.renderer;
+      // As wide as the ship is, whatever size it is drawn.
+      const wide = (this.craftSize.w * 0.225) / w;
+      this.cast.draw(ctx, 'flame', rear.x, rear.y - 3 + (h * tall) / 2, 0, wide, tall);
+      return;
+    }
     const length = (this.fast ? 15 : 9) + pulse * (this.fast ? 6 : 4);
     const ctx = this.engine.renderer.ctx;
     ctx.save();
@@ -2192,6 +2817,11 @@ class ShooterGame implements GameInstance {
     const muzzle = this.playerMuzzleAt();
     const progress = Math.min(1, this.chargeT / CHARGE_TIME);
     const ctx = this.engine.renderer.ctx;
+    if (this.cast) {
+      const beat = this.chargeReady ? Math.sin(this.animT * 24) * 3 : 0;
+      this.cast.glow(ctx, 'player', muzzle.x, muzzle.y, 6 + progress * 18 + beat, 0.95);
+      return;
+    }
     const radius =
       2 + Math.round(progress * 5 + (this.chargeReady ? Math.sin(this.animT * 24) : 0));
     ctx.save();
@@ -2220,7 +2850,8 @@ class ShooterGame implements GameInstance {
 
   private drawGeneratedEnemy(enemy: Foe): void {
     if (!this.generatedEnemyAtlas) return;
-    const size = GENERATED_SHOOTER_ENEMY_DRAW_SIZE[enemy.type];
+    const type = enemy.type as ShooterEnemyType;
+    const size = GENERATED_SHOOTER_ENEMY_DRAW_SIZE[type];
     const ctx = this.engine.renderer.ctx;
     ctx.save();
     ctx.translate(Math.round(enemy.x), Math.round(enemy.y));
@@ -2230,7 +2861,7 @@ class ShooterGame implements GameInstance {
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(
       this.generatedEnemyAtlas,
-      generatedShooterEnemyAtlasX(enemy.type),
+      generatedShooterEnemyAtlasX(type),
       0,
       GENERATED_SHOOTER_ENEMY_ATLAS_CELL_SIZE,
       GENERATED_SHOOTER_ENEMY_ATLAS_CELL_SIZE,
@@ -2249,9 +2880,28 @@ class ShooterGame implements GameInstance {
     r.clear(this.spec.palette[2]);
     if (!this.backdrop) return; // pre-first-level intro cards
 
+    if (this.cast && this.quakeT > 0) {
+      const reach = Math.min(7, this.quakeSize * (this.quakeT / this.quakeS)) * DISPLAY_SCALE;
+      r.ctx.translate(
+        Math.round(Math.sin(this.animT * 97) * reach) / DISPLAY_SCALE,
+        Math.round(Math.cos(this.animT * 83) * reach) / DISPLAY_SCALE,
+      );
+    }
+
     // Generated art owns the world. Only a restrained transparent atmosphere
     // remains procedural; complete legacy terrain scenes never cover the plate.
-    if (this.generatedBackdrop) {
+    if (this.flyover) {
+      const view = { w: W * DISPLAY_SCALE, h: H * DISPLAY_SCALE };
+      let travel = this.scrollY * DISPLAY_SCALE * 1.4;
+      if (!this.flyover.loops) {
+        // Time flown, not the wave clock: that one steps back after a lost life.
+        const flown = this.scrollY / Math.max(1, this.level.scroll);
+        travel = flyoverTravel(this.flyover, view.w, view.h, flown, this.level.durationS);
+      }
+      drawFlyover(r.ctx, this.flyover, view.w, view.h, travel, DISPLAY_SCALE);
+      if (this.litT > 0) this.drawLitGround();
+      if (this.cast && this.stage?.cloud) this.drawCloud(this.cast, this.stage.cloud);
+    } else if (this.generatedBackdrop) {
       r.ctx.save();
       r.ctx.globalAlpha = SHOOTER_GENERATED_BACKDROP_ALPHA;
       this.generatedBackdrop.draw(r.ctx, 0, this.scrollY);
@@ -2263,6 +2913,12 @@ class ShooterGame implements GameInstance {
       r.ctx.restore();
     } else {
       this.backdrop.draw(r.ctx, this.scrollY);
+    }
+
+    if (this.cast) {
+      this.drawCast(this.cast);
+      this.drawPlayer();
+      return;
     }
 
     // pickups
@@ -2397,12 +3053,19 @@ class ShooterGame implements GameInstance {
       r.draw(img, sh.x - shotSprite.w / 2, sh.y - shotSprite.h / 2);
     }
 
+    this.drawPlayer();
+  }
+
+  /** The player's ship and what it shows, over everything else. */
+  private drawPlayer(): void {
+    const r = this.engine.renderer;
     // Required generated craft with a small runtime banking transform.
+    const rolling = (this.flight?.rolling ?? 0) !== 0;
     if (this.invulnT <= 0 || Math.floor(this.animT * 12) % 2 === 0) {
-      this.drawPlayerExhaust();
-      if (this.shieldUp) this.drawPlayerShield();
+      if (!rolling) this.drawPlayerExhaust();
+      if (this.shieldUp && !this.flight?.rolling) this.drawPlayerShield();
       this.drawGeneratedPlayerCraft();
-      if (this.spread || this.rapid) {
+      if ((this.spread || this.rapid) && !rolling && !this.cast) {
         const muzzle = this.playerMuzzleAt();
         const size = this.spread ? 4 : 3;
         r.rect(
@@ -2432,9 +3095,232 @@ class ShooterGame implements GameInstance {
     }
   }
 
+  /** Lightning shows the ground for a moment as bright as by day. */
+  private drawLitGround(): void {
+    const { ctx } = this.engine.renderer;
+    ctx.save();
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.globalAlpha = this.litT * 0.75;
+    ctx.fillStyle = '#dcecff';
+    ctx.fillRect(-8, -8, W + 16, H + 16);
+    ctx.restore();
+  }
+
+  /** Low cloud between the ground and the fight, passing faster than the one
+   * and slower than the other. */
+  private drawCloud(cast: ShooterCast, strength: number): void {
+    if (!cast.has('wisp0')) return;
+    const { ctx } = this.engine.renderer;
+    const { w, h } = cast.size('wisp0');
+    const flown = this.animT * 95 * (this.stage?.pace ?? 1);
+    const span = H + h * 6;
+    ctx.save();
+    for (let n = 0; n < 4; n++) {
+      const way = flown + (n * span) / 4;
+      const lap = Math.floor(way / span);
+      const grow = 2.2 + ((n * 7 + lap * 3) % 5) * 0.32;
+      const x = (((n * 197 + lap * 131) % 100) / 100) * (W + w) - w / 2;
+      ctx.globalAlpha = strength * (0.75 + ((n + lap) % 3) * 0.12);
+      cast.draw(ctx, `wisp${(n + lap) % 2}`, x, (way % span) - h * 3, 0, grow, grow);
+    }
+    ctx.restore();
+  }
+
+  private drawMines(cast: ShooterCast): void {
+    const { ctx } = this.engine.renderer;
+    for (const mine of this.mines.mines) {
+      if (!mine.active) continue;
+      const lit = mine.fuse !== Infinity && !mine.shot;
+      const part = lit ? 1 - mine.fuse / MINE_FUSE_S : 0;
+      const beat = lit ? (Math.sin(mine.t * 34) + 1) / 2 : (Math.sin(mine.t * 4) + 1) / 2;
+      cast.glow(
+        ctx,
+        'enemy',
+        mine.x,
+        mine.y,
+        20 + part * 14,
+        lit ? 0.6 + beat * 0.4 : 0.45 + beat * 0.2,
+      );
+      const white = mine.flashT > 0 ? hitWhite(mine.flashT) : lit ? beat * part * 0.7 : 0;
+      // A pale rim: a mine is black, and so are some grounds.
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      cast.draw(ctx, 'mine', mine.x, mine.y, mine.t * 0.6, 1.13, 1.13, 1);
+      ctx.restore();
+      cast.draw(ctx, 'mine', mine.x, mine.y, mine.t * 0.6, 1, 1, white);
+      if (lit) this.strokeRing(mine.x, mine.y, 30 - part * 14, '#ffe4f4', 1.5, 0.4 + part * 0.5);
+    }
+  }
+
+  /** A lancer's thin line as it warns, then its beam. */
+  private drawLance(e: Foe): void {
+    if (e.state !== ST_LANCE) return;
+    const { step, part } = lanceStep(e.workT);
+    const { ctx } = this.engine.renderer;
+    const cast = this.cast!;
+    const top = e.y + cast.size('lancer').h * 0.34;
+    const colour = cast.art.glow.enemy;
+    if (step === 'follow') this.strokeLine(e.x, top, e.x, H + 8, colour, 1, 0.12 + part * 0.2);
+    if (step === 'warn') {
+      const beat = (Math.sin(this.animT * 40) + 1) / 2;
+      this.strokeLine(e.x, top, e.x, H + 8, colour, 2, 0.45 + beat * 0.4);
+      cast.glow(ctx, 'enemy', e.x, top - 8, 8 + part * 16, 0.5 + part * 0.5);
+    }
+    if (step !== 'fire') return;
+    // Opens at once, holds, and thins out over its last third.
+    const wide = Math.min(1, part * 9, (1 - part) * 3);
+    const beat = 1 + Math.sin(this.animT * 70) * 0.08;
+    ctx.save();
+    for (const [half, fill, alpha] of [
+      [LANCE.half * 2.1, colour, 0.22],
+      [LANCE.half * 1.35, colour, 0.55],
+      [LANCE.half * 0.62, '#fff2fa', 0.95],
+    ] as const) {
+      const w = half * wide * beat;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = fill;
+      ctx.fillRect(e.x - w, top - 6, w * 2, H + 16 - top);
+    }
+    ctx.restore();
+    cast.glow(ctx, 'enemy', e.x, top - 4, 22 * wide, 1);
+  }
+
+  /** Lightning's marked column, then the bolt. */
+  private drawStrikes(cast: ShooterCast): void {
+    const { ctx } = this.engine.renderer;
+    for (const strike of this.strikes?.strikes ?? []) {
+      const { x } = strike;
+      if (!strike.struck) {
+        const part = strike.t / STRIKE_WARN_S;
+        const beat = (Math.sin(strike.t * (10 + part * 26)) + 1) / 2;
+        ctx.save();
+        ctx.fillStyle = '#bfe4ff';
+        ctx.globalAlpha = 0.07 + part * 0.1 + beat * 0.07;
+        ctx.fillRect(x - STRIKE_HALF, -8, STRIKE_HALF * 2, H + 16);
+        ctx.globalAlpha = 0.35 + part * 0.45;
+        for (const side of [-1, 1]) {
+          // The edges close in on the middle as it is about to strike.
+          const edge = x + side * STRIKE_HALF * (1.6 - part * 0.6);
+          ctx.fillRect(edge - 0.5, -8, 1, H + 16);
+        }
+        ctx.restore();
+        continue;
+      }
+      const left = 1 - (strike.t - STRIKE_WARN_S) / STRIKE_S;
+      ctx.save();
+      ctx.globalAlpha = left > 0.55 ? 1 : Math.max(0, left / 0.55);
+      // Two shapes one after the other: it jumps as it burns.
+      const look = (strike.look + (left > 0.6 ? 0 : 1)) % 3;
+      if (cast.has(`strike${look}`))
+        cast.draw(ctx, `strike${look}`, x, H / 2, 0, strike.look % 2 ? 1 : -1, 1.02);
+      ctx.restore();
+    }
+  }
+
+  /** Everything painted but the player, from the ground up: shadows, pickups,
+   * the player's shots, enemies, boss, blasts, and enemy shots on top. */
+  private drawCast(cast: ShooterCast): void {
+    const { ctx } = this.engine.renderer;
+    const b = this.boss;
+    const bossShown = b && (b.active || this.bossDefeatT > this.bossFinaleLead() - 0.12);
+    const dying = b && !b.active ? 1 - this.bossDefeatT / V2_BOSS_DEFEAT_S : 0;
+
+    if (b && bossShown) cast.drawBossShadow(ctx, b.x, b.y, 1 - dying * 0.5);
+    for (const e of this.foes) if (e.active) cast.shadow(ctx, e.type, e.x, e.y, this.foeTurn(e));
+    if (b?.active)
+      for (const pod of this.pods)
+        if (pod.alive) cast.shadow(ctx, 'pod', b.x + pod.ox, b.y + pod.oy);
+
+    this.drawMines(cast);
+    for (const p of this.picks) {
+      if (!p.active) continue;
+      const beat = 1 + Math.sin(p.t * 5) * 0.05;
+      cast.glow(ctx, 'player', p.x, p.y, 24 * beat, 0.4);
+      cast.draw(ctx, p.type, p.x, p.y);
+    }
+
+    for (const p of this.pshots) {
+      if (!p.active) continue;
+      const turn = Math.atan2(p.vy, p.vx) + Math.PI / 2;
+      if (p.missile) {
+        cast.glow(ctx, 'player', p.x - p.vx * 0.04, p.y - p.vy * 0.04, 11, 0.8);
+        cast.draw(ctx, 'missile', p.x, p.y, turn);
+      } else if (p.pierce) {
+        cast.glow(ctx, 'player', p.x, p.y + 6, 26, 0.6);
+        cast.draw(ctx, 'wave', p.x, p.y);
+      } else {
+        const light = shooterPlayStyle(this.spec) === 'weaponSwitch' && p.dmg === 1;
+        cast.draw(ctx, light || p.vx !== 0 ? 'drop' : 'bolt', p.x, p.y, turn);
+      }
+    }
+
+    for (const e of this.foes) {
+      if (!e.active) continue;
+      // Fades within the hit, so steady fire flickers and does not hide it.
+      const white = hitWhite(e.flashT);
+      const lean = Math.abs(e.bank) < 0.04 ? 1 : 1 - Math.abs(e.bank) * 0.26;
+      if (e.type === 'lancer') this.drawLance(e);
+      cast.draw(ctx, e.type, e.x, e.y, this.foeTurn(e), lean, 1, white);
+      this.drawFoeMuzzleWarning(e);
+    }
+
+    if (b && bossShown) {
+      const stage = b.active
+        ? bossStage(b.phaseIx, this.spec.boss.phases.length, cast.art.boss.stages.length)
+        : cast.art.boss.stages.length - 1;
+      const { core } = cast.boss;
+      ctx.save();
+      if (dying > 0) {
+        // It heels over and sinks away as it burns.
+        ctx.translate(b.x, b.y);
+        ctx.rotate(dying * 0.14);
+        ctx.scale(1 - dying * 0.12, 1 - dying * 0.12);
+        ctx.translate(-b.x, -b.y);
+      }
+      cast.drawBoss(ctx, stage, b.x, b.y, b.active && b.flashT > 0 ? 0.22 : 0);
+      if (b.active) {
+        const beat = (Math.sin(this.animT * (this.opening ? 11 : 4)) + 1) / 2;
+        const radius = this.opening ? 30 + beat * 9 : 16 + beat * 4;
+        cast.glow(ctx, 'enemy', b.x + core.x, b.y + core.y, radius, this.opening ? 0.95 : 0.4);
+        if (this.opening)
+          this.strokeRing(b.x + core.x, b.y + core.y, 24 + beat * 6, '#ffffff', 2, 0.85);
+      }
+      ctx.restore();
+      if (b.active && b.entranceT >= BOSS_ENTRANCE_S) this.drawBossTelegraph(b);
+      for (const pod of this.pods) {
+        if (!pod.alive) continue;
+        const flash = hitWhite(pod.flashT);
+        cast.draw(ctx, 'pod', b.x + pod.ox, b.y + pod.oy, 0, 1, 1, flash);
+        this.drawPodMuzzleWarning(b, pod);
+      }
+    }
+
+    cast.drawBlasts(ctx);
+    this.drawStrikes(cast);
+
+    for (const shot of this.eshots) {
+      if (!shot.active) continue;
+      const beat = 1 + Math.sin(shot.t * 22) * 0.07;
+      cast.draw(ctx, shot.dmg > 1 ? 'heavy' : 'shot', shot.x, shot.y, 0, beat, beat);
+    }
+  }
+
+  /** A painted enemy points where it rams, or tips a little into its turn. */
+  private foeTurn(e: Foe): number {
+    if (e.type === 'kamikaze' && e.state === ST_HOMING)
+      return shooterEnemyTravelRotation(e.vx, e.vy);
+    // A mine layer crosses level; a lancer points where its beam will go.
+    if (e.type === 'minelayer' || e.type === 'lancer') return 0;
+    return Math.abs(e.bank) < 0.04 ? 0 : -e.bank * 0.22;
+  }
+
   private drawGeneratedPlayerCraft(): void {
     const ctx = this.engine.renderer.ctx;
-    const { w: width, h: height } = GENERATED_SHOOTER_PLAYER_DRAW_SIZE;
+    if (this.ship && this.flight) {
+      drawRollFrame(ctx, this.ship, this.flight.degrees, this.px, this.py, DISPLAY_SCALE);
+      return;
+    }
+    const { w: width, h: height } = this.craftSize;
     const bank = this.playerCraftBank();
     ctx.save();
     ctx.translate(Math.round(this.px), Math.round(this.py));

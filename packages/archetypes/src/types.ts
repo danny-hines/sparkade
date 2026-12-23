@@ -18,6 +18,8 @@ export interface Archetype {
   /** Crude duration estimate (seconds of meaningful interactive play). */
   estimateDurationS(spec: RuntimeGameSpec): number;
   create(engine: EngineContext, spec: RuntimeGameSpec): GameInstance;
+  /** Its world is painted, not pixel art. */
+  painted?: boolean;
   /** Shown on the pre-game "how to play" card and the pause Controls screen. */
   controlHelp: ControlLabel[];
   /** Optional per-game labels for mechanics whose fiction is authored in the spec. */

@@ -28,6 +28,7 @@ import {
   platformer2Archetype,
   platformer2HeroTargetPixels,
   toPlatformer2Spec,
+  type Archetype,
   type HeroCharacter,
 } from '@sparkade/archetypes';
 import {
@@ -56,6 +57,8 @@ import {
 import { api } from '../api';
 import { RacingTouch } from '../racing-touch';
 import { loadLikenessAssets } from '../likeness-assets';
+import type { RecordedMusic } from '../recorded-music';
+import type { ShooterTrial } from '../shooter2-lab';
 import goldenHshooter from '../../../generation/golden/golden-hshooter.json';
 
 const GOLDENS: Record<string, unknown> = { hshooter: goldenHshooter };
@@ -174,6 +177,8 @@ export function PlaytestScreen(): ComponentChildren {
     null,
   );
   const [artNote, setArtNote] = useState('');
+  /** Places a trial can begin at, as links. */
+  const [starts, setStarts] = useState<{ to: string; href: string }[]>([]);
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -274,7 +279,37 @@ export function PlaytestScreen(): ComponentChildren {
             throw new Error('Adventure comparison requires an Adventure game');
           spec = adventureStyleExample(spec, adventureStyle as AdventurePlayStyle);
         }
+        const flight = params.get('flight');
+        let shooterV2: Archetype | null = null;
+        let recordedMusic: RecordedMusic | undefined;
+        let trialStory: ShooterTrial['story'] | undefined;
+        if (flight) {
+          if (spec.archetype !== 'shooter')
+            throw new Error('A flight trial needs a vertical shooter');
+          const lab = await import('../shooter2-lab');
+          // The painting has its own light: no flat tint over it.
+          spec.lighting = 'none';
+          const level = params.get('level');
+          const trial = await lab.loadShooterTrial(flight, {
+            ship: Number(params.get('ship')) || undefined,
+            enemies: Number(params.get('enemies')) || undefined,
+            startAt: level === 'boss' ? spec.levels.length : Math.max(0, Number(level) - 1),
+          });
+          shooterV2 = lab.shooterV2Archetype(trial.art);
+          recordedMusic = trial.music;
+          trialStory = trial.story;
+          const at = (to: string) => {
+            const next = new URLSearchParams(location.search);
+            next.set('level', to);
+            return `/?${next}`;
+          };
+          setStarts(['1', '2', '3', 'boss'].map((to) => ({ to, href: at(to) })));
+          setArtNote(
+            'Shooter V2 trial · arrows steer · tap left or right twice to roll · S fires · A changes weapon · X speed · Z bomb',
+          );
+        }
         const likeness = gameId && detail ? await loadLikenessAssets(gameId, detail.assets) : null;
+        if (likeness) Object.assign(likeness, trialStory);
         const actionRun = params.get('actionRun');
         if (actionRun && spec.archetype === 'platformer' && likeness) {
           const response = await fetch(
@@ -320,9 +355,11 @@ export function PlaytestScreen(): ComponentChildren {
         host = new GameHost({
           canvas,
           spec,
-          archetype: hero ? platformer2Archetype(hero) : runtimeArchetypes[spec.archetype],
+          archetype:
+            shooterV2 ?? (hero ? platformer2Archetype(hero) : runtimeArchetypes[spec.archetype]),
           input,
           likeness,
+          recordedMusic,
           attract: params.get('auto') === '1',
           volumes:
             params.get('mute') === '1'
@@ -416,6 +453,18 @@ export function PlaytestScreen(): ComponentChildren {
               href={`/?dev=playtest&style=${style}${new URLSearchParams(location.search).has('actionRun') ? `&actionRun=${encodeURIComponent(new URLSearchParams(location.search).get('actionRun')!)}` : ''}${platformer2Link()}`}
             >
               {PLATFORMER_STYLE_CATALOG[style].name}
+            </a>
+          ))}
+        </nav>
+      )}
+      {starts.length > 0 && (
+        <nav
+          style="display:flex;gap:18px;padding:4px 12px;font:13px monospace"
+          aria-label="Where to begin"
+        >
+          {starts.map(({ to, href }) => (
+            <a key={to} style="color:#ffc77a" href={href}>
+              {to === 'boss' ? 'Boss' : `Level ${to}`}
             </a>
           ))}
         </nav>

@@ -195,4 +195,28 @@ describe('recorded music', () => {
     expect(loops(fake.sources)).toHaveLength(1);
     player.dispose();
   });
+
+  it('gives a level its own recording, and the shared one where it has none', () => {
+    const fake = fakeAudio();
+    const player = new ChiptunePlayer(fake.audio, makeMusic());
+    player.setRecordedTrack('level', loop('level'));
+    player.setRecordedTrack('level1', loop('level1'));
+    player.playSong('theme', 'level1');
+    player.playSong('theme', 'level1'); // already playing: no restart
+    player.playSong('theme', 'level2');
+    expect(loops(fake.sources).map((source) => source.buffer)).toEqual([
+      { name: 'level1' },
+      { name: 'level' },
+    ]);
+    // Level 2's own arrives late and takes over; level 3's changes nothing.
+    player.setRecordedTrack('level2', loop('level2'));
+    player.setRecordedTrack('level3', loop('level3'));
+    expect(loops(fake.sources).map((source) => source.buffer)).toEqual([
+      { name: 'level1' },
+      { name: 'level' },
+      { name: 'level2' },
+    ]);
+    expect(fake.voices()).toBe(1);
+    player.dispose();
+  });
 });

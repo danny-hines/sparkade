@@ -15,19 +15,19 @@ export async function loadRecordedMusic(
 ): Promise<RecordedMusic> {
   const tracks: RecordedMusic = {};
   await Promise.all(
-    (
-      Object.entries(PLATFORMER2_MUSIC_ROLES) as [RecordedTrackName, keyof GameAssetAvailability][]
-    ).map(async ([track, role]) => {
-      if (!assets[role]) return;
-      try {
-        const response = await fetch(
-          assetUrlFor(GENERATED_GAME_ASSET_FILES[PLATFORMER2_MUSIC_ROLES[track]]),
-        );
-        if (response.ok) tracks[track] = await response.arrayBuffer();
-      } catch {
-        /* left out: the song plays from its notes */
-      }
-    }),
+    (Object.keys(PLATFORMER2_MUSIC_ROLES) as (keyof typeof PLATFORMER2_MUSIC_ROLES)[]).map(
+      async (track) => {
+        if (!assets[PLATFORMER2_MUSIC_ROLES[track]]) return;
+        try {
+          const response = await fetch(
+            assetUrlFor(GENERATED_GAME_ASSET_FILES[PLATFORMER2_MUSIC_ROLES[track]]),
+          );
+          if (response.ok) tracks[track] = await response.arrayBuffer();
+        } catch {
+          /* left out: the song plays from its notes */
+        }
+      },
+    ),
   );
   return tracks;
 }

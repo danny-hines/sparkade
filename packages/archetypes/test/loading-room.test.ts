@@ -44,10 +44,11 @@ vi.mock('@sparkade/engine', async (original) => ({
 }));
 
 const picture = { image: {} as CanvasImageSource, width: 64, height: 64 };
+const plate = { width: 64, height: 64, strips: [] };
 /** Pictures that are never drawn: these tests have no canvas. */
 const ART: RoomArt = {
-  hall: picture,
-  room: picture,
+  hall: plate,
+  room: plate,
   glass: { ...picture, x: 0, y: 0 },
   props: Object.fromEntries(ROOM_PROPS.map((name) => [name, picture])) as RoomArt['props'],
   robot: {

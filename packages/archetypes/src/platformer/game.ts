@@ -660,8 +660,10 @@ export interface PlatformerHeroRenderer {
 const SHOT_POSE_S = 0.18;
 
 /** A level that is a place and not a stage (the loading room): it draws its
- * own walls, ground and scenery, and has no exit gate. World units, inside
- * the game's own world transform. */
+ * own walls, ground and scenery, and has no exit gate, no enemies and no boss.
+ * Its pickups and springs are painted. So the game builds none of its tiles
+ * and sprites for it, which a slow kiosk needs half a second for. World units,
+ * inside the game's own world transform. */
 export interface PlatformerRoom {
   /** In place of the backdrop and the tiles, behind everything that moves. */
   drawBehind(ctx: CanvasRenderingContext2D, camX: number, camY: number): void;
@@ -851,7 +853,7 @@ class PlatformerGame implements GameInstance {
     const bossFallback = `lib:${
       LIB_BOSSES_PLATFORMER[(this.spec.seed >>> 0) % LIB_BOSSES_PLATFORMER.length]!
     }`;
-    for (const role of Object.keys(ROLE_FALLBACK)) {
+    for (const role of this.room ? [] : Object.keys(ROLE_FALLBACK)) {
       this.sprites[role] = engine.sprites.byRole(
         role,
         role === 'boss' ? bossFallback : ROLE_FALLBACK[role]!,
@@ -937,7 +939,7 @@ class PlatformerGame implements GameInstance {
     this.hero?.refresh?.();
     this.bossAuras.clear();
     this.generatedBoss = this.engine.platformerBoss;
-    const bossSprite = this.sprites['boss']!;
+    const bossSprite = this.sprites['boss'];
     const bossAuraColor = this.spec.palette[11] ?? '#ef7d57';
     if (this.generatedBoss) {
       this.bossAuras.set(
@@ -950,7 +952,7 @@ class PlatformerGame implements GameInstance {
           4,
         ),
       );
-    } else {
+    } else if (bossSprite) {
       for (const frame of bossSprite.frames) {
         this.bossAuras.set(
           frame,
@@ -1109,9 +1111,10 @@ class PlatformerGame implements GameInstance {
         : surfaceDecorations(level, this.spec.seed + ix * 101 + 0xdec0);
     const generatedBackdrop = this.generatedBackdrops?.[`level${ix + 1}`];
     this.generatedBackdropDimmed = false;
-    this.backdrop = generatedBackdrop
-      ? this.generatedBackdropFor(generatedBackdrop, this.grid.cols * TILE_SIZE - this.viewW)
-      : makeBackdrop(this.spec.palette, this.spec.seed + ix * 101, this.spec.backdrop);
+    if (!this.room)
+      this.backdrop = generatedBackdrop
+        ? this.generatedBackdropFor(generatedBackdrop, this.grid.cols * TILE_SIZE - this.viewW)
+        : makeBackdrop(this.spec.palette, this.spec.seed + ix * 101, this.spec.backdrop);
     this.ents = level.entities.map((e) => this.makeEnt(e));
     this.boss = null;
     for (const p of this.projs) p.active = false;
@@ -1228,6 +1231,7 @@ class PlatformerGame implements GameInstance {
       if (kind === 'checkpoint')
         this.checkpointTiles.push({ x: index % cols, y: Math.floor(index / cols) });
     });
+    if (this.room) return;
     // Pre-resolve tile art per kind. Solid terrain additionally has a visual
     // cap/body split selected from its neighbours; collision remains one
     // square `solid` kind regardless of the selected canvas.
@@ -3195,14 +3199,14 @@ class PlatformerGame implements GameInstance {
         );
         continue;
       }
-      const sprite = this.entitySprite(e);
-      if (!sprite) continue;
-      const anim = e.type === 'spring' ? (e.t > 0 && e.t < 0.25 ? 'bounce' : 'idle') : 'walk';
-      const img = this.engine.sprites.frame(sprite, anim, e.t + this.animT, e.dir > 0);
       if (e.type === 'movingPlatform' && this.room) {
         this.room.drawPlatform(r.ctx, e.x - cam.x, e.y - cam.y);
         continue;
       }
+      const sprite = this.entitySprite(e);
+      if (!sprite) continue;
+      const anim = e.type === 'spring' ? (e.t > 0 && e.t < 0.25 ? 'bounce' : 'idle') : 'walk';
+      const img = this.engine.sprites.frame(sprite, anim, e.t + this.animT, e.dir > 0);
       if (e.type === 'movingPlatform') {
         // A painted level brings its own picture of the platform.
         const paintedPlatform = this.paintedTerrain?.movingPlatform;

@@ -10,8 +10,18 @@ import type { GenerationFeedEvent, Platformer2Spec } from '@sparkade/shared';
 import { api, type SettingsPayload } from '../api';
 import { forgetPreparedGame, prepareGame } from '../playable-game';
 import { shellInput } from '../shell-input';
-import { loadRoomArt } from './art';
+import { loadRoomArt, releaseRoomArt } from './art';
 import { createLoadingRoomFeed, type LoadingRoomFeed } from './controller';
+
+const loadHeroCode = () => import('../platformer2-hero');
+
+/** Everything the room waits for before it opens (./prepare.ts). */
+export async function prepareRoom(): Promise<void> {
+  await Promise.all([loadRoomArt(), loadHeroCode()]);
+  await shellInput.uiSfx.bakeInBackground();
+}
+
+export { releaseRoomArt as releaseRoom };
 
 type RoomWindow = Window & { sparkadeRoom?: { room: LoadingRoom; host: GameHost } };
 
@@ -51,7 +61,7 @@ export default function LoadingRoomView(props: {
     void (async () => {
       const [art, { loadStoredPlatformer2Hero }] = await Promise.all([
         loadRoomArt(),
-        import('../platformer2-hero'),
+        loadHeroCode(),
       ]);
       if (disposed || !canvasRef.current) return;
       const room = createLoadingRoom({
@@ -84,10 +94,15 @@ export default function LoadingRoomView(props: {
       feed = createLoadingRoomFeed({
         room,
         assetUrl: (filename) => api.jobAssetUrl(jobId, filename),
-        loadHero: () =>
-          loadStoredPlatformer2Hero(gameId, room.spec as unknown as Platformer2Spec, (filename) =>
-            api.jobAssetUrl(jobId, filename),
-          ),
+        loadHero: async () => {
+          const hero = await loadStoredPlatformer2Hero(
+            gameId,
+            room.spec as unknown as Platformer2Spec,
+            (filename) => api.jobAssetUrl(jobId, filename),
+          );
+          // Unpacked now: an <img> would be at the change, in front of the player.
+          return { ...hero, sheet: await createImageBitmap(await hero.sheet) };
+        },
       });
       host.start();
       // Development builds only: the running room, for checks in the console.

@@ -33,7 +33,7 @@ import {
   risingLight,
   softGlow,
   type RoomArt,
-  type RoomPicture,
+  type RoomPlate,
   type RoomProp,
 } from './art';
 import {
@@ -76,6 +76,10 @@ import {
 const VIEW_W = INTERNAL_WIDTH / 2;
 const VIEW_H = INTERNAL_HEIGHT / 2;
 const ACCENT = '#3fd0c9';
+/** The room opens from a closed circle around the robot. It stays closed for
+ * the first frames, which are slow: every picture is drawn for the first time. */
+const FIRST_FRAMES = 3;
+const OPEN_S = 0.6;
 
 const CONTROLS: ControlLabel[] = [
   { button: 'LEFT', label: 'Move' },
@@ -167,6 +171,8 @@ class LoadingRoomGame implements GameInstance {
   private player: PlatformerHeroState | null = null;
   private scraps: Scrap[] = [];
   private left = false;
+  private frames = 0;
+  private openT = 0;
   private readonly art: RoomArt;
 
   constructor(
@@ -219,6 +225,7 @@ class LoadingRoomGame implements GameInstance {
 
   render(): void {
     this.inner.render();
+    this.frames++;
   }
 
   dispose(): void {
@@ -232,6 +239,7 @@ class LoadingRoomGame implements GameInstance {
       this.options.select?.open();
     this.inner.update(dt, this.state.holdsPlayer ? idle(input) : input);
     if (!this.player) return;
+    if (this.frames >= FIRST_FRAMES) this.openT += dt;
     const { feetX, feetY, onGround } = this.player;
     for (const cue of this.state.step(dt, { x: feetX, feetY, onGround })) this.play(cue);
     this.scraps = this.scraps.filter((scrap) => {
@@ -445,18 +453,39 @@ class LoadingRoomGame implements GameInstance {
     ctx.restore();
   }
 
-  /** The part of a picture the view shows, one picture pixel to a screen one. */
+  /** The part of a plate the view shows, one picture pixel to a screen one. */
   private drawPlate(
     ctx: CanvasRenderingContext2D,
-    picture: RoomPicture,
+    plate: RoomPlate,
     fromX: number,
     fromY: number,
   ): void {
     const w = VIEW_W * ROOM_ART_SCALE;
     const h = VIEW_H * ROOM_ART_SCALE;
-    const x = Math.max(0, Math.min(picture.width - w, Math.round(fromX * ROOM_ART_SCALE)));
-    const y = Math.max(0, Math.min(picture.height - h, Math.round(fromY * ROOM_ART_SCALE)));
-    ctx.drawImage(picture.image, x, y, w, h, 0, 0, VIEW_W, VIEW_H);
+    const x = Math.max(0, Math.min(plate.width - w, Math.round(fromX * ROOM_ART_SCALE)));
+    const y = Math.max(0, Math.min(plate.height - h, Math.round(fromY * ROOM_ART_SCALE)));
+    this.drawPlatePart(ctx, plate, x, y, w, h, 0, 0);
+  }
+
+  /** A box of a plate (its own pixels) with its corner at (toX, toY). */
+  private drawPlatePart(
+    ctx: CanvasRenderingContext2D,
+    plate: RoomPlate,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    toX: number,
+    toY: number,
+  ): void {
+    const k = ROOM_ART_SCALE;
+    for (const strip of plate.strips) {
+      const from = Math.max(x, strip.x);
+      const shown = Math.min(x + w, strip.x + strip.w) - from;
+      if (shown <= 0) continue;
+      const at = toX + (from - x) / k;
+      ctx.drawImage(strip.image, from - strip.x, y, shown, h, at, toY, shown / k, h / k);
+    }
   }
 
   private drawBehind(ctx: CanvasRenderingContext2D, camX: number, camY: number): void {
@@ -518,7 +547,7 @@ class LoadingRoomGame implements GameInstance {
     // The crates stand in front of the last cog.
     const { x, y, w, h } = CRATES;
     const k = ROOM_ART_SCALE;
-    ctx.drawImage(this.art.room.image, x * k, y * k, w * k, h * k, x, y, w, h);
+    this.drawPlatePart(ctx, this.art.room, x * k, y * k, w * k, h * k, x, y);
     // The lamps are painted lit: the others are dimmed as the light runs on.
     for (let lamp = 0; lamp < LAMPS.count; lamp++) {
       const x = LAMPS.x + lamp * LAMPS.gap;
@@ -648,6 +677,7 @@ class LoadingRoomGame implements GameInstance {
   /** The pieces in the tank that are in front of the pipe, or those behind. */
   private drawStored(ctx: CanvasRenderingContext2D, inFront: boolean): void {
     const { t, stored } = this.state;
+    if (!stored.some((piece) => piece.inFront === inFront)) return;
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(TANK.x, TANK.y, TANK.w, TANK.h, TANK.r);
@@ -776,21 +806,27 @@ class LoadingRoomGame implements GameInstance {
     if (door === 'entering' || door === 'entered') {
       // The room closes to a circle on the door.
       const k = door === 'entered' ? 1 : ease(doorT / ENTER_S);
-      const x = DOOR.x - camX;
-      const y = FLOOR_Y - DOOR.h / 2 - camY;
-      ctx.fillStyle = '#000000';
-      ctx.beginPath();
-      ctx.rect(0, 0, VIEW_W, VIEW_H);
-      ctx.arc(x, y, Math.max(0, (1 - k) * ROOM_W * 0.3), 0, Math.PI * 2, true);
-      ctx.fill();
+      this.drawCircleView(ctx, DOOR.x - camX, FLOOR_Y - DOOR.h / 2 - camY, 1 - k);
+    } else if (this.openT < OPEN_S) {
+      const { feetX, feetY } = this.player ?? { feetX: camX, feetY: camY };
+      this.drawCircleView(ctx, feetX - camX, feetY - 14 - camY, ease(this.openT / OPEN_S));
     }
+  }
+
+  /** Black but for a circle: `open` 0 is all black, 1 shows the whole view. */
+  private drawCircleView(ctx: CanvasRenderingContext2D, x: number, y: number, open: number): void {
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.rect(0, 0, VIEW_W, VIEW_H);
+    if (open > 0) ctx.arc(x, y, open * ROOM_W * 0.3, 0, Math.PI * 2, true);
+    ctx.fill();
   }
 
   /** The strip along the top, and the big news when there is some. */
   renderHud(): void {
     const r = this.engine.renderer;
     const { t, status, storedCount, ready, title, hero, heroT, heroName, door } = this.state;
-    if (door === 'entering' || door === 'entered') return;
+    if (door === 'entering' || door === 'entered' || this.openT < OPEN_S) return;
     r.rect(0, 0, INTERNAL_WIDTH, 17, 'rgba(8, 12, 24, 0.92)');
     const clock = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     const right = `BOLTS ${this.hud.collectibles ?? 0}/${ROOM_BOLTS}   PIECES ${storedCount}   ${clock}`;

@@ -2,7 +2,7 @@
 // events are the ones the building screen lists (`GenerationFeedEvent`); this
 // file only decides, and ./controller carries it out.
 import type { RoomPieceLook } from '@sparkade/archetypes';
-import type { GenerationFeedEvent } from '@sparkade/shared';
+import type { GenerationFeedEvent, JobEvent } from '@sparkade/shared';
 import { generationAssetKind } from '../generation-feed';
 
 export type RoomAction =
@@ -31,6 +31,18 @@ export type RoomAction =
  * does not yet is known by its hero's first step, which no other kind has. */
 export const makesPaintedPlatformer = (events: readonly GenerationFeedEvent[]): boolean =>
   events.some(({ payload }) => payload?.makes === 'platformer2' || payload?.hero === 'body-start');
+
+/** Whether the building screen cannot tell yet if this job has a room: its
+ * state or its history has not arrived. It shows neither the room nor the list
+ * until it can, or the list would flash by before the room. */
+export function roomUndecided(
+  job: JobEvent | null,
+  events: readonly GenerationFeedEvent[],
+  historyIn: boolean,
+): boolean {
+  if (job && job.type !== 'progress') return false;
+  return makesPaintedPlatformer(events) ? job === null : !historyIn;
+}
 
 /** The hero's own files: never on the belt, where the player would see their
  * hero before the robot changes into it. */

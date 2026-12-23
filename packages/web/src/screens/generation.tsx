@@ -22,11 +22,15 @@ import {
   mergeGenerationEvents,
 } from '../generation-feed';
 import { Icon } from '../icons';
-import { makesPaintedPlatformer } from '../loading-room/feed';
+import { makesPaintedPlatformer, roomUndecided } from '../loading-room/feed';
+import { importRoom } from '../loading-room/prepare';
 import { shellInput } from '../shell-input';
 import type { Screen } from '../app';
 
 type RoomView = (typeof import('../loading-room/view'))['default'];
+
+/** The list is shown after this long even if the job's history never came. */
+const DECIDE_MS = 3000;
 
 const STAGE_LABELS: Record<JobStage, string> = {
   queued: 'Queued',
@@ -352,12 +356,23 @@ export function GenerationScreen(props: {
   const [listOpen, setListOpen] = useState(false);
   const roomBroken = useRef(false);
   const wantsRoom = jobEvent?.type === 'progress' && makesPaintedPlatformer(events);
-  // From the first look at a job that has one: the list never shows before it.
+  // The list never shows before the room: while the screen cannot tell yet,
+  // it is empty.
+  const [historyIn, setHistoryIn] = useState(false);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), DECIDE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const undecided = !waited && roomUndecided(jobEvent, events, historyIn);
   const opening = wantsRoom && room === 'none' && !roomBroken.current;
   const roomOn = opening || room !== 'none';
   const roomShown = opening || (roomOn && !listOpen);
   const roomShownRef = useRef(false);
   roomShownRef.current = roomShown;
+  const listHidden = undecided || roomShown;
+  const listHiddenRef = useRef(true);
+  listHiddenRef.current = listHidden;
   const roomOnRef = useRef(false);
   roomOnRef.current = roomOn;
   const closeRoom = useCallback(() => {
@@ -368,7 +383,7 @@ export function GenerationScreen(props: {
     if (!opening) return;
     setListOpen(false);
     setRoom({ View: null });
-    import('../loading-room/view').then(
+    importRoom().then(
       // Still wanted: the job has not failed in the meantime.
       ({ default: View }) => setRoom((current) => (current === 'none' ? current : { View })),
       closeRoom,
@@ -377,19 +392,19 @@ export function GenerationScreen(props: {
   useEffect(() => {
     if (jobEvent?.type === 'failed') setRoom('none');
   }, [jobEvent?.type]);
-  // The list was not laid out behind the room: open it at the QR code, or at
-  // its newest card when there is none or the job has failed.
-  const wasRoomShown = useRef(false);
+  // The list was not laid out while it was hidden: open it at its newest card,
+  // or, from the room, at the QR code if there is one and the job is all right.
+  const wasListHidden = useRef(true);
   useEffect(() => {
-    if (wasRoomShown.current && !roomShown) {
+    if (wasListHidden.current && !listHidden) {
       jumpToBottom();
       if (listOpen && props.publicGame && feedRef.current) {
         followRef.current = false;
         feedRef.current.scrollTop = 0;
       }
     }
-    wasRoomShown.current = roomShown;
-  }, [roomShown, listOpen, jumpToBottom, props.publicGame]);
+    wasListHidden.current = listHidden;
+  }, [listHidden, listOpen, jumpToBottom, props.publicGame]);
 
   useEffect(() => {
     let alive = true;
@@ -398,7 +413,10 @@ export function GenerationScreen(props: {
       .then(({ events: history }) => {
         if (alive) setEvents((current) => mergeGenerationEvents(current, history));
       })
-      .catch(() => {});
+      .catch(() => {})
+      .then(() => {
+        if (alive) setHistoryIn(true);
+      });
     const unsubscribe = subscribeJob(props.jobId, (incoming) => {
       if (incoming.type === 'feed') {
         setEvents((current) => mergeGenerationEvents(current, [incoming.event]));
@@ -509,7 +527,7 @@ export function GenerationScreen(props: {
       shellInput.pushHandler((button) => {
         const current = eventRef.current;
         // The room has the buttons itself once it is open; not yet, here.
-        if (roomShownRef.current && button !== 'B') return;
+        if (listHiddenRef.current && button !== 'B') return;
         if (button === 'SELECT' && roomOnRef.current) {
           shellInput.blip('select');
           setListOpen(false);
@@ -614,9 +632,12 @@ export function GenerationScreen(props: {
       : undefined;
 
   const RoomView = room === 'none' ? null : room.View;
+  // No cards while it is hidden: a Pi 3 takes a tenth of a second to redraw
+  // them all, at every event, while the player walks the room.
+  const cards = listHidden ? [] : shownEvents;
   const backToRoom: [string, string][] = roomOn ? [['SELECT', 'Lab']] : [];
   const list = (
-    <div class="screen generation-feed-screen" style={roomShown ? 'display:none' : undefined}>
+    <div class="screen generation-feed-screen" style={listHidden ? 'display:none' : undefined}>
       <div class="screen-title generation-feed-header">
         <h2 class="pixel">MUSE IS BUILDING</h2>
         <span class="status-chips">
@@ -649,8 +670,8 @@ export function GenerationScreen(props: {
             <PublicGameQrCard link={props.publicGame} />
           </div>
         ) : null}
-        {shownEvents.map((feedEvent, index) => {
-          const previousAttempt = index > 0 ? shownEvents[index - 1]!.attempt : feedEvent.attempt;
+        {cards.map((feedEvent, index) => {
+          const previousAttempt = index > 0 ? cards[index - 1]!.attempt : feedEvent.attempt;
           return (
             <div key={feedEvent.id || `placeholder-${feedEvent.at}`} class="gen-feed-entry">
               {feedEvent.attempt !== previousAttempt ? (
@@ -703,6 +724,7 @@ export function GenerationScreen(props: {
   return (
     <>
       {list}
+      {undecided ? <div class="screen" /> : null}
       {roomShown && !RoomView ? <div class="screen play-screen" /> : null}
       {RoomView ? (
         <RoomView

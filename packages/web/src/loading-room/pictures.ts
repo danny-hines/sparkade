@@ -46,12 +46,30 @@ export function opaqueBox(
   return right < 0 ? null : { x: left, y: top, w: right - left + 1, h: bottom - top + 1 };
 }
 
-const canvasOf = (width: number, height: number) => {
+const canvasOf = (width: number, height: number, options?: CanvasRenderingContext2DSettings) => {
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(width));
-  canvas.height = Math.max(1, Math.round(height));
-  return { canvas, ctx: canvas.getContext('2d')! };
+  canvas.width = width;
+  canvas.height = height;
+  return { canvas, ctx: canvas.getContext('2d', options)! };
 };
+
+/** A picture's size, from its header when it is a PNG, as finished art is. */
+export async function pictureSize(blob: Blob): Promise<{ width: number; height: number }> {
+  const head = new DataView(await blob.slice(0, 24).arrayBuffer());
+  if (head.byteLength === 24 && head.getUint32(0) === 0x89504e47)
+    return { width: head.getUint32(16), height: head.getUint32(20) };
+  const { width, height } = await createImageBitmap(blob);
+  return { width, height };
+}
+
+/** One picture is decoded at a time: a level's ground is 15 MB unpacked, and
+ * a Pi 3 has little memory left. */
+let decoding: Promise<unknown> = Promise.resolve();
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const turn = decoding.then(work);
+  decoding = turn.catch(() => {});
+  return turn;
+}
 
 /** Load one finished picture, shrunk. `background` is painted behind a framed
  * one, whose sky may be see-through. */
@@ -63,29 +81,46 @@ export async function loadRoomPicture(
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Room picture could not be loaded (HTTP ${response.status})`);
   const blob = await response.blob();
-  const full = await createImageBitmap(blob);
+  return inTurn(() => shrink(blob, look, background));
+}
+
+/** The browser shrinks as it decodes, off the main thread. Drawing the full
+ * picture into a small canvas holds a Pi 3 up for a fifth of a second. */
+async function shrink(
+  blob: Blob,
+  look: 'sprite' | 'picture',
+  background: string,
+): Promise<RoomPicture> {
+  const { width, height } = await pictureSize(blob);
+  const crop =
+    look === 'picture' ? pictureCrop(width, height) : { x: 0, y: 0, w: width, h: height };
+  const scale =
+    look === 'picture'
+      ? Math.min(FRAME.w / crop.w, FRAME.h / crop.h)
+      : Math.min(1, (SPRITE_PX * 1.6) / Math.max(width, height));
+  const small = await createImageBitmap(blob, crop.x, crop.y, crop.w, crop.h, {
+    resizeWidth: Math.max(1, Math.round(crop.w * scale)),
+    resizeHeight: Math.max(1, Math.round(crop.h * scale)),
+    resizeQuality: 'medium',
+  });
   try {
     if (look === 'picture') {
-      const crop = pictureCrop(full.width, full.height);
-      const scale = Math.min(FRAME.w / crop.w, FRAME.h / crop.h);
-      const { canvas, ctx } = canvasOf(crop.w * scale, crop.h * scale);
+      const { canvas, ctx } = canvasOf(small.width, small.height);
       ctx.fillStyle = background;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.imageSmoothingQuality = 'medium';
-      ctx.drawImage(full, crop.x, crop.y, crop.w, crop.h, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(small, 0, 0);
       return { picture: canvas, width: canvas.width, height: canvas.height };
     }
-    const scale = Math.min(1, (SPRITE_PX * 1.6) / Math.max(full.width, full.height));
-    const whole = canvasOf(full.width * scale, full.height * scale);
-    whole.ctx.imageSmoothingQuality = 'medium';
-    whole.ctx.drawImage(full, 0, 0, whole.canvas.width, whole.canvas.height);
-    const { data } = whole.ctx.getImageData(0, 0, whole.canvas.width, whole.canvas.height);
-    const box = opaqueBox(data, whole.canvas.width, whole.canvas.height);
+    // Its pixels are read back, which stalls a GPU canvas.
+    const whole = canvasOf(small.width, small.height, { willReadFrequently: true });
+    whole.ctx.drawImage(small, 0, 0);
+    const { data } = whole.ctx.getImageData(0, 0, small.width, small.height);
+    const box = opaqueBox(data, small.width, small.height);
     if (!box) throw new Error('Room picture is empty');
     const cut = canvasOf(box.w, box.h);
     cut.ctx.drawImage(whole.canvas, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
     return { picture: cut.canvas, width: box.w, height: box.h };
   } finally {
-    full.close();
+    small.close();
   }
 }

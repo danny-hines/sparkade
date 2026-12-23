@@ -1,6 +1,6 @@
 // How a generation's events run the loading room.
 import { describe, expect, it, vi } from 'vitest';
-import type { GenerationFeedEvent } from '@sparkade/shared';
+import type { GenerationFeedEvent, JobEvent } from '@sparkade/shared';
 import { LoadingRoomState, TANK_SHOWS, type HeroCharacter } from '@sparkade/archetypes';
 import { createLoadingRoomFeed } from '../src/loading-room/controller';
 import {
@@ -8,8 +8,14 @@ import {
   makesPaintedPlatformer,
   roomActions,
   roomPieceLabel,
+  roomUndecided,
 } from '../src/loading-room/feed';
-import { opaqueBox, pictureCrop, type RoomPicture } from '../src/loading-room/pictures';
+import {
+  opaqueBox,
+  pictureCrop,
+  pictureSize,
+  type RoomPicture,
+} from '../src/loading-room/pictures';
 import { createFeedReplay } from '../src/loading-room/replay';
 
 let ids = 0;
@@ -51,6 +57,31 @@ describe('which builds have a room', () => {
     for (const archetype of ['platformer', 'fighter', 'shooter', 'racing', 'adventure'])
       expect(makesPaintedPlatformer([brief({ archetype }), event('complete')])).toBe(false);
     expect(makesPaintedPlatformer([])).toBe(false);
+  });
+});
+
+describe('before the building screen knows if there is a room', () => {
+  const painted = [event('progress', { makes: 'platformer2' })];
+  const other = [event('progress', { archetype: 'racing' })];
+  const running = { type: 'progress' } as JobEvent;
+
+  it('waits for the history, whichever of the two arrives first', () => {
+    expect(roomUndecided(null, [], false)).toBe(true);
+    expect(roomUndecided(running, [], false)).toBe(true);
+    expect(roomUndecided(null, painted, true)).toBe(true);
+  });
+
+  it('is settled once a job that runs is known to have one', () => {
+    expect(roomUndecided(running, painted, false)).toBe(false);
+    expect(roomUndecided(running, painted, true)).toBe(false);
+  });
+
+  it('goes to the list for any other game, an unknown one, and a job that is over', () => {
+    expect(roomUndecided(running, other, true)).toBe(false);
+    expect(roomUndecided(null, other, true)).toBe(false);
+    expect(roomUndecided(running, [], true)).toBe(false);
+    expect(roomUndecided({ type: 'done' } as JobEvent, [], false)).toBe(false);
+    expect(roomUndecided({ type: 'failed' } as JobEvent, painted, false)).toBe(false);
   });
 });
 
@@ -246,6 +277,14 @@ describe('helpers', () => {
   it('shows the middle of a long strip', () => {
     expect(pictureCrop(5184, 720)).toEqual({ x: 1872, y: 0, w: 1440, h: 720 });
     expect(pictureCrop(480, 270)).toEqual({ x: 0, y: 0, w: 480, h: 270 });
+  });
+
+  it("reads a picture's size from its header, without unpacking it", async () => {
+    const head = new DataView(new ArrayBuffer(40));
+    head.setUint32(0, 0x89504e47);
+    head.setUint32(16, 5180);
+    head.setUint32(20, 700);
+    expect(await pictureSize(new Blob([head.buffer]))).toEqual({ width: 5180, height: 700 });
   });
 
   it('finds the drawn part of a cut-out', () => {

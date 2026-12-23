@@ -13,6 +13,7 @@ import {
 } from '@sparkade/shared';
 import { api, type SettingsPayload } from './api';
 import { shellInput } from './shell-input';
+import { releaseLoadingRoom } from './loading-room/prepare';
 import { reportPortalScreen } from './portal-runtime';
 import { AttractScreen } from './screens/attract';
 import { HomeScreen } from './screens/home';
@@ -222,6 +223,12 @@ function KioskApp(): ComponentChildren {
       }
     };
   }, [go]);
+
+  // The wizard readies the loading room for the building screen; no other
+  // screen needs its art.
+  useEffect(() => {
+    if (screen.name !== 'wizard' && screen.name !== 'generation') releaseLoadingRoom();
+  }, [screen.name]);
 
   // Gameplay + the wizard own raw input; suspend the hold trigger there.
   useEffect(() => {

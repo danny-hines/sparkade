@@ -1,6 +1,7 @@
 // The room's own art. It is painted once by scripts/loading-room-art.mts and
 // ships with the shell, which loads it and hands it over: the room itself
 // fetches nothing.
+import { paintedTerrainCuts } from '../platformer/painted-terrain';
 import type { HeroCharacter } from '../platformer2/manifest';
 
 /** Canvas pixels per world unit in the room's pictures: its own zoom. */
@@ -39,11 +40,33 @@ export interface RoomPicture {
   height: number;
 }
 
+/** A wide picture as upright strips, side by side. A Pi 3's GPU holds nothing
+ * wider than 2048 pixels, and is slow to draw from a picture that is. */
+export interface RoomPlate {
+  width: number;
+  height: number;
+  strips: readonly { image: CanvasImageSource; x: number; w: number }[];
+}
+
+export function cutRoomPlate({ image, width, height }: RoomPicture): RoomPlate {
+  return {
+    width,
+    height,
+    strips: paintedTerrainCuts(width, 1).map(({ col: x, cols: w }) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = height;
+      canvas.getContext('2d')!.drawImage(image, x, 0, w, height, 0, 0, w, height);
+      return { image: canvas, x, w };
+    }),
+  };
+}
+
 export interface RoomArt {
   /** The workshop's far wall; it moves more slowly than the room. */
-  hall: RoomPicture;
+  hall: RoomPlate;
   /** The machine, belt, pipe, tank, shelves and walls, as large as the level. */
-  room: RoomPicture;
+  room: RoomPlate;
   /** The shine of the pipe and the tank, laid over what is inside them, and
    * where it goes (world units). */
   glass: RoomPicture & { x: number; y: number };

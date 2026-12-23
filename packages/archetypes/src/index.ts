@@ -141,7 +141,13 @@ export {
 } from './platformer/painted-terrain';
 export { platformerBossArena, platformerDefaultArenaTiles } from './platformer/arena';
 export { createLoadingRoom, type LoadingRoom, type LoadingRoomOptions } from './loading-room/room';
-export { ROOM_PROPS, type RoomArt, type RoomPicture, type RoomProp } from './loading-room/art';
+export {
+  ROOM_PROPS,
+  cutRoomPlate,
+  type RoomArt,
+  type RoomPicture,
+  type RoomProp,
+} from './loading-room/art';
 export {
   LoadingRoomState,
   TANK_SHOWS,

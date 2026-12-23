@@ -9,6 +9,7 @@ import { Icon, Btn } from '../icons';
 import { cameraErrorMessage, getUserMediaForDevice } from '../media';
 import { shellInput } from '../shell-input';
 import { buildCreationPrompt } from '../creation-brief';
+import { prepareLoadingRoom } from '../loading-room/prepare';
 import { pickSurpriseArchetype } from '../surprise';
 import { normalizeTranscribedHeroName } from '../transcription';
 import type { Screen } from '../app';
@@ -247,6 +248,11 @@ export function WizardScreen(props: {
       .then(setEstimate)
       .catch(() => setEstimate(null));
   }, [step, entryMode, photoBlob, requestedArchetype]);
+
+  // A platformer may have a loading room: have it ready by the time it opens.
+  useEffect(() => {
+    if (requestedArchetype === 'platformer') prepareLoadingRoom();
+  }, [requestedArchetype]);
 
   const goToArchetype = () => {
     setStep('archetype');

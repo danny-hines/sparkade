@@ -56,6 +56,7 @@ import {
   packRoll,
   rollGuide,
   shipPicture,
+  standingShip,
   type RollGuide,
 } from '../assets/shooter2-roll';
 import { SHIP_SIZE, standInPainting, type StandIn } from '../assets/shooter2-standins';
@@ -195,6 +196,8 @@ interface Ship {
   painting: Buffer;
   /** Cut out alone, on nothing (PNG). */
   picture: Buffer;
+  /** The same, small, for the building screen (WebP). */
+  standing: Buffer;
   guide: RollGuide;
 }
 
@@ -209,8 +212,12 @@ async function paintShip(kit: Shooter2Kit): Promise<Ship> {
     },
     async (painting) => {
       const cut = await cutShip(painting);
-      const [picture, guide] = await Promise.all([shipPicture(cut), rollGuide(cut)]);
-      return { painting, picture, guide };
+      const [picture, standing, guide] = await Promise.all([
+        shipPicture(cut),
+        standingShip(cut),
+        rollGuide(cut),
+      ]);
+      return { painting, picture, standing, guide };
     },
   );
 }

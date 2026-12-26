@@ -4,19 +4,9 @@
 // played is the shell's to say (`gameReady`): the events run ahead of a
 // cabinet that still has to download it.
 import { TANK_SHOWS, type HeroCharacter, type LoadingRoom } from '@sparkade/archetypes';
-import type { GenerationFeedEvent } from '@sparkade/shared';
 import { roomActions, type RoomAction } from './feed';
 import { loadRoomPicture, type RoomPicture } from './pictures';
-
-export interface LoadingRoomFeed {
-  /** `past`: these happened before the player came in. Their pieces are in
-   * the tank already; only the last few still ride the belt. */
-  accept(events: readonly GenerationFeedEvent[], options?: { past?: boolean }): void;
-  /** The game can be played: open the door. `finishing`: its later levels are
-   * still being made; said again without it once they are done. */
-  gameReady(options?: { finishing?: boolean }): void;
-  dispose(): void;
-}
+import type { RoomFeed } from './stage';
 
 /** How many of the pieces made before the player came in they still see made. */
 const STILL_ON_THE_BELT = 2;
@@ -33,7 +23,7 @@ export function createLoadingRoomFeed(options: {
   loadHero(): Promise<HeroCharacter>;
   loadPicture?: typeof loadRoomPicture;
   heroRetryMs?: number;
-}): LoadingRoomFeed {
+}): RoomFeed {
   const { room } = options;
   const loadPicture = options.loadPicture ?? loadRoomPicture;
   const seen = new Set<number>();

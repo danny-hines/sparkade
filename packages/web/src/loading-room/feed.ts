@@ -1,4 +1,4 @@
-// What the loading room does with each thing the generator reports. The
+// What a waiting room does with each thing the generator reports. The
 // events are the ones the building screen lists (`GenerationFeedEvent`); this
 // file only decides, and ./controller carries it out.
 import type { RoomPieceLook } from '@sparkade/archetypes';
@@ -26,11 +26,20 @@ export type RoomAction =
   /** The player's hero can be loaded. */
   | { type: 'hero' };
 
-/** Whether these events are of a job that makes a painted platformer, the
- * only kind of game with a loading room. The first event says so; a cloud that
- * does not yet is known by its hero's first step, which no other kind has. */
-export const makesPaintedPlatformer = (events: readonly GenerationFeedEvent[]): boolean =>
-  events.some(({ payload }) => payload?.makes === 'platformer2' || payload?.hero === 'body-start');
+/** The waiting rooms: the workshop for a painted platformer, the hangar for a
+ * painted vertical shooter. No other kind of game has one. */
+export type RoomKind = 'workshop' | 'hangar';
+
+/** The room for the job these events are of, or null. The first event says
+ * what is made; a cloud that does not yet is known by a platformer hero's
+ * first step, which no other kind has. */
+export function roomKind(events: readonly GenerationFeedEvent[]): RoomKind | null {
+  for (const { payload } of events) {
+    if (payload?.makes === 'platformer2' || payload?.hero === 'body-start') return 'workshop';
+    if (payload?.makes === 'shooter2') return 'hangar';
+  }
+  return null;
+}
 
 /** Whether the building screen cannot tell yet if this job has a room: its
  * state or its history has not arrived. It shows neither the room nor the list
@@ -41,7 +50,7 @@ export function roomUndecided(
   historyIn: boolean,
 ): boolean {
   if (job && job.type !== 'progress') return false;
-  return makesPaintedPlatformer(events) ? job === null : !historyIn;
+  return roomKind(events) ? job === null : !historyIn;
 }
 
 /** The hero's own files: never on the belt, where the player would see their

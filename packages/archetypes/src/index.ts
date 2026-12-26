@@ -58,7 +58,7 @@ export {
 } from './platformer/autotile';
 export { lintShooter, estimateShooterDurationS } from './shooter/lint';
 export { createShooterGame, type ShooterV2Art } from './shooter/game';
-export type { ShooterRollSheet } from './shooter/flight';
+export { ROLL_FRAMES, type ShooterRollSheet } from './shooter/flight';
 export type { ShooterFlyover } from './shooter/flyover';
 export type { CastFrame, ShooterCastArt } from './shooter/cast';
 export { CRAFT_SIZE } from './shooter/stages';
@@ -148,6 +148,9 @@ export {
   type PaintedTerrainSource,
 } from './platformer/painted-terrain';
 export { platformerBossArena, platformerDefaultArenaTiles } from './platformer/arena';
+export { createHangar, type Hangar, type HangarOptions } from './hangar/room';
+export { ARM_PART_NAMES, TARGET_KINDS, type ArmPartName, type HangarArt } from './hangar/art';
+export { HangarState, type HangarNews } from './hangar/state';
 export { createLoadingRoom, type LoadingRoom, type LoadingRoomOptions } from './loading-room/room';
 export {
   ROOM_PROPS,

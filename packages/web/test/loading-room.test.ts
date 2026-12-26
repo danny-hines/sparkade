@@ -5,7 +5,7 @@ import { LoadingRoomState, TANK_SHOWS, type HeroCharacter } from '@sparkade/arch
 import { createLoadingRoomFeed } from '../src/loading-room/controller';
 import {
   accentColor,
-  makesPaintedPlatformer,
+  roomKind,
   roomActions,
   roomPieceLabel,
   roomUndecided,
@@ -41,22 +41,21 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 describe('which builds have a room', () => {
   const brief = (payload: Record<string, unknown>) => event('progress', payload);
 
-  it('is told by the first event of a painted platformer', () => {
-    expect(makesPaintedPlatformer([brief({ archetype: 'platformer', makes: 'platformer2' })])).toBe(
-      true,
-    );
+  it('is told by the first event of a painted game', () => {
+    expect(roomKind([brief({ archetype: 'platformer', makes: 'platformer2' })])).toBe('workshop');
+    expect(roomKind([brief({ archetype: 'shooter', makes: 'shooter2' })])).toBe('hangar');
   });
 
   it('is told by the hero of one when the cloud does not say it at once', () => {
     const older = [brief({ archetype: 'platformer' }), event('decision', { title: 'Frostfall' })];
-    expect(makesPaintedPlatformer(older)).toBe(false);
-    expect(makesPaintedPlatformer([...older, brief({ hero: 'body-start' })])).toBe(true);
+    expect(roomKind(older)).toBe(null);
+    expect(roomKind([...older, brief({ hero: 'body-start' })])).toBe('workshop');
   });
 
   it('is no other kind of game', () => {
     for (const archetype of ['platformer', 'fighter', 'shooter', 'racing', 'adventure'])
-      expect(makesPaintedPlatformer([brief({ archetype }), event('complete')])).toBe(false);
-    expect(makesPaintedPlatformer([])).toBe(false);
+      expect(roomKind([brief({ archetype }), event('complete')])).toBe(null);
+    expect(roomKind([])).toBe(null);
   });
 });
 

@@ -665,12 +665,14 @@ export const GENERATED_GAME_ASSET_FILES = {
   platformer2TerrainLevel2: 'platformer2-terrain-level-2.png',
   platformer2TerrainLevel3: 'platformer2-terrain-level-3.png',
   platformer2TerrainBoss: 'platformer2-terrain-boss.png',
-  // shooter2 only (SHOOTER2_ONLY_ROLES): the painted ship's roll frames, the
-  // cast's one atlas, the boss whole and then broken, the grounds flown over,
+  // shooter2 only (SHOOTER2_ONLY_ROLES): the painted ship by itself (stored as
+  // soon as it is painted, for the building screen's hangar; the game does not
+  // read it), its roll frames, the cast's one atlas, the boss whole and then broken, the grounds flown over,
   // the JSON that says what is where in them, and a recorded track a level
   // and one for the boss. The pictures are WebP: a game holds some fifty
   // painted pieces, which as PNG would be a download three times the size.
   shooter2Art: 'shooter2-art.json',
+  shooter2Ship: 'shooter2-ship.webp',
   shooter2Roll: 'shooter2-roll.webp',
   shooter2Cast: 'shooter2-cast.webp',
   shooter2Boss1: 'shooter2-boss-1.webp',
@@ -773,6 +775,7 @@ export function shooter2AssetLabel(role: string): string | null {
     return `${what!.toLowerCase()} of ${level ? `level ${level}` : 'the boss fight'}`;
   }
   const labels: Record<string, string> = {
+    Ship: 'ship',
     Roll: 'ship in flight',
     Cast: 'enemy fleet',
     Boss1: 'flagship',
@@ -798,6 +801,7 @@ export const SHOOTER2_MUSIC_TRACKS = Object.keys(SHOOTER2_MUSIC_ROLES) as Shoote
 /** Roles only a shooter2 game may hold. */
 export const SHOOTER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
   SHOOTER2_ART_ROLE,
+  'shooter2Ship',
   'shooter2Roll',
   'shooter2Cast',
   ...SHOOTER2_BOSS_ROLES,

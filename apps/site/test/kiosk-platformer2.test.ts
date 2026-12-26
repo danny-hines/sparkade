@@ -27,7 +27,7 @@ import {
   platformer2GenerationEstimate,
 } from '@sparkade/server/pipeline/generation-estimate';
 import { defaultConfig } from '@sparkade/server/storage/config';
-import { makesPaintedPlatformer } from '../../../packages/web/src/loading-room/feed';
+import { roomKind } from '../../../packages/web/src/loading-room/feed';
 import { validatePortalBundle } from '../../../packages/web/src/portal-runtime';
 import { kioskPlatformer2Config, newKioskJob, playableFromQuery } from '../lib/kiosk-platformer2';
 import { websitePlatformer2Config, withBodyLibrary } from '../lib/website-platformer2';
@@ -175,7 +175,7 @@ describe('a kiosk job', () => {
       expect(job.state.job?.requestedArchetype).toBe('platformer');
       expect(job.state.config?.platformer2).toBeUndefined();
       expect(job.state.config).toEqual(defaultConfig());
-      expect(makesPaintedPlatformer(job.state.events)).toBe(false);
+      expect(roomKind(job.state.events)).toBe(null);
     }
   });
 
@@ -213,7 +213,7 @@ describe('a kiosk job', () => {
     expect(state.events).toHaveLength(1);
     // What the player chose reads as before.
     expect(state.events[0]!.payload).toMatchObject({ archetype: 'platformer', heroName: 'Fern' });
-    expect(makesPaintedPlatformer(state.events)).toBe(true);
+    expect(roomKind(state.events)).toBe('workshop');
   });
 
   it('keeps the photo with the job either way', async () => {

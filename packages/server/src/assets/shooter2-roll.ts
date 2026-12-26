@@ -72,6 +72,14 @@ export const shipPicture = ({ data, w, h }: Raster): Promise<Buffer> =>
     .png()
     .toBuffer();
 
+/** The ship as it stands in the hangar of the building screen, on nothing
+ * (WebP). */
+export const standingShip = ({ data, w, h }: Raster): Promise<Buffer> =>
+  sharp(data, { raw: { width: w, height: h, channels: 4 } })
+    .resize({ width: 440, height: 480, fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: 88, alphaQuality: 90 })
+    .toBuffer();
+
 export async function rollGuide(cut: Raster): Promise<RollGuide> {
   const sized = await sharp(cut.data, { raw: { width: cut.w, height: cut.h, channels: 4 } })
     .resize({ height: SHIP_HEIGHT, width: WIDEST, fit: 'inside' })

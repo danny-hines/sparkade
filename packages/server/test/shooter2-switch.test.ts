@@ -104,6 +104,7 @@ it('keeps each V2 type’s files to its own games, and names them for the build 
       expect(archetypeMayHoldRole(id, role), `${id} ${role}`).toBe(false);
   expect(shooter2AssetLabel('shooter2GroundLevel2Piece1')).toBe('ground of level 2');
   expect(shooter2AssetLabel('shooter2MusicBoss')).toBe('music of the boss fight');
+  expect(shooter2AssetLabel('shooter2Ship')).toBe('ship');
   expect(shooter2AssetLabel('shooter2Roll')).toBe('ship in flight');
   expect(shooter2AssetLabel('keyArt')).toBeNull();
 });

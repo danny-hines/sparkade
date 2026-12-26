@@ -17,6 +17,7 @@ import { validateBundle } from '@sparkade/server/cloud/generation-client';
 import { validateCloudInput } from '@sparkade/server/pipeline/cloud-input';
 import { defaultConfig } from '@sparkade/server/storage/config';
 import { runCloudPasses } from '../../../packages/server/testing/cloud-passes';
+import { roomKind } from '../../../packages/web/src/loading-room/feed';
 import { validatePortalBundle } from '../../../packages/web/src/portal-runtime';
 import { projectGenerationEvents } from '../lib/generation-progress';
 import { kioskShooter2Config, websiteShooter2Config } from '../lib/hosted-shooter2';
@@ -109,6 +110,7 @@ describe('a Shooter job here', () => {
     ]) {
       expect(job.state.job?.requestedArchetype).not.toBe('shooter2');
       expect(job.state.config).toEqual(defaultConfig());
+      expect(roomKind(job.state.events)).toBeNull();
     }
   });
 
@@ -121,6 +123,8 @@ describe('a Shooter job here', () => {
       expect(job.state.job?.creationBrief?.archetype).toBe('shooter');
       expect(job.state.config?.shooter2).toMatchObject({ generation: true, music: 'generated' });
       expect(job.state.config?.platformer2).toBeUndefined();
+      // The building screen opens the hangar at once.
+      expect(roomKind(job.state.events)).toBe('hangar');
     }
   });
 
@@ -165,7 +169,8 @@ describe('a Shooter job here', () => {
         gameId,
         checkpoint.state.events[0]!.attempt,
       ).map((item) => item.message);
-      expect(shown).toContain('Ship in flight is ready');
+      expect(shown.indexOf('Ship is ready')).toBeGreaterThan(-1);
+      expect(shown.indexOf('Ship is ready')).toBeLessThan(shown.indexOf('Ship in flight is ready'));
       expect(shown).toContain('Ground of level 1 is ready');
       expect(shown.filter((message) => /shooter ?2/i.test(message))).toEqual([]);
     } finally {

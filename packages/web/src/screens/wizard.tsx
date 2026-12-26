@@ -9,7 +9,7 @@ import { Icon, Btn } from '../icons';
 import { cameraErrorMessage, getUserMediaForDevice } from '../media';
 import { shellInput } from '../shell-input';
 import { buildCreationPrompt } from '../creation-brief';
-import { prepareLoadingRoom } from '../loading-room/prepare';
+import { prepareWaitingRoom } from '../loading-room/prepare';
 import { pickSurpriseArchetype } from '../surprise';
 import { normalizeTranscribedHeroName } from '../transcription';
 import type { Screen } from '../app';
@@ -249,9 +249,10 @@ export function WizardScreen(props: {
       .catch(() => setEstimate(null));
   }, [step, entryMode, photoBlob, requestedArchetype]);
 
-  // A platformer may have a loading room: have it ready by the time it opens.
+  // These may have a waiting room: have it ready by the time it opens.
   useEffect(() => {
-    if (requestedArchetype === 'platformer') prepareLoadingRoom();
+    if (requestedArchetype === 'platformer') prepareWaitingRoom('workshop');
+    if (requestedArchetype === 'shooter') prepareWaitingRoom('hangar');
   }, [requestedArchetype]);
 
   const goToArchetype = () => {
@@ -751,12 +752,7 @@ export function WizardScreen(props: {
         ][cursor] ?? '');
 
   return (
-    <div
-      class="screen"
-      onPointerDown={pokeIdle}
-      onKeyDown={pokeIdle}
-      onInput={pokeIdle}
-    >
+    <div class="screen" onPointerDown={pokeIdle} onKeyDown={pokeIdle} onInput={pokeIdle}>
       <div class="screen-title wizard-title">
         <h2 class="pixel">NEW GAME</h2>
         <span class="status-chips">{stepChip}</span>

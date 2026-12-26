@@ -1593,6 +1593,8 @@ export class GenerationRunner {
       engineVersion: ENGINE_VERSION,
       archetypeVersion: '',
     });
+    const makes =
+      wantsLibraryHero(inputs) || makesShooter2(inputs) ? inputs.requestedArchetype : undefined;
     this.publishFeed({
       jobId,
       gameId,
@@ -1600,7 +1602,7 @@ export class GenerationRunner {
       kind: 'progress',
       stage: 'queued',
       message: 'Creation brief approved — waiting in line',
-      ...(inputs.creationBrief || wantsLibraryHero(inputs)
+      ...(inputs.creationBrief || makes
         ? {
             payload: {
               ...(inputs.creationBrief
@@ -1610,9 +1612,10 @@ export class GenerationRunner {
                     details: inputs.creationBrief.details ?? null,
                   }
                 : {}),
-              // The brief says `platformer` for a platformer2 job too. The
-              // building screen opens its loading room on this.
-              ...(wantsLibraryHero(inputs) ? { makes: inputs.requestedArchetype } : {}),
+              // The brief says `platformer` for a platformer2 job too, and
+              // `shooter` for a shooter2 one. The building screen opens its
+              // waiting room on this.
+              ...(makes ? { makes } : {}),
             },
           }
         : {}),
@@ -2775,6 +2778,7 @@ export class GenerationRunner {
             painter: shooter2ImageModel(config, settingsEnv),
             music: shooter2Music(config, settingsEnv) === 'generated',
             mock: mockImages,
+            mockDelay: mockImageDelay,
             durable: this.durable,
             signal: abort.signal,
             timeoutMs: imageConfig.timeoutMs,

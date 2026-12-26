@@ -1,8 +1,9 @@
-// Dev-only loading room (http://localhost:5173/?dev=loading-room&game=<id>):
-// plays the room while a finished platformer2 game's own build events arrive
-// again at their real pace, then walks into that game. No generation, no paid
-// calls. `&speed=4` runs the build faster, `&from=60` starts that many seconds
-// in, `&mute=1` is silent, `&go=1` starts without waiting for a key or click.
+// Dev-only waiting rooms (http://localhost:5173/?dev=loading-room&game=<id>):
+// plays the room while a finished V2 game's own build events arrive again at
+// their real pace, then goes into that game. A platformer2 game has the
+// workshop, a shooter2 game the hangar. No generation, no paid calls.
+// `&speed=4` runs the build faster, `&from=60` starts that many seconds in,
+// `&mute=1` is silent, `&go=1` starts without waiting for a key or click.
 // DEV-gated in app.tsx (stripped from production).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
@@ -12,29 +13,28 @@ import {
   type ArchetypeRuntime,
   type LikenessAssets,
 } from '@sparkade/engine';
-import { createLoadingRoom, type LoadingRoom } from '@sparkade/archetypes';
-import type { Platformer2Spec, RuntimeGameSpec } from '@sparkade/shared';
+import type { RuntimeGameSpec } from '@sparkade/shared';
 import { api, type AssetFileName } from '../api';
-import { loadLikenessAssets } from '../likeness-assets';
-import { loadRecordedMusic, type RecordedMusic } from '../recorded-music';
-import { storedPlatformer2 } from '../stored-platformer2';
-import { loadRoomArt } from '../loading-room/art';
-import { createLoadingRoomFeed, type LoadingRoomFeed } from '../loading-room/controller';
+import type { RoomKind } from '../loading-room/feed';
+import { importRoom } from '../loading-room/prepare';
 import { createFeedReplay } from '../loading-room/replay';
+import type { RoomFeed } from '../loading-room/stage';
+import { loadPlayableGame, type PlayableGame } from '../playable-game';
 
-interface LoadedGame {
-  spec: Platformer2Spec;
-  archetype: ArchetypeRuntime;
-  likeness: LikenessAssets | null;
-  recordedMusic: RecordedMusic;
-}
+const ROOMS: Partial<Record<string, RoomKind>> = { platformer2: 'workshop', shooter2: 'hangar' };
+const KEYS: Record<RoomKind, string> = {
+  workshop:
+    'Arrows move · X or Z jumps · hold A to run · down drops through a shelf · Enter pauses',
+  hangar: 'Arrows fly · hold S to fire · tap left or right twice to roll · X launches',
+};
 
-type LabWindow = Window & { sparkadeRoom?: { room: LoadingRoom; host: GameHost } };
+type LabWindow = Window & { sparkadeRoom?: { room: unknown; host: GameHost } };
 
 export function LoadingRoomLabScreen(): ComponentChildren {
   const ref = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('Loading…');
+  const [kind, setKind] = useState<RoomKind>('workshop');
 
   useEffect(() => {
     const canvas = ref.current;
@@ -50,7 +50,7 @@ export function LoadingRoomLabScreen(): ComponentChildren {
     input.attach(window);
     let disposed = false;
     let host: GameHost | null = null;
-    let feed: LoadingRoomFeed | null = null;
+    let feed: RoomFeed | null = null;
     let timer: ReturnType<typeof setInterval> | null = null;
     let pressed = () => {};
     const firstPress = new Promise<void>((resolve) => (pressed = resolve));
@@ -62,7 +62,7 @@ export function LoadingRoomLabScreen(): ComponentChildren {
     const boot = (
       spec: RuntimeGameSpec,
       archetype: ArchetypeRuntime,
-      game: Partial<LoadedGame>,
+      game: { likeness?: LikenessAssets | null; recordedMusic?: PlayableGame['recordedMusic'] },
       attract: boolean,
     ): GameHost => {
       const made = new GameHost({
@@ -87,28 +87,22 @@ export function LoadingRoomLabScreen(): ComponentChildren {
 
     void (async () => {
       const gameId = params.get('game');
-      if (!gameId) throw new Error('Add &game=<id> of a finished platformer2 game.');
+      if (!gameId) throw new Error('Add &game=<id> of a finished V2 game.');
       const detail = await api.getGame(gameId);
       const spec = detail.spec as RuntimeGameSpec | null;
-      if (spec?.archetype !== 'platformer2' || !detail.job)
-        throw new Error('The loading room replays a finished platformer2 game.');
+      const which = spec ? ROOMS[spec.archetype] : undefined;
+      if (!spec || !which || !detail.job)
+        throw new Error('A waiting room replays a finished platformer2 or shooter2 game.');
+      setKind(which);
       const { events } = await api.getGenerationFeed(detail.job.id);
       const replay = createFeedReplay(events);
-      const url = (filename: string) => api.assetUrl(gameId, filename as AssetFileName);
+      let game: Promise<PlayableGame> | null = null;
+      const loadGame = () => (game ??= loadPlayableGame(gameId));
 
-      let game: Promise<LoadedGame> | null = null;
-      const loadGame = () =>
-        (game ??= (async () => {
-          const [likeness, recordedMusic, stored] = await Promise.all([
-            loadLikenessAssets(gameId, detail.assets),
-            loadRecordedMusic(gameId, detail.assets),
-            storedPlatformer2(gameId, spec, undefined, detail.assets),
-          ]);
-          return { spec, archetype: stored.archetype, likeness, recordedMusic };
-        })());
-
-      const room = createLoadingRoom({
-        art: await loadRoomArt(),
+      const { openRoom } = await importRoom(which);
+      const room = await openRoom({
+        gameId,
+        assetUrl: (filename) => api.assetUrl(gameId, filename as AssetFileName),
         onEnter: () => {
           setNote('Loading the game…');
           loadGame()
@@ -123,23 +117,19 @@ export function LoadingRoomLabScreen(): ComponentChildren {
             .catch(fail);
         },
       });
-      const { loadStoredPlatformer2Hero } = await import('../platformer2-hero');
       if (params.get('go') !== '1') {
         // Also what lets the page make sound.
         setNote('Click here or press any key to start');
         await firstPress;
       }
       if (disposed) return;
-      host = boot(room.spec, room.archetype, { likeness: room.likeness }, true);
-      (window as LabWindow).sparkadeRoom = { room, host };
-      feed = createLoadingRoomFeed({
-        room,
-        assetUrl: url,
-        loadHero: () => loadStoredPlatformer2Hero(gameId, room.spec as unknown as Platformer2Spec),
-      });
+      host = boot(room.spec, room.archetype, { likeness: room.likeness ?? null }, true);
+      (window as LabWindow).sparkadeRoom = { room: room.room, host };
+      feed = room.feed;
+      const { state } = room.room as { state: { t: number } };
       // The room's own clock, so a pause or a hidden page holds the build too.
       timer = setInterval(() => {
-        const seconds = from + room.state.t * speed;
+        const seconds = from + state.t * speed;
         const due = replay.due(seconds);
         feed?.accept(due);
         if (due.some((event) => event.kind === 'complete')) {
@@ -181,9 +171,7 @@ export function LoadingRoomLabScreen(): ComponentChildren {
           style="image-rendering:pixelated;width:min(1024px,100vw,calc((100dvh - 44px) * 1.706667));height:auto;aspect-ratio:1024/600"
         />
       )}
-      <div style="color:#6f7aa5;font:12px monospace;padding-top:6px">
-        Arrows move · X or Z jumps · hold A to run · down drops through a shelf · Enter pauses
-      </div>
+      <div style="color:#6f7aa5;font:12px monospace;padding-top:6px">{KEYS[kind]}</div>
     </div>
   );
 }

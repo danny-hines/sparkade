@@ -1,9 +1,6 @@
 // Loads the loading room's own painted art, which ships with the shell
 // (made by scripts/loading-room-art.mts). Everything is loaded before the
 // room opens; a file that will not load rejects, and there is no room.
-//
-// Each picture is decoded away from the main thread and then kept as canvases:
-// an <img> may be decoded again, on the main thread, when it is first drawn.
 import {
   ROOM_PROPS,
   cutRoomPlate,
@@ -12,6 +9,7 @@ import {
   type RoomPicture,
   type RoomProp,
 } from '@sparkade/archetypes';
+import { cut, decode, loadPicture as load, whole } from './pictures';
 import art from './art/art.json';
 import glassUrl from './art/glass.webp';
 import hallUrl from './art/hall.webp';
@@ -19,31 +17,6 @@ import propsUrl from './art/props.webp';
 import robotUrl from './art/robot.webp';
 import roomUrl from './art/room.webp';
 
-async function decode(url: string): Promise<ImageBitmap> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Room art could not be loaded (HTTP ${response.status})`);
-  return createImageBitmap(await response.blob());
-}
-
-async function load<T>(url: string, use: (picture: ImageBitmap) => T): Promise<T> {
-  const picture = await decode(url);
-  try {
-    return use(picture);
-  } finally {
-    picture.close();
-  }
-}
-
-/** One box of a picture as a canvas of its own. */
-function cut(picture: ImageBitmap, x: number, y: number, w: number, h: number): RoomPicture {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  canvas.getContext('2d')!.drawImage(picture, x, y, w, h, 0, 0, w, h);
-  return { image: canvas, width: w, height: h };
-}
-const whole = (picture: ImageBitmap): RoomPicture =>
-  cut(picture, 0, 0, picture.width, picture.height);
 const plate = (image: ImageBitmap) =>
   cutRoomPlate({ image, width: image.width, height: image.height });
 

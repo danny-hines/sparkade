@@ -511,6 +511,12 @@ Cloud generation makes one the same way, as steps of their own
 needs `META_API_KEY` and, for recorded music, `FAL_KEY` in the site's environment.
 
 `?dev=playtest&game=<id>&level=2` (or `level=boss`) opens a stored game at a later level.
+While one is made, the building screen is a hangar (`packages/archetypes/src/hangar`, run by
+`packages/web/src/hangar`): a practice flight on one monitor, what is finished on the other, and
+robot arms on a bare frame until the ship is painted. It opens when the job's first event says
+`makes: "shooter2"`. `/?dev=loading-room&game=<id>` on a dev server plays it with a finished game's
+own build events; `scripts/hangar-art.mts` made its art.
+
 `scripts/shooter2-lab.mts` and `scripts/shooter2-paint.mts` are the trial the recipe comes from.
 
 ## Adding another archetype

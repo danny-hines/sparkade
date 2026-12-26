@@ -9,9 +9,10 @@ export interface FeedReplay {
 }
 
 export function createFeedReplay(events: readonly GenerationFeedEvent[]): FeedReplay {
-  const sorted = [...events].sort((a, b) => a.id - b.id);
-  const start = sorted.length ? Date.parse(sorted[0]!.at) : 0;
-  const at = (event: GenerationFeedEvent) => (Date.parse(event.at) - start) / 1000;
+  const time = (event: GenerationFeedEvent) => Date.parse(event.at);
+  const sorted = [...events].sort((a, b) => time(a) - time(b) || a.id - b.id);
+  const start = sorted.length ? time(sorted[0]!) : 0;
+  const at = (event: GenerationFeedEvent) => (time(event) - start) / 1000;
   const complete = sorted.find((event) => event.kind === 'complete') ?? sorted[sorted.length - 1];
   let next = 0;
   return {

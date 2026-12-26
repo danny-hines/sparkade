@@ -22,12 +22,13 @@ import {
   mergeGenerationEvents,
 } from '../generation-feed';
 import { Icon } from '../icons';
-import { makesPaintedPlatformer, roomUndecided } from '../loading-room/feed';
+import { roomKind, roomUndecided } from '../loading-room/feed';
 import { importRoom } from '../loading-room/prepare';
+import type { RoomViewProps } from '../loading-room/stage';
 import { shellInput } from '../shell-input';
 import type { Screen } from '../app';
 
-type RoomView = (typeof import('../loading-room/view'))['default'];
+type RoomView = (props: RoomViewProps) => ComponentChildren;
 
 /** The list is shown after this long even if the job's history never came. */
 const DECIDE_MS = 3000;
@@ -349,13 +350,15 @@ export function GenerationScreen(props: {
     });
   }, []);
 
-  // The loading room: opened while the job runs, kept until the player walks
-  // through its door, and gone when the job fails (the list has the retry).
+  // The waiting room, for a kind of game that has one: opened while the job
+  // runs, kept until the player goes into the game, and gone when the job fails
+  // (the list has the retry).
   // `View` is null until its code is here; null for good when it cannot open.
   const [room, setRoom] = useState<{ View: RoomView | null } | 'none'>('none');
   const [listOpen, setListOpen] = useState(false);
   const roomBroken = useRef(false);
-  const wantsRoom = jobEvent?.type === 'progress' && makesPaintedPlatformer(events);
+  const kind = roomKind(events);
+  const wantsRoom = jobEvent?.type === 'progress' && kind !== null;
   // The list never shows before the room: while the screen cannot tell yet,
   // it is empty.
   const [historyIn, setHistoryIn] = useState(false);
@@ -380,15 +383,15 @@ export function GenerationScreen(props: {
     setRoom('none');
   }, []);
   useEffect(() => {
-    if (!opening) return;
+    if (!opening || !kind) return;
     setListOpen(false);
     setRoom({ View: null });
-    importRoom().then(
+    importRoom(kind).then(
       // Still wanted: the job has not failed in the meantime.
       ({ default: View }) => setRoom((current) => (current === 'none' ? current : { View })),
       closeRoom,
     );
-  }, [opening, closeRoom]);
+  }, [opening, kind, closeRoom]);
   useEffect(() => {
     if (jobEvent?.type === 'failed') setRoom('none');
   }, [jobEvent?.type]);
@@ -635,7 +638,9 @@ export function GenerationScreen(props: {
   // No cards while it is hidden: a Pi 3 takes a tenth of a second to redraw
   // them all, at every event, while the player walks the room.
   const cards = listHidden ? [] : shownEvents;
-  const backToRoom: [string, string][] = roomOn ? [['SELECT', 'Lab']] : [];
+  const backToRoom: [string, string][] = roomOn
+    ? [['SELECT', kind === 'hangar' ? 'Hangar' : 'Lab']]
+    : [];
   const list = (
     <div class="screen generation-feed-screen" style={listHidden ? 'display:none' : undefined}>
       <div class="screen-title generation-feed-header">

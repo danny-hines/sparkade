@@ -85,6 +85,7 @@ describe('a shooter2 job on a local server (mock)', () => {
     const roles = assets.map(({ role }) => role);
     for (const role of [
       SHOOTER2_ART_ROLE,
+      'shooter2Ship',
       'shooter2Roll',
       'shooter2Cast',
       'shooter2Boss1',
@@ -110,6 +111,14 @@ describe('a shooter2 job on a local server (mock)', () => {
     }
     for (const { filename } of assets)
       expect(statSync(join(dir, filename)).size).toBeGreaterThan(0);
+
+    // The player sees their ship before it can be flown.
+    const told = db
+      .generationEventsForJob(jobId)
+      .filter(({ kind }) => kind === 'asset')
+      .map(({ payload }) => payload?.role);
+    expect(told.indexOf('shooter2Ship')).toBeGreaterThan(-1);
+    expect(told.indexOf('shooter2Ship')).toBeLessThan(told.indexOf('shooter2Roll'));
 
     // Every painting is in the ledger once, the old shooter's calls are not.
     const paintings = db.usageForJob(jobId).filter(({ stage }) => stage.startsWith('image:'));

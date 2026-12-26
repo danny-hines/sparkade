@@ -1,4 +1,10 @@
-// A finished picture, made small enough to ride the belt. A level's ground is
+// Pictures for the waiting rooms.
+//
+// A room's own art is decoded away from the main thread and then kept as
+// canvases: an <img> may be decoded again, on the main thread, when it is
+// first drawn.
+//
+// A finished picture is made small enough to ride the belt. A level's ground is
 // painted over 5,000 pixels wide; the room shows it about 200 across, so each
 // picture is shrunk once as it arrives and the full one is let go.
 
@@ -8,6 +14,30 @@ const SPRITE_PX = 28 * DENSITY;
 const FRAME = { w: 40 * DENSITY, h: 22 * DENSITY } as const;
 /** A strip wider than this shows its middle. */
 const WIDEST = 2;
+
+export async function decode(url: string): Promise<ImageBitmap> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Room art could not be loaded (HTTP ${response.status})`);
+  return createImageBitmap(await response.blob());
+}
+
+/** Load one picture, use it, and let the decoded one go. */
+export async function loadPicture<T>(url: string, use: (picture: ImageBitmap) => T): Promise<T> {
+  const picture = await decode(url);
+  try {
+    return use(picture);
+  } finally {
+    picture.close();
+  }
+}
+
+/** One box of a picture as a canvas of its own. */
+export function cut(picture: ImageBitmap, x: number, y: number, w: number, h: number) {
+  const { canvas, ctx } = canvasOf(w, h);
+  ctx.drawImage(picture, x, y, w, h, 0, 0, w, h);
+  return { image: canvas, width: w, height: h };
+}
+export const whole = (picture: ImageBitmap) => cut(picture, 0, 0, picture.width, picture.height);
 
 export interface RoomPicture {
   picture: HTMLCanvasElement;

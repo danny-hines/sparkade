@@ -62,6 +62,8 @@ export interface Shooter2Job {
   /** Recorded music is wanted. */
   music: boolean;
   mock: boolean;
+  /** Mock mode only: how long a painting takes (SPARKADE_MOCK_IMAGE_DELAY). */
+  mockDelay?(role: string): Promise<void>;
   durable?: DurablePipelineCalls;
   signal: AbortSignal;
   timeoutMs?: number;
@@ -194,6 +196,7 @@ function paintKit(job: Shooter2Job, cache: ArtifactCache, world: Shooter2World):
       return answer.image;
     }
     if (mock) {
+      await job.mockDelay?.(role);
       usage(ask, { costUsd: 0, failed: false });
       const painting = await mockShooter2Painting(role, image);
       if (!painting) throw new Error(`The mock painter has no picture for ${role}`);
@@ -266,6 +269,9 @@ async function storePaintings(job: Shooter2Job, paintings: Shooter2Paintings): P
     ground('level2', 'Level2'),
     ground('level3', 'Level3'),
     ground('boss', 'Boss'),
+    // First of all of them: the player sees their ship while its roll is still
+    // being painted.
+    stored(paintings.ship, ['shooter2Ship'], (made) => [made.standing]),
   ] as const);
   const manifest = shooter2Manifest(roll, cast, boss, { level1, level2, level3, boss: bossGround });
   await store(job, [SHOOTER2_ART_ROLE], [Buffer.from(JSON.stringify(manifest))]);

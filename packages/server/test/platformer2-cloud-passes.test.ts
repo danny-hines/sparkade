@@ -40,7 +40,7 @@ import {
   type CloudAnswer,
   type CloudWatch,
   type PassOutput,
-} from './helpers/cloud-passes';
+} from '../testing/cloud-passes';
 import { COURIER, writeSyntheticLibrary } from './helpers/synthetic-body-library';
 
 const cleanup: Array<() => void> = [];

@@ -16,7 +16,7 @@ import { playableArchetypeIds } from '@sparkade/archetypes';
 import { validateBundle } from '@sparkade/server/cloud/generation-client';
 import { validateCloudInput } from '@sparkade/server/pipeline/cloud-input';
 import { defaultConfig } from '@sparkade/server/storage/config';
-import { runCloudPasses } from '../../../packages/server/test/helpers/cloud-passes';
+import { runCloudPasses } from '../../../packages/server/testing/cloud-passes';
 import { validatePortalBundle } from '../../../packages/web/src/portal-runtime';
 import { projectGenerationEvents } from '../lib/generation-progress';
 import { kioskShooter2Config, websiteShooter2Config } from '../lib/hosted-shooter2';

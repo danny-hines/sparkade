@@ -1,6 +1,8 @@
 // A generation job run to its end as a cloud host runs it: resumable passes
 // (pipeline/durable-pass.ts), each on a fresh filesystem, with every paid call
-// a step answered between two of them.
+// a step answered between two of them. It lives outside test/ because the website's
+// tests use it too, and .vercelignore keeps packages/server/test off the build that
+// type-checks them.
 import { expect, vi } from 'vitest';
 import type { SparkadeConfig } from '@sparkade/shared';
 import {
@@ -9,12 +11,12 @@ import {
   type PassCheckpoint,
   type ProviderResult,
   type ProviderTask,
-} from '../../src/pipeline/durable-pass';
-import { executeProviderTask, providerUsageEvent } from '../../src/pipeline/durable-provider';
-import { JobState } from '../../src/pipeline/job-state';
-import { GenerationRunner } from '../../src/pipeline/runner';
-import { SseHub } from '../../src/pipeline/sse';
-import { GameFiles } from '../../src/storage/files';
+} from '../src/pipeline/durable-pass';
+import { executeProviderTask, providerUsageEvent } from '../src/pipeline/durable-provider';
+import { JobState } from '../src/pipeline/job-state';
+import { GenerationRunner } from '../src/pipeline/runner';
+import { SseHub } from '../src/pipeline/sse';
+import { GameFiles } from '../src/storage/files';
 
 /** Job state as Postgres JSONB returns it (keys shortest first, then bytewise). */
 function jsonbRoundTrip<T>(value: T): T {

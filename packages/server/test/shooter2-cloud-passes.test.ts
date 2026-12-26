@@ -16,7 +16,7 @@ import {
 import { executeProviderTask } from '../src/pipeline/durable-provider';
 import { resolvedShooter2Settings } from '../src/pipeline/shooter2-settings';
 import { defaultConfig } from '../src/storage/config';
-import { runCloudPasses } from './helpers/cloud-passes';
+import { runCloudPasses } from '../testing/cloud-passes';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {

@@ -4,13 +4,17 @@ import { defineConfig } from 'vite';
 // dependency list is strict). Dev proxies /api to the Fastify server (override
 // the target with SPARKADE_API_TARGET to point at a non-default API port).
 const API_TARGET = process.env.SPARKADE_API_TARGET ?? 'http://127.0.0.1:8080';
+// Two dev servers side by side: give the second its own SPARKADE_WEB_PORT. A port
+// asked for by name is kept or refused, never swapped for the next free one.
+const WEB_PORT = process.env.SPARKADE_WEB_PORT;
 export default defineConfig({
   esbuild: {
     jsx: 'automatic',
     jsxImportSource: 'preact',
   },
   server: {
-    port: 5173,
+    port: Number(WEB_PORT ?? 5173),
+    strictPort: WEB_PORT !== undefined,
     proxy: {
       '/api': {
         target: API_TARGET,

@@ -54,21 +54,15 @@ export type GameAssetAvailability = {
   /** The platformer2 level paintings hold the levels' hazards too, so the
    * game draws no hazard tile over them. */
   platformer2TerrainHazards?: boolean;
-} & Record<Exclude<GeneratedGameAssetRole, Platformer2HeroAssetRole>, boolean> &
-  Partial<Record<Platformer2HeroAssetRole, boolean>>;
+} & Record<Exclude<GeneratedGameAssetRole, V2AssetRole>, boolean> &
+  Partial<Record<V2AssetRole, boolean>>;
 
-/** The platformer2-only roles (the hero's and the recorded music): listed
- * only in a stored platformer2 game's detail (absent for every other game). */
-export type Platformer2HeroAssetRole =
-  | 'platformer2HeroManifest'
-  | 'platformer2HeroSheet1x'
-  | 'platformer2HeroSheet2x'
-  | 'platformer2MusicLevel'
-  | 'platformer2MusicBoss'
-  | 'platformer2TerrainLevel1'
-  | 'platformer2TerrainLevel2'
-  | 'platformer2TerrainLevel3'
-  | 'platformer2TerrainBoss';
+/** The roles only a V2 game has (platformer2's hero, shooter2's art, recorded
+ * music): listed only in the detail of a stored game of that type. */
+export type V2AssetRole = Extract<
+  GeneratedGameAssetRole,
+  `platformer2${string}` | `shooter2${string}`
+>;
 
 export interface LateArtState {
   finishing: boolean;

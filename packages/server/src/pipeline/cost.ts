@@ -76,6 +76,8 @@ export function estimateGenerationCost(
     adventureObjectJudge?: boolean;
     /** platformer2: the one text call that picks the hero's library body. */
     heroBodyChoice?: boolean;
+    /** shooter2: the one text call that describes everything it paints. */
+    worldDescription?: boolean;
   } = {},
 ): number | null {
   const judges: ProviderUsage[] = [
@@ -133,6 +135,9 @@ export function estimateGenerationCost(
     ['levels', { input: 7400, output: 4200 }],
     ['entities', { input: 6800, output: 3200 }],
     ['music', { input: 5600, output: 2600 }],
+    ...(options.worldDescription
+      ? [['entities', { input: 3600, output: 6000 }] as [EstimateStage, ProviderUsage]]
+      : []),
     ...judges.map((u): [EstimateStage, ProviderUsage] => ['review', u]),
   ];
   let total = 0;

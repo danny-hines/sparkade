@@ -1,0 +1,30 @@
+// The V2 game types, which nothing offers: what a server accepts a request
+// for. What each is designed as is `designArchetypeFor` (packages/shared).
+import type { DevArchetypeId, SparkadeConfig } from '@sparkade/shared';
+import {
+  PLATFORMER2_ARCHETYPE,
+  platformer2GenerationEnabled,
+  platformer2ReplacesPlatformer,
+} from './platformer2-settings';
+import { SHOOTER2_ARCHETYPE, shooter2Ready, shooter2ReplacesShooter } from './shooter2-settings';
+
+type Env = Record<string, string | undefined>;
+type V2Config = Pick<SparkadeConfig, 'platformer2' | 'shooter2'>;
+
+/** The V2 type a local request for `value` is made as, or null when it is made
+ * as the type it names (or, for a V2 id, refused). The config is read only for
+ * an id one of the switches has to do with. */
+export function madeAsV2(
+  value: string | undefined,
+  config: () => V2Config,
+  env: Env = process.env,
+): DevArchetypeId | null {
+  if (value === PLATFORMER2_ARCHETYPE)
+    return platformer2GenerationEnabled(config(), env) ? PLATFORMER2_ARCHETYPE : null;
+  if (value === SHOOTER2_ARCHETYPE) return shooter2Ready(config(), env) ? SHOOTER2_ARCHETYPE : null;
+  if (value === 'platformer')
+    return platformer2ReplacesPlatformer(config(), env) ? PLATFORMER2_ARCHETYPE : null;
+  if (value === 'shooter')
+    return shooter2ReplacesShooter(config(), env) ? SHOOTER2_ARCHETYPE : null;
+  return null;
+}

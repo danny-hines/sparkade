@@ -4,40 +4,46 @@
 // build added are skipped rather than rejecting the whole game, so adding an
 // asset role never breaks games on kiosks that have not updated yet.
 import {
+  ARCHETYPE_ONLY_ROLES,
   GENERATED_GAME_ASSET_FILES,
-  PLATFORMER2_HERO_MANIFEST_ROLE,
-  PLATFORMER2_MUSIC_ROLES,
-  PLATFORMER2_ONLY_ROLES,
   type GeneratedGameAssetRole,
 } from './constants';
 import type { GeneratedGameAsset } from './types';
 
-const MUSIC_ROLES: readonly string[] = Object.values(PLATFORMER2_MUSIC_ROLES);
+/** The file kinds a game asset may be, with each one's content type: what a
+ * kiosk can download, store and serve (the Portal's native `CloudPolicy`
+ * allows the same four; builds before shooter2 allowed no WebP, which only a
+ * game type those builds cannot play may hold). */
+const ASSET_KINDS = {
+  png: 'image/png',
+  json: 'application/json',
+  wav: 'audio/wav',
+  webp: 'image/webp',
+} as const satisfies Record<string, GeneratedGameAsset['mimeType']>;
+const kindOf = (filename: string) =>
+  /\.([a-z0-9]+)$/.exec(filename)?.[1] as keyof typeof ASSET_KINDS | undefined;
 
-/** The one content type an entry for `role` may have: JSON for the platformer2
- * hero manifest, WAV for a platformer2 music track, PNG for everything else. */
+/** The one content type an entry for `role` may have: that of its file's kind
+ * (PNG, but for the V2 games' own JSON, WAV and WebP roles). */
 export function generatedGameAssetMimeType(
   role: GeneratedGameAssetRole,
 ): GeneratedGameAsset['mimeType'] {
-  if (role === PLATFORMER2_HERO_MANIFEST_ROLE) return 'application/json';
-  return MUSIC_ROLES.includes(role) ? 'audio/wav' : 'image/png';
+  return ASSET_KINDS[kindOf(GENERATED_GAME_ASSET_FILES[role])!];
 }
 
 /** Why `roles` may not be stored in a game of `archetype`, or null when they
- * may: the platformer2 roles (hero and recorded music) belong to platformer2
- * games only, because kiosk builds that predate them drop a game's whole art
- * on an unknown role. */
-export function platformer2HeroRoleProblem(
-  archetype: string,
-  roles: Iterable<string>,
-): string | null {
-  if (archetype === 'platformer2') return null;
-  const misplaced = [...roles].filter((role) =>
-    (PLATFORMER2_ONLY_ROLES as readonly string[]).includes(role),
-  );
-  return misplaced.length
-    ? `platformer2 assets (${misplaced.join(', ')}) cannot be stored in a ${archetype} game`
-    : null;
+ * may: the roles of one V2 game type (platformer2's hero and recorded music,
+ * shooter2's art) belong to games of that type only, because kiosk builds that
+ * predate them drop a game's whole art on an unknown role. */
+export function archetypeRoleProblem(archetype: string, roles: Iterable<string>): string | null {
+  const held = [...roles];
+  for (const [owner, only] of Object.entries(ARCHETYPE_ONLY_ROLES)) {
+    if (owner === archetype) continue;
+    const misplaced = held.filter((role) => (only as readonly string[]).includes(role));
+    if (misplaced.length)
+      return `${owner} assets (${misplaced.join(', ')}) cannot be stored in a ${archetype} game`;
+  }
+  return null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -69,24 +75,15 @@ export function isGeneratedGameAsset(value: unknown): value is GeneratedGameAsse
   );
 }
 
-/** The file kinds a game asset may be, with each one's content type: what a
- * kiosk can download, store and serve (the Portal's native `CloudPolicy`
- * allows the same three). */
-const ASSET_KINDS: Readonly<Record<string, string>> = {
-  png: 'image/png',
-  json: 'application/json',
-  wav: 'audio/wav',
-};
-
 /** The content type a game asset file is served with, from its extension, or
- * null for a file that is none of the three kinds. */
+ * null for a file that is none of the four kinds. */
 export function gameAssetContentType(filename: string): string | null {
-  const kind = /\.([a-z0-9]+)$/.exec(filename)?.[1];
-  return (kind !== undefined && ASSET_KINDS[kind]) || null;
+  const kind = kindOf(filename);
+  return kind && Object.hasOwn(ASSET_KINDS, kind) ? ASSET_KINDS[kind] : null;
 }
 
 /** A well-formed entry for a role this build doesn't know (added later): a
- * picture, or a data (JSON) or sound (WAV) file as a later game type may add,
+ * picture (PNG or WebP), or a data (JSON) or sound (WAV) file as a later game type may add,
  * the way platformer2 did. Its filename can never collide with a known role's
  * file. */
 export function isForeignGameAsset(value: unknown): boolean {
@@ -95,7 +92,8 @@ export function isForeignGameAsset(value: unknown): boolean {
   if (Object.prototype.hasOwnProperty.call(GENERATED_GAME_ASSET_FILES, value.role)) return false;
   const kind =
     typeof value.filename === 'string'
-      ? /^[a-z0-9][a-z0-9-]{0,95}\.(png|json|wav)$/.exec(value.filename)?.[1]
+      ? (/^[a-z0-9][a-z0-9-]{0,95}\.(png|json|wav|webp)$/.exec(value.filename)?.[1] as
+          keyof typeof ASSET_KINDS | undefined)
       : undefined;
   return (
     kind !== undefined &&

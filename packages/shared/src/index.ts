@@ -20,3 +20,4 @@ export * from './racing-traversal';
 export * from './sprite-mask-lab';
 export * from './run-inbetweens';
 export * from './asset-manifest';
+export * from './shooter2';

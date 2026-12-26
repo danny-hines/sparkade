@@ -108,15 +108,13 @@ export function requestAllowance(
     endpoint.pathname.endsWith('/images/generations') ||
     endpoint.pathname.endsWith('/images/edits')
   ) {
-    // The host's own image model at its configured price; or, for an edit,
-    // a Meta model named as a platformer2 image model (`meta:<id>`) at Meta's
-    // listed flat price a picture.
+    // The host's own image model at its configured price; or a Meta model
+    // named as a V2 game's painter (`meta:<id>`) at Meta's listed flat price a
+    // picture, the same for a new picture (shooter2's) as for an edit.
     const rate =
       model === state.config?.imageGeneration.model
         ? state.imagePricing?.perImageUsd
-        : endpoint.pathname.endsWith('/images/edits')
-          ? META_IMAGE_PRICING[model]
-          : undefined;
+        : META_IMAGE_PRICING[model];
     if (Number(request.n) !== 1 || rate == null || !Number.isFinite(rate) || rate <= 0)
       throw new ArcadeError('Image pricing is unavailable.');
     return {

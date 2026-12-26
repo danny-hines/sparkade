@@ -1,0 +1,71 @@
+// shooter2 recorded music (`shooter2.music: generated`): a theme for each level
+// and one for the boss, asked of a music model from the game's world, each cut
+// into a loop and stored with the game's assets. As in platformer2
+// (platformer2-music.ts), a track that cannot be made leaves that song playing
+// from the notes in the spec.
+import { createHash } from 'node:crypto';
+import type { Shooter2MusicTrack } from '@sparkade/shared';
+import { decodeWav, encodeWav16 } from '../assets/music-loop';
+import { FAL_MUSIC_DEFAULT_MODEL } from '../providers/fal-music';
+import { MOCK_MUSIC_MODEL, type MusicTrackAsk } from './platformer2-music';
+import type { Shooter2World } from './shooter2-world';
+
+export const SHOOTER2_MUSIC_PROMPT_VERSION = 'shooter2-music-v1';
+/** The longest clip the model makes: a level is flown for a minute and a half. */
+const SECONDS = 47;
+
+function prompt({ mood, bpm, key }: Shooter2World['music']['boss'], boss: boolean): string {
+  return [
+    `Instrumental ${boss ? 'boss battle' : 'stage'} theme for a 16-bit era vertical-scrolling arcade shoot-em-up.`,
+    `Mood: ${mood}.`,
+    `${bpm} BPM. Key of ${key}.`,
+    boss
+      ? 'Arcade sound: urgent sampled synth leads, driving slap bass, hard rock drums, orchestral hits.'
+      : 'Arcade sound: soaring sampled synth leads, driving slap bass, tight fast drums, a catchy heroic melody.',
+    'Steady rhythm from the first beat to the last, no intro, no ending, no fade out, so it can loop.',
+    'No vocals, no speech, no sound effects.',
+  ].join(' ');
+}
+
+/** What one track is made from. The tracks are levelled to one another before
+ * they are stored, so a stored one stands for all four briefs. */
+export function shooter2MusicAsk(
+  music: Shooter2World['music'],
+  track: Shooter2MusicTrack,
+  mock: boolean,
+): MusicTrackAsk {
+  const model = mock ? MOCK_MUSIC_MODEL : FAL_MUSIC_DEFAULT_MODEL;
+  return {
+    track,
+    prompt: prompt(music[track], track === 'boss'),
+    model,
+    promptSha256: createHash('sha256')
+      .update(JSON.stringify([SHOOTER2_MUSIC_PROMPT_VERSION, model, track, music]))
+      .digest('hex'),
+    seconds: SECONDS,
+    bpm: music[track].bpm,
+  };
+}
+
+/** Every track turned down to the quietest, so that no level is louder than
+ * the boss. */
+export function levelTracks<T extends { wav: Buffer }>(tracks: readonly T[]): T[] {
+  const heard = tracks.map((track) => {
+    const { channels, sampleRate } = decodeWav(track.wav);
+    const samples = channels[0]!;
+    const loudness = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);
+    return { track, samples, sampleRate, loudness };
+  });
+  const quietest = Math.min(...heard.map(({ loudness }) => loudness));
+  return heard.map(({ track, samples, sampleRate, loudness }) =>
+    loudness > quietest * 1.01 && quietest > 0
+      ? {
+          ...track,
+          wav: encodeWav16(
+            samples.map((v) => (v * quietest) / loudness),
+            sampleRate,
+          ),
+        }
+      : track,
+  );
+}

@@ -95,14 +95,8 @@
 // them (assets/platformer-backdrop.ts).
 import { DEFAULT_IMAGE_MODEL_PROFILE, imageModelProfile } from './image-model-profiles';
 import { resolve } from 'node:path';
-import type {
-  ArchetypeId,
-  PriceRow,
-  RuntimeArchetypeId,
-  SparkadeConfig,
-  StageName,
-} from '@sparkade/shared';
-import { ARCHETYPE_IDS, DEFAULT_PRICING } from '@sparkade/shared';
+import type { PriceRow, RuntimeArchetypeId, SparkadeConfig, StageName } from '@sparkade/shared';
+import { DEFAULT_PRICING } from '@sparkade/shared';
 import {
   CHARACTER_PIPELINE_IDS,
   HERO_STYLES,
@@ -126,12 +120,12 @@ export const HEAD_PIPELINE_IDS: readonly string[] = CHARACTER_PIPELINE_IDS;
  * library body) is what the lab scripts use, and stays selectable here. */
 export const DEFAULT_HEAD_PIPELINE: string = 'sheet-repaint';
 
-const nonEmpty = (value: string | undefined): string | undefined =>
+export const nonEmpty = (value: string | undefined): string | undefined =>
   value !== undefined && value.trim() !== '' ? value.trim() : undefined;
 
 /** One on/off setting: a non-empty environment value (1/0/true/false) wins,
  * else the config value (a boolean), else off. Throws on anything else. */
-function onOff(
+export function onOff(
   fromEnvRaw: string | undefined,
   envName: string,
   value: unknown,
@@ -564,31 +558,6 @@ export function assertPlatformer2Settings(config: Platformer2Config, env: Env = 
   platformer2TerrainImageSize(config, env);
   platformer2Backdrops(config, env);
   platformer2SpriteStyle(config, env);
-}
-
-/** An archetype a generation request may name on this server: one of
- * ARCHETYPE_IDS always, `platformer2` only while the switch is on. */
-export function isRequestableArchetype(
-  value: string,
-  config: Platformer2Config,
-  env: Env = process.env,
-): value is RuntimeArchetypeId {
-  if ((ARCHETYPE_IDS as readonly string[]).includes(value)) return true;
-  return value === PLATFORMER2_ARCHETYPE && platformer2GenerationEnabled(config, env);
-}
-
-/** The archetype the design step and `enforceRequestedArchetype` use for a
- * request. A platformer2 game is designed as a platformer (the model never
- * sees `platformer2`); the job keeps `requestedArchetype: 'platformer2'`,
- * which `wantsLibraryHero` reads. */
-export function designArchetypeFor(requested: RuntimeArchetypeId): ArchetypeId;
-export function designArchetypeFor(
-  requested: RuntimeArchetypeId | undefined,
-): ArchetypeId | undefined;
-export function designArchetypeFor(
-  requested: RuntimeArchetypeId | undefined,
-): ArchetypeId | undefined {
-  return requested === PLATFORMER2_ARCHETYPE ? 'platformer' : requested;
 }
 
 /** True for a job that asked for platformer2: its hero comes from the player

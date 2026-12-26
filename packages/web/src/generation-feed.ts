@@ -21,15 +21,15 @@ export function isNearFeedBottom(
 }
 
 /** What a finished asset is, from its filename: only a picture can be shown
- * as one. A platformer2 game also stores recorded music (WAV) and its hero's
- * frame data (JSON), which are announced like any other asset. */
+ * as one. A V2 game also stores recorded music (WAV) and data about its
+ * pictures (JSON), which are announced like any other asset. */
 export type GenerationAssetKind = 'picture' | 'music' | 'data';
 export function generationAssetKind(
   filename: string | null | undefined,
 ): GenerationAssetKind | null {
   if (!filename) return null;
   const name = filename.toLowerCase();
-  if (name.endsWith('.png')) return 'picture';
+  if (name.endsWith('.png') || name.endsWith('.webp')) return 'picture';
   return name.endsWith('.wav') ? 'music' : 'data';
 }
 

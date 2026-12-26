@@ -1,6 +1,11 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadGolden } from '@sparkade/generation';
-import { SHOOTER_PLAY_STYLES, type DesignDoc, type ShooterSpec } from '@sparkade/shared';
+import {
+  SHOOTER_PLAY_STYLES,
+  shooterStyleInWords,
+  type DesignDoc,
+  type ShooterSpec,
+} from '@sparkade/shared';
 import { shooterStyleExample } from '@sparkade/archetypes';
 import {
   buildDesignPrompt,
@@ -62,4 +67,25 @@ describe('shooter generation contract', () => {
       ).toContain(`COMMITTED SHOOTER KIT: ${style}`);
     },
   );
+});
+
+it('reads the kit from a design that leaves its name out', () => {
+  const levels = (summary: string) => ({
+    archetype: 'shooter',
+    vehicleConcept: 'A brass seaplane built by clockwork birds, unlocked at dawn.',
+    levelPlan: [{ name: 'One', summary }],
+  });
+  // As Muse Wonder wrote it on 2026-12-23, without the field.
+  expect(
+    shooterStyleInWords(
+      levels('Opening waves teach X switching: focused fire cracks columns, spread clears flocks.'),
+    ),
+  ).toBe('weaponSwitch');
+  expect(
+    shooterStyleInWords(levels('Hold X to charge a bolt; charged shots pierce columns.')),
+  ).toBe('chargeSpecialist');
+  expect(shooterStyleInWords(levels('Lock four gunships, then loose a homing salvo.'))).toBe(
+    'lockOnStriker',
+  );
+  expect(shooterStyleInWords(levels('Fly through the storm.'))).toBe('weaponSwitch');
 });

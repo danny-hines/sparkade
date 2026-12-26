@@ -7,7 +7,7 @@ import {
   ENGINE_VERSION,
   SPEC_VERSION,
   knownGameAssets,
-  platformer2HeroRoleProblem,
+  archetypeRoleProblem,
   type CloudEarlyGame,
   type CloudGameBundle,
   type CloudGenerationSession,
@@ -671,7 +671,7 @@ export function validateBundle(bundle: CloudGameBundle, gameId: string): CloudGa
   const assets = bundle.manifest?.version === 1 ? knownGameAssets(bundle.manifest.assets) : null;
   if (!assets) throw new Error('Invalid generated asset manifest');
   if (
-    platformer2HeroRoleProblem(
+    archetypeRoleProblem(
       bundle.spec.archetype,
       assets.map((asset) => asset.role),
     )

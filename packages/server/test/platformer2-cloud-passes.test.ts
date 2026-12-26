@@ -15,18 +15,9 @@ import {
   PLATFORMER2_TERRAIN_ROLES,
 } from '@sparkade/shared';
 import type { GameMetaFile, SparkadeConfig } from '@sparkade/shared';
-import {
-  advancePipeline,
-  collectFiles,
-  type PassCheckpoint,
-  type ProviderResult,
-  type ProviderTask,
-} from '../src/pipeline/durable-pass';
-import { executeProviderTask, providerUsageEvent } from '../src/pipeline/durable-provider';
-import { JobState } from '../src/pipeline/job-state';
+import type { ProviderTask } from '../src/pipeline/durable-pass';
+import { executeProviderTask } from '../src/pipeline/durable-provider';
 import { resolvedPlatformer2Settings } from '../src/pipeline/platformer2-settings';
-import { GenerationRunner } from '../src/pipeline/runner';
-import { SseHub } from '../src/pipeline/sse';
 import { generateFalMusic } from '../src/providers/fal-music';
 import {
   GOOGLE_IMAGE_URL,
@@ -44,7 +35,12 @@ import {
   type ProviderRequestPolicy,
 } from '../src/providers/request-policy';
 import { defaultConfig } from '../src/storage/config';
-import { GameFiles } from '../src/storage/files';
+import {
+  runCloudPasses,
+  type CloudAnswer,
+  type CloudWatch,
+  type PassOutput,
+} from './helpers/cloud-passes';
 import { COURIER, writeSyntheticLibrary } from './helpers/synthetic-body-library';
 
 const cleanup: Array<() => void> = [];
@@ -58,19 +54,6 @@ const tempDir = (prefix: string) => {
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 };
-
-/** Job state as Postgres JSONB returns it (keys shortest first, then bytewise). */
-function jsonbRoundTrip<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value), (_key, item: unknown) =>
-    item && typeof item === 'object' && !Array.isArray(item)
-      ? Object.fromEntries(
-          Object.entries(item).sort(
-            ([a], [b]) => a.length - b.length || Buffer.compare(Buffer.from(a), Buffer.from(b)),
-          ),
-        )
-      : item,
-  ) as T;
-}
 
 /** The config a host stores in a platformer2 job: its settings resolved once. */
 async function hostConfig(settings: SparkadeConfig['platformer2'] = {}): Promise<SparkadeConfig> {
@@ -89,30 +72,20 @@ async function hostConfig(settings: SparkadeConfig['platformer2'] = {}): Promise
   };
 }
 
-type Answer = (task: ProviderTask, gameId: string) => Promise<ProviderResult>;
-
-type PassOutput = Awaited<ReturnType<typeof advancePipeline>>;
-
-/** A platformer2 job with a photo, run to its end as cloud passes. Every
- * pending step is answered once by `answer` (the mock provider by default).
- * Steps `hold` names are answered last, one a pass, once nothing else waits. */
+/** A platformer2 job with a photo, run to its end as cloud passes. */
 async function runAsCloudPasses(
   config: SparkadeConfig,
-  answer?: Answer,
+  answer?: CloudAnswer,
   withPhoto = true,
-  watch: { hold?: (task: ProviderTask) => boolean; onPass?: (output: PassOutput) => void } = {},
+  watch: CloudWatch = {},
 ) {
-  vi.stubEnv('SPARKADE_PROVIDER', 'mock');
-  vi.stubEnv('SPARKADE_MOCK_FAST', '1');
   const photo = await sharp({
     create: { width: 200, height: 240, channels: 3, background: '#7b4d34' },
   })
     .jpeg()
     .toBuffer();
-  const dir = tempDir('sparkade-p2-cloud-');
-  const db = new JobState();
-  db.state.config = config;
-  new GenerationRunner(db, new GameFiles(dir), { get: () => config }, new SseHub()).createJob(
+  return runCloudPasses(
+    config,
     {
       promptText: 'A gardener bounces through an overgrown greenhouse, stomping giant weeds.',
       sourceKind: 'typed',
@@ -121,58 +94,8 @@ async function runAsCloudPasses(
       ...(withPhoto ? { photo } : {}),
       idempotencyKey: 'platformer2-cloud-test',
     },
-    { defer: true },
+    { dir: tempDir('sparkade-p2-cloud-'), answer, watch },
   );
-  let checkpoint: PassCheckpoint = { state: db.state, files: collectFiles(dir) };
-  const responses: Record<string, ProviderResult> = {};
-  const tasks: ProviderTask[] = [];
-  const passMs: number[] = [];
-  const held = new Map<string, ProviderTask>();
-  let passes = 0;
-  for (; passes < 60; passes++) {
-    const started = performance.now();
-    const output = await advancePipeline(
-      { ...JSON.parse(JSON.stringify(checkpoint)), state: jsonbRoundTrip(checkpoint.state) },
-      async (id) => responses[id],
-      config,
-    );
-    passMs.push(performance.now() - started);
-    checkpoint = output;
-    watch.onPass?.(output);
-    if (output.state.job?.status === 'failed')
-      throw new Error(`job failed: ${JSON.stringify(output.state.job.error)}`);
-    if (output.state.job?.status === 'done') break;
-    expect(output.pending.length).toBeGreaterThan(0);
-    let due = output.pending.filter((task) => !held.has(task.id));
-    for (const task of due) if (watch.hold?.(task)) held.set(task.id, task);
-    due = due.filter((task) => !held.has(task.id));
-    if (!due.length) {
-      const [next] = held.values();
-      due = [next!];
-      held.delete(next!.id);
-    }
-    for (const task of due) {
-      // A step that was answered is never asked for again.
-      expect(responses[task.id]).toBeUndefined();
-      tasks.push(task);
-      responses[task.id] = await (
-        answer
-          ? answer(task, output.state.job!.gameId)
-          : executeProviderTask(task, config, output.state.job!.gameId)
-      ).catch((error: unknown): ProviderResult => ({
-        kind: 'error',
-        message: error instanceof Error ? error.message : String(error),
-        status: 400,
-      }));
-      checkpoint.state.usage.push(
-        providerUsageEvent(task, responses[task.id]!, checkpoint.state, 1),
-      );
-    }
-  }
-  const gameId = checkpoint.state.job!.gameId;
-  const read = <T>(path: string): T =>
-    JSON.parse(Buffer.from(checkpoint.files[`games/${gameId}/${path}`]!, 'base64').toString()) as T;
-  return { checkpoint, tasks, passes, passMs, gameId, read };
 }
 
 const roleOf = (task: ProviderTask): string =>

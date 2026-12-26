@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { designArchetypeFor, type RuntimeArchetypeId } from '@sparkade/shared';
 import { NotificationBell } from './notifications';
 
 import { GameCardArt } from '../play/game-card-art';
@@ -33,7 +34,8 @@ const NAV_ITEMS: Array<{ key: ArcadeNavKey; label: string; href: string }> = [
 ];
 
 export function gameTypeLabel(type: string | null): string {
-  switch ((type ?? '').trim().toLowerCase()) {
+  // A V2 game is the same game type to a visitor as what it is a version of.
+  switch (designArchetypeFor((type ?? '').trim().toLowerCase() as RuntimeArchetypeId) as string) {
     case 'adventure':
       return 'Adventure';
     case 'fighter':
@@ -41,8 +43,6 @@ export function gameTypeLabel(type: string | null): string {
     case 'hshooter':
       return 'Horizontal shooter';
     case 'platformer':
-    // A platformer with its own animated hero: the same game type to a visitor.
-    case 'platformer2':
       return 'Platformer';
     case 'shooter':
       return 'Shooter';

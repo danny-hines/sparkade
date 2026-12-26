@@ -47,10 +47,8 @@ import {
   heroBrief,
   type HeroKit,
 } from '../packages/server/src/pipeline/platformer2-hero';
-import {
-  designArchetypeFor,
-  platformer2BodyLibrary,
-} from '../packages/server/src/pipeline/platformer2-settings';
+import { platformer2BodyLibrary } from '../packages/server/src/pipeline/platformer2-settings';
+import { designArchetypeFor } from '../packages/shared/src/constants';
 import {
   buildDesignPrompt,
   buildPlatformerAbilityLoadoutPrompt,

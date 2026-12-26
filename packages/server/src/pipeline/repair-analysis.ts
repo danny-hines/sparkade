@@ -7,13 +7,13 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { archetypes } from '@sparkade/archetypes';
+import { archetypes, shooter2 } from '@sparkade/archetypes';
 import type {
   ArchetypeId,
   DesignDoc,
   GameSpec,
   LintError,
-  Platformer2Spec,
+  RuntimeGameSpec,
 } from '@sparkade/shared';
 import type { RepairEvent } from '../storage/db';
 import type { RawStageCheckpoint, RawStageName } from '../storage/files';
@@ -575,22 +575,25 @@ function compareNormalization(
   }
 }
 
-export function diagnosticsForSpec(spec: GameSpec | Platformer2Spec): LintError[] {
-  if (spec.archetype !== 'platformer2' && !isArchetypeId(spec.archetype)) {
+export function diagnosticsForSpec(spec: RuntimeGameSpec): LintError[] {
+  const base = validation.v2SpecBase(spec.archetype);
+  if (!base && !isArchetypeId(spec.archetype)) {
     return [{ code: 'ARCHETYPE', path: '/archetype', message: 'unknown archetype' }];
   }
   try {
     const schema = validation.validateGameSchema(spec.archetype, spec);
-    // A stored platformer2 game is checked as the platformer it plays as.
-    const checked: GameSpec =
-      spec.archetype === 'platformer2' ? { ...spec, archetype: 'platformer' } : spec;
+    // A stored V2 game is checked as the type it was designed as, plus, for
+    // shooter2, how its levels are flown.
+    const checked = (base ? { ...spec, archetype: base } : spec) as GameSpec;
     const security = validation.securityScan(checked);
     if (schema.length) return dedupeDiagnostics([...schema, ...security]);
     const sprites = validation.customBossSpriteDiagnostics(checked);
     return dedupeDiagnostics([
       ...security,
       ...sprites,
-      ...archetypes[checked.archetype].lint(checked),
+      ...(spec.archetype === 'shooter2'
+        ? shooter2.lint(spec)
+        : archetypes[checked.archetype].lint(checked)),
     ]);
   } catch (error) {
     return [

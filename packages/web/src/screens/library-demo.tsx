@@ -7,11 +7,18 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { GameHost } from '@sparkade/engine';
 import { archetypes } from '@sparkade/archetypes';
-import type { ArchetypeId, RuntimeGameSpec } from '@sparkade/shared';
+import {
+  designArchetypeFor,
+  isShooterFamily,
+  type ArchetypeId,
+  type RuntimeGameSpec,
+  type ShooterSpec,
+} from '@sparkade/shared';
 import { api } from '../api';
 import { PilotBroker } from '../demo-pilot';
 import { loadLikenessAssets } from '../likeness-assets';
 import { storedPlatformer2Archetype } from '../stored-platformer2';
+import { storedShooter2Archetype } from '../stored-shooter2';
 import { loadRecordedMusic } from '../recorded-music';
 
 const COVER_SHOWCASE_MS = 4_000;
@@ -49,7 +56,7 @@ export function LibraryDemo(props: {
       void (async () => {
         try {
           const detail = await api.getGame(props.gameId);
-          // A stored platformer2 game comes back with archetype 'platformer2'.
+          // A stored V2 game comes back with its own archetype ('platformer2').
           const spec = detail.spec as RuntimeGameSpec | null;
           if (disposed || !spec || detail.item.status !== 'ready' || !canvasRef.current) return;
           // Load the baked likeness so the demo hero wears the SAME face as the
@@ -62,15 +69,17 @@ export function LibraryDemo(props: {
           const archetype =
             spec.archetype === 'platformer2'
               ? await storedPlatformer2Archetype(props.gameId, spec, detail.assets)
-              : archetypes[spec.archetype];
+              : spec.archetype === 'shooter2'
+                ? await storedShooter2Archetype(props.gameId)
+                : archetypes[spec.archetype];
           if (disposed || !canvasRef.current) return;
           host = new GameHost({
             canvas: canvasRef.current,
             spec,
             archetype,
             input: new PilotBroker(
-              spec.archetype === 'platformer2' ? 'platformer' : spec.archetype,
-              spec.archetype === 'shooter' ? spec.shooterStyle : undefined,
+              designArchetypeFor(spec.archetype),
+              isShooterFamily(spec.archetype) ? (spec as ShooterSpec).shooterStyle : undefined,
             ),
             likeness,
             recordedMusic,

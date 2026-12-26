@@ -1,5 +1,10 @@
 // Engine-side interfaces shared with archetypes and the shell.
-import type { LogicalButton, PlatformerAbilityKind, SpriteData } from '@sparkade/shared';
+import type {
+  LogicalButton,
+  PlatformerAbilityKind,
+  SpriteData,
+  WeatherKind,
+} from '@sparkade/shared';
 
 /** A library sprite entry: 1+ frames of palette-indexed art plus named animations. */
 export type HeadView = 'front' | 'side' | 'back';
@@ -204,5 +209,8 @@ export interface GameInstance {
   readonly result: GameResult | null;
   /** Integer world-only presentation transform; omitted leaves original framing. */
   readonly worldZoom?: WorldZoom;
+  /** The weather where the game is now, for one whose levels differ; omitted
+   * keeps the spec's. */
+  readonly weather?: WeatherKind;
   dispose(): void;
 }

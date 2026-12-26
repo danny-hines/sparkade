@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import multipart from '@fastify/multipart';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ARCHETYPE_IDS, type SparkadeConfig } from '@sparkade/shared';
+import { ARCHETYPE_IDS, designArchetypeFor, type SparkadeConfig } from '@sparkade/shared';
 import { signGenerationToken, type GenerationPrincipal } from '@sparkade/generation/service-auth';
 import { registerRoutes } from '../src/api/routes';
 import { CHARACTER_PIPELINE_IDS } from '../src/assets/character-pipelines/index';
@@ -16,14 +16,13 @@ import { validateCloudInput } from '../src/pipeline/cloud-input';
 import {
   DEFAULT_HEAD_PIPELINE,
   assertPlatformer2Settings,
-  designArchetypeFor,
-  isRequestableArchetype,
   platformer2BodyLibrary,
   platformer2GenerationEnabled,
   platformer2HeadPipeline,
   platformer2ReplacesPlatformer,
   wantsLibraryHero,
 } from '../src/pipeline/platformer2-settings';
+import { madeAsV2 } from '../src/pipeline/v2-archetypes';
 import { platformer2GenerationEstimate } from '../src/pipeline/generation-estimate';
 import { GenerationRunner } from '../src/pipeline/runner';
 import { SseHub } from '../src/pipeline/sse';
@@ -179,12 +178,20 @@ describe('platformer2 settings', () => {
   it('requestable ids and the design archetype', () => {
     const on = withSwitch({ generation: true });
     for (const id of ARCHETYPE_IDS) {
-      expect(isRequestableArchetype(id, defaultConfig(), noEnv)).toBe(true);
+      expect(madeAsV2(id, defaultConfig, noEnv)).toBeNull();
       expect(designArchetypeFor(id)).toBe(id);
     }
-    expect(isRequestableArchetype('platformer2', defaultConfig(), noEnv)).toBe(false);
-    expect(isRequestableArchetype('platformer2', on, noEnv)).toBe(true);
-    expect(isRequestableArchetype('kart-racer', on, noEnv)).toBe(false);
+    expect(madeAsV2('platformer2', defaultConfig, noEnv)).toBeNull();
+    expect(madeAsV2('platformer2', () => on, noEnv)).toBe('platformer2');
+    expect(madeAsV2('platformer', () => on, noEnv)).toBeNull();
+    expect(
+      madeAsV2(
+        'platformer',
+        () => withSwitch({ generation: true, replacePlatformer: true }),
+        noEnv,
+      ),
+    ).toBe('platformer2');
+    expect(madeAsV2('kart-racer', () => on, noEnv)).toBeNull();
     expect(designArchetypeFor('platformer2')).toBe('platformer');
     expect(designArchetypeFor(undefined)).toBeUndefined();
     expect(wantsLibraryHero({ requestedArchetype: 'platformer2' })).toBe(true);

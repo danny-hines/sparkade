@@ -6,11 +6,12 @@ final class CloudPolicy {
     static final String LOCAL_ORIGIN = "https://appassets.androidplatform.net";
     static boolean gameId(String id) { return id != null && id.matches("g-[A-Za-z0-9_-]{1,100}"); }
     static boolean jobId(String id) { return id != null && id.matches("j-[A-Za-z0-9_-]{1,100}"); }
-    /** A stored game file: a picture, or a platformer2 game's hero data (JSON) or recorded music (WAV). */
-    static boolean asset(String name) { return name != null && name.matches("[a-z0-9][a-z0-9-]{0,100}\\.(png|json|wav)"); }
+    /** A stored game file: a picture, or a V2 game's data about its pictures (JSON) or recorded music (WAV). */
+    static boolean asset(String name) { return name != null && name.matches("[a-z0-9][a-z0-9-]{0,100}\\.(png|webp|json|wav)"); }
     /** The content type a stored game file is served with, from its extension alone. */
     static String assetMime(String name) {
-        return name.endsWith(".json") ? "application/json" : name.endsWith(".wav") ? "audio/wav" : "image/png";
+        return name.endsWith(".json") ? "application/json" : name.endsWith(".wav") ? "audio/wav"
+                : name.endsWith(".webp") ? "image/webp" : "image/png";
     }
     static boolean cloudRequest(String method, String path) {
         if (path == null) return false;
@@ -22,6 +23,6 @@ final class CloudPolicy {
         // A game's files are fetched here too when it is installed, so every kind asset() stores is allowed.
         return "GET".equals(method) && (path.matches("/v1/estimate(?:\\?" + estimate + "(?:&" + estimate + ")*)?")
                 || path.matches("/v1/jobs/j-[A-Za-z0-9_-]{1,100}/bundle")
-                || path.matches("/v1/jobs/j-[A-Za-z0-9_-]{1,100}/assets/[a-z0-9][a-z0-9-]{0,100}\\.(png|json|wav)"));
+                || path.matches("/v1/jobs/j-[A-Za-z0-9_-]{1,100}/assets/[a-z0-9][a-z0-9-]{0,100}\\.(png|webp|json|wav)"));
     }
 }

@@ -64,7 +64,7 @@ export function platformer2MusicIdentity(
 }
 
 export interface MusicTrackAttempt {
-  track: Platformer2MusicTrack;
+  track: string;
   model: string;
   /** What this call cost, whether or not its clip was kept. */
   costUsd: number;
@@ -73,8 +73,19 @@ export interface MusicTrackAttempt {
   reason?: string;
 }
 
+/** A track to make: what the model is asked for, and what that identifies. */
+export interface MusicTrackAsk {
+  track: string;
+  prompt: string;
+  model: string;
+  promptSha256: string;
+  seconds: number;
+  /** Where the loop's length is looked for. */
+  bpm?: number;
+}
+
 export interface MadeMusicTrack extends LoopedTrack {
-  track: Platformer2MusicTrack;
+  track: string;
   model: string;
   prompt: string;
   promptSha256: string;
@@ -86,56 +97,65 @@ export interface MadeMusicTrack extends LoopedTrack {
  * `onAttempt` is told of every model call, for the cost ledger. Returns null
  * when no try gave a loop; throws only when `signal` aborts.
  */
-export async function makePlatformer2MusicTrack(opts: {
-  track: Platformer2MusicTrack;
-  brief: MusicBrief;
+export async function makeMusicTrack(opts: {
+  ask: MusicTrackAsk;
   mock: boolean;
   signal?: AbortSignal;
   onAttempt?: (attempt: MusicTrackAttempt) => void;
-  /** Tests: stands in for the model call. */
+  /** Stands in for the model call: a cloud host's step, or a test's. */
   generate?: (prompt: string, seconds: number) => Promise<Buffer>;
 }): Promise<MadeMusicTrack | null> {
-  const { prompt, model, promptSha256 } = platformer2MusicIdentity(
-    opts.brief,
-    opts.track,
-    opts.mock,
-  );
+  const { track, prompt, model, promptSha256, seconds, bpm } = opts.ask;
   const costUsd = opts.mock ? 0 : FAL_MUSIC_CLIP_USD;
   const generate =
     opts.generate ??
     (opts.mock
-      ? async (text: string, seconds: number) => mockMusicWav(text, seconds)
-      : (text: string, seconds: number) =>
-          generateFalMusic({ prompt: text, seconds, signal: opts.signal }));
+      ? async (text: string, length: number) => mockMusicWav(text, length)
+      : (text: string, length: number) =>
+          generateFalMusic({ prompt: text, seconds: length, signal: opts.signal }));
   for (let attempt = 1; attempt <= PLATFORMER2_MUSIC_TRIES; attempt++) {
     let clip: Buffer;
     try {
-      clip = await generate(prompt, PLATFORMER2_MUSIC_SECONDS);
+      clip = await generate(prompt, seconds);
     } catch (error) {
       if (opts.signal?.aborted) throw error;
       // A cloud job's clip that has no answer yet: not a failed call.
       if (error instanceof PipelineSuspended) throw error;
       const reason = error instanceof Error ? error.message : String(error);
       // A refused call is not billed.
-      opts.onAttempt?.({ track: opts.track, model, costUsd: 0, failed: true, reason });
+      opts.onAttempt?.({ track, model, costUsd: 0, failed: true, reason });
       if (error instanceof FalMusicError && error.auth) return null;
       continue;
     }
     let loop: LoopedTrack | null = null;
     let reason = 'the clip has no point where its rhythm lines up with its start';
     try {
-      loop = loopTrackFromWav(clip, opts.brief.bpm || undefined);
+      loop = loopTrackFromWav(clip, bpm || undefined);
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error);
     }
-    opts.onAttempt?.({
-      track: opts.track,
-      model,
-      costUsd,
-      failed: !loop,
-      ...(loop ? {} : { reason }),
-    });
-    if (loop) return { ...loop, track: opts.track, model, prompt, promptSha256 };
+    opts.onAttempt?.({ track, model, costUsd, failed: !loop, ...(loop ? {} : { reason }) });
+    if (loop) return { ...loop, track, model, prompt, promptSha256 };
   }
   return null;
+}
+
+/** The same for one of a platformer2 game's two tracks. */
+export async function makePlatformer2MusicTrack({
+  track,
+  brief,
+  ...opts
+}: Omit<Parameters<typeof makeMusicTrack>[0], 'ask'> & {
+  track: Platformer2MusicTrack;
+  brief: MusicBrief;
+}): Promise<MadeMusicTrack | null> {
+  return makeMusicTrack({
+    ...opts,
+    ask: {
+      track,
+      ...platformer2MusicIdentity(brief, track, opts.mock),
+      seconds: PLATFORMER2_MUSIC_SECONDS,
+      bpm: brief.bpm,
+    },
+  });
 }

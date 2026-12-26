@@ -362,16 +362,38 @@ export type ArchetypeId = (typeof ARCHETYPE_IDS)[number];
  * bundle and names the type to the cloud with each job; builds before it
  * refuse the bundle. The cloud makes a kiosk's Platformer job as platformer2
  * only for a job that names the type, and only while its kiosk switch is on
- * (apps/site/lib/kiosk-platformer2.ts). */
-export const DEV_ARCHETYPE_IDS = ['platformer2'] as const;
+ * (apps/site/lib/kiosk-platformer2.ts). shooter2, the V2 vertical shooter, is
+ * kept out and switched on the same way, by settings of its own (README,
+ * "shooter2 generation"). */
+export const DEV_ARCHETYPE_IDS = ['platformer2', 'shooter2'] as const;
 export type DevArchetypeId = (typeof DEV_ARCHETYPE_IDS)[number];
 /** Every archetype id the engine registry holds. */
 export type RuntimeArchetypeId = ArchetypeId | DevArchetypeId;
+
+/** The type each V2 one is a version of: what it is designed as (the design
+ * model never sees a V2 id), and what it is called wherever a player sees it. */
+const DESIGNED_AS: Readonly<Record<DevArchetypeId, ArchetypeId>> = {
+  platformer2: 'platformer',
+  shooter2: 'shooter',
+};
+export function designArchetypeFor(id: RuntimeArchetypeId): ArchetypeId;
+export function designArchetypeFor(id: RuntimeArchetypeId | undefined): ArchetypeId | undefined;
+export function designArchetypeFor(id: RuntimeArchetypeId | undefined): ArchetypeId | undefined {
+  return id && id in DESIGNED_AS
+    ? DESIGNED_AS[id as DevArchetypeId]
+    : (id as ArchetypeId | undefined);
+}
 
 /** Today's platformer and its library-hero variant (platformer2) share gameplay,
  * HUD and level format. */
 export function isPlatformerFamily(archetype: string): archetype is 'platformer' | 'platformer2' {
   return archetype === 'platformer' || archetype === 'platformer2';
+}
+
+/** Today's vertical shooter and its painted variant (shooter2) share controls,
+ * HUD and level format. */
+export function isShooterFamily(archetype: string): archetype is 'shooter' | 'shooter2' {
+  return archetype === 'shooter' || archetype === 'shooter2';
 }
 
 /** Minimum estimated interactive play time (seconds) — the five-minute rule. */
@@ -492,6 +514,24 @@ export const DEFAULT_STT_MODEL = 'muse-voice-transcribe-1.0';
 
 export const DEFAULT_PORT = 8080;
 export const DEFAULT_BIND = '127.0.0.1';
+
+// The painted ground of a shooter2 level is far taller than a graphics chip
+// takes in one picture, so it is stored in pieces, the first (the bottom of
+// the painting, where the level starts) numbered 1.
+export const SHOOTER2_GROUNDS = ['Level1', 'Level2', 'Level3', 'Boss'] as const;
+export type Shooter2Ground = (typeof SHOOTER2_GROUNDS)[number];
+const SHOOTER2_PIECES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] as const;
+/** The most pieces one ground may have. */
+export const SHOOTER2_GROUND_PIECES = SHOOTER2_PIECES.length;
+type Shooter2GroundRole = `shooter2Ground${Shooter2Ground}Piece${(typeof SHOOTER2_PIECES)[number]}`;
+const SHOOTER2_GROUND_FILES = Object.fromEntries(
+  SHOOTER2_GROUNDS.flatMap((ground) =>
+    SHOOTER2_PIECES.map((n) => [
+      `shooter2Ground${ground}Piece${n}`,
+      `shooter2-ground-${ground.toLowerCase().replace(/(\d)/, '-$1')}-piece-${n}.webp`,
+    ]),
+  ),
+) as Readonly<Record<Shooter2GroundRole, string>>;
 
 /** Stable filenames for image-model-authored game art. These names are also the
  * HTTP allowlist; a manifest can never escape a game's assets directory. */
@@ -625,6 +665,22 @@ export const GENERATED_GAME_ASSET_FILES = {
   platformer2TerrainLevel2: 'platformer2-terrain-level-2.png',
   platformer2TerrainLevel3: 'platformer2-terrain-level-3.png',
   platformer2TerrainBoss: 'platformer2-terrain-boss.png',
+  // shooter2 only (SHOOTER2_ONLY_ROLES): the painted ship's roll frames, the
+  // cast's one atlas, the boss whole and then broken, the grounds flown over,
+  // the JSON that says what is where in them, and a recorded track a level
+  // and one for the boss. The pictures are WebP: a game holds some fifty
+  // painted pieces, which as PNG would be a download three times the size.
+  shooter2Art: 'shooter2-art.json',
+  shooter2Roll: 'shooter2-roll.webp',
+  shooter2Cast: 'shooter2-cast.webp',
+  shooter2Boss1: 'shooter2-boss-1.webp',
+  shooter2Boss2: 'shooter2-boss-2.webp',
+  shooter2Boss3: 'shooter2-boss-3.webp',
+  shooter2MusicLevel1: 'shooter2-music-level-1.wav',
+  shooter2MusicLevel2: 'shooter2-music-level-2.wav',
+  shooter2MusicLevel3: 'shooter2-music-level-3.wav',
+  shooter2MusicBoss: 'shooter2-music-boss.wav',
+  ...SHOOTER2_GROUND_FILES,
   // Legacy, read-only compatibility: an experimental pipeline emitted these
   // files for a small number of saved games. New generations no longer create
   // them and the runtime intentionally ignores them in favor of curated packs,
@@ -698,6 +754,67 @@ export const PLATFORMER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
   ...PLATFORMER2_TERRAIN_ROLES,
   ...PLATFORMER2_FIXTURE_ROLES,
 ];
+
+/** A stored shooter2 game's art description (`Shooter2ArtManifest`). */
+export const SHOOTER2_ART_ROLE = 'shooter2Art' as const;
+/** The boss, whole first, then more and more broken. */
+export const SHOOTER2_BOSS_ROLES = [
+  'shooter2Boss1',
+  'shooter2Boss2',
+  'shooter2Boss3',
+] as const satisfies readonly GeneratedGameAssetRole[];
+/** What a build screen calls one of a shooter2 game's files, or null for a
+ * file any game may have. Files stored together are named by their first. */
+export function shooter2AssetLabel(role: string): string | null {
+  const name = role.startsWith('shooter2') ? role.slice('shooter2'.length) : '';
+  const place = /^(Ground|Music)(Level(\d)|Boss)/.exec(name);
+  if (place) {
+    const [, what, , level] = place;
+    return `${what!.toLowerCase()} of ${level ? `level ${level}` : 'the boss fight'}`;
+  }
+  const labels: Record<string, string> = {
+    Roll: 'ship in flight',
+    Cast: 'enemy fleet',
+    Boss1: 'flagship',
+    Art: 'list of pictures',
+  };
+  return labels[name] ?? null;
+}
+
+/** The roles of a ground's pieces, the start of the level first. */
+export function shooter2GroundRoles(ground: Shooter2Ground): GeneratedGameAssetRole[] {
+  return SHOOTER2_PIECES.map((n) => `shooter2Ground${ground}Piece${n}` as const);
+}
+/** A stored shooter2 game's recorded music, when it has any. A song without a
+ * track plays from the spec's note data, as in every other game. */
+export const SHOOTER2_MUSIC_ROLES = {
+  level1: 'shooter2MusicLevel1',
+  level2: 'shooter2MusicLevel2',
+  level3: 'shooter2MusicLevel3',
+  boss: 'shooter2MusicBoss',
+} as const satisfies Record<string, GeneratedGameAssetRole>;
+export type Shooter2MusicTrack = keyof typeof SHOOTER2_MUSIC_ROLES;
+export const SHOOTER2_MUSIC_TRACKS = Object.keys(SHOOTER2_MUSIC_ROLES) as Shooter2MusicTrack[];
+/** Roles only a shooter2 game may hold. */
+export const SHOOTER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
+  SHOOTER2_ART_ROLE,
+  'shooter2Roll',
+  'shooter2Cast',
+  ...SHOOTER2_BOSS_ROLES,
+  ...Object.values(SHOOTER2_MUSIC_ROLES),
+  ...SHOOTER2_GROUNDS.flatMap(shooter2GroundRoles),
+];
+/** The roles kept to one V2 game type, by that type: listed for, and stored
+ * in, no other game. */
+export const ARCHETYPE_ONLY_ROLES: Readonly<
+  Record<DevArchetypeId, readonly GeneratedGameAssetRole[]>
+> = { platformer2: PLATFORMER2_ONLY_ROLES, shooter2: SHOOTER2_ONLY_ROLES };
+/** Whether a game of `archetype` may hold `role`. */
+export function archetypeMayHoldRole(archetype: string, role: string): boolean {
+  return Object.entries(ARCHETYPE_ONLY_ROLES).every(
+    ([owner, roles]) => owner === archetype || !(roles as readonly string[]).includes(role),
+  );
+}
 
 /** Runtime and generation contract for each generated Fighter roster atlas. */
 export const GENERATED_FIGHTER_ATLAS_CELL_SIZE = 96;

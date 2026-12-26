@@ -16,6 +16,7 @@ import type {
   PlatformerMovementProfile,
   PlatformerScale,
   SfxEvent,
+  Shooter2Ground,
   ShooterBackdropId,
   StageName,
   WeatherKind,
@@ -792,8 +793,72 @@ export interface Platformer2Spec extends Omit<PlatformerSpec, 'archetype'> {
   archetype: 'platformer2';
 }
 
+/** A foe of a shooter2 stage: the shooter's five, and two the later levels
+ * bring (packages/archetypes/src/shooter/stages.ts). */
+export type StageFoe = ShooterEnemyType | 'minelayer' | 'lancer';
+export type StageWave = Omit<ShooterWave, 'enemyType'> & { enemyType: StageFoe };
+
+/** How one shooter2 level plays, in place of the level's own waves. */
+export interface ShooterStage {
+  durationS: number;
+  waves: readonly StageWave[];
+  pickups: readonly { t: number; type: ShooterPickupType; x?: number }[];
+  /** How fast enemies and their shots fly, 1 being the first level. */
+  pace: number;
+  /** Shots a gun platform fires at once. */
+  volley: number;
+  /** Lightning, from `fromS` on: a strike every so many seconds, the longer
+   * gaps early in the level and the shorter ones at its end. */
+  strikes?: { fromS: number; everyS: readonly [long: number, short: number] };
+  /** Low cloud blown past between the ground and the fight, 0 to 1. */
+  cloud?: number;
+  weather?: WeatherKind;
+}
+
+/** How large a game draws the ship and the enemies, as a part of the size they
+ * are painted at. For the design to choose, within limits (`CRAFT_SIZE`). */
+export interface CraftSizes {
+  ship: number;
+  enemies: number;
+}
+
+/** Today's vertical shooter with a painted ship that leans and rolls, painted
+ * ground to fly over, a painted cast, and levels that each play their own way.
+ * A shooter's fields, plus `flight`. Kept out of `GameSpec` for the same reason
+ * as Platformer2Spec: nothing offers one; it is designed as a shooter and
+ * stored as shooter2. */
+export interface Shooter2Spec extends Omit<ShooterSpec, 'archetype'> {
+  archetype: 'shooter2';
+  flight: {
+    sizes: CraftSizes;
+    stages: Record<'level1' | 'level2' | 'level3', ShooterStage>;
+    /** Over the boss fight. */
+    bossWeather: WeatherKind;
+  };
+}
+
+/** A stored shooter2 game's art description (the `shooter2Art` file): what is
+ * where in its pictures. */
+export interface Shooter2ArtManifest {
+  version: 1;
+  /** Nine frames side by side: level, then rolled further to upside down. */
+  roll: { frameWidth: number; frameHeight: number };
+  cast: {
+    /** By name, in the atlas's pixels. `level2/tank` stands in for `tank`
+     * there. */
+    frames: Record<string, { x: number; y: number; w: number; h: number }>;
+    /** The light of enemy shots and of the player's (hex). */
+    glow: { enemy: string; player: string };
+  };
+  /** `stages` pictures of one size, whole first; the core is its weak point. */
+  boss: { w: number; h: number; core: { x: number; y: number }; stages: number };
+  /** Size of each painted ground, and how many pieces it is stored in. A
+   * level that could not be painted has none. */
+  grounds: Partial<Record<Shooter2Ground, { width: number; height: number; pieces: number }>>;
+}
+
 /** What the engine can run: every stored game, plus dev-only archetypes. */
-export type RuntimeGameSpec = GameSpec | Platformer2Spec;
+export type RuntimeGameSpec = GameSpec | Platformer2Spec | Shooter2Spec;
 
 // ---------------------------------------------------------------------------
 // Design doc (output of the design pass; design.schema.json)
@@ -1264,7 +1329,7 @@ export interface JobRecord {
   promptText: string;
   sourceKind: 'voice' | 'preset' | 'surprise' | 'typed';
   /** Explicit engine selected by the player; survives retries. `platformer2`
-   * only on a local server with the platformer2 generation switch on (see
+   * (and `shooter2`, its own switch) only on a local server with the platformer2 generation switch on (see
    * packages/server/src/pipeline/platformer2-settings.ts). */
   requestedArchetype?: import('./constants').RuntimeArchetypeId;
   /** Structured guided-creation inputs. Absent on legacy jobs. */
@@ -1360,13 +1425,13 @@ export interface CoverData {
 export interface GeneratedGameAsset {
   role: GeneratedGameAssetRole;
   filename: string;
-  /** 'application/json' only for the platformer2 hero manifest and
-   * 'audio/wav' only for a platformer2 music track
-   * (`generatedGameAssetMimeType`); every other role is a PNG. For the JSON
-   * entry `width` and `height` are the scale-1 sheet size it describes; for a
-   * music track `width` is its length in milliseconds and `height` its sample
-   * rate in Hz. */
-  mimeType: 'image/png' | 'application/json' | 'audio/wav';
+  /** A PNG but for a V2 game's own files (`generatedGameAssetMimeType`): the
+   * platformer2 hero manifest and the shooter2 art description are JSON, the
+   * recorded music WAV, and the shooter2 pictures WebP. For the platformer2
+   * manifest `width` and `height` are the scale-1 sheet size it describes, for
+   * the shooter2 one a roll frame's size; for a music track `width` is its
+   * length in milliseconds and `height` its sample rate in Hz. */
+  mimeType: 'image/png' | 'image/webp' | 'application/json' | 'audio/wav';
   width: number;
   height: number;
   model: string;
@@ -1604,6 +1669,21 @@ export interface SparkadeConfig {
      * art, stored smooth at twice the size; `pixel` (the default) today's
      * pixel art. */
     spriteStyle?: 'pixel' | 'painted';
+  };
+  /** Server-only shooter2 generation settings; absent means all defaults.
+   * Read ONLY through packages/server/src/pipeline/shooter2-settings.ts. */
+  shooter2?: {
+    /** Accept `requestedArchetype=shooter2` (local generation only). Default false. */
+    generation?: boolean;
+    /** With `generation` on, make a local request for `shooter` as a shooter2
+     * game. Default false. */
+    replaceShooter?: boolean;
+    /** The image model that paints it, as `<provider>:<model id>`; it must take
+     * reference pictures. Default `meta:muse-image-2.0`. */
+    imageModel?: string | null;
+    /** `generated` (the default) asks a music model for a recorded track a
+     * level and one for the boss; `composed` plays the spec's note data only. */
+    music?: 'composed' | 'generated';
   };
 }
 

@@ -138,6 +138,15 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   It also adds one image call that paints the exit gate, checkpoint and spring on one sheet, and
   the game draws its particles and attack effects soft instead of on the pixel grid.
   See README "platformer2 generation".
+- shooter2 (optional, absent by default): experimental painted vertical shooter. generation
+  (default false; env SPARKADE_SHOOTER2_GENERATION) lets local generation accept it, and needs the
+  painter's key; replaceShooter (default false; env SPARKADE_SHOOTER2_REPLACE_SHOOTER) makes a
+  Shooter request a shooter2 game while generation is on;
+  imageModel (default meta:muse-image-2.0; env SPARKADE_SHOOTER2_IMAGE_MODEL): the painter, as
+  <provider>:<model id>, about thirty pictures a game;
+  music (default "generated"; also "composed"; env SPARKADE_SHOOTER2_MUSIC): "generated" adds a
+  recorded track for each level and the boss (needs FAL_KEY).
+  See README "shooter2 generation".
 `;
 
 const HISTORICAL_DEFAULT_TEXT_MODELS = new Set(['muse-spark-1.1', ...RETIRED_DEFAULT_TEXT_MODELS]);

@@ -11,6 +11,7 @@ import {
   LIB_BOSSES_PLATFORMER,
   LIB_HEROES_PLATFORMER,
   LIB_SPRITE_IDS,
+  SHOOTER2_FLIGHT_SCHEMA,
   type AdventureEntity,
   type AdventureRoom,
   type ArchetypeId,
@@ -76,32 +77,47 @@ export function validateAgainst(
   });
 }
 
+/** The type a V2 game's spec is otherwise a spec of; null for any other type. */
+export const v2SpecBase = (archetype: string): 'platformer' | 'shooter' | null =>
+  archetype === 'platformer2' ? 'platformer' : archetype === 'shooter2' ? 'shooter' : null;
+
 export function validateGameSchema(archetype: RuntimeArchetypeId, spec: unknown): LintError[] {
-  // A stored platformer2 game is a platformer with its own hero art: it is
-  // checked against the platformer's schema, its archetype aside.
-  if (archetype === 'platformer2') {
-    const record = spec as { archetype?: unknown } | null;
+  // A stored V2 game is checked against the schema of the type it was designed
+  // as, its archetype aside (and, for shooter2, the fields only it has).
+  const base = v2SpecBase(archetype);
+  if (base) {
+    const schema = [`game:${base}`, ARCHETYPE_SCHEMAS[base]] as const;
+    const record = spec as Record<string, unknown> | null;
     if (typeof record !== 'object' || record === null || Array.isArray(record))
-      return validateAgainst('game:platformer', ARCHETYPE_SCHEMAS.platformer, spec);
+      return validateAgainst(...schema, spec);
+    const { flight, ...shared } = record;
+    const own =
+      archetype === 'shooter2'
+        ? validateAgainst('game:shooter2:flight', SHOOTER2_FLIGHT_SCHEMA, flight).map((error) => ({
+            ...error,
+            path: `/flight${error.path === '/' ? '' : error.path}`,
+          }))
+        : [];
     const errors =
-      record.archetype === 'platformer2'
+      record.archetype === archetype
         ? []
         : [
             {
               code: 'SCHEMA',
               path: '/archetype',
-              message: '/archetype must be equal to constant "platformer2"',
+              message: `/archetype must be equal to constant "${archetype}"`,
             },
           ];
     return [
       ...errors,
-      ...validateAgainst('game:platformer', ARCHETYPE_SCHEMAS.platformer, {
-        ...record,
-        archetype: 'platformer',
+      ...own,
+      ...validateAgainst(...schema, {
+        ...(archetype === 'shooter2' ? shared : record),
+        archetype: base,
       }),
     ];
   }
-  return validateAgainst(`game:${archetype}`, ARCHETYPE_SCHEMAS[archetype], spec);
+  return validateAgainst(`game:${archetype}`, ARCHETYPE_SCHEMAS[archetype as ArchetypeId], spec);
 }
 
 export function validateDesignSchema(design: unknown): LintError[] {

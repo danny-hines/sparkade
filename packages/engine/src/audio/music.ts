@@ -5,7 +5,9 @@
 // A game may also carry recorded loops (`setRecordedTrack`): `boss` replaces
 // the boss song and `level` every other song, each played end to start on the
 // same music bus, so volume, fades and jingle ducking work as for the notes.
-// A song without a recording plays from its notes as before.
+// A game whose levels each have a recording asks for `level1` and so on by name;
+// one that is missing falls back to `level`. A song without a recording plays
+// from its notes as before.
 import { JINGLE_DUCK, type InstrumentsBlock, type MusicBlock } from '@sparkade/shared';
 import type { AudioSys } from './audio';
 import { parsePattern, parseSong, type ParsedPattern, type ParsedSong } from './music-parser';
@@ -17,7 +19,7 @@ const TICK_MS = 100;
 const RECORDED_FADE_S = 0.03;
 
 /** The recorded loops a game may carry. */
-export type RecordedTrackName = 'level' | 'boss';
+export type RecordedTrackName = 'level' | 'level1' | 'level2' | 'level3' | 'boss';
 /** Which recorded loop stands in for the song `name`. */
 export const recordedTrackFor = (name: string): RecordedTrackName =>
   name === 'boss' ? 'boss' : 'level';
@@ -34,6 +36,8 @@ export class ChiptunePlayer {
 
   private song: ParsedSong | null = null;
   private songName: string | null = null;
+  /** The recording asked for by name with the current song. */
+  private asked: RecordedTrackName | undefined;
   private nextBarIndex = 0;
   private nextBarTime = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -90,11 +94,17 @@ export class ChiptunePlayer {
    */
   setRecordedTrack(track: RecordedTrackName, buffer: AudioBuffer): void {
     this.recorded[track] = buffer;
-    const name = this.songName;
-    if (name && this.timer && recordedTrackFor(name) === track) {
+    const { songName: name, asked } = this;
+    // A level's own recording also takes over from the one shared by all.
+    const plays = name && (this.timer || (this.recordedLive && track === asked));
+    if (plays && this.recordingFor(name, asked) === buffer) {
       this.stopSong();
-      this.playSong(name);
+      this.playSong(name, asked);
     }
+  }
+
+  private recordingFor(name: string, asked?: RecordedTrackName): AudioBuffer | undefined {
+    return (asked && this.recorded[asked]) ?? this.recorded[recordedTrackFor(name)];
   }
 
   private playRecorded(name: string, buffer: AudioBuffer): void {
@@ -114,10 +124,13 @@ export class ChiptunePlayer {
     this.claimedVoices = this.audio.claimVoice() ? 1 : 0;
   }
 
-  playSong(name: string): void {
-    if (this.songName === name && (this.timer || this.recordedLive)) return;
+  /** Plays the song `name`, or the recording that stands in for it: `asked`
+   * when the game has that one. */
+  playSong(name: string, asked?: RecordedTrackName): void {
+    if (this.songName === name && this.asked === asked && (this.timer || this.recordedLive)) return;
     this.stopSong();
-    const recording = this.recorded[recordedTrackFor(name)];
+    this.asked = asked;
+    const recording = this.recordingFor(name, asked);
     if (recording) {
       this.playRecorded(name, recording);
       return;
@@ -274,6 +287,7 @@ export class ChiptunePlayer {
     this.claimedVoices = 0;
     this.song = null;
     this.songName = null;
+    this.asked = undefined;
   }
 
   /** One-shot jingle; ducks the music bus to ~30% while it plays. */

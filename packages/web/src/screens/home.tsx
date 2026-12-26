@@ -8,9 +8,10 @@ import type { ComponentChildren } from 'preact';
 import {
   ARCHETYPE_IDS,
   DELETE_HOLD_MS,
-  isPlatformerFamily,
+  designArchetypeFor,
   type ArchetypeId,
   type GameListItem,
+  type RuntimeArchetypeId,
   type ScoreRow,
   type SystemInfo,
   type WifiStatus,
@@ -41,12 +42,10 @@ const GAME_TYPE_LABELS: Record<ArchetypeId, string> = {
   racing: 'Racing',
 };
 
-/** A stored platformer2 game (a platformer with its own hero sheet) reads as
- * a Platformer; list items only claim `ArchetypeId`. */
+/** A stored V2 game reads as the type it is a version of (a platformer2 game
+ * is a Platformer); list items only claim `ArchetypeId`. */
 function gameTypeLabel(archetype: string): string {
-  return isPlatformerFamily(archetype)
-    ? GAME_TYPE_LABELS.platformer
-    : (GAME_TYPE_LABELS[archetype as ArchetypeId] ?? '');
+  return GAME_TYPE_LABELS[designArchetypeFor(archetype as RuntimeArchetypeId)] ?? '';
 }
 
 function statusLabel(s: GameListItem['status']): string {
@@ -96,7 +95,7 @@ export function actionsFor(game: GameListItem | null, publishingLocally = false)
         </>
       ),
     });
-  // platformer2 games play only on this cabinet (the cloud cannot run them).
+  // V2 games play only on this cabinet (the cloud cannot run them).
   if (
     game.status === 'ready' &&
     !game.golden &&

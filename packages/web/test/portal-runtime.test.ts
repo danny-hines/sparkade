@@ -646,8 +646,8 @@ it('accepts a platformer2 bundle with its hero data and music, and no type it ca
   ).toThrow(/manifest/);
   const unknown = {
     ...p2,
-    spec: { ...p2.spec, archetype: 'shooter2' },
-    meta: { ...p2.meta, archetype: 'shooter2' },
+    spec: { ...p2.spec, archetype: 'racing2' },
+    meta: { ...p2.meta, archetype: 'racing2' },
   } as unknown as CloudGameBundle;
   expect(() => validatePortalBundle(unknown, 'g-test')).toThrow(
     'This game requires a Sparkade app update before installation.',

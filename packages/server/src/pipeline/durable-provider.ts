@@ -21,6 +21,7 @@ import {
 } from '../providers/fal-music';
 import { ProviderAuthError } from '../providers/base';
 import { isTerrainRole, mockTerrainAnswer } from './platformer2-terrain';
+import { mockShooter2Painting } from './shooter2-paint';
 
 /** One external request, called only inside a durable workflow step. */
 export async function executeProviderTask(
@@ -48,13 +49,18 @@ export async function executeProviderTask(
     return { kind: 'segment', masks: [...result.masks] };
   }
   if (task.kind === 'image-edit') {
-    const image = Buffer.from(task.request.image, 'base64');
+    const image = task.request.image ? Buffer.from(task.request.image, 'base64') : undefined;
     const { width, height, prompt } = task.request;
+    if (process.env.SPARKADE_PROVIDER === 'mock') {
+      const painting = await mockShooter2Painting(task.request.role, image);
+      if (painting) return { kind: 'image-edit', image: painting.toString('base64'), costUsd: 0 };
+      if (!image) throw new Error(`The mock painter has no picture for ${task.request.role}`);
+    }
     // A level's terrain: the mock paints the block picture's own shapes.
     if (process.env.SPARKADE_PROVIDER === 'mock' && isTerrainRole(task.request.role))
       return {
         kind: 'image-edit',
-        image: (await mockTerrainAnswer(image)).toString('base64'),
+        image: (await mockTerrainAnswer(image!)).toString('base64'),
         costUsd: 0,
       };
     // The mock answer is the hero step's own: every head ball painted in.
@@ -64,7 +70,7 @@ export async function executeProviderTask(
         image: (
           await mockHeadEdit({
             label: task.request.role,
-            image,
+            image: image!,
             prompt,
             width,
             height,
@@ -76,7 +82,7 @@ export async function executeProviderTask(
       };
     const answer = await editImageWith(parseImageEditModel(task.request.model), {
       prompt,
-      image,
+      ...(image ? { image } : {}),
       width,
       height,
       ...(task.request.imageSize ? { imageSize: task.request.imageSize } : {}),

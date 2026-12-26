@@ -12,7 +12,9 @@ import {
   type ButtonLabels,
   type ControlLabel,
   isPlatformerFamily,
+  isShooterFamily,
   type RuntimeGameSpec,
+  type WeatherKind,
 } from '@sparkade/shared';
 import { AudioSys } from './audio/audio';
 import { ChiptunePlayer, type RecordedTrackName } from './audio/music';
@@ -122,6 +124,8 @@ export interface ArchetypeRuntime {
   controlHelp: ControlLabel[];
   controlHelpFor?(spec: RuntimeGameSpec): ControlLabel[];
   create(engine: EngineContext, spec: RuntimeGameSpec): GameInstance;
+  /** Its world is painted, not pixel art: the weather over it is painted too. */
+  painted?: boolean;
 }
 
 export interface GameHostCallbacks {
@@ -161,7 +165,8 @@ export class GameHost {
   private hitStopMs = 0;
   private playT = 0;
   private disposed = false;
-  private weather: Weather;
+  private weather!: Weather;
+  private weatherKind!: WeatherKind;
   private lightTint: { color: string; alpha: number } | null = null;
 
   constructor(
@@ -313,17 +318,23 @@ export class GameHost {
         (opts.spec.archetype === 'adventure' && !!opts.spec.adventureStyle) ||
         (opts.spec.archetype === 'fighter' && !!opts.spec.fighterStyle),
     );
-    this.weather = makeWeather(
-      opts.spec.weather ?? 'none',
-      opts.spec.palette,
-      opts.spec.seed,
-      // platformer2's world is painted, at four canvas pixels a unit.
-      opts.spec.archetype === 'platformer2' ? 'painted' : 'pixel',
-    );
+    this.setWeather(opts.spec.weather ?? 'none');
     this.renderer.juice = Math.max(0, Math.min(1.5, opts.spec.juice ?? 1));
     this.lightTint = LIGHTING_TINTS[opts.spec.lighting ?? 'none'] ?? null;
     this.instance = opts.archetype.create(this.engineCtx, opts.spec);
     this.loop = new GameLoop({ update: (dt) => this.update(dt), render: () => this.render() });
+  }
+
+  private setWeather(kind: WeatherKind): void {
+    const { spec, archetype } = this.opts;
+    this.weatherKind = kind;
+    this.weather = makeWeather(
+      kind,
+      spec.palette,
+      spec.seed,
+      // platformer2's world is painted, at four canvas pixels a unit.
+      archetype.painted || spec.archetype === 'platformer2' ? 'painted' : 'pixel',
+    );
   }
 
   /** Swap prompt button names mid-game, e.g. when a web player switches input. */
@@ -416,6 +427,8 @@ export class GameHost {
         if (!this.instance.waitingForArt) this.playT += dt;
         this.instance.update(dt, input);
         this.engineCtx.particles.update(dt);
+        if (this.instance.weather && this.instance.weather !== this.weatherKind)
+          this.setWeather(this.instance.weather);
         this.weather.update(dt);
         const result = this.instance.result;
         if (result) {
@@ -598,7 +611,7 @@ export class GameHost {
             elapsedSeconds: this.playT,
             showKeys: this.opts.spec.archetype === 'adventure',
             showBombs:
-              this.opts.spec.archetype === 'shooter' || this.opts.spec.archetype === 'hshooter',
+              isShooterFamily(this.opts.spec.archetype) || this.opts.spec.archetype === 'hshooter',
             showCollectibles: isPlatformerFamily(this.opts.spec.archetype),
             showAbilities: isPlatformerFamily(this.opts.spec.archetype),
             healthIcon: isPlatformerFamily(this.opts.spec.archetype)

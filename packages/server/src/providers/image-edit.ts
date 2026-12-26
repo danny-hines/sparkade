@@ -1,5 +1,5 @@
 // Image-edit models outside the server's own image configuration: one picture
-// and an instruction in, one picture out. A model is named `<provider>:<model
+// and an instruction in (or the instruction alone), one picture out. A model is named `<provider>:<model
 // id>` (for example `google:gemini-nano-banana-3`), and each provider is one
 // entry in IMAGE_EDIT_PROVIDERS, so a new one is added here and nowhere else.
 //
@@ -26,8 +26,9 @@ import { providerRequestPolicy } from './request-policy';
 
 export interface ImageEditRequest {
   prompt: string;
-  /** The picture to edit (PNG). */
-  image: Buffer;
+  /** The picture to edit (PNG); without one the model paints from the words
+   * alone, in exactly the size asked of it. */
+  image?: Buffer;
   /** Further pictures to look at, not to edit (PNG or JPEG), in the order the
    * prompt names them (`@Image2`, `@Image3`, ...). Sent only to a provider
    * that takes them (`imageEditTakesReferences`); dropped otherwise. */
@@ -258,7 +259,9 @@ const google: ImageEditProvider = {
         model,
         input: [
           { type: 'text', text: request.prompt },
-          { type: 'image', mime_type: 'image/png', data: request.image.toString('base64') },
+          ...(request.image
+            ? [{ type: 'image', mime_type: 'image/png', data: request.image.toString('base64') }]
+            : []),
         ],
         response_format: {
           type: 'image',
@@ -320,10 +323,16 @@ const openrouter: ImageEditProvider = {
             role: 'user',
             content: [
               { type: 'text', text: request.prompt },
-              {
-                type: 'image_url',
-                image_url: { url: `data:image/png;base64,${request.image.toString('base64')}` },
-              },
+              ...(request.image
+                ? [
+                    {
+                      type: 'image_url',
+                      image_url: {
+                        url: `data:image/png;base64,${request.image.toString('base64')}`,
+                      },
+                    },
+                  ]
+                : []),
             ],
           },
         ],
@@ -358,6 +367,7 @@ const openrouter: ImageEditProvider = {
 // exactly that size; up to 10 input pictures, named @Image1... in the prompt.
 
 export const META_IMAGE_EDIT_URL = 'https://api.meta.ai/v1/images/edits';
+export const META_IMAGE_GENERATE_URL = 'https://api.meta.ai/v1/images/generations';
 /** Meta's published price of one returned picture (USD), whatever its size
  * or the number of pictures sent. A model that is not listed is not costed
  * (and a website game cannot use it: its spend policy prices from here). */
@@ -405,30 +415,46 @@ const meta: ImageEditProvider = {
   async edit(model, request, options = {}) {
     // The key of this request's kiosk when there is one, else the server's.
     const key = options.env ? requireKey(meta, options) : metaApiKeyFor(meta.keyEnv, 'meta-image');
-    const size = metaImageEditSize(request.width, request.height, request.imageSize);
-    const form = new FormData();
-    form.append('model', model);
-    form.append('prompt', request.prompt);
-    form.append('n', '1');
-    form.append('response_format', 'b64_json');
-    form.append('output_format', 'png');
-    form.append('size', `${size.width}x${size.height}`);
-    [request.image, ...(request.references ?? [])].forEach((picture, index) => {
-      const { mime, extension } = pictureType(picture);
-      form.append(
-        'image',
-        new Blob([new Uint8Array(picture)], { type: mime }),
-        `image${index + 1}.${extension}`,
-      );
-    });
-    // The server's own HTTP helper: a host's spend policy sees the request,
-    // and errors come back as the provider error classes the retries read.
-    const body = await httpJson<{ data?: { b64_json?: unknown }[] }>(META_IMAGE_EDIT_URL, {
-      headers: { Authorization: `Bearer ${key}` },
-      body: form,
+    const size = metaImageEditSize(
+      request.width,
+      request.height,
+      request.image ? request.imageSize : (request.imageSize ?? '1K'),
+    );
+    const fields = {
+      model,
+      prompt: request.prompt,
+      n: 1,
+      response_format: 'b64_json',
+      output_format: 'png',
+      size: `${size.width}x${size.height}`,
+    };
+    const send = {
       timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       signal: options.signal,
-    });
+    };
+    const headers = { Authorization: `Bearer ${key}` };
+    // The server's own HTTP helper: a host's spend policy sees the request,
+    // and errors come back as the provider error classes the retries read.
+    let body: { data?: { b64_json?: unknown }[] };
+    if (request.image) {
+      const form = new FormData();
+      for (const [name, value] of Object.entries(fields)) form.append(name, String(value));
+      [request.image, ...(request.references ?? [])].forEach((picture, index) => {
+        const { mime, extension } = pictureType(picture);
+        form.append(
+          'image',
+          new Blob([new Uint8Array(picture)], { type: mime }),
+          `image${index + 1}.${extension}`,
+        );
+      });
+      body = await httpJson(META_IMAGE_EDIT_URL, { headers, body: form, ...send });
+    } else {
+      body = await httpJson(META_IMAGE_GENERATE_URL, {
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(fields),
+        ...send,
+      });
+    }
     const data = Array.isArray(body?.data) ? body.data : [];
     const encoded = data[0]?.b64_json;
     if (typeof encoded !== 'string' || !encoded)

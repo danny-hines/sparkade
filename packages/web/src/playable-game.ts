@@ -9,6 +9,7 @@ import { createLateArt, heroArtVersion, terrainArtVersion, versionedAssetUrl } f
 import { loadLikenessAssets } from './likeness-assets';
 import { loadRecordedMusic, type RecordedMusic } from './recorded-music';
 import { storedPlatformer2 } from './stored-platformer2';
+import { storedShooter2Archetype } from './stored-shooter2';
 
 type GameLateArt = ReturnType<typeof createLateArt<GameDetail['assets']>>;
 
@@ -25,7 +26,7 @@ export interface PlayableGame {
 
 export async function loadPlayableGame(id: string): Promise<PlayableGame> {
   const detail = await api.getGame(id);
-  // A stored platformer2 game comes back with archetype 'platformer2'.
+  // A stored V2 game comes back with its own archetype ('platformer2').
   const spec = detail.spec as RuntimeGameSpec | null;
   if (!spec || detail.item.status !== 'ready') throw new Error('This game is not playable yet.');
   const scores = await api.getScores(id).catch(() => []);
@@ -59,7 +60,12 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
           detail.assets,
         )
       : null;
-  const archetype = spec.archetype === 'platformer2' ? hero!.archetype : archetypes[spec.archetype];
+  const archetype =
+    spec.archetype === 'platformer2'
+      ? hero!.archetype
+      : spec.archetype === 'shooter2'
+        ? await storedShooter2Archetype(id)
+        : archetypes[spec.archetype];
   return {
     spec,
     archetype,

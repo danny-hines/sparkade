@@ -8,6 +8,7 @@
     "./creation-brief": "./src/creation-brief.ts",
     "./photo-upload": "./src/photo-upload.ts",
     "./stored-platformer2": "./src/stored-platformer2.ts",
+    "./stored-shooter2": "./src/stored-shooter2.ts",
     "./recorded-music": "./src/recorded-music.ts"
   },
   "scripts": {

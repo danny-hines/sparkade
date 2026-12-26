@@ -24,7 +24,7 @@ const PUBLIC_GAME_PUBLICATIONS_SETTING = 'public-game-publications-v2';
 
 type GameLookup = Pick<Db, 'getGame'> & Partial<Pick<Db, 'getSetting' | 'setSetting' | 'getJob'>>;
 
-/** Archetypes the website can run (platformer2 is not one: it plays only on its cabinet). */
+/** Archetypes a cabinet's games are published as (a V2 type is not one: it plays only on its cabinet). */
 const isPublicArchetype = (archetype: string): boolean =>
   (ARCHETYPE_IDS as readonly string[]).includes(archetype);
 
@@ -123,8 +123,8 @@ export class PublicGamePublisher {
     if (!row || row.status !== 'ready') throw new Error('only ready games can be published');
     const spec = this.specForGame(gameId);
     if (!spec) throw new Error('game spec is unavailable');
-    // A platformer2 game (its hero is the game's own sheet) plays only on this
-    // cabinet: the website and other kiosks cannot run it.
+    // A V2 game (its hero, or its ship and world, are the game's own pictures)
+    // plays only on this cabinet.
     if (!isPublicArchetype(spec.archetype))
       throw new Error(
         `${spec.archetype} games cannot be published: they stay on this cabinet`,
@@ -317,7 +317,7 @@ export class PublicGamePublisher {
     if (event.type === 'done') {
       const title = this.db.getGame(gameId)?.title;
       const spec = this.specForGame(gameId);
-      // Never upload a game the website cannot run (a stored platformer2 game).
+      // Never upload a V2 game: its own files are not sent with it.
       if (spec && !isPublicArchetype(spec.archetype))
         return {
           status: 'failed',

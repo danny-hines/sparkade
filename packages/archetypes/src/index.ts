@@ -8,6 +8,7 @@ import { hshooter } from './hshooter/index';
 import { fighter } from './fighter/index';
 import { racing } from './racing/index';
 import { platformer2 } from './platformer2/index';
+import { shooter2 } from './shooter2/index';
 
 export const archetypes: Record<ArchetypeId, Archetype> = {
   platformer,
@@ -20,11 +21,12 @@ export const archetypes: Record<ArchetypeId, Archetype> = {
 
 /** Everything the engine can run: the archetypes above plus ones nothing
  * offers (DEV_ARCHETYPE_IDS), booted by the dev playtest page and by stored
- * platformer2 games (play screen, library demo). Kept apart from
+ * platformer2 and shooter2 games (play screen, library demo). Kept apart from
  * `archetypes`, which the server, the pipeline and the menus read. */
 export const runtimeArchetypes: Record<RuntimeArchetypeId, Archetype> = {
   ...archetypes,
   platformer2,
+  shooter2,
 };
 
 /** The game types this build can install and play, as a kiosk tells the cloud
@@ -55,6 +57,12 @@ export {
   terrainAtlasFrame,
 } from './platformer/autotile';
 export { lintShooter, estimateShooterDurationS } from './shooter/lint';
+export { createShooterGame, type ShooterV2Art } from './shooter/game';
+export type { ShooterRollSheet } from './shooter/flight';
+export type { ShooterFlyover } from './shooter/flyover';
+export type { CastFrame, ShooterCastArt } from './shooter/cast';
+export { CRAFT_SIZE } from './shooter/stages';
+export { shooter2, shooter2Archetype, toShooter2Spec, type Shooter2Art } from './shooter2/index';
 export { lintHShooter, estimateHShooterDurationS } from './hshooter/lint';
 export {
   analyzeHShooterRoute,

@@ -60,6 +60,33 @@ export function fighterStylePreference(
     );
   return [...FIGHTER_COMBAT_PROFILES].sort((a, b) => score(a) - score(b));
 }
+/** Words for how the player fights. A bare "guard" is left out: designs write it
+ * of the opponent's guard, and of brawlers guarding a gate. */
+const STYLE_WORDS: Record<FighterCombatProfile, RegExp> = {
+  rushdown: /\brush(?:down|es|ed|ing)?\b|\bcombos?\b|\bflurr(?:y|ies|ying)\b/gi,
+  counter:
+    /\bcounter(?:s|ed|ing|-?(?:attack|punch|strike|fight)\w*)?\b|\bparr(?:y|ies|ied|ying)\b|\b(?:your|timed) guard\b|\bretaliat\w*/gi,
+  rangedControl:
+    /\branged\b|\b(?:long|from) range\b|\bprojectiles?\b|\bfire ?balls?\b|\b(?:energy|plasma|ice|frost|fire|spirit) (?:blast|bolt|orb|shard|pulse)s?\b/gi,
+};
+
+/** The player's kit for a fighter design that leaves out the field naming it:
+ * what the player asked for, else what the design says of the bouts (not the
+ * cast: the ladder covers every style), else the first of `preference`, so
+ * such games still take turns. */
+export function fighterStyleInWords(
+  design: Record<string, unknown>,
+  request: string,
+  preference: readonly FighterCombatProfile[] = FIGHTER_COMBAT_PROFILES,
+): FighterCombatProfile {
+  const { title, tagline, story, levelPlan } = design;
+  for (const words of [request, JSON.stringify([title, tagline, story, levelPlan])]) {
+    const named = (style: FighterCombatProfile) => words.match(STYLE_WORDS[style])?.length ?? 0;
+    const best = [...preference].sort((a, b) => named(b) - named(a))[0]!;
+    if (named(best)) return best;
+  }
+  return preference[0]!;
+}
 export function fighterProfile(
   character: Pick<FighterCharacter, 'combatProfile'>,
 ): FighterCombatProfile | null {

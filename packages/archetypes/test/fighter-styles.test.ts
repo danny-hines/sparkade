@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import {
   FIGHTER_COMBAT_PROFILES,
   fighterStyleExample,
+  fighterStyleInWords,
   fighterStylePreference,
   mechanicalFingerprint,
   stageSchema,
@@ -73,4 +74,28 @@ it('prioritizes unused profiles and recognizes roster composition beyond reskins
   expect(mechanicalFingerprint(spec)).toEqual(before);
   spec.boss.combatProfile = 'rangedControl';
   expect(mechanicalFingerprint(spec)).not.toEqual(before);
+});
+
+it('reads the player style from a design that leaves its name out', () => {
+  const design = (summary: string) => ({
+    title: 'Ring of Ash',
+    // An outfit and a rival, neither of which is how the player fights.
+    heroConcept: 'Linen gi with leather arm guards and a counterweight charm',
+    cast: [{ role: 'opponent1', concept: 'A brawler who rushes in with a flurry of combos' }],
+    levelPlan: [{ name: 'One', summary }],
+  });
+  const leastRecent = ['rangedControl', 'rushdown', 'counter'] as const;
+  const read = (summary: string, request = 'A rooftop tournament') =>
+    fighterStyleInWords(design(summary), request, leastRecent);
+  // As the stored designs of real games put it.
+  expect(read('Open floor for rushdown chains.')).toBe('rushdown');
+  expect(read('A swift runner tests your guard timing; answer with patient counters.')).toBe(
+    'counter',
+  );
+  // The player's own request comes first.
+  expect(read('Open floor for rushdown chains.', 'A mage who throws fireballs')).toBe(
+    'rangedControl',
+  );
+  // Named by nobody: the least recently used, not the same one every time.
+  expect(read('Break his guard with low mixups. Anvil guards the forge.')).toBe('rangedControl');
 });

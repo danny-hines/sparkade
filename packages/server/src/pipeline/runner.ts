@@ -132,6 +132,8 @@ import {
 } from '@sparkade/archetypes';
 import {
   designArchetypeFor,
+  fighterStyleInWords,
+  fighterStylePreference,
   shooterStyleInWords,
   shooter2AssetLabel,
   bossRecipePlan,
@@ -775,17 +777,31 @@ function abilityLoadoutIsOnlyDesignError(candidate: unknown): boolean {
 async function completeDesignAbilityContract(
   callLlm: PipelineLlmCall,
   candidate: unknown,
+  asked: {
+    promptText: string;
+    creationBrief?: CreationBrief;
+    recentMechanics?: MechanicalFingerprint[];
+  },
 ): Promise<unknown> {
   if (!isRecord(candidate)) return candidate;
   if (candidate.archetype !== 'platformer') {
     const complete = Object.prototype.hasOwnProperty.call(candidate, 'abilityLoadout')
       ? candidate
       : { ...candidate, abilityLoadout: [] };
-    // Muse Wonder has left this field out twice in a row, of designs written
-    // around one of the kits throughout (2026-12-23).
-    return complete.archetype === 'shooter' && complete.shooterStyle === undefined
-      ? { ...complete, shooterStyle: shooterStyleInWords(complete) }
-      : complete;
+    // Muse Wonder leaves the style field out, and does so again when told
+    // (2026-12-23: 5 of 5 shooter designs, the one fighter design).
+    if (complete.archetype === 'shooter' && complete.shooterStyle === undefined)
+      return { ...complete, shooterStyle: shooterStyleInWords(complete) };
+    if (complete.archetype === 'fighter' && complete.fighterStyle === undefined)
+      return {
+        ...complete,
+        fighterStyle: fighterStyleInWords(
+          complete,
+          `${asked.promptText}\n${asked.creationBrief?.details ?? ''}`,
+          fighterStylePreference(asked.recentMechanics ?? []),
+        ),
+      };
+    return complete;
   }
   if (Array.isArray(candidate.abilityLoadout) && candidate.abilityLoadout.length > 0) {
     return candidate;
@@ -2543,7 +2559,11 @@ export class GenerationRunner {
       }
       let design: DesignDoc;
       if (priorDesign !== undefined) {
-        const resumed = await completeDesignAbilityContract(callLlm, structuredClone(priorDesign));
+        const resumed = await completeDesignAbilityContract(callLlm, structuredClone(priorDesign), {
+          promptText: job.promptText,
+          creationBrief: job.creationBrief,
+          recentMechanics,
+        });
         if (designOutputDiagnostics(resumed).length === 0) {
           design = resumed as DesignDoc;
           // Later durable passes replay this attempt's own design; only a retry resumes one.
@@ -12246,6 +12266,7 @@ export class GenerationRunner {
         checkpoint: 'design',
         ...(opts.photo ? { image: opts.photo } : {}),
       }),
+      opts,
     );
     let errors = designOutputDiagnostics(raw);
     if (errors.length) {
@@ -12271,6 +12292,7 @@ export class GenerationRunner {
           checkpoint: 'design',
           ...(opts.photo ? { image: opts.photo } : {}),
         }),
+        opts,
       );
       errors = designOutputDiagnostics(raw);
       opts.onRepair?.(before, errors, repairStarted);

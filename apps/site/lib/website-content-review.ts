@@ -183,10 +183,11 @@ export async function reviewWebsiteInput(row: GenerationRow): Promise<boolean> {
 /** All visual assets are checked in a bounded contact sheet. Source photos are never included. */
 export async function outputReviewImage(bundle: CloudGameBundle, files: Record<string, string>) {
   const images = bundle.manifest.assets.filter((a) => a.mimeType.startsWith('image/'));
-  if (images.length > 64) throw new Error('Too many images for content review');
+  // A shooter2 game's grounds are stored in pieces, a few dozen in all.
+  if (images.length > 96) throw new Error('Too many images for content review');
   if (!images.length) return undefined;
   const tile = 256,
-    columns = Math.min(images.length, 4);
+    columns = images.length > 32 ? 8 : Math.min(images.length, 4);
   const layers: OverlayOptions[] = [];
   for (const [i, asset] of images.entries()) {
     const bytes = files[asset.filename];

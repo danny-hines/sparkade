@@ -235,7 +235,7 @@ describe('cloud bundles', () => {
   it('accepts a platformer2 bundle, and no type the engine cannot run', () => {
     expect(() => validateBundle(bundle('platformer'), 'g-test')).not.toThrow();
     expect(() => validateBundle(bundle('platformer2'), 'g-test')).not.toThrow();
-    expect(() => validateBundle(bundle('shooter2'), 'g-test')).toThrow(
+    expect(() => validateBundle(bundle('racing2'), 'g-test')).toThrow(
       'This game requires a cabinet update before installation.',
     );
   });

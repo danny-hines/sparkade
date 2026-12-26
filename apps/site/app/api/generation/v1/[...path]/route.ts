@@ -15,6 +15,7 @@ import { validateCloudInput } from '@sparkade/server/pipeline/cloud-input';
 import {
   generationEstimate,
   platformer2GenerationEstimate,
+  shooter2GenerationEstimate,
 } from '@sparkade/server/pipeline/generation-estimate';
 import { defaultConfig } from '@sparkade/server/storage/config';
 import { stageProvider } from '@sparkade/server/providers/index';
@@ -42,6 +43,7 @@ import { readPrivate, writePrivate } from '@/lib/generation/storage';
 import { generationLimits } from '@/lib/generation/limits';
 import { generateGameWorkflow } from '@/workflows/generate-game';
 import { resetJobForRetry } from '@/lib/generation/retry';
+import { kioskShooter2Config } from '@/lib/hosted-shooter2';
 import { kioskPlatformer2Config, newKioskJob, playableFromQuery } from '@/lib/kiosk-platformer2';
 
 export const runtime = 'nodejs';
@@ -104,16 +106,13 @@ async function handle(request: NextRequest, context: Context): Promise<Response>
     if (path[0] === 'estimate' && method === 'GET') {
       const kind = request.nextUrl.searchParams.get('archetype');
       const photo = request.nextUrl.searchParams.get('photo') === '1';
-      // A Platformer job this kiosk would get as a platformer2 game is priced
-      // as one (`playable` is the list it sends with the job itself).
-      if (
-        kind === 'platformer' &&
-        kioskPlatformer2Config({
-          requestedArchetype: 'platformer',
-          playableArchetypes: playableFromQuery(request.nextUrl.searchParams.get('playable')),
-        })
-      )
+      // A job this kiosk would get as a V2 game is priced as one (`playable` is
+      // the list it sends with the job itself).
+      const playableArchetypes = playableFromQuery(request.nextUrl.searchParams.get('playable'));
+      if (kioskPlatformer2Config({ requestedArchetype: kind as ArchetypeId, playableArchetypes }))
         return NextResponse.json(platformer2GenerationEstimate(defaultConfig(), photo, false));
+      if (kioskShooter2Config({ requestedArchetype: kind as ArchetypeId, playableArchetypes }))
+        return NextResponse.json(shooter2GenerationEstimate(defaultConfig(), photo, false));
       return NextResponse.json(
         generationEstimate(
           defaultConfig(),
@@ -276,8 +275,8 @@ async function createJob(request: NextRequest, principal: GenerationPrincipal): 
   // Reject disabled/unreadable overrides before accepting a paid generation.
   await withKioskMetaCredential(principal, metaCredentialId, async () => undefined);
   await assertMetaBudgetAvailable(metaCredentialId ?? SHARED_META_KEY);
-  // Made as platformer2 only for a kiosk that says it can play one, and only
-  // while that switch is on here (lib/kiosk-platformer2.ts).
+  // Made as a V2 game only for a kiosk that says it can play one, and only
+  // while that type's switch is on here (lib/kiosk-platformer2.ts).
   const db = newKioskJob(input, photo);
   const files = db.files;
   const id = db.state.job!.id;

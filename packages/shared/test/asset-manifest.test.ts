@@ -4,7 +4,7 @@ import {
   isForeignGameAsset,
   isGeneratedGameAsset,
   knownGameAssets,
-  platformer2HeroRoleProblem,
+  archetypeRoleProblem,
 } from '../src/asset-manifest';
 import { ARCHETYPE_IDS, PLATFORMER2_HERO_ROLES } from '../src/constants';
 
@@ -81,11 +81,11 @@ describe('platformer2 hero roles', () => {
   });
 
   it('allows the hero roles in platformer2 games and in no other archetype', () => {
-    expect(platformer2HeroRoleProblem('platformer2', PLATFORMER2_HERO_ROLES)).toBeNull();
+    expect(archetypeRoleProblem('platformer2', PLATFORMER2_HERO_ROLES)).toBeNull();
     for (const archetype of ARCHETYPE_IDS) {
-      expect(platformer2HeroRoleProblem(archetype, ['keyArt'])).toBeNull();
+      expect(archetypeRoleProblem(archetype, ['keyArt'])).toBeNull();
       for (const role of PLATFORMER2_HERO_ROLES)
-        expect(platformer2HeroRoleProblem(archetype, ['keyArt', role])).toMatch(
+        expect(archetypeRoleProblem(archetype, ['keyArt', role])).toMatch(
           new RegExp(`${role}.*cannot be stored in a ${archetype} game`),
         );
     }

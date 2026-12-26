@@ -7,7 +7,7 @@ import {
   racingCraftStripKind,
   type GeneratedGameAssetRole,
 } from '@sparkade/shared';
-import { api as defaultApi, type Platformer2HeroAssetRole } from './api';
+import { api as defaultApi, type V2AssetRole } from './api';
 import { loadRunInbetweens } from './run-inbetweens';
 
 /** Ten-file racing pack in load order: 3 panoramas, 5 strips, scenery, materials. */
@@ -42,8 +42,8 @@ export type RuntimeGameAssetAvailability = {
   fighterArenaPresentationBaked?: boolean;
   racingArtRequired?: boolean;
   platformer2TerrainHazards?: boolean;
-} & Record<Exclude<GeneratedGameAssetRole, Platformer2HeroAssetRole>, boolean> &
-  Partial<Record<Platformer2HeroAssetRole, boolean>>;
+} & Record<Exclude<GeneratedGameAssetRole, V2AssetRole>, boolean> &
+  Partial<Record<V2AssetRole, boolean>>;
 
 /** Published in the same stable order used by Fighter identity slots. */
 export const FIGHTER_ROSTER_ATLAS_ASSETS = [

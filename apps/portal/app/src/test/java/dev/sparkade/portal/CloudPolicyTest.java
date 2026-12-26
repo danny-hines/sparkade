@@ -30,14 +30,16 @@ public class CloudPolicyTest {
         assertTrue(CloudPolicy.gameId("g-example"));
         assertTrue(CloudPolicy.asset("platformer2-hero.json"));
         assertTrue(CloudPolicy.asset("platformer2-music-level.wav"));
+        assertTrue(CloudPolicy.asset("shooter2-ground-level1-piece1.webp"));
         assertEquals("image/png", CloudPolicy.assetMime("fighter-player-atlas.png"));
         assertEquals("application/json", CloudPolicy.assetMime("platformer2-hero.json"));
         assertEquals("audio/wav", CloudPolicy.assetMime("platformer2-music-level.wav"));
-        for (String name : new String[]{"index.html", "shell.js", "notes.txt", "hero.json.exe", "hero.JSON", "a/b.wav"})
+        assertEquals("image/webp", CloudPolicy.assetMime("shooter2-ground-level1-piece1.webp"));
+        for (String name : new String[]{"index.html", "shell.js", "notes.txt", "hero.json.exe", "hero.JSON", "a/b.wav", "roll.webp.exe"})
             assertFalse(name, CloudPolicy.asset(name));
         // Installing a game downloads each file through cloudRequest: every
         // kind a game may store must be fetchable, and nothing else.
-        for (String name : new String[]{"fighter-player-atlas.png", "platformer2-hero.json", "platformer2-music-level.wav"}) {
+        for (String name : new String[]{"fighter-player-atlas.png", "platformer2-hero.json", "platformer2-music-level.wav", "shooter2-roll.webp"}) {
             assertTrue(name, CloudPolicy.asset(name));
             assertTrue(name, CloudPolicy.cloudRequest("GET", "/v1/jobs/j-abc/assets/" + name));
         }

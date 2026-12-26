@@ -474,6 +474,45 @@ Lab scripts (each documents its flags at the top):
 - `scripts/platformer2-body-choice-lab.mts`: runs the body choice brief by brief after the real
   design step, and writes a table.
 
+## shooter2 generation (experimental, off by default)
+
+`shooter2` is today's vertical shooter painted by an image model: a ship that leans into its turns
+and barrel-rolls on a double tap, a fleet, a flagship that shows its damage, ground flown over
+from the start of each level to its end, and three levels that each play their own way (mines and
+beam ships join in, one level may bring lightning). Like `platformer2` it is never in
+`ARCHETYPE_IDS`, so nothing offers it. Its settings are read by
+`packages/server/src/pipeline/shooter2-settings.ts`; a non-empty environment variable wins over
+`data/config.json`, and a malformed value stops the server at start.
+
+| Setting (`config.json`) | Environment | Default | What it does |
+| ----------------------- | ----------- | ------- | ------------ |
+| `shooter2.generation` | `SPARKADE_SHOOTER2_GENERATION` | `false` | Lets `POST /api/games` accept `requestedArchetype: "shooter2"`. Counts as off while the painter's key is missing: there is no such game without its paintings. |
+| `shooter2.replaceShooter` | `SPARKADE_SHOOTER2_REPLACE_SHOOTER` | `false` | With `generation` on too, a request for `shooter` (local, or at the website) is made as one. |
+| none | `SPARKADE_SHOOTER2_KIOSKS` | off | In the site's environment, with `generation` on too: a Shooter job from a kiosk that says it can play `shooter2` is made as one. |
+| `shooter2.imageModel` | `SPARKADE_SHOOTER2_IMAGE_MODEL` | `meta:muse-image-2.0` | The painter, written `<provider>:<model id>`. It must take several pictures at once. |
+| `shooter2.music` | `SPARKADE_SHOOTER2_MUSIC` | `generated` | `generated` asks a music model for a track a level and one for the boss (needs `FAL_KEY`); `composed`, or no key, plays the composed music. |
+
+A shooter2 job is designed as a shooter. Right after the design a text model describes the world
+to paint (`shooter2-world.ts`: the ship, three fleets, four places, the flagship, the weather, how
+large the craft are, the music); what it leaves out is filled from the design. Then, side by side:
+the usual level, entity and music stages; the paintings (`shooter2-paint.ts`, about thirty, each
+checked and cut by `assets/shooter2-*.ts`); and the recorded tracks (`shooter2-music.ts`). Code,
+not a model, plans when mines, beam ships and lightning come (`shooter2-stages.ts`). The ship, the
+first fleet and the flagship are asked for up to three times and the job fails without them;
+everything else is asked for twice and then done without: a level's ground becomes a drawn
+backdrop, a roll that does not fit its guide is turned by the computer, a fleet borrows the first
+one's look, a track plays from its notes. Story cards are painted from the ship that is flown.
+The game is stored as `shooter2` with its pictures as WebP and `shooter2-art.json`, which says
+what is where in them; `packages/web/src/stored-shooter2.ts` loads it, and plays the game with a
+shooter's own drawings if it cannot. A game made on a local server is never published.
+
+Cloud generation makes one the same way, as steps of their own
+(`apps/site/lib/hosted-shooter2.ts` holds both switches), counted by the website's spend caps. It
+needs `META_API_KEY` and, for recorded music, `FAL_KEY` in the site's environment.
+
+`?dev=playtest&game=<id>&level=2` (or `level=boss`) opens a stored game at a later level.
+`scripts/shooter2-lab.mts` and `scripts/shooter2-paint.mts` are the trial the recipe comes from.
+
 ## Adding another archetype
 
 1. `packages/shared/src/schemas/<id>.schema.json` — full game schema (copy the shared `$defs`

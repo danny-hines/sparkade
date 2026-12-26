@@ -62,6 +62,21 @@ export function shooterEncounters(wave: ShooterWave): ShooterEncounter[] {
   return encounters.length ? encounters : ['pressure'];
 }
 
+const STYLE_WORDS: Record<ShooterPlayStyle, RegExp> = {
+  weaponSwitch: /\b(?:switch\w*|focus(?:ed)?|spread)\b/gi,
+  chargeSpecialist: /\b(?:over)?charg(?:e|es|ed|ing)\b/gi,
+  lockOnStriker: /\block(?:s|ed|ing)?\b|\bhoming\b|\bmissiles?\b|\bsalvos?\b/gi,
+};
+
+/** The kit a shooter design is written for, by its own words: a design model
+ * may plan every level around one and leave out the field that names it.
+ * Conventional guns when the words name none. */
+export function shooterStyleInWords(design: unknown): ShooterPlayStyle {
+  const words = JSON.stringify(design) ?? '';
+  const named = (style: ShooterPlayStyle) => words.match(STYLE_WORDS[style])?.length ?? 0;
+  return [...SHOOTER_PLAY_STYLES].sort((a, b) => named(b) - named(a))[0]!;
+}
+
 export function shooterStylePreference(
   recent: readonly MechanicalFingerprint[],
 ): ShooterPlayStyle[] {

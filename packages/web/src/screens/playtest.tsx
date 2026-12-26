@@ -62,6 +62,8 @@ import type { ShooterTrial } from '../shooter2-lab';
 import goldenHshooter from '../../../generation/golden/golden-hshooter.json';
 
 const GOLDENS: Record<string, unknown> = { hshooter: goldenHshooter };
+const SHOOTER2_KEYS =
+  'Shooter V2 · arrows steer · tap left or right twice to roll · S fires · A changes weapon · X speed · Z bomb';
 
 /** `&track=flat`: the first level becomes an empty floor with one two-tile
  * step, so a run cycle, a jump and an attack can be judged with nothing in
@@ -283,30 +285,44 @@ export function PlaytestScreen(): ComponentChildren {
         let shooterV2: Archetype | null = null;
         let recordedMusic: RecordedMusic | undefined;
         let trialStory: ShooterTrial['story'] | undefined;
-        if (flight) {
-          if (spec.archetype !== 'shooter')
-            throw new Error('A flight trial needs a vertical shooter');
-          const lab = await import('../shooter2-lab');
-          // The painting has its own light: no flat tint over it.
-          spec.lighting = 'none';
-          const level = params.get('level');
-          const trial = await lab.loadShooterTrial(flight, {
-            ship: Number(params.get('ship')) || undefined,
-            enemies: Number(params.get('enemies')) || undefined,
-            startAt: level === 'boss' ? spec.levels.length : Math.max(0, Number(level) - 1),
-          });
-          shooterV2 = lab.shooterV2Archetype(trial.art);
-          recordedMusic = trial.music;
-          trialStory = trial.story;
+        const level = params.get('level');
+        const startAt = level === 'boss' ? spec.levels?.length : Math.max(0, Number(level) - 1);
+        const offerStarts = () => {
           const at = (to: string) => {
             const next = new URLSearchParams(location.search);
             next.set('level', to);
             return `/?${next}`;
           };
           setStarts(['1', '2', '3', 'boss'].map((to) => ({ to, href: at(to) })));
-          setArtNote(
-            'Shooter V2 trial · arrows steer · tap left or right twice to roll · S fires · A changes weapon · X speed · Z bomb',
-          );
+        };
+        if (spec.archetype === 'shooter2' && gameId && detail) {
+          // A stored shooter2 game: its own art and music, as the play screen
+          // loads them.
+          const [{ storedShooter2Archetype }, { loadRecordedMusic }] = await Promise.all([
+            import('../stored-shooter2'),
+            import('../recorded-music'),
+          ]);
+          shooterV2 = await storedShooter2Archetype(gameId, undefined, startAt);
+          recordedMusic = await loadRecordedMusic(gameId, detail.assets);
+          offerStarts();
+          setArtNote(SHOOTER2_KEYS);
+        }
+        if (flight) {
+          if (spec.archetype !== 'shooter')
+            throw new Error('A flight trial needs a vertical shooter');
+          const lab = await import('../shooter2-lab');
+          // The painting has its own light: no flat tint over it.
+          spec.lighting = 'none';
+          const trial = await lab.loadShooterTrial(flight, {
+            ship: Number(params.get('ship')) || undefined,
+            enemies: Number(params.get('enemies')) || undefined,
+            startAt,
+          });
+          shooterV2 = lab.shooterV2Archetype(trial.art);
+          recordedMusic = trial.music;
+          trialStory = trial.story;
+          offerStarts();
+          setArtNote(SHOOTER2_KEYS);
         }
         const likeness = gameId && detail ? await loadLikenessAssets(gameId, detail.assets) : null;
         if (likeness) Object.assign(likeness, trialStory);

@@ -1,6 +1,7 @@
 import {
   GENERATION,
   PLATFORMER2_TERRAIN_ROLES,
+  SHOOTER2_MUSIC_TRACKS,
   type ArchetypeId,
   type SparkadeConfig,
 } from '@sparkade/shared';
@@ -29,6 +30,8 @@ import {
   platformer2TextConfig,
   platformer2TextModel,
 } from './platformer2-settings';
+import { SHOOTER2_PAINTINGS } from './shooter2-paint';
+import { shooter2ImageModel, shooter2Music } from './shooter2-settings';
 
 /** One estimate contract for local development and the cloud worker. */
 export function generationEstimate(
@@ -151,6 +154,54 @@ export function platformer2GenerationEstimate(
     label: usd === null ? 'cost unavailable' : `about ${formatUsd(usd)} (estimate)`,
     model,
     imageModel: c.imageGeneration.model,
+    busy,
+    maxRecordingSeconds: GENERATION.maxRecordingSeconds,
+  };
+}
+
+/** The shooter2 estimate: a shooter's text passes and the one that describes
+ * its world, its cover (and portraits, with a photo) by the server's own image
+ * model, every painting by shooter2's painter, and its music. Same shape as
+ * `generationEstimate`. */
+export function shooter2GenerationEstimate(
+  c: SparkadeConfig,
+  hasPhoto: boolean,
+  busy: boolean,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const mock = env.SPARKADE_PROVIDER === 'mock';
+  const model = c.stages.design.model;
+  const stageModel = (stage: 'levels' | 'entities' | 'music' | 'review') =>
+    (c.stages[stage] ?? c.stages.design).model;
+  const textUsd = estimateGenerationCost(
+    {
+      design: model,
+      levels: stageModel('levels'),
+      entities: stageModel('entities'),
+      music: stageModel('music'),
+      review: stageModel('review'),
+    },
+    c.pricing,
+    { worldDescription: true },
+  );
+  const painter = shooter2ImageModel(c, env);
+  const paintings = mock ? 0 : imageEditExpectedCost(painter);
+  const musicUsd =
+    !mock && shooter2Music(c, env) === 'generated' && falMusicKey(env)
+      ? SHOOTER2_MUSIC_TRACKS.length * FAL_MUSIC_CLIP_USD
+      : 0;
+  const usd =
+    textUsd === null || paintings === null
+      ? null
+      : textUsd +
+        paintings * SHOOTER2_PAINTINGS +
+        (hasPhoto ? 3 : 1) * Math.max(0, c.imageGeneration.pricePerImageUsd) +
+        musicUsd;
+  return {
+    usd,
+    label: usd === null ? 'cost unavailable' : `about ${formatUsd(usd)} (estimate)`,
+    model,
+    imageModel: painter.model,
     busy,
     maxRecordingSeconds: GENERATION.maxRecordingSeconds,
   };

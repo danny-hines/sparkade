@@ -255,15 +255,18 @@ export function PublicGamePlayer({
     setScoreError('');
     void (async () => {
       try {
-        // A platformer2 game (a platformer with its own animated hero and,
-        // when it has them, recorded music) loads its hero code on demand.
+        // A V2 game (a platformer with its own animated hero, a shooter with
+        // its own paintings, either with recorded music when it has any) loads
+        // the code for them on demand.
         const platformer2 = (spec.archetype as string) === 'platformer2';
+        const shooter2 = (spec.archetype as string) === 'shooter2';
         const assetUrl = (filename: RuntimeGameAssetFilename) => assets[filename] ?? '';
         const [
           { archetypes },
           { GameHost, InputBroker },
           { loadLikenessAssets },
           storedHero,
+          paintedShooter,
           recordedMusic,
           initialScores,
         ] = await Promise.all([
@@ -275,8 +278,13 @@ export function PublicGamePlayer({
                 storedPlatformer2(id, spec as unknown as Platformer2Spec, assetUrl),
               )
             : null,
+          shooter2
+            ? import('@sparkade/web/stored-shooter2').then(({ storedShooter2Archetype }) =>
+                storedShooter2Archetype(id, assetUrl),
+              )
+            : null,
           // Tracks that are missing or fail to load play from the spec's notes.
-          platformer2
+          platformer2 || shooter2
             ? import('@sparkade/web/recorded-music').then(({ loadRecordedMusic }) =>
                 loadRecordedMusic(id, assetAvailability(assets), assetUrl),
               )
@@ -289,7 +297,8 @@ export function PublicGamePlayer({
               })
             : Promise.resolve(scoresRef.current),
         ]);
-        const archetype = storedHero ? storedHero.archetype : archetypes[spec.archetype];
+        const archetype =
+          storedHero?.archetype ?? paintedShooter ?? archetypes[spec.archetype];
         if (!archetype) {
           throw new Error('This game uses an engine that is not available in the browser yet.');
         }

@@ -9,39 +9,12 @@
 //   straight down it. A roll passes through.
 // - Lightning marks a column of the screen, then strikes whatever is in it,
 //   enemies too.
-import type {
-  ShooterEnemyType,
-  ShooterPickupType,
-  ShooterWave,
-  WeatherKind,
-} from '@sparkade/shared';
+import type { CraftSizes, ShooterStage } from '@sparkade/shared';
 
-export type StageFoe = ShooterEnemyType | 'minelayer' | 'lancer';
-export type StageWave = Omit<ShooterWave, 'enemyType'> & { enemyType: StageFoe };
+export type { CraftSizes, ShooterStage, StageFoe, StageWave } from '@sparkade/shared';
 
-export interface ShooterStage {
-  durationS: number;
-  waves: readonly StageWave[];
-  pickups: readonly { t: number; type: ShooterPickupType; x?: number }[];
-  /** How fast enemies and their shots fly, 1 being the first level. */
-  pace: number;
-  /** Shots a gun platform fires at once. */
-  volley: number;
-  /** Lightning, from `fromS` on: a strike every so many seconds, the longer
-   * gaps early in the level and the shorter ones at its end. */
-  strikes?: { fromS: number; everyS: readonly [long: number, short: number] };
-  /** Low cloud blown past between the ground and the fight, 0 to 1. */
-  cloud?: number;
-  weather?: WeatherKind;
-}
-
-/** How large a game draws the ship and the enemies, as a part of the size they
- * are painted at. For the design to choose, within limits: any larger and there
- * is no room to dodge, any smaller and the painting cannot be read. */
-export interface CraftSizes {
-  ship: number;
-  enemies: number;
-}
+/** The limits of `CraftSizes`: any larger and there is no room to dodge, any
+ * smaller and the painting cannot be read. */
 export const CRAFT_SIZE = { least: 0.65, usual: 0.85, most: 1.1 } as const;
 
 export function craftSizes(chosen?: Partial<CraftSizes>): CraftSizes {

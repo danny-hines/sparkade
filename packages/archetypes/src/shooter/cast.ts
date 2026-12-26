@@ -48,8 +48,9 @@ export interface ShooterCastArt {
     h: number;
     core: { x: number; y: number };
   };
-  /** Flown over for as long as the boss fight lasts: its end meets its start. */
-  bossGround: ShooterFlyover;
+  /** Flown over for as long as the boss fight lasts: its end meets its start.
+   * Without it the fight keeps the game's backdrop. */
+  bossGround?: ShooterFlyover;
 }
 
 /** The boss picture for the phase it is in, of `phases`. */

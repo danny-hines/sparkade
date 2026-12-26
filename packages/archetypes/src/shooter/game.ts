@@ -461,6 +461,8 @@ export interface ShooterV2Art {
   /** How each level plays, by level role; a level with none plays as the spec
    * has it. Needs `cast`. */
   stages?: Readonly<Record<string, ShooterStage>>;
+  /** The weather of the boss fight, for a game with `stages`. */
+  bossWeather?: WeatherKind;
   /** How large the ship and the enemies are drawn; the usual size without it. */
   sizes?: Partial<CraftSizes>;
   /** Trials: the level to begin at, 0 the first, the number of levels the boss. */
@@ -626,13 +628,13 @@ class ShooterGame implements GameInstance {
     private v2: ShooterV2Art | null,
   ) {
     this.diff = difficultyScale(this.spec.difficulty);
-    if (!engine.shooterPlayerCraft) {
+    if (!v2 && !engine.shooterPlayerCraft) {
       throw new Error('Vertical-shooter games require a generated player craft');
     }
     this.flight = v2 ? new ShooterFlight() : null;
     const sizes = craftSizes(v2?.sizes);
     this.ship = v2 ? resizeRoll(v2.ship, sizes.ship) : null;
-    this.generatedPlayerCraft = this.ship ? levelShip(this.ship) : engine.shooterPlayerCraft;
+    this.generatedPlayerCraft = this.ship ? levelShip(this.ship) : engine.shooterPlayerCraft!;
     this.craftSize = this.ship
       ? { w: this.ship.frameWidth / DISPLAY_SCALE, h: this.ship.frameHeight / DISPLAY_SCALE }
       : GENERATED_SHOOTER_PLAYER_DRAW_SIZE;
@@ -664,6 +666,7 @@ class ShooterGame implements GameInstance {
     this.generatedBackdrops = engine.shooterBackdrops;
     if (
       spec.shooterGameplayArtVersion === 1 &&
+      !v2?.cast &&
       (!this.generatedBoss || !this.generatedEnemyAtlas)
     ) {
       throw new Error(
@@ -818,7 +821,7 @@ class ShooterGame implements GameInstance {
     this.flyover = this.v2?.cast?.bossGround ?? null;
     this.stage = null;
     this.strikes = null;
-    if (this.v2?.stages) this.weather = 'rain';
+    if (this.v2?.stages) this.weather = this.v2.bossWeather;
     this.callFleet('');
     const build = () => {
       this.buildBoss();

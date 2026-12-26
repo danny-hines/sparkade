@@ -47,7 +47,8 @@ export type ProviderTask =
       id: string;
       kind: 'image-edit';
       request: Omit<DurableImageEditRequest, 'image' | 'references'> & {
-        image: string;
+        /** Absent for a picture painted from the words alone. */
+        image?: string;
         /** Base64, as `image` is. Absent when none are sent. */
         references?: string[];
       };
@@ -217,9 +218,12 @@ export async function advancePipeline(
         imageEdit: async (req) => {
           const { id, result } = await request({
             kind: 'image-edit',
+            // `image` keeps its place in the request: a step's id is the hash
+            // of it, and a job may outlive an update of its host.
             request: (({ references, ...rest }) => ({
-              ...rest,
-              image: req.image.toString('base64'),
+              ...(rest.image
+                ? { ...rest, image: rest.image.toString('base64') }
+                : (({ image: _none, ...words }) => words)(rest)),
               // Left out when there are none, so a job admitted before
               // references existed asks for exactly the same step.
               ...(references?.length

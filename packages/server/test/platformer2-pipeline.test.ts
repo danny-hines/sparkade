@@ -53,7 +53,7 @@ import {
 import {
   GenerationRunner,
   earlyKeyArtChanges,
-  platformerForHistory,
+  designedSpecForHistory,
 } from '../src/pipeline/runner';
 import { MockProvider } from '../src/providers/mock';
 import { SseHub } from '../src/pipeline/sse';
@@ -707,8 +707,8 @@ describe('ordinary platformer jobs are unchanged', () => {
     });
     expect((await finished(h.db, second.jobId)).status).toBe('done');
     const stored = h.files.readSpec(gameId)!;
-    expect(platformerForHistory(stored)?.archetype).toBe('platformer');
-    expect(mechanicalFingerprint(platformerForHistory(stored)!).playStyle).toBeTruthy();
+    expect(designedSpecForHistory(stored)?.archetype).toBe('platformer');
+    expect(mechanicalFingerprint(designedSpecForHistory(stored)!).playStyle).toBeTruthy();
   }, 200_000);
 });
 

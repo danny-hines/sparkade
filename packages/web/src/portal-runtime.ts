@@ -4,9 +4,9 @@ import {
   ENGINE_VERSION,
   SPEC_VERSION,
   GENERATED_GAME_ASSET_FILES,
-  PLATFORMER2_ONLY_ROLES,
+  archetypeMayHoldRole,
+  archetypeRoleProblem,
   knownGameAssets,
-  platformer2HeroRoleProblem,
   platformer2TerrainPaintsHazards,
   type CloudEarlyGame,
   type CloudGameBundle,
@@ -134,7 +134,7 @@ export function validatePortalBundle(bundle: CloudGameBundle, gameId: string): C
   const assets = bundle.manifest?.version === 1 ? knownGameAssets(bundle.manifest.assets) : null;
   if (!assets) throw new Error('Invalid game asset manifest');
   if (
-    platformer2HeroRoleProblem(
+    archetypeRoleProblem(
       bundle.spec.archetype,
       assets.map((asset) => asset.role),
     )
@@ -144,11 +144,11 @@ export function validatePortalBundle(bundle: CloudGameBundle, gameId: string): C
 }
 
 export function bundleAssets(bundle: CloudGameBundle): GameDetail['assets'] {
-  // As GET /api/games/:id: the platformer2-only roles only for a platformer2 game.
+  // As GET /api/games/:id: a V2 type's own roles only for a game of that type.
   const platformer2 = (bundle.spec.archetype as string) === 'platformer2';
   const roles = Object.fromEntries(
     (Object.keys(GENERATED_GAME_ASSET_FILES) as (keyof typeof GENERATED_GAME_ASSET_FILES)[])
-      .filter((role) => platformer2 || !PLATFORMER2_ONLY_ROLES.includes(role))
+      .filter((role) => archetypeMayHoldRole(bundle.spec.archetype, role))
       .map((role) => [role, bundle.manifest.assets.some((asset) => asset.role === role)]),
   ) as GameDetail['assets'];
   const arena = bundle.manifest.assets.find((a) => a.role === 'fighterArenaAtlas');

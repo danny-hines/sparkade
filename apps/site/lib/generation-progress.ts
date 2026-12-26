@@ -1,4 +1,4 @@
-import type { GenerationFeedEvent } from '@sparkade/shared';
+import { shooter2AssetLabel, type GenerationFeedEvent } from '@sparkade/shared';
 
 export interface ProgressItem {
   id: string;
@@ -142,13 +142,15 @@ export function projectGenerationEvents(
           item.message = 'Refining a character to fit the game';
       }
       if (e.kind === 'asset' && imageFilename(e.payload?.filename)) {
-        const role = briefText(e.payload?.role)
-          .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-          .replace(/([a-z])(\d+)/gi, '$1 $2')
-          .toLowerCase()
-          .replace(/^fighter /, '')
-          .replace(/\batlas\b/g, 'animations')
-          .replace(/^key art$/, 'cover art');
+        const role =
+          shooter2AssetLabel(briefText(e.payload?.role)) ??
+          briefText(e.payload?.role)
+            .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+            .replace(/([a-z])(\d+)/gi, '$1 $2')
+            .toLowerCase()
+            .replace(/^fighter /, '')
+            .replace(/\batlas\b/g, 'animations')
+            .replace(/^key art$/, 'cover art');
         item.kind = 'asset';
         item.message = `${role ? role[0]!.toUpperCase() + role.slice(1) : 'Game art'} is ready`;
         item.image = `/api/me/games/${encodeURIComponent(gameId)}/preview/${encodeURIComponent(e.payload.filename)}`;

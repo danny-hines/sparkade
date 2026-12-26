@@ -7,6 +7,7 @@ import { buildCreationPrompt } from '@sparkade/web/creation-brief';
 import { defaultConfig } from '@sparkade/server/storage/config';
 import { JobState, type PipelineState } from '@sparkade/server/pipeline/job-state';
 import { PLATFORMER2_ARCHETYPE } from '@sparkade/server/pipeline/platformer2-settings';
+import { SHOOTER2_ARCHETYPE } from '@sparkade/server/pipeline/shooter2-settings';
 import { GenerationRunner } from '@sparkade/server/pipeline/runner';
 import { GameFiles } from '@sparkade/server/storage/files';
 import { SseHub } from '@sparkade/server/pipeline/sse';
@@ -28,6 +29,7 @@ import { readPrivate, writePrivate } from './generation/storage';
 import { normalizeWebsitePhoto } from './website-photo';
 import { MAX_ACTIVE_WEBSITE_GAMES } from './website-creation-policy';
 import { CONTENT_POLICY } from './content-policy';
+import { websiteShooter2Config } from './hosted-shooter2';
 import { websitePlatformer2Config } from './website-platformer2';
 import { reviewWebsiteOutput } from './website-content-review';
 import type { AdminIdentity } from './admin-auth';
@@ -81,9 +83,10 @@ function checkCreationAccount(
 /** A website game's job as it is first saved: its state (with the config and
  * prices every pass of it will use) and its files (the photo). No provider
  * work and no database. A Platformer request is made as a platformer2 game
- * while that switch is on for this deployment (website-platformer2.ts): the
- * job then asks for `platformer2` and carries those settings, while the
- * creation brief, which is what the design model reads, still says platformer. */
+ * while that switch is on for this deployment (website-platformer2.ts), and a
+ * Shooter request as a shooter2 game (hosted-shooter2.ts): the job then asks
+ * for the V2 type and carries its settings, while the creation brief, which is
+ * what the design model reads, still says platformer or shooter. */
 export function newWebsiteJob(
   input: {
     key: string;
@@ -96,7 +99,8 @@ export function newWebsiteJob(
   env: Record<string, string | undefined> = process.env,
 ): { state: PipelineState; files: Record<string, string> } {
   const platformer2 = input.archetype === 'platformer' ? websitePlatformer2Config(env) : null;
-  const config = platformer2 ?? defaultConfig();
+  const shooter2 = input.archetype === 'shooter' ? websiteShooter2Config(env) : null;
+  const config = platformer2 ?? shooter2 ?? defaultConfig();
   const dir = mkdtempSync(join(tmpdir(), 'sparkade-website-')),
     db = new JobState();
   db.state.config = config;
@@ -112,7 +116,11 @@ export function newWebsiteJob(
         idempotencyKey: input.key,
         promptText: input.promptText,
         sourceKind: 'typed',
-        requestedArchetype: platformer2 ? PLATFORMER2_ARCHETYPE : input.archetype,
+        requestedArchetype: platformer2
+          ? PLATFORMER2_ARCHETYPE
+          : shooter2
+            ? SHOOTER2_ARCHETYPE
+            : input.archetype,
         ...(input.photo ? { photo: input.photo } : {}),
         creationBrief: {
           version: 1,

@@ -60,8 +60,8 @@ export interface DurableImageEditRequest {
   /** `<provider>:<model id>`, as `platformer2.heroImageModel` is written. */
   model: string;
   prompt: string;
-  /** PNG sent to the model. */
-  image: Buffer;
+  /** PNG sent to the model; without one it paints from the words alone. */
+  image?: Buffer;
   /** Further pictures the model looks at (PNG or JPEG), named in `prompt`;
    * only for a model that takes several (`imageEditTakesReferences`). */
   references?: readonly Buffer[];

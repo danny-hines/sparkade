@@ -89,7 +89,7 @@ it('prices image edits and segmentation and refuses unpriced operations', async 
     ),
   ).rejects.toThrow('pricing');
 });
-it('prices a hero edit by a named Meta image model at its listed price, and only an edit', async () => {
+it('prices a picture by a named Meta image model at its listed price', async () => {
   // platformer2.heroImageModel = meta:muse-image-2.0: the board, the model
   // sheet and the photo go as three `image` fields of one request.
   const edit = new FormData();
@@ -105,10 +105,12 @@ it('prices a hero edit by a named Meta image model at its listed price, and only
   expect(allowance).toMatchObject({ model: 'muse-image-2.0', operation: 'image', reserved: 0.01 });
   expect(allowance.actual({ data: [{ b64_json: 'x' }] })).toBe(0.01);
   expect(allowance.actual({ data: [] })).toBeNull();
-  // Not for a new picture, more than one answer, or a model with no listed price.
-  await expect(
-    metaRequestAllowance('https://api.meta.ai/v1/images/generations', edit, pricing),
-  ).rejects.toThrow('pricing');
+  // shooter2 paints its world from words alone: a new picture, at the same price.
+  const painting = JSON.stringify({ model: 'muse-image-2.0', n: 1, prompt: 'x' });
+  expect(
+    await metaRequestAllowance('https://api.meta.ai/v1/images/generations', painting, pricing),
+  ).toMatchObject({ model: 'muse-image-2.0', operation: 'image', reserved: 0.01 });
+  // Not for more than one answer, or a model with no listed price.
   const two = new FormData();
   two.set('model', 'muse-image-2.0');
   two.set('n', '2');

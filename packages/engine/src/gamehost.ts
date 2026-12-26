@@ -12,6 +12,7 @@ import {
   type ButtonLabels,
   type ControlLabel,
   isPlatformerFamily,
+  isShooterFamily,
   type RuntimeGameSpec,
   type WeatherKind,
 } from '@sparkade/shared';
@@ -610,7 +611,7 @@ export class GameHost {
             elapsedSeconds: this.playT,
             showKeys: this.opts.spec.archetype === 'adventure',
             showBombs:
-              this.opts.spec.archetype === 'shooter' || this.opts.spec.archetype === 'hshooter',
+              isShooterFamily(this.opts.spec.archetype) || this.opts.spec.archetype === 'hshooter',
             showCollectibles: isPlatformerFamily(this.opts.spec.archetype),
             showAbilities: isPlatformerFamily(this.opts.spec.archetype),
             healthIcon: isPlatformerFamily(this.opts.spec.archetype)

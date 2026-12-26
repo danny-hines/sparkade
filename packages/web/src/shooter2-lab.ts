@@ -6,14 +6,12 @@ import {
   runtimeArchetypes,
   type Archetype,
   type CastFrame,
-  type CraftSizes,
   type ShooterCastArt,
   type ShooterFlyover,
-  type ShooterStage,
   type ShooterV2Art,
 } from '@sparkade/archetypes';
 import type { LikenessAssets, RecordedTrackName } from '@sparkade/engine';
-import type { ShooterSpec } from '@sparkade/shared';
+import type { CraftSizes, ShooterSpec, ShooterStage } from '@sparkade/shared';
 
 async function picture(url: string): Promise<HTMLImageElement> {
   const image = new Image();
@@ -140,7 +138,7 @@ export async function loadShooterTrial(
     story,
     art: {
       ...(cast ? { cast } : {}),
-      ...(plan?.stages ? { stages: plan.stages } : {}),
+      ...(plan?.stages ? { stages: plan.stages, bossWeather: 'rain' as const } : {}),
       ship: {
         image: ship,
         frameWidth: ship.naturalWidth / 9,

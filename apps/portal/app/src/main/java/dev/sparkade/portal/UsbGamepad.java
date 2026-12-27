@@ -23,8 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeoutException;
 
 /** Descriptor-verified fallback for tested controllers when Android has no HID driver. */
-final class UsbGamepad {
-    interface Listener { void onReport(String state); }
+final class UsbGamepad implements Controls {
     private static final String TAG = "SparkadeUsb";
     private static final String PERMISSION = "dev.sparkade.portal.USB_PERMISSION";
     private final Activity activity;
@@ -83,11 +82,11 @@ final class UsbGamepad {
         return false;
     }
 
-    void resume() { resumed = true; scan(); }
-    void pause() { resumed = false; stop(); }
-    String status() { return status; }
-    void retry() { deniedDevice = null; stop(); scan(); }
-    void destroy() {
+    @Override public void resume() { resumed = true; scan(); }
+    @Override public void pause() { resumed = false; stop(); }
+    @Override public String status() { return status; }
+    @Override public void retry() { deniedDevice = null; stop(); scan(); }
+    @Override public void destroy() {
         destroyed = true;
         pause();
         activity.unregisterReceiver(receiver);

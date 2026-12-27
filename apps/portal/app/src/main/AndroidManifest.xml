@@ -52,6 +52,11 @@
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- Lists Sparkade in the Portal Arcade menu, which then shares its controls. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="dev.portalarcade.category.APP" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>

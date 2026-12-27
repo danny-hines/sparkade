@@ -35,6 +35,7 @@ else if (cmd.includes('resolve-activity')) out(fs.existsSync(cfg.home) ? fs.read
 else if (cmd.includes('set-home-activity')) fs.writeFileSync(cfg.home, args.at(-1));
 else if (args[0] === 'install') {
   if (cfg.installFail) { out('INSTALL_FAILED_UPDATE_INCOMPATIBLE'); process.exit(1); }
+  if (cfg.forgetsHome) fs.writeFileSync(cfg.home, 'android/com.android.internal.app.ResolverActivity');
   out('Success');
 } else if (cmd === 'shell dumpsys package dev.sparkade.kiosk') out('versionName=${appVersion}\\nflags=[ HAS_CODE ' + (cfg.debug ? 'DEBUGGABLE' : '') + ' ]');
 else if (cmd === 'shell pm list packages -e ai.wondry.portal') { if (cfg.wondry) out('package:ai.wondry.portal'); }
@@ -114,6 +115,32 @@ test('a signed-release install grants media, sets Home, confirms registration an
     readFileSync(join(f.state, 'devices/TESTPORTAL/result.txt'), 'utf8'),
     /registration=registered/,
   );
+});
+test('a Portal that starts in the arcade menu keeps doing so, though Android forgets it on install', (t) => {
+  const f = fixture(t, { forgetsHome: true });
+  const menu = 'dev.portalarcade/.MenuActivity';
+  writeFileSync(f.cfg.home, menu);
+  for (let run = 0; run < 2; run++) {
+    const result = f.run();
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /still starts in the arcade menu/);
+    assert.equal(readFileSync(f.cfg.home, 'utf8'), menu);
+  }
+  const taken = f.run(['--make-home']);
+  assert.equal(taken.status, 0, taken.stdout + taken.stderr);
+  assert.match(readFileSync(f.cfg.home, 'utf8'), /^dev\.sparkade\.kiosk\//);
+  // From then on it starts in Sparkade, and recovery still knows the menu.
+  assert.equal(f.run(['--restore-home'], false).status, 0);
+  assert.equal(readFileSync(f.cfg.home, 'utf8'), menu);
+});
+test('an arcade menu is kept when an interrupted install left no start screen', (t) => {
+  const f = fixture(t);
+  writeFileSync(f.cfg.home, 'dev.portalarcade/.MenuActivity');
+  assert.equal(f.run().status, 0);
+  writeFileSync(f.cfg.home, 'android/com.android.internal.app.ResolverActivity');
+  const result = f.run();
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(readFileSync(f.cfg.home, 'utf8'), 'dev.portalarcade/.MenuActivity');
 });
 test('wrong APK hash stops before any device changes', (t) => {
   const f = fixture(t);

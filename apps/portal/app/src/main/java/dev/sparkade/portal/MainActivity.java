@@ -63,7 +63,7 @@ public final class MainActivity extends Activity {
     private String serverUrl;
     private boolean touch;
     private PermissionRequest pendingMedia;
-    private UsbGamepad usbGamepad;
+    private Controls controls;
     private String usbState = "null";
     private final Handler retryHandler = new Handler(Looper.getMainLooper());
     private boolean loadFailed;
@@ -108,10 +108,13 @@ public final class MainActivity extends Activity {
         setContentView(root);
         createWebView();
         loadServer();
-        usbGamepad = new UsbGamepad(this, report -> {
+        Controls.Listener listener = report -> {
             usbState = report == null ? "null" : report;
             sendUsbState();
-        });
+        };
+        // The arcade menu, where it is installed, already holds the USB encoder.
+        controls = ArcadeControls.available(this)
+                ? new ArcadeControls(this, listener) : new UsbGamepad(this, listener);
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -282,13 +285,13 @@ public final class MainActivity extends Activity {
         if (!BuildConfig.STANDALONE) panel.addView(button("Use standalone Sparkade", () -> {
             address.setText(DEFAULT_URL);
         }));
-        CheckBox controls = new CheckBox(this);
-        controls.setText(R.string.touch_controls);
-        controls.setTextColor(Color.rgb(240, 240, 240));
-        controls.setTextSize(18);
-        controls.setChecked(touch);
-        controls.setMinHeight(dp(52));
-        panel.addView(controls);
+        CheckBox touchControls = new CheckBox(this);
+        touchControls.setText(R.string.touch_controls);
+        touchControls.setTextColor(Color.rgb(240, 240, 240));
+        touchControls.setTextSize(18);
+        touchControls.setChecked(touch);
+        touchControls.setMinHeight(dp(52));
+        panel.addView(touchControls);
         PackageInfo engine = WebView.getCurrentWebViewPackage();
         TextView info = new TextView(this);
         info.setTextSize(16);
@@ -298,9 +301,9 @@ public final class MainActivity extends Activity {
         panel.addView(info);
         TextView controllerInfo = new TextView(this);
         controllerInfo.setTextColor(Color.rgb(218, 218, 218));
-        controllerInfo.setText(usbGamepad == null ? "USB controller unavailable" : usbGamepad.status());
+        controllerInfo.setText(controls == null ? "USB controller unavailable" : controls.status());
         panel.addView(controllerInfo);
-        panel.addView(button("Retry USB controller", () -> { if (usbGamepad != null) usbGamepad.retry(); }));
+        panel.addView(button("Retry USB controller", () -> { if (controls != null) controls.retry(); }));
         AlertDialog dialog = new AlertDialog.Builder(this, R.style.SparkadeDialog).setTitle(BuildConfig.STANDALONE ? "Sparkade device settings" : "Sparkade connection")
                 .setView(panel).setNegativeButton("Cancel", null)
                 .setNeutralButton("Other launchers", (d, which) -> showOtherLaunchers())
@@ -330,7 +333,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             serverUrl = value;
-            touch = controls.isChecked();
+            touch = touchControls.isChecked();
             getPreferences(MODE_PRIVATE).edit().putString("server", serverUrl).putBoolean("touch", touch).apply();
             dialog.dismiss();
             loadServer();
@@ -469,7 +472,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         resumed = false;
-        if (usbGamepad != null) usbGamepad.pause();
+        if (controls != null) controls.pause();
         retryHandler.removeCallbacks(retryLoad);
         if (web != null) {
             web.evaluateJavascript("window.dispatchEvent(new Event('blur'))", null);
@@ -486,7 +489,7 @@ public final class MainActivity extends Activity {
         retryHandler.postDelayed(updateCheck, 30_000);
         resumed = true;
         if (web != null) { web.onResume(); web.resumeTimers(); }
-        if (usbGamepad != null) usbGamepad.resume();
+        if (controls != null) controls.resume();
         scheduleRetry();
     }
 
@@ -542,7 +545,7 @@ public final class MainActivity extends Activity {
         operations.shutdownNow();
         retryHandler.removeCallbacksAndMessages(null);
         cancelMedia();
-        if (usbGamepad != null) usbGamepad.destroy();
+        if (controls != null) controls.destroy();
         if (web != null) { content.removeView(web); web.destroy(); web = null; }
         super.onDestroy();
     }

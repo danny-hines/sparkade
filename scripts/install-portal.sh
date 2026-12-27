@@ -10,6 +10,7 @@ umask 077
 RELEASE=portal-v0.4.15
 REPOSITORY=danny-hines/sparkade
 APP=dev.sparkade.kiosk
+ARCADE_MENU=dev.portalarcade
 MAIN=dev.sparkade.kiosk/dev.sparkade.portal.MainActivity
 SETUP=dev.sparkade.kiosk/dev.sparkade.portal.SetupActivity
 STATUS=dev.sparkade.kiosk/dev.sparkade.portal.SetupStatusReceiver
@@ -25,6 +26,7 @@ RESTORE=0
 DISABLE_WONDRY=0
 PREPARE_ONLY=0
 DEVICE_UPDATES=0
+MAKE_HOME=0
 WIFI_MODE=ask
 WIFI_URI=content://dev.sparkade.kiosk.wifi-setup
 WIFI_SSID=
@@ -56,6 +58,8 @@ Usage: bash install-portal.sh [options]
   --non-interactive       Require --serial; exit 2 if manual registration is still needed
   --disable-wondry       Disable the retired Wondry app if present, preserving its data
   --enable-device-updates Disable Meta's OS-wide install verifier; save its old value
+  --make-home            Open Sparkade at power-on even if the Portal starts in the
+                          Portal Arcade menu (kept as the start screen otherwise)
   --skip-wifi            Keep the current Wi-Fi connection without prompting
   --help                 Show this help
 USAGE
@@ -74,6 +78,7 @@ while [ "$#" -gt 0 ]; do
     --disable-wondry) DISABLE_WONDRY=1; shift;;
     --prepare-only) PREPARE_ONLY=1; shift;;
     --enable-device-updates) DEVICE_UPDATES=1; shift;;
+    --make-home) MAKE_HOME=1; shift;;
     --skip-wifi) WIFI_MODE=skip; shift;;
     --help|-h) usage; exit 0;;
     *) usage; fail "Unknown option: $1";;
@@ -350,7 +355,18 @@ while :; do
     say "Previous launcher restored. Sparkade registration and games are retained; retired Wondry remains disabled."
     exit 0
   fi
-  if [ "$INTERACTIVE" = 1 ]; then confirm "Install/update Sparkade on this Portal and make it open at power-on?" || exit 0; fi
+  # A Portal that starts in the arcade menu keeps doing so: Sparkade is listed there.
+  KEPT_HOME=$(home_activity)
+  if [[ "$KEPT_HOME" != "$ARCADE_MENU/"* ]] && [[ "$KEPT_HOME" != "$APP/"* ]] && [ -f "$DEVICE_DIR/previous-home.txt" ]; then
+    # Android forgets the choice when another Home app arrives; an interrupted setup resumes here.
+    KEPT_HOME=$(cat "$DEVICE_DIR/previous-home.txt")
+  fi
+  if [ "$MAKE_HOME" = 1 ] || [[ "$KEPT_HOME" != "$ARCADE_MENU/"* ]] || ! valid_component "$KEPT_HOME"; then KEPT_HOME=; fi
+  if [ "$INTERACTIVE" = 1 ]; then
+    if [ -n "$KEPT_HOME" ]; then confirm "Install/update Sparkade on this Portal? It keeps starting in the arcade menu, which lists Sparkade." || exit 0
+    else confirm "Install/update Sparkade on this Portal and make it open at power-on?" || exit 0
+    fi
+  fi
   FREE_KB=$(remote df -k /data | awk 'END {print $4}')
   [[ "$FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not check Portal storage. Reconnect and retry."
   [ "$FREE_KB" -ge 262144 ] || fail "Less than 256 MB is free on this Portal. Free space in Portal settings, then rerun."
@@ -412,8 +428,9 @@ while :; do
     else fail "Wondry can compete at boot. Resolve that startup conflict, then rerun (or use --disable-wondry)."
     fi
   fi
-  remote cmd package set-home-activity --user 0 "$MAIN"
-  [ "$(home_activity)" = "$MAIN" ] || fail "Android did not make Sparkade the default Home."
+  START_SCREEN=${KEPT_HOME:-$MAIN}
+  remote cmd package set-home-activity --user 0 "$START_SCREEN"
+  [ "$(home_activity)" = "$START_SCREEN" ] || fail "Android did not set the start screen to $START_SCREEN."
   # Stop the retired bench wrapper if installed; never touch unrelated applications.
   remote am force-stop dev.sparkade.portal >/dev/null 2>&1 || true
   configure_wifi
@@ -460,7 +477,10 @@ while :; do
   say "Production registration confirmed for $HARDWARE_SERIAL."
   remote am start -n "$MAIN"
   say "Disconnect the Mac and connect the controller. Allow USB access and follow the controller-mapping screen."
-  say "Before placement: test a starter game, camera, and voice; power the Portal off/on and confirm Sparkade returns without this Mac."
+  if [ -n "$KEPT_HOME" ]; then
+    say "This Portal still starts in the arcade menu. Open Sparkade from its row there; hold Start + Select for a second to go back."
+  fi
+  say "Before placement: test a starter game, camera, and voice; power the Portal off/on and confirm it returns without this Mac."
   say "Setup record and launcher recovery: $DEVICE_DIR"
   say "To restore its previous launcher later: run this installer with --restore-home."
   [ "$INTERACTIVE" = 1 ] && [ -z "$REQUESTED_SERIAL" ] || break

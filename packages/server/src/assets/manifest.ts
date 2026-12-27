@@ -13,6 +13,7 @@ import {
   PLATFORMER2_ONLY_ROLES,
   PLATFORMER2_TERRAIN_ROLES,
   HSHOOTER2_ONLY_ROLES,
+  RACING2_ONLY_ROLES,
   SHOOTER2_ONLY_ROLES,
   type Platformer2MusicTrack,
   generatedGameAssetMimeType,
@@ -365,7 +366,11 @@ export class GameAssetWorkspace {
       throw new Error(
         `${role} is written only with storePlatformer2Hero, storePlatformer2Music or storePlatformer2Terrain`,
       );
-    if (SHOOTER2_ONLY_ROLES.includes(role) || HSHOOTER2_ONLY_ROLES.includes(role))
+    if (
+      [SHOOTER2_ONLY_ROLES, HSHOOTER2_ONLY_ROLES, RACING2_ONLY_ROLES].some((own) =>
+        own.includes(role),
+      )
+    )
       throw new Error(`${role} is written only with storePainted or storePaintedMusic`);
     return this.storePng(role, image, promptVersion, promptSha256);
   }

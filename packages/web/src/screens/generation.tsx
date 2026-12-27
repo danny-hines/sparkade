@@ -22,7 +22,7 @@ import {
   mergeGenerationEvents,
 } from '../generation-feed';
 import { Icon } from '../icons';
-import { roomKind, roomUndecided } from '../loading-room/feed';
+import { roomKind, roomUndecided, type RoomKind } from '../loading-room/feed';
 import { importRoom } from '../loading-room/prepare';
 import type { RoomViewProps } from '../loading-room/stage';
 import { shellInput } from '../shell-input';
@@ -310,6 +310,14 @@ function FeedCard(props: {
     </article>
   );
 }
+
+/** What the button bar calls each waiting room. */
+const ROOM_NAMES: Record<RoomKind, string> = {
+  workshop: 'Lab',
+  hangar: 'Hangar',
+  'side-hangar': 'Hangar',
+  'test-track': 'Track',
+};
 
 export function GenerationScreen(props: {
   go: (s: Screen) => void;
@@ -639,7 +647,7 @@ export function GenerationScreen(props: {
   // them all, at every event, while the player walks the room.
   const cards = listHidden ? [] : shownEvents;
   const backToRoom: [string, string][] = roomOn
-    ? [['SELECT', kind === 'workshop' ? 'Lab' : 'Hangar']]
+    ? [['SELECT', kind ? ROOM_NAMES[kind] : 'Room']]
     : [];
   const list = (
     <div class="screen generation-feed-screen" style={listHidden ? 'display:none' : undefined}>

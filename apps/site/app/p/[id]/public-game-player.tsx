@@ -248,19 +248,20 @@ export function PublicGamePlayer({
     setScoreError('');
     void (async () => {
       try {
-        // A V2 game (a platformer with its own animated hero, a shooter with
-        // its own paintings, either with recorded music when it has any) loads
-        // the code for them on demand.
+        // A V2 game (a platformer with its own animated hero, a shooter or a
+        // racer with its own paintings, any with recorded music when it has
+        // some) loads the code for them on demand.
         const platformer2 = (spec.archetype as string) === 'platformer2';
         const shooter2 = (spec.archetype as string) === 'shooter2';
         const hshooter2 = (spec.archetype as string) === 'hshooter2';
+        const racing2 = (spec.archetype as string) === 'racing2';
         const assetUrl = (filename: RuntimeGameAssetFilename) => assets[filename] ?? '';
         const [
           { archetypes },
           { GameHost, InputBroker },
           { loadLikenessAssets },
           storedHero,
-          paintedShooter,
+          painted,
           recordedMusic,
           initialScores,
         ] = await Promise.all([
@@ -280,9 +281,13 @@ export function PublicGamePlayer({
               ? import('@sparkade/web/stored-hshooter2').then(({ storedHShooter2Archetype }) =>
                   storedHShooter2Archetype(id, assetUrl),
                 )
-              : null,
+              : racing2
+                ? import('@sparkade/web/stored-racing2').then(({ storedRacing2Archetype }) =>
+                    storedRacing2Archetype(id, assetUrl),
+                  )
+                : null,
           // Tracks that are missing or fail to load play from the spec's notes.
-          platformer2 || shooter2 || hshooter2
+          platformer2 || shooter2 || hshooter2 || racing2
             ? import('@sparkade/web/recorded-music').then(({ loadRecordedMusic }) =>
                 loadRecordedMusic(id, assetAvailability(assets), assetUrl),
               )
@@ -295,7 +300,7 @@ export function PublicGamePlayer({
               })
             : Promise.resolve(scoresRef.current),
         ]);
-        const archetype = storedHero?.archetype ?? paintedShooter ?? archetypes[spec.archetype];
+        const archetype = storedHero?.archetype ?? painted ?? archetypes[spec.archetype];
         if (!archetype) {
           throw new Error('This game uses an engine that is not available in the browser yet.');
         }

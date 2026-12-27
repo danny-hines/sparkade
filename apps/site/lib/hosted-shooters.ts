@@ -1,10 +1,10 @@
 // When a Shooter request is made as a shooter2 game on this deployment, an
-// H-Shooter request as an hshooter2 game, and the settings that game is made
-// with. It works as platformer2's does (website-platformer2.ts,
-// kiosk-platformer2.ts), with a set of switches for each type
-// (SPARKADE_SHOOTER2_*, SPARKADE_HSHOOTER2_*):
+// H-Shooter request as an hshooter2 game, a Racing request as a racing2 game,
+// and the settings that game is made with. It works as platformer2's does
+// (website-platformer2.ts, kiosk-platformer2.ts), with a set of switches for
+// each type (SPARKADE_SHOOTER2_*, SPARKADE_HSHOOTER2_*, SPARKADE_RACING2_*):
 //   - a website game when _GENERATION and _REPLACE_SHOOTER (for hshooter2,
-//     _REPLACE_HSHOOTER) are both on;
+//     _REPLACE_HSHOOTER; for racing2, _REPLACE_RACING) are both on;
 //   - a kiosk's game when _GENERATION and _KIOSKS are both on and the kiosk
 //     that sent the job says it can play the type.
 // Off (the default), a game is made exactly as before; nothing a visitor or a
@@ -12,8 +12,8 @@
 //
 // The settings are resolved once, when the job is admitted, and stored in the
 // job's own config, so every pass of it decides the same whatever is deployed
-// meanwhile. Without the painter's key there is no such game at all (its ship
-// and enemies are paintings), so the request stays what it was; without the
+// meanwhile. Without the painter's key there is no such game at all (everything
+// in it is a painting), so the request stays what it was; without the
 // music key the game gets composed music.
 import type { CloudGenerationInput, SparkadeConfig } from '@sparkade/shared';
 import { defaultConfig } from '@sparkade/server/storage/config';
@@ -23,6 +23,12 @@ import {
   hshooter2ReplacesHShooter,
   resolvedHShooter2Settings,
 } from '@sparkade/server/pipeline/hshooter2-settings';
+import {
+  RACING2_ARCHETYPE,
+  racing2ForKiosks,
+  racing2ReplacesRacing,
+  resolvedRacing2Settings,
+} from '@sparkade/server/pipeline/racing2-settings';
 import {
   SHOOTER2_ARCHETYPE,
   resolvedShooter2Settings,
@@ -35,7 +41,7 @@ type Env = Record<string, string | undefined>;
 type KioskJob = Pick<CloudGenerationInput, 'requestedArchetype' | 'playableArchetypes'>;
 type Switch = (config: SparkadeConfig, env: Env) => boolean;
 
-/** A painted V2 shooter, the type asked for that it is made of, and its
+/** A painted V2 type, the type asked for that it is made of, and its
  * switches. */
 const PAINTED = [
   {
@@ -51,6 +57,13 @@ const PAINTED = [
     replaces: hshooter2ReplacesHShooter as Switch,
     forKiosks: hshooter2ForKiosks as Switch,
     settings: resolvedHShooter2Settings,
+  },
+  {
+    archetype: RACING2_ARCHETYPE,
+    of: 'racing',
+    replaces: racing2ReplacesRacing as Switch,
+    forKiosks: racing2ForKiosks as Switch,
+    settings: resolvedRacing2Settings,
   },
 ] as const;
 

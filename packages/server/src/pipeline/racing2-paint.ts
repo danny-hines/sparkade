@@ -1,0 +1,476 @@
+// Paints a V2 racer: every picture of the game, in the order each needs the
+// others. What a picture shows is in racing2-prompts.ts, and how a painting
+// becomes the game's own art in assets/racing2-*.ts.
+//
+//   the player's model sheet -> the player's board --+-> one sheet of racers
+//   four rivals' boards ------------------------------+
+//    `-> cover, story cards
+//   the track, the ground, the walls, the standing things; a sky for every race
+//
+// Every picture is painted over a packaged template, so a place that cannot be
+// painted is its recoloured template, and a rival its tinted model. Only the
+// player must be painted: without that there is no game.
+import { createHash } from 'node:crypto';
+import sharp from 'sharp';
+import { WAYS } from '@sparkade/archetypes';
+import {
+  RACING2_RACES,
+  RACING2_WHEELED,
+  type DesignDoc,
+  type Racing2ArtManifest,
+  type Racing2Picture,
+  type Racing2Place,
+  type Racing2Plan,
+  type Racing2Race,
+  type Racing2Ride,
+  type Racing2Sheet,
+  type Racing2Sky,
+} from '@sparkade/shared';
+import { normalizeKeyArt, prepareImageReference, type StoryArtRole } from '../assets/game-art';
+import { boardPicture, boardSize, racerBoard, type RacerBody } from '../assets/racing2-boards';
+import {
+  PAINTED_FOR,
+  STANDS_IN,
+  guideSize,
+  paintedSize,
+  placeGuide,
+  placePicture,
+  propsGuide,
+  propsPicture,
+  sharedPicture,
+  skyGuide,
+  skyPicture,
+  skySize,
+  type PlacePicture,
+  type SkyTurn,
+} from '../assets/racing2-places';
+import {
+  MODEL_SHEET_SIZE,
+  checkModelSheet,
+  cutRacer,
+  packRacers,
+  racerPortrait,
+  type CutRacer,
+} from '../assets/racing2-racers';
+import { TRIES, kept, needed, orPlain, painted, type PaintKit } from './painting';
+import { settleAll } from './parallel';
+import {
+  backFor,
+  cardPrompt,
+  coverPrompt,
+  placePrompt,
+  propsPrompt,
+  racerPrompt,
+  sheetPrompt,
+  skyPrompt,
+  surfaceOf,
+} from './racing2-prompts';
+import { RIVALS, type Racing2Person, type Racing2Rival, type Racing2World } from './racing2-world';
+import { started } from './shooter2-paint';
+
+type Kit = PaintKit<Racing2World>;
+type Surface = Exclude<PlacePicture, 'props'>;
+
+const PREFIX = 'racing2-';
+const CARD = { width: 1792, height: 768 } as const;
+const CARD_DRAWN = { width: 840, height: 360 } as const;
+const COVER = { width: 1792, height: 1024 } as const;
+/** Paintings in a game when most are right at the first try, and a few more for
+ * the ones that are not: the player's sheet, five racers, up to six pictures of
+ * the place, three skies, the cover and four story cards make twenty. */
+export const RACING2_PAINTINGS = 23;
+
+const RIVAL_LABELS: Record<Racing2Rival, string> = {
+  rival1: 'The first rival',
+  rival2: 'The second rival',
+  rival3: 'The third rival',
+  rival4: 'The fourth rival',
+};
+const LABELS: Record<PlacePicture, string> = {
+  road: 'The track',
+  trail: 'The track',
+  ground: 'The ground',
+  rock: 'The trackside',
+  inner: 'The tunnels',
+  water: 'The water',
+  props: 'The landmarks',
+};
+const SKY_TURNS: Record<Racing2Race, SkyTurn> = {
+  level1: 'plain',
+  level2: 'mirrored',
+  level3: 'round',
+};
+
+/** What is raced on; the riders of a jet ski have water for a road. */
+export function trackOf(ride: Racing2Ride, place: Racing2Place): Surface {
+  const surface = ride === 'hover' ? 'road' : WAYS[ride].surface;
+  return surface === 'trail' && place !== 'land' ? 'road' : surface;
+}
+/** Every surface painted for a game. */
+export function surfacesOf(ride: Racing2Ride, place: Racing2Place): Surface[] {
+  const track = trackOf(ride, place);
+  return [
+    track,
+    ...PAINTED_FOR[place].filter((name): name is Surface => name !== 'props'),
+    // It lies beside the streets of a city.
+    ...(place === 'city' && track !== 'water' ? (['water'] as const) : []),
+  ];
+}
+/** What the game knows a surface as. */
+const pictureName = (name: Surface): Racing2Picture => (name === 'trail' ? 'road' : name);
+
+// ------------------------------------------------------------------- racers
+
+const wordsOf = ({ who, outfit, vehicle }: Racing2Person) => [who, outfit, vehicle] as const;
+
+async function paintPlayer(kit: Kit, sheet: Promise<Buffer>): Promise<CutRacer> {
+  const { ride, player } = kit.world;
+  const back = backFor(...wordsOf(player));
+  const board = racerBoard(ride, 'player');
+  const [image, model] = await Promise.all([boardPicture(ride, 'player', back), sheet]);
+  return needed(
+    kit,
+    {
+      role: `${PREFIX}player`,
+      label: 'You',
+      prompt: racerPrompt(ride, board, player, back, true),
+      ...boardSize(board),
+      image,
+      references: [model],
+    },
+    (painting) => cutRacer(painting, ride, 'player', back),
+  );
+}
+
+async function paintRival(kit: Kit, slot: Racing2Rival): Promise<CutRacer> {
+  const { ride, rivals } = kit.world;
+  const rival = rivals[slot];
+  const { body } = rival;
+  const back = backFor(...wordsOf(rival));
+  const board = racerBoard(ride, body);
+  return orPlain(
+    kit,
+    {
+      role: `${PREFIX}${slot}`,
+      label: RIVAL_LABELS[slot],
+      prompt: racerPrompt(ride, board, rival, back, false),
+      ...boardSize(board),
+      image: await boardPicture(ride, body, back),
+    },
+    (painting) => cutRacer(painting, ride, body, back),
+    () => boardPicture(ride, body, back, rival.colour),
+  );
+}
+
+export interface RacersPicture {
+  webp: Buffer;
+  sheet: Racing2Sheet;
+  /** Where the wheels are on it, for racers whose wheels turn. */
+  wheels?: Buffer;
+}
+
+// ------------------------------------------------------------------- places
+
+async function paintSurface(kit: Kit, name: Surface): Promise<Buffer> {
+  const { world } = kit;
+  const { place } = world;
+  const image = await placeGuide(place, name, surfaceOf(world, name));
+  return orPlain(
+    kit,
+    {
+      role: `${PREFIX}${name}`,
+      label: LABELS[name],
+      prompt: placePrompt(world, name),
+      ...paintedSize(guideSize(place, name)),
+      image,
+    },
+    (painting) => placePicture(painting, place, name),
+    async () => image,
+  );
+}
+
+/** A lamp's own light, in the lightest colour the first sky has. */
+const lampOf = ({ lamp, skies }: Racing2World) => (lamp === 'yes' ? skies.level1.glow : null);
+
+async function paintProps(kit: Kit): Promise<Buffer> {
+  const { world } = kit;
+  const { place } = world;
+  const back = backFor(...Object.values(world.objects));
+  const image = await propsGuide(place, back);
+  // The glow is drawn round the first object of a street, the lamp itself.
+  const lamp = place === 'city' ? lampOf(world) : null;
+  return orPlain(
+    kit,
+    {
+      role: `${PREFIX}props`,
+      label: LABELS.props,
+      prompt: propsPrompt(world, back),
+      ...paintedSize(guideSize(place, 'props')),
+      image,
+    },
+    (painting) => propsPicture(painting, place, back, lamp),
+    async () => image,
+  );
+}
+
+export interface SkyMade {
+  webp: Buffer;
+  about: Racing2Sky;
+}
+async function paintSky(kit: Kit, race: Racing2Race): Promise<SkyMade> {
+  const { world } = kit;
+  const { place } = world;
+  const turn = SKY_TURNS[race];
+  const image = await skyGuide(place, world.skies[race], turn);
+  return orPlain(
+    kit,
+    {
+      role: `${PREFIX}sky-${race}`,
+      label: `The view of race ${race.slice(-1)}`,
+      prompt: skyPrompt(world, race),
+      ...paintedSize(skySize(place)),
+      image,
+    },
+    (painting) => skyPicture(painting, place, turn),
+    async () => image,
+  );
+}
+
+// --------------------------------------------------------------- all of them
+
+/** Everything a game is painted from, each as soon as it is ready. */
+export interface Racing2Paintings {
+  world: Racing2World;
+  racers: Promise<RacersPicture>;
+  surfaces: ReadonlyArray<{ picture: Racing2Picture; made: Promise<Buffer> }>;
+  props: Promise<Buffer>;
+  skies: Record<Racing2Race, Promise<SkyMade>>;
+  cover(): Promise<Buffer | null>;
+  card(role: StoryArtRole): Promise<Buffer | null>;
+}
+
+const byName = <K extends string, T>(names: readonly K[], make: (name: K) => T) =>
+  Object.fromEntries(names.map((name) => [name, make(name)])) as Record<K, T>;
+
+export function paintRacing2(kit: Kit): Racing2Paintings {
+  const { world } = kit;
+  const { ride, place, player, champion } = world;
+  const sheet = started(
+    (async () => {
+      const photo = kit.photo ? await prepareImageReference(kit.photo) : null;
+      return needed(
+        kit,
+        {
+          role: `${PREFIX}sheet`,
+          label: 'Your look',
+          prompt: sheetPrompt(player, !!photo),
+          ...MODEL_SHEET_SIZE,
+          ...(photo ? { image: photo } : {}),
+        },
+        async (painting) => {
+          await checkModelSheet(painting);
+          return painting;
+        },
+      );
+    })(),
+  );
+  const you = started(paintPlayer(kit, sheet));
+  const rivals = byName(RIVALS, (slot) => started(paintRival(kit, slot)));
+  const racers = started(
+    settleAll([you, ...RIVALS.map((slot) => rivals[slot])]).then((cut) => {
+      const bodies: RacerBody[] = ['player', ...RIVALS.map((slot) => world.rivals[slot].body)];
+      return kept(
+        kit,
+        `${ride} racers, wheels apart, ${bodies.join(' ')}`,
+        cut.flatMap(({ views }) => views.map(({ picture }) => picture)),
+        () =>
+          packRacers(
+            ride,
+            cut.map(({ views }, n) => ({ body: bodies[n]!, views })),
+          ),
+      );
+    }),
+  );
+  /** Looked at beside the model sheet: how the hero, and the champion, race. */
+  const scene = async <T>(
+    role: string,
+    label: string,
+    prompt: string,
+    size: { width: number; height: number },
+    withChampion: boolean,
+    cut: (painting: Buffer) => Promise<T>,
+  ): Promise<T | null> => {
+    const [model, hero, other] = await settleAll([
+      sheet,
+      you.then((made) => racerPortrait(ride, 'player', made)),
+      withChampion
+        ? rivals[champion].then((made) => racerPortrait(ride, world.rivals[champion].body, made))
+        : Promise.resolve(null),
+    ] as const);
+    return painted(
+      kit,
+      {
+        role: `${PREFIX}${role}`,
+        label,
+        prompt,
+        ...size,
+        image: model,
+        references: [hero, ...(other ? [other] : [])],
+      },
+      TRIES.other,
+      cut,
+    );
+  };
+  return {
+    world,
+    racers,
+    surfaces: surfacesOf(ride, place).map((name) => ({
+      picture: pictureName(name),
+      made: started(paintSurface(kit, name)),
+    })),
+    props: started(paintProps(kit)),
+    skies: byName(RACING2_RACES, (race) => started(paintSky(kit, race))),
+    cover: () => scene('cover', 'The cover', coverPrompt(world), COVER, true, normalizeKeyArt),
+    card: (role) =>
+      scene(
+        `card-${role}`,
+        `The ${role} scene`,
+        cardPrompt(world, role),
+        CARD,
+        world.scenes[role].includes('{boss}'),
+        (card) =>
+          sharp(card)
+            .resize(CARD_DRAWN.width, CARD_DRAWN.height, { fit: 'cover' })
+            .png()
+            .toBuffer(),
+      ),
+  };
+}
+
+/** Pictures a place has none of its own of, and the one used for each. */
+export const standIns = (place: Racing2Place) =>
+  Object.entries(STANDS_IN[place]) as [Racing2Picture, Racing2Picture][];
+export const packagedPictures = (): Record<'bits' | 'pad', Buffer> => ({
+  bits: sharedPicture('bits'),
+  pad: sharedPicture('pad'),
+});
+
+/** The courses of a game: other ones for every title. */
+export function seedsOf({ title }: Pick<DesignDoc, 'title'>): Record<Racing2Race, number> {
+  return byName(
+    RACING2_RACES,
+    (race) => createHash('sha256').update(`${title}\n${race}`).digest().readUInt16BE(0) + 1,
+  );
+}
+
+/** Each racer's colour on the little map, the player's first. */
+const mapColors = (world: Racing2World): string[] =>
+  [world.player, ...RIVALS.map((slot) => world.rivals[slot])].map(({ colour }) => colour);
+
+/** What is known before anything is painted: for the building screen, whose
+ * waiting room lays the game's track with it. */
+export const racing2Plan = (
+  world: Racing2World,
+  seeds: Readonly<Record<Racing2Race, number>>,
+  recorded: boolean,
+): Racing2Plan => ({
+  ride: world.ride,
+  place: world.place,
+  seeds,
+  colors: mapColors(world),
+  standIns: Object.fromEntries(standIns(world.place)),
+  recorded,
+});
+/** The rivals in the answer of the levels pass, whatever that is. */
+export function rivalNames(levels: unknown): string[] {
+  const first = (Array.isArray(levels) ? levels[0] : null) as { rivals?: unknown } | null;
+  return (Array.isArray(first?.rivals) ? first.rivals : [])
+    .map((rival: { name?: unknown } | null) => rival?.name)
+    .filter((name): name is string => typeof name === 'string' && !!name.trim());
+}
+
+/** What the game reads its painted files by. */
+export function racing2Manifest(
+  world: Racing2World,
+  sheet: Racing2Sheet,
+  skies: Readonly<Record<Racing2Race, Racing2Sky>>,
+  seeds: Readonly<Record<Racing2Race, number>>,
+): Racing2ArtManifest {
+  return {
+    version: 1,
+    ride: world.ride,
+    place: world.place,
+    races: byName(RACING2_RACES, (race) => ({ seed: seeds[race], sky: skies[race] })),
+    sheet,
+    ...(RACING2_WHEELED.includes(world.ride) ? { wheels: true as const } : {}),
+    // The wide cell is 1024 by 512, less what its neighbours could bleed into.
+    wide: 0.498,
+    colors: mapColors(world),
+  };
+}
+
+// ---------------------------------------------------------- the mock painter
+
+const drawn = (width: number, height: number, inside: string) =>
+  sharp(
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${inside}</svg>`,
+    ),
+  )
+    .png()
+    .toBuffer();
+/** Three plain figures, as a model sheet has them. */
+const plainSheet = () => {
+  const { width, height } = MODEL_SHEET_SIZE;
+  const figure = (x: number) =>
+    `<g fill="#3cb0bc"><circle cx="${x}" cy="190" r="70" fill="#e2b28c"/><rect x="${x - 95}" y="250" width="190" height="370" rx="60"/><rect x="${x - 80}" y="560" width="66" height="370" rx="24"/><rect x="${x + 14}" y="560" width="66" height="370" rx="24"/></g>`;
+  return drawn(
+    width,
+    height,
+    `<rect width="${width}" height="${height}" fill="#00ff00"/>${[1, 3, 5].map((n) => figure((width * n) / 6)).join('')}`,
+  );
+};
+const plainScene = ({ width, height }: { width: number; height: number }) =>
+  drawn(
+    width,
+    height,
+    `<defs><linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a4a6a"/><stop offset="1" stop-color="#e8a050"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#s)"/><path d="M${width * 0.42} ${height}L${width * 0.62} ${height * 0.5}h${width * 0.04}L${width} ${height}z" fill="#40384c"/><circle cx="${width * 0.66}" cy="${height * 0.45}" r="${height * 0.12}" fill="#e2b28c"/>`,
+  );
+
+/** The models dressed in a colour each, so that a free game's five racers can
+ * be told apart. */
+const TINTS: Record<string, string> = {
+  player: '#f28c28',
+  rival1: '#4a86f0',
+  rival2: '#58a878',
+  rival3: '#efe2c4',
+  rival4: '#e04a9c',
+};
+async function dressed(board: Buffer, colour: string): Promise<Buffer> {
+  const { data, info } = await sharp(board)
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const suit = [1, 3, 5].map((k) => parseInt(colour.slice(k, k + 2), 16));
+  for (let i = 0; i < data.length; i += 3) {
+    const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
+    if (Math.max(r, g, b) - Math.min(r, g, b) > 60) continue;
+    const light = (r + g + b) / 480;
+    for (let k = 0; k < 3; k++) data[i + k] = Math.min(255, suit[k]! * light);
+  }
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: 3 } })
+    .png()
+    .toBuffer();
+}
+
+/** The mock provider's answer to a racing2 painting, by the call's role: the
+ * template itself, which is a finished if plain picture of everything. */
+export async function mockRacing2Painting(role: string, image?: Buffer): Promise<Buffer | null> {
+  if (!role.startsWith(PREFIX)) return null;
+  const name = role.slice(PREFIX.length).replace(/-try\d+$/, '');
+  if (name === 'sheet') return plainSheet();
+  if (name === 'cover') return plainScene(COVER);
+  if (name.startsWith('card-')) return plainScene(CARD);
+  if (!image) return null;
+  return TINTS[name] ? dressed(image, TINTS[name]) : image;
+}

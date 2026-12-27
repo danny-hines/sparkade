@@ -20,6 +20,8 @@ export interface Archetype {
   create(engine: EngineContext, spec: RuntimeGameSpec): GameInstance;
   /** Its world is painted, not pixel art. */
   painted?: boolean;
+  /** Its games show their world on a canvas of their own, under the host's. */
+  ownCanvas?: boolean;
   /** Shown on the pre-game "how to play" card and the pause Controls screen. */
   controlHelp: ControlLabel[];
   /** Optional per-game labels for mechanics whose fiction is authored in the spec. */

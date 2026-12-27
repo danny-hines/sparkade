@@ -83,10 +83,10 @@ function checkCreationAccount(
  * prices every pass of it will use) and its files (the photo). No provider
  * work and no database. A Platformer request is made as a platformer2 game
  * while that switch is on for this deployment (website-platformer2.ts), and a
- * Shooter or H-Shooter request as a shooter2 or hshooter2 game
- * (hosted-shooters.ts): the job then asks for the V2 type and carries its
+ * Shooter, H-Shooter or Racing request as a shooter2, hshooter2 or racing2
+ * game (hosted-shooters.ts): the job then asks for the V2 type and carries its
  * settings, while the creation brief, which is what the design model reads,
- * still says platformer, shooter or hshooter. */
+ * still says platformer, shooter, hshooter or racing. */
 export function newWebsiteJob(
   input: {
     key: string;

@@ -61,7 +61,7 @@ export type GameAssetAvailability = {
  * music): listed only in the detail of a stored game of that type. */
 export type V2AssetRole = Extract<
   GeneratedGameAssetRole,
-  `platformer2${string}` | `shooter2${string}` | `hshooter2${string}`
+  `platformer2${string}` | `shooter2${string}` | `hshooter2${string}` | `racing2${string}`
 >;
 
 export interface LateArtState {

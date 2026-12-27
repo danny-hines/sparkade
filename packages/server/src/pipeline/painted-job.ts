@@ -1,9 +1,9 @@
-// A painted V2 shooter's own part of a generation job: its world, its
+// A painted V2 game's own part of a generation job: its world, its
 // paintings and its music, made beside the game it is designed as and stored
 // with that game's assets. The job (runner.ts) lends what a job has: a text
 // model, the ledger, the build screen, a place in the image queue, and, on a
 // cloud host, that host's paid steps. What is described and painted is the game
-// type's (`PaintedGame`: shooter2-job.ts, hshooter2-job.ts).
+// type's (`PaintedGame`: shooter2-job.ts, hshooter2-job.ts, racing2-job.ts).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -23,13 +23,17 @@ import type { DurablePipelineCalls } from './durable';
 import { settleAll } from './parallel';
 import { makeMusicTrack, type MadeMusicTrack, type MusicTrackAttempt } from './platformer2-music';
 import type { PaintAsk, PaintKit } from './painting';
-import { SHOOTER2_MUSIC_PROMPT_VERSION, levelTracks, shooter2MusicAsk } from './shooter2-music';
+import {
+  SHOOTER2_MUSIC_PROMPT_VERSION,
+  levelTracks,
+  shooter2MusicAsk,
+  type MusicFor,
+} from './shooter2-music';
 
 const MOCK_PAINTER = 'mock-image-edit';
 
 /** What every such game's world has, whatever else is in it. */
 export interface PaintedWorld {
-  ship: { name: string };
   music: Record<Shooter2MusicTrack, { mood: string; bpm: number; key: string }>;
 }
 
@@ -38,9 +42,11 @@ type Store = (roles: readonly GeneratedGameAssetRole[], files: readonly Buffer[]
 /** One of the painted game types. */
 export interface PaintedGame<World extends PaintedWorld, Paintings extends Painted> {
   archetype: DevArchetypeId;
-  /** Which way it scrolls, for the composer. */
-  scrolls: 'vertical' | 'horizontal';
+  /** What kind of game it is, for the composer. */
+  musicFor: MusicFor;
   musicRoles: Readonly<Record<Shooter2MusicTrack, GeneratedGameAssetRole>>;
+  /** The player flies something, which the cover and the job's other pictures show. */
+  hasShip: boolean;
   artVersion: string;
   worldVersion: string;
   worldSchema: Record<string, unknown>;
@@ -58,8 +64,11 @@ export interface PaintedGame<World extends PaintedWorld, Paintings extends Paint
 
 /** What the rest of the job needs of a game's paintings. */
 export interface Painted {
-  /** The ship as it flies, cut out (PNG). */
-  ship: Promise<{ picture: Buffer }>;
+  /** The ship as it flies, cut out (PNG), in a game that has one. */
+  ship?: Promise<{ picture: Buffer }>;
+  /** The game's cover, or null: for a game whose cover is a painting of its
+   * own and not the usual one. */
+  cover?(): Promise<Buffer | null>;
   /** A story card, at the size the game draws it, or null. `pilot`: the
    * game's cover, for a game whose pilot is the player. */
   card(role: StoryArtRole, pilot: Buffer | null): Promise<Buffer | null>;
@@ -77,6 +86,8 @@ export interface PaintedUsage {
 
 export interface PaintedJob {
   design: DesignDoc;
+  /** The player's photo, when there is one. */
+  photo?: Buffer;
   painter: ImageEditModel;
   /** Recorded music is wanted. */
   music: boolean;
@@ -98,6 +109,11 @@ export interface PaintedJob {
     user: string;
     jsonSchema: Record<string, unknown>;
   }): Promise<unknown>;
+  /** A text model's answer about a picture (JPEG). */
+  look?(
+    prompt: { system: string; user: string; jsonSchema: Record<string, unknown> },
+    image: Buffer,
+  ): Promise<unknown>;
   /** Runs a local paid call in the image queue. */
   slot<T>(call: () => Promise<T>): Promise<T>;
   /** Shows that the network is down, and waits a while. */
@@ -110,8 +126,12 @@ export interface PaintedJob {
 
 export interface PaintedWork<World extends PaintedWorld = PaintedWorld> {
   world: Promise<World>;
-  /** The ship as it flies, cut out (PNG): what the cover shows. */
-  ship: Promise<Buffer>;
+  /** The ship as it flies, cut out (PNG): what the cover shows. Null in a game
+   * without one. */
+  ship: Promise<Buffer> | null;
+  /** The cover this game paints itself, stored; null when it leaves that to
+   * the job, or could not. */
+  cover(): Promise<Buffer | null>;
   /** A story card of the ship and the flagship as they fly, stored under
    * `assetRole`; null when it could not be painted. */
   card(
@@ -155,13 +175,18 @@ export function startPainted<World extends PaintedWorld, Paintings extends Paint
     );
   const work = {
     world,
-    ship: paintings.then(async ({ ship }) => (await ship).picture),
+    ship: game.hasShip ? paintings.then(async ({ ship }) => (await ship!).picture) : null,
     painted: paintings.then((made) => game.store(made, store)),
     music: job.music ? world.then((made) => recordMusic(job, game, made)) : Promise.resolve(),
   };
-  for (const part of Object.values(work)) (part as Promise<unknown>).catch(() => {});
+  for (const part of Object.values(work)) (part as Promise<unknown> | null)?.catch(() => {});
   return {
     ...work,
+    cover: async () => {
+      const cover = (await (await paintings).cover?.()) ?? null;
+      if (cover) await store(['keyArt'], [cover]);
+      return cover;
+    },
     card: async (role, assetRole, pilot) => {
       const card = await (await paintings).card(role, pilot);
       if (card) await store([assetRole], [card]);
@@ -269,6 +294,20 @@ function paintKit<World extends PaintedWorld>(
       }
     },
     cache,
+    ...(job.photo ? { photo: job.photo } : {}),
+    ...(job.look
+      ? {
+          look: async ({ image, ...prompt }) => {
+            try {
+              return await job.look!(prompt, image);
+            } catch (error) {
+              job.rethrow(error);
+              console.warn('a painting could not be looked at:', error);
+              return null;
+            }
+          },
+        }
+      : {}),
     rethrow: job.rethrow,
     note: job.note,
     refused: (ask, painting, reason) => {
@@ -288,7 +327,7 @@ function paintKit<World extends PaintedWorld>(
  * leaves that song playing from the notes written into the game. */
 async function recordMusic<World extends PaintedWorld>(
   job: PaintedJob,
-  { archetype, musicRoles, scrolls }: AnyGame<World>,
+  { archetype, musicRoles, musicFor }: AnyGame<World>,
   { music }: World,
 ): Promise<void> {
   const { mock, durable } = job;
@@ -303,7 +342,7 @@ async function recordMusic<World extends PaintedWorld>(
   }
   const { workspace } = job;
   const make = async (track: Shooter2MusicTrack): Promise<MadeMusicTrack | null> => {
-    const ask = shooter2MusicAsk(music, track, mock, scrolls);
+    const ask = shooter2MusicAsk(music, track, mock, musicFor);
     // The cloud step that answered the latest clip, for its usage row.
     let requestId: string | undefined;
     const usage = (attempt: MusicTrackAttempt) => {
@@ -349,7 +388,7 @@ async function recordMusic<World extends PaintedWorld>(
   const kept = (track: Shooter2MusicTrack): Buffer | null => {
     const entry = generatedAssetForRole(workspace.dir, musicRoles[track]);
     return entry?.promptVersion === SHOOTER2_MUSIC_PROMPT_VERSION &&
-      entry.promptSha256 === shooter2MusicAsk(music, track, mock, scrolls).promptSha256
+      entry.promptSha256 === shooter2MusicAsk(music, track, mock, musicFor).promptSha256
       ? readFileSync(join(workspace.dir, entry.filename))
       : null;
   };
@@ -363,7 +402,7 @@ async function recordMusic<World extends PaintedWorld>(
   );
   const heard = made.flatMap(({ track, wav }) => (wav ? [{ track, wav }] : []));
   for (const { track, wav } of levelTracks(heard)) {
-    const { model, promptSha256 } = shooter2MusicAsk(music, track, mock, scrolls);
+    const { model, promptSha256 } = shooter2MusicAsk(music, track, mock, musicFor);
     await workspace.storePaintedMusic(archetype, musicRoles[track], {
       wav,
       model,

@@ -21,3 +21,4 @@ export * from './sprite-mask-lab';
 export * from './run-inbetweens';
 export * from './asset-manifest';
 export * from './shooter2';
+export * from './racing2';

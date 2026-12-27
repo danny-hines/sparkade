@@ -33,6 +33,8 @@ import {
 } from './platformer2-settings';
 import { HSHOOTER2_PAINTINGS } from './hshooter2-paint';
 import { hshooter2ImageModel, hshooter2Music } from './hshooter2-settings';
+import { RACING2_PAINTINGS } from './racing2-paint';
+import { racing2ImageModel, racing2Music } from './racing2-settings';
 import { SHOOTER2_PAINTINGS } from './shooter2-paint';
 import { shooter2ImageModel, shooter2Music } from './shooter2-settings';
 
@@ -162,7 +164,7 @@ export function platformer2GenerationEstimate(
   };
 }
 
-/** What a painted V2 shooter costs beside its text passes: its painter, how
+/** What a painted V2 game costs beside its text passes: its painter, how
  * many paintings, and whether music is recorded. */
 interface PaintedCosts {
   painter: ImageEditModel;
@@ -206,7 +208,25 @@ export const hshooter2GenerationEstimate = (
     env,
   );
 
-/** The estimate for a painted V2 shooter: a shooter's text passes and the one
+export const racing2GenerationEstimate = (
+  c: SparkadeConfig,
+  hasPhoto: boolean,
+  busy: boolean,
+  env: Record<string, string | undefined> = process.env,
+) =>
+  paintedGenerationEstimate(
+    {
+      painter: racing2ImageModel(c, env),
+      paintings: RACING2_PAINTINGS,
+      music: racing2Music(c, env) === 'generated',
+    },
+    c,
+    hasPhoto,
+    busy,
+    env,
+  );
+
+/** The estimate for a painted V2 game: its text passes and the one
  * that describes its world, its cover (and portraits, with a photo) by the
  * server's own image model, every painting by its own painter, and its music.
  * Same shape as `generationEstimate`. */

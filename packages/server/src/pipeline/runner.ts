@@ -110,6 +110,10 @@ import { hshooter2ImageModel, hshooter2Music, makesHShooter2 } from './hshooter2
 import { hshooter2Flight } from './hshooter2-stages';
 import type { HShooter2World } from './hshooter2-world';
 import { startPainted, type PaintedJob, type PaintedWork } from './painted-job';
+import { racing2Game } from './racing2-job';
+import { racing2Plan, rivalNames, seedsOf } from './racing2-paint';
+import { makesRacing2, racing2ImageModel, racing2Music } from './racing2-settings';
+import { castInto, worded, type Racing2World } from './racing2-world';
 import { SHOOTER2_GAME } from './shooter2-job';
 import { makesShooter2, shooter2ImageModel, shooter2Music } from './shooter2-settings';
 import { shooter2Flight } from './shooter2-stages';
@@ -134,6 +138,7 @@ import {
   runtimeArchetypes,
   toPlatformer2Spec,
   toHShooter2Spec,
+  toRacing2Spec,
   toShooter2Spec,
 } from '@sparkade/archetypes';
 import {
@@ -142,6 +147,7 @@ import {
   fighterStylePreference,
   shooterStyleInWords,
   hshooter2AssetLabel,
+  racing2AssetLabel,
   shooter2AssetLabel,
   bossRecipePlan,
   isBossRecipeArchetype,
@@ -179,6 +185,7 @@ import {
   type RuntimeArchetypeId,
   type Platformer2Spec,
   type HShooter2Spec,
+  type Racing2Spec,
   type Shooter2Spec,
   type Platformer2HeroRecord,
   PLATFORMER2_MUSIC_ROLES,
@@ -745,11 +752,12 @@ type PipelineLlmCall = (
 /** A stored game's spec for the design history: a V2 game is read as the type
  * it was designed as (its fingerprint, hero, boss and palette). */
 export function designedSpecForHistory(
-  spec: GameSpec | Platformer2Spec | Shooter2Spec | HShooter2Spec | null,
+  spec: GameSpec | Platformer2Spec | Shooter2Spec | HShooter2Spec | Racing2Spec | null,
 ): GameSpec | null {
   if (spec?.archetype === 'platformer2') return { ...spec, archetype: 'platformer' };
   if (spec?.archetype === 'shooter2') return { ...spec, archetype: 'shooter' };
   if (spec?.archetype === 'hshooter2') return { ...spec, archetype: 'hshooter' };
+  if (spec?.archetype === 'racing2') return { ...spec, archetype: 'racing' };
   return spec;
 }
 
@@ -882,8 +890,8 @@ export interface NewJobInputs {
   /** Explicit engine chosen by the player; authoritative over model classification.
    * `platformer2` only when the platformer2 switch let the request through
    * (platformer2-settings.ts); it is designed as a platformer, see
-   * `designArchetypeFor`. `shooter2` and `hshooter2` likewise
-   * (shooter2-settings.ts, hshooter2-settings.ts). */
+   * `designArchetypeFor`. `shooter2`, `hshooter2` and `racing2` likewise
+   * (shooter2-settings.ts, hshooter2-settings.ts, racing2-settings.ts). */
   requestedArchetype?: RuntimeArchetypeId;
   /** User-approved guided creation inputs. */
   creationBrief?: CreationBrief;
@@ -1642,7 +1650,10 @@ export class GenerationRunner {
       archetypeVersion: '',
     });
     const makes =
-      wantsLibraryHero(inputs) || makesShooter2(inputs) || makesHShooter2(inputs)
+      wantsLibraryHero(inputs) ||
+      makesShooter2(inputs) ||
+      makesHShooter2(inputs) ||
+      makesRacing2(inputs)
         ? inputs.requestedArchetype
         : undefined;
     this.publishFeed({
@@ -2537,7 +2548,7 @@ export class GenerationRunner {
       }
 
       // A V2 job is designed and generated as the type it is a version of (the
-      // design model never sees `platformer2`, `shooter2` or `hshooter2`); `wantsLibraryHero(job)`
+      // design model never sees `platformer2` or any other V2 id); `wantsLibraryHero(job)`
       // (job.requestedArchetype === 'platformer2') is the flag that later
       // swaps the generated hero for a body-library hero.
       const designArchetype = designArchetypeFor(job.requestedArchetype);
@@ -2810,6 +2821,7 @@ export class GenerationRunner {
           const label =
             shooter2AssetLabel(asset.role) ??
             hshooter2AssetLabel(asset.role) ??
+            racing2AssetLabel(asset.role) ??
             asset.role.replace(/([A-Z])/g, ' $1').toLowerCase();
           feed('asset', `Finished ${label}`, 'building-assets', {
             role: asset.role,
@@ -2826,13 +2838,16 @@ export class GenerationRunner {
           ? 'shooter2'
           : makesHShooter2(job) && design.archetype === 'hshooter'
             ? 'hshooter2'
-            : null;
+            : makesRacing2(job) && design.archetype === 'racing'
+              ? 'racing2'
+              : null;
       if (libraryHero || paintedAs) assetWorkspace = openAssetWorkspace();
 
-      // ---- shooter2 and hshooter2 (painted-job.ts) ----------------------------------------
+      // ---- shooter2, hshooter2 and racing2 (painted-job.ts) -------------------------------
       // Its world, paintings and music start now, from the design alone, beside
-      // the shooter that is written as usual. They take the place of that
-      // shooter's own craft, enemies, boss and backgrounds further down.
+      // the game that is written as usual. They take the place of that game's
+      // own art further down: a shooter's craft, enemies, boss and backgrounds,
+      // a racer's vehicles, scenery and cover.
       const paintedJob: PaintedJob | null = paintedAs
         ? {
             design,
@@ -2841,10 +2856,16 @@ export class GenerationRunner {
                   painter: shooter2ImageModel(config, settingsEnv),
                   music: shooter2Music(config, settingsEnv) === 'generated',
                 }
-              : {
-                  painter: hshooter2ImageModel(config, settingsEnv),
-                  music: hshooter2Music(config, settingsEnv) === 'generated',
-                }),
+              : paintedAs === 'hshooter2'
+                ? {
+                    painter: hshooter2ImageModel(config, settingsEnv),
+                    music: hshooter2Music(config, settingsEnv) === 'generated',
+                  }
+                : {
+                    painter: racing2ImageModel(config, settingsEnv),
+                    music: racing2Music(config, settingsEnv) === 'generated',
+                    ...(photo ? { photo } : {}),
+                  }),
             mock: mockImages,
             mockDelay: mockImageDelay,
             durable: this.durable,
@@ -2896,7 +2917,31 @@ export class GenerationRunner {
         paintedJob && paintedAs === 'shooter2' ? startPainted(paintedJob, SHOOTER2_GAME) : null;
       const hshooter2Work: PaintedWork<HShooter2World> | null =
         paintedJob && paintedAs === 'hshooter2' ? startPainted(paintedJob, HSHOOTER2_GAME) : null;
-      const paintedWork = shooter2Work ?? hshooter2Work;
+      const racing2Work: PaintedWork<Racing2World> | null =
+        paintedJob && paintedAs === 'racing2'
+          ? startPainted(
+              paintedJob,
+              racing2Game(design, (race, sky) => {
+                // The waiting room lights race 1's land by it.
+                if (race === 'level1')
+                  feed('progress', 'The light of race 1 is set', 'building-assets', {
+                    racing2Sky: sky,
+                  });
+              }),
+            )
+          : null;
+      if (racing2Work && paintedJob) {
+        const { music } = paintedJob;
+        racing2Work.world.then(
+          (world) =>
+            feed('progress', 'Five racers and their world are chosen', 'writing-spec', {
+              racing2: racing2Plan(world, seedsOf(design), music),
+            }),
+          // Whoever needs the world reports that there is none.
+          () => {},
+        );
+      }
+      const paintedWork = shooter2Work ?? hshooter2Work ?? racing2Work;
 
       // ---- platformer2 recorded music (platformer2.music: generated) -------
       // A level theme and a boss theme from a music model, asked for now, from
@@ -3836,6 +3881,11 @@ export class GenerationRunner {
             parts.levels = canonicalLevelsOf(canonical);
             const roster = isRecord(canonical) ? canonical : null;
             if (archetype === 'fighter') parts.player = roster?.['player'];
+            if (racing2Work) {
+              const rivals = rivalNames(parts.levels);
+              if (rivals.length)
+                feed('progress', `Racing against ${rivals.join(', ')}`, 'writing-spec', { rivals });
+            }
             tick(restoredStages.has('levels') ? 'Levels restored' : 'Levels');
           }),
           (resumedEntities !== undefined
@@ -4090,6 +4140,7 @@ export class GenerationRunner {
       if (!libraryHero && !paintedWork) assetWorkspace = openAssetWorkspace();
       const shooter2World = shooter2Work ? await shooter2Work.world : null;
       const hshooter2World = hshooter2Work ? await hshooter2Work.world : null;
+      const racing2World = racing2Work ? await racing2Work.world : null;
       // The other pictures (the cover, the portraits) name the ship as it was
       // painted.
       const paintedShip = (shooter2World ?? hshooter2World)?.ship;
@@ -4622,7 +4673,7 @@ export class GenerationRunner {
         gameplay: Buffer;
         presentationReference: Buffer;
       };
-      const playerCraftTask: Promise<PlayerCraftAssets | null> = paintedWork
+      const playerCraftTask: Promise<PlayerCraftAssets | null> = paintedWork?.ship
         ? paintedWork.ship.then((ship) => ({ gameplay: ship, presentationReference: ship }))
         : playerCraftIdentity
         ? (async () => {
@@ -4821,8 +4872,11 @@ export class GenerationRunner {
       // Visible racers establish one costumed character in key art first.
       // Vehicle-only cups still establish the craft before presentation art.
       const racingSpec = spec.archetype === 'racing' ? spec : null;
-      const racingIdentity = racingSpec?.identity;
-      const visibleRacingPlayer = !!racingIdentity && racingArtSubject(racingIdentity).rider !== 'none';
+      // A racing2 game's racers and places are its own paintings: none of the
+      // steps that make V1's from the identity run for it.
+      const racingIdentity = racing2Work ? undefined : racingSpec?.identity;
+      const visibleRacingPlayer =
+        !!racingIdentity && racingArtSubject(racingIdentity).rider !== 'none';
       const racingPlayerPhoto = visibleRacingPlayer ? photoReference : undefined;
       const paintKeyArt = (reference: Buffer | undefined, craftBrief?: { visualConcept: string }) =>
         cachedGeneratedAsset({
@@ -5267,27 +5321,30 @@ export class GenerationRunner {
               if (check) await check.early.image.catch(() => {});
               return paintKeyArt(keyArtReference);
             })
-          : settleAll([playerCraftTask, racingPlayerStripTask]).then(
-        async ([craftAssets, racingCraft]) => {
-          const craftBrief = craftAssets
-            ? playerCraftIdentity
-            : racingCraft && racingIdentity
-              ? { visualConcept: racingIdentity.playerCraftConcept }
-              : undefined;
-          const reference = craftAssets
-            ? await buildHShooterIdentityReference(
-                photoReference,
-                craftAssets.presentationReference,
-              )
-            : racingCraft
-              ? await buildRacingIdentityReference(
-                  photoReference,
-                  racingCraft.presentationReference,
-                )
-              : keyArtReference;
-          return paintKeyArt(reference, craftBrief);
-        },
-      );
+          : racing2Work
+            ? // Painted from the player's model sheet and the racers themselves.
+              racing2Work.cover().then((cover) => cover ?? paintKeyArt(keyArtReference))
+            : settleAll([playerCraftTask, racingPlayerStripTask]).then(
+                async ([craftAssets, racingCraft]) => {
+                  const craftBrief = craftAssets
+                    ? playerCraftIdentity
+                    : racingCraft && racingIdentity
+                      ? { visualConcept: racingIdentity.playerCraftConcept }
+                      : undefined;
+                  const reference = craftAssets
+                    ? await buildHShooterIdentityReference(
+                        photoReference,
+                        craftAssets.presentationReference,
+                      )
+                    : racingCraft
+                      ? await buildRacingIdentityReference(
+                          photoReference,
+                          racingCraft.presentationReference,
+                        )
+                      : keyArtReference;
+                  return paintKeyArt(reference, craftBrief);
+                },
+              );
 
       // One visual identity feeds gameplay foundations and both portrait expressions.
       // Racing establishes this before its gameplay work; other genres share keyArtTask.
@@ -6256,15 +6313,15 @@ export class GenerationRunner {
             });
           },
         );
-      /** shooter2 and hshooter2: the scene painted from the ship and the flagship as they
-       * fly; one that could not be is painted as in every other game. */
+      /** A painted V2 game: the scene painted from its own ship and flagship, or
+       * its own racers; one that could not be is painted as in every other game. */
       const flownStoryTask = async (
         { card }: PaintedWork,
         role: StoryArtRole,
         assetRole: GeneratedGameAssetRole,
       ): Promise<Buffer> => {
         return (
-          (await card(role, assetRole, role === 'boss' ? null : await keyArtTask)) ??
+          (await card(role, assetRole, role === 'boss' || racing2Work ? null : await keyArtTask)) ??
           paintStory(role, assetRole)
         );
       };
@@ -11694,6 +11751,17 @@ export class GenerationRunner {
         portraitDefeatTask,
         playerCraftTask,
         ...(paintedWork ? [paintedWork.painted, paintedWork.music] : []),
+        // The other games' story cards wait for the cover; a racer's do not. One
+        // that could not be painted is no reason to lose the game.
+        ...(racing2Work
+          ? [
+              keyArtTask.catch((error: unknown) => {
+                throwIfSuspended(error);
+                if (abort.signal.aborted) throw error;
+                console.warn('the cover could not be painted:', error);
+              }),
+            ]
+          : []),
       ];
 
       // Write the game as it stands into staging: game.json, mechanics.json
@@ -11703,14 +11771,16 @@ export class GenerationRunner {
       const storeGame = (earlyOpen?: GameMetaFile['earlyOpen']) => {
         // A V2 game is stored as its own type (game.json, meta, row); it was
         // designed, validated and painted as the type it is a version of.
-        const storedSpec: GameSpec | Platformer2Spec | Shooter2Spec | HShooter2Spec =
+        const storedSpec: GameSpec | Platformer2Spec | Shooter2Spec | HShooter2Spec | Racing2Spec =
           libraryHero && spec.archetype === 'platformer'
             ? toPlatformer2Spec(spec)
             : shooter2World && spec.archetype === 'shooter'
               ? toShooter2Spec(spec, shooter2Flight(spec, shooter2World))
               : hshooter2World && spec.archetype === 'hshooter'
                 ? toHShooter2Spec(spec, hshooter2Flight(spec, hshooter2World))
-              : spec;
+                : racing2World && spec.archetype === 'racing'
+                  ? toRacing2Spec(castInto(worded(spec), racing2World))
+                  : spec;
         const storedArchetype = storedSpec.archetype as ArchetypeId;
         const storedArchetypeVersion = runtimeArchetypes[storedSpec.archetype].version;
         if (storedSpec !== spec) {

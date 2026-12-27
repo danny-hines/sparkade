@@ -1,7 +1,8 @@
-// The switches of the painted V2 shooters: whether this server makes one, and
+// The switches of the painted V2 games: whether this server makes one, and
 // how. Each setting is read through ONE function here so every check (POST
 // /api/games, the runner, startup validation, the cloud host) agrees. The
-// tables of settings are in shooter2-settings.ts and hshooter2-settings.ts.
+// tables of settings are in shooter2-settings.ts, hshooter2-settings.ts and
+// racing2-settings.ts.
 //
 // They work as platformer2's do (platformer2-settings.ts): with generation off
 // the type is an unknown id everywhere; it never joins ARCHETYPE_IDS, so
@@ -9,8 +10,8 @@
 // is designed as into one; the website and the kiosks are switched on one at a
 // time.
 //
-// There is no way to make one without its painter: the ship, the enemies and
-// the boss are all paintings. So the switch counts as off while the painter's
+// There is no way to make one without its painter: whoever is in it is a
+// painting. So the switch counts as off while the painter's
 // key is missing (`ready`), and the request stays what it was.
 import type { SparkadeConfig } from '@sparkade/shared';
 import {
@@ -22,7 +23,7 @@ import {
 import { nonEmpty, onOff } from './platformer2-settings';
 
 type Env = Record<string, string | undefined>;
-type Painted2 = 'shooter2' | 'hshooter2';
+type Painted2 = 'shooter2' | 'hshooter2' | 'racing2';
 
 export const DEFAULT_PAINTER = 'meta:muse-image-2.0';
 export const PAINTED_MUSIC_MODES = ['composed', 'generated'] as const;

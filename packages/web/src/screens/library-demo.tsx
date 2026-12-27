@@ -60,6 +60,9 @@ export function LibraryDemo(props: {
           // A stored V2 game comes back with its own archetype ('platformer2').
           const spec = detail.spec as RuntimeGameSpec | null;
           if (disposed || !spec || detail.item.status !== 'ready' || !canvasRef.current) return;
+          // A 3D race needs most of a cabinet's graphics memory: the library
+          // keeps showing its cover.
+          if (spec.archetype === 'racing2') return;
           // Load the baked likeness so the demo hero wears the SAME face as the
           // real game (photo games composite it onto the hero head — without it
           // the demo would show a different, faceless sprite).

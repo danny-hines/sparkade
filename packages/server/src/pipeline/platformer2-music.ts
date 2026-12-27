@@ -82,6 +82,10 @@ export interface MusicTrackAsk {
   seconds: number;
   /** Where the loop's length is looked for. */
   bpm?: number;
+  /** When no try loops cleanly: the loosest loop that will do, by its `match`
+   * (0 is no rhythm in common, music-loop.ts wants 0.45). Without it a track
+   * that never loops cleanly is not made. */
+  settle?: number;
 }
 
 export interface MadeMusicTrack extends LoopedTrack {
@@ -95,7 +99,7 @@ export interface MadeMusicTrack extends LoopedTrack {
  * Make one track: ask the model (the mock provider synthesises its own clip),
  * cut the clip into a loop, and try once more when either step fails.
  * `onAttempt` is told of every model call, for the cost ledger. Returns null
- * when no try gave a loop; throws only when `signal` aborts.
+ * when no try gave a loop (nor, with `settle`, a loose one); throws only when `signal` aborts.
  */
 export async function makeMusicTrack(opts: {
   ask: MusicTrackAsk;
@@ -105,7 +109,8 @@ export async function makeMusicTrack(opts: {
   /** Stands in for the model call: a cloud host's step, or a test's. */
   generate?: (prompt: string, seconds: number) => Promise<Buffer>;
 }): Promise<MadeMusicTrack | null> {
-  const { track, prompt, model, promptSha256, seconds, bpm } = opts.ask;
+  const { track, prompt, model, promptSha256, seconds, bpm, settle } = opts.ask;
+  let loose: LoopedTrack | null = null;
   const costUsd = opts.mock ? 0 : FAL_MUSIC_CLIP_USD;
   const generate =
     opts.generate ??
@@ -131,13 +136,15 @@ export async function makeMusicTrack(opts: {
     let reason = 'the clip has no point where its rhythm lines up with its start';
     try {
       loop = loopTrackFromWav(clip, bpm || undefined);
+      const other = !loop && settle ? loopTrackFromWav(clip, bpm || undefined, settle) : null;
+      if (other && other.match > (loose?.match ?? 0)) loose = other;
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error);
     }
     opts.onAttempt?.({ track, model, costUsd, failed: !loop, ...(loop ? {} : { reason }) });
     if (loop) return { ...loop, track, model, prompt, promptSha256 };
   }
-  return null;
+  return loose && { ...loose, track, model, prompt, promptSha256 };
 }
 
 /** The same for one of a platformer2 game's two tracks. */

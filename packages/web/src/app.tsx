@@ -28,6 +28,7 @@ import { SpriteEditorScreen } from './screens/sprite-editor';
 import { PlaytestScreen } from './screens/playtest';
 import { LoadingRoomLabScreen } from './screens/loading-room-lab';
 import { RacingDevScreen } from './screens/racing-dev';
+import { Racing2LabScreen } from './screens/racing2-lab';
 import { PresentationLabScreen } from './screens/presentation-lab';
 import { PlatformerPosesLabScreen } from './screens/platformer-poses-lab';
 import { PlatformerLevelsLabScreen } from './screens/platformer-levels-lab';
@@ -61,6 +62,7 @@ export function App(): ComponentChildren {
     if (dev === 'playtest') return <PlaytestScreen />;
     if (dev === 'loading-room') return <LoadingRoomLabScreen />;
     if (dev === 'racing') return <RacingDevScreen />;
+    if (dev === 'racing2') return <Racing2LabScreen />;
     if (dev === 'presentation') return <PresentationLabScreen />;
     if (dev === 'platformer-poses') return <PlatformerPosesLabScreen />;
     if (dev === 'fighter-poses') return <FighterPosesLabScreen />;

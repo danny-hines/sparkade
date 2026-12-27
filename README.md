@@ -548,6 +548,48 @@ Its building screen is the same hangar with the ship lying on its side (`view: '
 `makes: "hshooter2"`. `npx tsx scripts/hangar-art.mts pack-side` packs that view's art from the
 hangar's own paintings and asks for none.
 
+## racing2 generation (experimental, off by default)
+
+`racing2` is the racer as a painted race in real 3D: five racers seen from behind, three courses in
+one place, each under a sky of its own. The rules of a race (laps, places, points, rivals) are the
+racer's own (`packages/archetypes/src/racing/logic.ts`); `packages/archetypes/src/racing2/` draws and
+drives it. It is never in `ARCHETYPE_IDS`, and its settings work as shooter2's do
+(`packages/server/src/pipeline/racing2-settings.ts`).
+
+| Setting (`config.json`) | Environment | Default | What it does |
+| ----------------------- | ----------- | ------- | ------------ |
+| `racing2.generation` | `SPARKADE_RACING2_GENERATION` | `false` | Lets `POST /api/games` accept `requestedArchetype: "racing2"`. Counts as off while the painter's key is missing. |
+| `racing2.replaceRacing` | `SPARKADE_RACING2_REPLACE_RACING` | `false` | With `generation` on too, a request for `racing` (local, or at the website) is made as one. |
+| none | `SPARKADE_RACING2_KIOSKS` | off | In the site's environment, with `generation` on too: a Racing job from a kiosk that says it can play `racing2` is made as one. |
+| `racing2.imageModel` | `SPARKADE_RACING2_IMAGE_MODEL` | `meta:muse-image-2.0` | The painter, written `<provider>:<model id>`. |
+| `racing2.music` | `SPARKADE_RACING2_MUSIC` | `generated` | As `shooter2.music`. |
+
+It is designed as a racing game, then one more text step says how they race (`hover`, `kart`,
+`moto`, `jetski` or `runner`) and where (`land`, `city`, `ship`, `clouds` or `space`), and describes
+the racers, the place and its three skies (`racing2-world.ts`). Any way of moving goes with any
+place. The player never gets the heavy body.
+
+Everything is painted over the templates in `packages/generation/racing-guides`, recoloured to the
+game's own colours first: they hold the shapes, sizes and angles the 3D needs, so the painter only
+decides what things look like. Code then cuts the racers out and compares each with its template
+(`assets/racing2-racers.ts`), takes the painted tread off the tyres of karts and motorcycles so that
+the game can draw one that rolls (`assets/racing2-wheels.ts`), and evens out the pictures that tile (`assets/racing2-places.ts`). The
+player is asked for up to three times and the job fails without them. Everything else is asked for
+twice, and is its own recoloured template when neither can be used. The light in the race is taken
+from the painted sky. About twenty paintings a game. The courses come from seeds, one for each race. `packages/web/src/stored-racing2.ts` loads it; when its art cannot be loaded, or
+there is no WebGL, the cup is played as the racer it was designed as.
+
+While one is made, the building screen is a test track (`packages/archetypes/src/test-track`, run by
+`packages/web/src/test-track`): a robot in a kart on a toy track across the workshop's floor. As the
+game's own track, land and racers are painted they spread out over the toys, and the robot becomes
+the player; what is finished stands along a little road at the top. The doors to race 1 open when
+the game can be played. It opens when the job's first event says `makes: "racing2"`, and is told in
+three more what to lay its land with before the art is described. `/?dev=loading-room&game=<id>` on
+a dev server plays it with a finished game's own build events; `scripts/track-art.mts` made its art.
+
+The world is on a canvas of its own under the game's (`packages/engine/src/world-canvas.ts`), at
+1024x600 even on a Pi 3, and needs WebGL. `/?dev=racing2` tries any way of moving in any place.
+
 ## Adding another archetype
 
 1. `packages/shared/src/schemas/<id>.schema.json` — full game schema (copy the shared `$defs`

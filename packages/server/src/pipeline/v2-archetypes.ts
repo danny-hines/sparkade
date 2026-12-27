@@ -11,10 +11,11 @@ import {
   hshooter2Ready,
   hshooter2ReplacesHShooter,
 } from './hshooter2-settings';
+import { RACING2_ARCHETYPE, racing2Ready, racing2ReplacesRacing } from './racing2-settings';
 import { SHOOTER2_ARCHETYPE, shooter2Ready, shooter2ReplacesShooter } from './shooter2-settings';
 
 type Env = Record<string, string | undefined>;
-type V2Config = Pick<SparkadeConfig, 'platformer2' | 'shooter2' | 'hshooter2'>;
+type V2Config = Pick<SparkadeConfig, 'platformer2' | 'shooter2' | 'hshooter2' | 'racing2'>;
 
 /** The V2 type a local request for `value` is made as, or null when it is made
  * as the type it names (or, for a V2 id, refused). The config is read only for
@@ -29,11 +30,13 @@ export function madeAsV2(
   if (value === SHOOTER2_ARCHETYPE) return shooter2Ready(config(), env) ? SHOOTER2_ARCHETYPE : null;
   if (value === HSHOOTER2_ARCHETYPE)
     return hshooter2Ready(config(), env) ? HSHOOTER2_ARCHETYPE : null;
+  if (value === RACING2_ARCHETYPE) return racing2Ready(config(), env) ? RACING2_ARCHETYPE : null;
   if (value === 'platformer')
     return platformer2ReplacesPlatformer(config(), env) ? PLATFORMER2_ARCHETYPE : null;
   if (value === 'shooter')
     return shooter2ReplacesShooter(config(), env) ? SHOOTER2_ARCHETYPE : null;
   if (value === 'hshooter')
     return hshooter2ReplacesHShooter(config(), env) ? HSHOOTER2_ARCHETYPE : null;
+  if (value === 'racing') return racing2ReplacesRacing(config(), env) ? RACING2_ARCHETYPE : null;
   return null;
 }

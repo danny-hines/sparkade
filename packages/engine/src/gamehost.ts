@@ -31,6 +31,7 @@ import {
 } from './overlays';
 import { ParticleSystem } from './particles';
 import { makeWeather, type Weather } from './weather';
+import { WorldCanvas } from './world-canvas';
 import { Camera, Renderer } from './renderer';
 import { makeUiTheme } from './theme';
 import { uiKitFor } from './ui-kit';
@@ -126,6 +127,8 @@ export interface ArchetypeRuntime {
   create(engine: EngineContext, spec: RuntimeGameSpec): GameInstance;
   /** Its world is painted, not pixel art: the weather over it is painted too. */
   painted?: boolean;
+  /** Its games show their world on a canvas of their own (`GameInstance.worldCanvas`). */
+  ownCanvas?: boolean;
 }
 
 export interface GameHostCallbacks {
@@ -141,6 +144,7 @@ type HostState = 'howto' | 'game' | 'paused' | 'tally' | 'initials' | 'board';
 
 export class GameHost {
   private renderer: Renderer;
+  private under: WorldCanvas | null;
   private audio: AudioSys;
   private music: ChiptunePlayer;
   private sfx: SfxSynth;
@@ -192,7 +196,8 @@ export class GameHost {
       recordedMusic?: Readonly<Partial<Record<RecordedTrackName, ArrayBuffer>>>;
     },
   ) {
-    this.renderer = new Renderer(opts.canvas);
+    this.renderer = new Renderer(opts.canvas, opts.archetype.ownCanvas);
+    this.under = opts.archetype.ownCanvas ? new WorldCanvas(opts.canvas) : null;
     const family = gamePresentationFamily(opts.spec);
     this.renderer.presentationFamily = family;
     // A game with a presentation family gets its own frame, colours and
@@ -572,6 +577,7 @@ export class GameHost {
 
   private render(): void {
     const r = this.renderer;
+    this.under?.show(this.instance.worldCanvas ?? null);
     switch (this.state) {
       case 'howto':
         this.howto.render(r);
@@ -683,6 +689,7 @@ export class GameHost {
     this.disposed = true;
     this.loop.stop();
     this.instance.dispose();
+    this.under?.show(null);
     this.music.dispose();
     this.audio.dispose();
   }

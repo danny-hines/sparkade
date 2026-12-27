@@ -13,6 +13,7 @@ import { SseHub } from './pipeline/sse';
 import { ConfigStore } from './storage/config';
 import { assertPlatformer2Settings } from './pipeline/platformer2-settings';
 import { assertHShooter2Settings } from './pipeline/hshooter2-settings';
+import { assertRacing2Settings } from './pipeline/racing2-settings';
 import { assertShooter2Settings } from './pipeline/shooter2-settings';
 import { Db } from './storage/db';
 import { GameFiles, reconcileGames, seedGoldenGames } from './storage/files';
@@ -47,6 +48,7 @@ async function main(): Promise<void> {
   assertPlatformer2Settings(configStore.get());
   assertShooter2Settings(configStore.get());
   assertHShooter2Settings(configStore.get());
+  assertRacing2Settings(configStore.get());
   const db = new Db(dir);
   const files = new GameFiles(dir);
   const hub = new SseHub();

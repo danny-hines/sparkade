@@ -13,6 +13,8 @@ const nextConfig: NextConfig = {
       '../../packages/generation/golden/*.json',
       // The plain mannequin a platformer2 hero is drawn over (about 5 MB).
       '../../packages/generation/body-library/**/*',
+      // The templates a racing2 game is painted over (about 4 MB).
+      '../../packages/generation/racing-guides/**/*',
     ],
     '/api/generation/v1/*': ['../../node_modules/@ffmpeg-installer/**/*'],
   },

@@ -212,5 +212,9 @@ export interface GameInstance {
   /** The weather where the game is now, for one whose levels differ; omitted
    * keeps the spec's. */
   readonly weather?: WeatherKind;
+  /** The canvas the game shows its world on, for one whose archetype says it
+   * has one (`ArchetypeRuntime.ownCanvas`): the host lays it under its own, which
+   * then holds only what is drawn over the world. */
+  readonly worldCanvas?: HTMLCanvasElement | null;
   dispose(): void;
 }

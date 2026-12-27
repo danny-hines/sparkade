@@ -66,6 +66,8 @@ const SHOOTER2_KEYS =
   'Shooter V2 · arrows steer · tap left or right twice to roll · S fires · A changes weapon · X speed · Z bomb';
 const HSHOOTER2_KEYS =
   'H-Shooter V2 · arrows fly · S fires · hold A for a charged shot · X speed · Z bomb';
+const RACING2_KEYS =
+  'Racer V2 · left and right steer · hold Z to go · X boost (a runner holds it to sprint) · S brake · Q drift (a runner jumps)';
 
 /** `&track=flat`: the first level becomes an empty floor with one two-tile
  * step, so a run cycle, a jump and an attack can be judged with nothing in
@@ -289,13 +291,13 @@ export function PlaytestScreen(): ComponentChildren {
         let trialStory: ShooterTrial['story'] | undefined;
         const level = params.get('level');
         const startAt = level === 'boss' ? spec.levels?.length : Math.max(0, Number(level) - 1);
-        const offerStarts = () => {
+        const offerStarts = (places = ['1', '2', '3', 'boss']) => {
           const at = (to: string) => {
             const next = new URLSearchParams(location.search);
             next.set('level', to);
             return `/?${next}`;
           };
-          setStarts(['1', '2', '3', 'boss'].map((to) => ({ to, href: at(to) })));
+          setStarts(places.map((to) => ({ to, href: at(to) })));
         };
         if ((spec.archetype === 'shooter2' || spec.archetype === 'hshooter2') && gameId && detail) {
           // A stored painted shooter: its own art and music, as the play screen
@@ -312,6 +314,15 @@ export function PlaytestScreen(): ComponentChildren {
           recordedMusic = await loadRecordedMusic(gameId, detail.assets);
           offerStarts();
           setArtNote(spec.archetype === 'shooter2' ? SHOOTER2_KEYS : HSHOOTER2_KEYS);
+        }
+        if (spec.archetype === 'racing2' && gameId && detail) {
+          const { loadRecordedMusic } = await import('../recorded-music');
+          shooterV2 = await (
+            await import('../stored-racing2')
+          ).storedRacing2Archetype(gameId, undefined, Math.min(2, startAt));
+          recordedMusic = await loadRecordedMusic(gameId, detail.assets);
+          offerStarts(['1', '2', '3']);
+          setArtNote(RACING2_KEYS);
         }
         if (flight) {
           if (spec.archetype !== 'shooter')

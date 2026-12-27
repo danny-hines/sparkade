@@ -2,7 +2,7 @@
 // asked for again when it cannot be used, and kept in the job's artifact cache
 // once it can, so neither a retry nor a cloud job's next pass pays for it or
 // cuts it again. What the painted game types share (shooter2-paint.ts,
-// hshooter2-paint.ts).
+// hshooter2-paint.ts, racing2-paint.ts).
 import { createHash } from 'node:crypto';
 import { UnusablePaintingError } from '../assets/shooter2-raster';
 import type { ArtifactCache } from './artifact-cache';
@@ -33,6 +33,15 @@ export interface PaintKit<World = unknown> {
   /** One paid painting. Throws when there is none. */
   paint(ask: PaintAsk): Promise<Buffer>;
   cache: Pick<ArtifactCache, 'getOrCompute'>;
+  /** The player's photo, for a game whose player is seen. */
+  photo?: Buffer;
+  /** Asks a text model about a picture (JPEG); null when it has no answer. */
+  look?(ask: {
+    system: string;
+    user: string;
+    jsonSchema: Record<string, unknown>;
+    image: Buffer;
+  }): Promise<unknown>;
   /** Rethrows what must end the branch: a cloud step still to be answered, a
    * canceled job, a refused key. */
   rethrow(error: unknown): void;

@@ -16,6 +16,7 @@ import {
   generationEstimate,
   platformer2GenerationEstimate,
   hshooter2GenerationEstimate,
+  racing2GenerationEstimate,
   shooter2GenerationEstimate,
 } from '@sparkade/server/pipeline/generation-estimate';
 import { defaultConfig } from '@sparkade/server/storage/config';
@@ -119,10 +120,11 @@ async function handle(request: NextRequest, context: Context): Promise<Response>
         return NextResponse.json(platformer2GenerationEstimate(defaultConfig(), photo, false));
       const painted = kioskPainted({ requestedArchetype: kind as ArchetypeId, playableArchetypes });
       if (painted) {
-        const estimate =
-          painted.archetype === 'hshooter2'
-            ? hshooter2GenerationEstimate
-            : shooter2GenerationEstimate;
+        const estimate = {
+          shooter2: shooter2GenerationEstimate,
+          hshooter2: hshooter2GenerationEstimate,
+          racing2: racing2GenerationEstimate,
+        }[painted.archetype];
         return NextResponse.json(estimate(defaultConfig(), photo, false));
       }
       return NextResponse.json(

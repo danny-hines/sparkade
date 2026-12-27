@@ -116,7 +116,7 @@ const TYPES = [
 
 describe.each(TYPES)(
   'the $type switches here',
-  ({ type, of, kiosks, website, prefix, replaces }) => {
+  ({ type, of, other, kiosks, website, prefix, replaces }) => {
     const older = NEW_KIOSK.filter((id) => id !== type);
     const job = (playableArchetypes?: string[]) => ({
       requestedArchetype: of,
@@ -149,7 +149,7 @@ describe.each(TYPES)(
       expect(websitePainted(of, website)?.archetype).toBe(type);
       expect(websitePainted(of, kiosks)).toBeNull();
       expect(websitePainted(of, {})).toBeNull();
-      expect(websitePainted('racing', website)).toBeNull();
+      expect(websitePainted(other, website)).toBeNull();
       expect(websitePainted(undefined, website)).toBeNull();
     });
 

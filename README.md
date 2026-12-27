@@ -507,7 +507,7 @@ what is where in them; `packages/web/src/stored-shooter2.ts` loads it, and plays
 shooter's own drawings if it cannot. A game made on a local server is never published.
 
 Cloud generation makes one the same way, as steps of their own
-(`apps/site/lib/hosted-shooter2.ts` holds both switches), counted by the website's spend caps. It
+(`apps/site/lib/hosted-shooters.ts` holds both switches), counted by the website's spend caps. It
 needs `META_API_KEY` and, for recorded music, `FAL_KEY` in the site's environment.
 
 `?dev=playtest&game=<id>&level=2` (or `level=boss`) opens a stored game at a later level.
@@ -518,6 +518,35 @@ robot arms on a bare frame until the ship is painted. It opens when the job's fi
 own build events; `scripts/hangar-art.mts` made its art.
 
 `scripts/shooter2-lab.mts` and `scripts/shooter2-paint.mts` are the trial the recipe comes from.
+
+## hshooter2 generation (experimental, off by default)
+
+`hshooter2` is the horizontal shooter painted the way `shooter2` paints the vertical one: a ship in
+profile (one picture; it does not roll), the same kinds of fleet, flagship and level plans seen
+from the side, and three painted caves whose rock the ship can hit, with a boss chamber at the end.
+It is never in `ARCHETYPE_IDS`, and its settings work as shooter2's do
+(`packages/server/src/pipeline/hshooter2-settings.ts`).
+
+| Setting (`config.json`) | Environment | Default | What it does |
+| ----------------------- | ----------- | ------- | ------------ |
+| `hshooter2.generation` | `SPARKADE_HSHOOTER2_GENERATION` | `false` | Lets `POST /api/games` accept `requestedArchetype: "hshooter2"`. Counts as off while the painter's key is missing. |
+| `hshooter2.replaceHshooter` | `SPARKADE_HSHOOTER2_REPLACE_HSHOOTER` | `false` | With `generation` on too, a request for `hshooter` (local, or at the website) is made as one. |
+| none | `SPARKADE_HSHOOTER2_KIOSKS` | off | In the site's environment, with `generation` on too: an H-Shooter job from a kiosk that says it can play `hshooter2` is made as one. |
+| `hshooter2.imageModel` | `SPARKADE_HSHOOTER2_IMAGE_MODEL` | `meta:muse-image-2.0` | The painter, written `<provider>:<model id>`. |
+| `hshooter2.music` | `SPARKADE_HSHOOTER2_MUSIC` | `generated` | As `shooter2.music`. |
+
+It is designed as an hshooter and made as a shooter2 game is (`painted-job.ts` runs both). What
+differs is the caves. Code draws each one's outline first and checks that it can be flown
+(`packages/archetypes/src/hshooter2/cave.ts`); the painter then paints rock over that outline,
+strip after strip, twice each, and the closer one is taken (`assets/hshooter2-walls.ts`). The game
+collides with the rock as it was painted, stored in `hshooter2-art.json`. A strip that strays from
+its outline both times is drawn plainly from it, a missing far view leaves the dark, and the ship,
+the first fleet and the flagship are asked for up to three times and the job fails without them.
+About fifty paintings a game. `packages/web/src/stored-hshooter2.ts` loads it.
+
+Its building screen is the same hangar with the ship lying on its side (`view: 'side'`), opened by
+`makes: "hshooter2"`. `npx tsx scripts/hangar-art.mts pack-side` packs that view's art from the
+hangar's own paintings and asks for none.
 
 ## Adding another archetype
 

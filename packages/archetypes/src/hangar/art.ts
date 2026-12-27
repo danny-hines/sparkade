@@ -2,9 +2,10 @@
 // with the shell, which loads it and hands it over: the hangar itself fetches
 // nothing. What is made here from those pictures is made once, when it opens.
 import type { RoomPicture } from '../loading-room/art';
+import { shipOutline } from '../hshooter2/ship';
 import { ROLL_FRAMES, type ShooterRollSheet } from '../shooter/flight';
 import type { Point } from './arms';
-import { BAY, SIM, SIM_SHIP_H } from './layout';
+import { BAY, SIDE_BAY, SIM, SIM_SHIP_H, SIM_SHIP_W } from './layout';
 import type { TargetKind } from './sim';
 import type { HangarHull } from './state';
 
@@ -42,6 +43,13 @@ export interface HangarArt {
   /** The practice ship, level to upside down. */
   trainer: ShooterRollSheet;
 }
+/** The same hangar for a ship that is flown from the side: its frame lies
+ * across the pad, and the practice flight is over a sky that goes by to the
+ * left; the sky's right edge runs into its left one. */
+export interface SideHangarArt extends Omit<HangarArt, 'trainer'> {
+  /** The practice ship, nose right. */
+  trainer: RoomPicture;
+}
 
 function canvasOf(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
@@ -53,16 +61,19 @@ function canvasOf(width: number, height: number): [HTMLCanvasElement, CanvasRend
   return [canvas, ctx];
 }
 
+/** Where a ship stands: its middle, its foot and the most it may take. */
+type Berth = Pick<typeof BAY | typeof SIDE_BAY, 'x' | 'foot' | 'w' | 'h'>;
+
 /** A painted ship at the size it stands on the pad. */
-export function standingShip({ image, width, height }: RoomPicture): RoomPicture {
-  const fit = Math.min((BAY.w * HANGAR_PX) / width, (BAY.h * HANGAR_PX) / height);
+export function standingShip({ image, width, height }: RoomPicture, bay: Berth = BAY): RoomPicture {
+  const fit = Math.min((bay.w * HANGAR_PX) / width, (bay.h * HANGAR_PX) / height);
   const [canvas, ctx] = canvasOf(width * fit, height * fit);
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   return { image: canvas, width: canvas.width, height: canvas.height };
 }
 
 /** Where a standing hull is solid, a few units apart: where the arms weld. */
-export function hullOf({ image, width, height }: RoomPicture): HangarHull {
+export function hullOf({ image, width, height }: RoomPicture, bay: Berth = BAY): HangarHull {
   const step = 3 * HANGAR_PX;
   const [canvas, ctx] = canvasOf(width / step, height / step);
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
@@ -72,10 +83,32 @@ export function hullOf({ image, width, height }: RoomPicture): HangarHull {
     for (let x = 0; x < canvas.width; x++)
       if (data[(y * canvas.width + x) * 4 + 3]! > 110)
         spots.push({
-          x: BAY.x + ((x + 0.5) / canvas.width - 0.5) * (width / HANGAR_PX),
-          y: BAY.foot - (1 - (y + 0.5) / canvas.height) * (height / HANGAR_PX),
+          x: bay.x + ((x + 0.5) / canvas.width - 0.5) * (width / HANGAR_PX),
+          y: bay.foot - (1 - (y + 0.5) / canvas.height) * (height / HANGAR_PX),
         });
-  return { spots, top: BAY.foot - height / HANGAR_PX };
+  return { spots, top: bay.foot - height / HANGAR_PX };
+}
+
+/** A ship seen from the side: as it stands on the pad, as it is flown on the
+ * practice monitor, and where on it the engine is, in parts of its size from
+ * its middle. */
+export interface SideShipPictures {
+  standing: RoomPicture;
+  small: RoomPicture;
+  stern: Point;
+}
+export function sideShip(picture: RoomPicture): SideShipPictures {
+  const standing = standingShip(picture, SIDE_BAY);
+  const { width, height } = standing;
+  const [look, ctx] = canvasOf(width / 2, height / 2);
+  ctx.drawImage(standing.image, 0, 0, look.width, look.height);
+  const { data } = ctx.getImageData(0, 0, look.width, look.height);
+  const { stern } = shipOutline(data, look.width, look.height);
+  // No taller than half its length, whatever its shape.
+  const fit = Math.min(SIM_SHIP_W / width, SIM_SHIP_W / 2 / height) * HANGAR_PX;
+  const [small, on] = canvasOf(width * fit, height * fit);
+  on.drawImage(picture.image, 0, 0, small.width, small.height);
+  return { standing, small: { image: small, width: small.width, height: small.height }, stern };
 }
 
 /** The game's own ship at the size of the practice monitor's. The empty rows

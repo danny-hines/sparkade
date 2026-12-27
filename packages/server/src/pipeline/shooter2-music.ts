@@ -1,5 +1,5 @@
-// shooter2 recorded music (`shooter2.music: generated`): a theme for each level
-// and one for the boss, asked of a music model from the game's world, each cut
+// The recorded music of the painted V2 shooters (`shooter2.music` and
+// `hshooter2.music`: generated): a theme for each level and one for the boss, asked of a music model from the game's world, each cut
 // into a loop and stored with the game's assets. As in platformer2
 // (platformer2-music.ts), a track that cannot be made leaves that song playing
 // from the notes in the spec.
@@ -14,9 +14,13 @@ export const SHOOTER2_MUSIC_PROMPT_VERSION = 'shooter2-music-v1';
 /** The longest clip the model makes: a level is flown for a minute and a half. */
 const SECONDS = 47;
 
-function prompt({ mood, bpm, key }: Shooter2World['music']['boss'], boss: boolean): string {
+function prompt(
+  { mood, bpm, key }: Shooter2World['music']['boss'],
+  boss: boolean,
+  scrolls: 'vertical' | 'horizontal',
+): string {
   return [
-    `Instrumental ${boss ? 'boss battle' : 'stage'} theme for a 16-bit era vertical-scrolling arcade shoot-em-up.`,
+    `Instrumental ${boss ? 'boss battle' : 'stage'} theme for a 16-bit era ${scrolls}-scrolling arcade shoot-em-up.`,
     `Mood: ${mood}.`,
     `${bpm} BPM. Key of ${key}.`,
     boss
@@ -33,11 +37,12 @@ export function shooter2MusicAsk(
   music: Shooter2World['music'],
   track: Shooter2MusicTrack,
   mock: boolean,
+  scrolls: 'vertical' | 'horizontal' = 'vertical',
 ): MusicTrackAsk {
   const model = mock ? MOCK_MUSIC_MODEL : FAL_MUSIC_DEFAULT_MODEL;
   return {
     track,
-    prompt: prompt(music[track], track === 'boss'),
+    prompt: prompt(music[track], track === 'boss', scrolls),
     model,
     promptSha256: createHash('sha256')
       .update(JSON.stringify([SHOOTER2_MUSIC_PROMPT_VERSION, model, track, music]))

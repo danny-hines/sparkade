@@ -51,6 +51,9 @@ const MINE_FALL = 30;
 const CHAIN_S = 0.1;
 
 export class MineField {
+  /** `fall` is how fast its mines come down, in units a second. */
+  constructor(private fall = MINE_FALL) {}
+
   readonly mines: Mine[] = Array.from({ length: 16 }, () => ({
     active: false,
     x: 0,
@@ -106,7 +109,7 @@ export class MineField {
       if (!mine.active) continue;
       mine.t += dt;
       mine.flashT = Math.max(0, mine.flashT - dt);
-      mine.y += MINE_FALL * dt;
+      mine.y += this.fall * dt;
       if (mine.y > height + 20) {
         mine.active = false;
         continue;

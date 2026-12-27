@@ -1,7 +1,7 @@
 // Dev-only waiting rooms (http://localhost:5173/?dev=loading-room&game=<id>):
 // plays the room while a finished V2 game's own build events arrive again at
 // their real pace, then goes into that game. A platformer2 game has the
-// workshop, a shooter2 game the hangar. No generation, no paid calls.
+// workshop, a shooter2 or hshooter2 game the hangar. No generation, no paid calls.
 // `&speed=4` runs the build faster, `&from=60` starts that many seconds in,
 // `&mute=1` is silent, `&go=1` starts without waiting for a key or click.
 // DEV-gated in app.tsx (stripped from production).
@@ -21,11 +21,16 @@ import { createFeedReplay } from '../loading-room/replay';
 import type { RoomFeed } from '../loading-room/stage';
 import { loadPlayableGame, type PlayableGame } from '../playable-game';
 
-const ROOMS: Partial<Record<string, RoomKind>> = { platformer2: 'workshop', shooter2: 'hangar' };
+const ROOMS: Partial<Record<string, RoomKind>> = {
+  platformer2: 'workshop',
+  shooter2: 'hangar',
+  hshooter2: 'side-hangar',
+};
 const KEYS: Record<RoomKind, string> = {
   workshop:
     'Arrows move · X or Z jumps · hold A to run · down drops through a shelf · Enter pauses',
   hangar: 'Arrows fly · hold S to fire · tap left or right twice to roll · X launches',
+  'side-hangar': 'Arrows fly · hold S to fire · X launches',
 };
 
 type LabWindow = Window & { sparkadeRoom?: { room: unknown; host: GameHost } };
@@ -92,7 +97,9 @@ export function LoadingRoomLabScreen(): ComponentChildren {
       const spec = detail.spec as RuntimeGameSpec | null;
       const which = spec ? ROOMS[spec.archetype] : undefined;
       if (!spec || !which || !detail.job)
-        throw new Error('A waiting room replays a finished platformer2 or shooter2 game.');
+        throw new Error(
+          'A waiting room replays a finished platformer2, shooter2 or hshooter2 game.',
+        );
       setKind(which);
       const { events } = await api.getGenerationFeed(detail.job.id);
       const replay = createFeedReplay(events);

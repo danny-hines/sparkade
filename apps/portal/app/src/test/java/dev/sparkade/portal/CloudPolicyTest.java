@@ -39,7 +39,7 @@ public class CloudPolicyTest {
             assertFalse(name, CloudPolicy.asset(name));
         // Installing a game downloads each file through cloudRequest: every
         // kind a game may store must be fetchable, and nothing else.
-        for (String name : new String[]{"fighter-player-atlas.png", "platformer2-hero.json", "platformer2-music-level.wav", "shooter2-roll.webp"}) {
+        for (String name : new String[]{"fighter-player-atlas.png", "platformer2-hero.json", "platformer2-music-level.wav", "shooter2-roll.webp", "hshooter2-walls-level-1-piece-1.webp"}) {
             assertTrue(name, CloudPolicy.asset(name));
             assertTrue(name, CloudPolicy.cloudRequest("GET", "/v1/jobs/j-abc/assets/" + name));
         }

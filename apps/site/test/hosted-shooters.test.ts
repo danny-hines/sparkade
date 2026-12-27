@@ -1,0 +1,220 @@
+// A Shooter job made as a shooter2 game on this deployment, and an H-Shooter
+// job as an hshooter2 game: for the website by one switch, for a kiosk that says
+// it can play one by another, and the bundle that comes out passes both kiosks'
+// own install checks. Mock provider throughout: no network, nothing paid, no
+// database.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  HSHOOTER2_ART_ROLE,
+  HSHOOTER2_MUSIC_ROLES,
+  SHOOTER2_ART_ROLE,
+  SHOOTER2_MUSIC_ROLES,
+  type CloudGameBundle,
+  type CloudGenerationInput,
+} from '@sparkade/shared';
+import { playableArchetypeIds } from '@sparkade/archetypes';
+import { validateBundle } from '@sparkade/server/cloud/generation-client';
+import { validateCloudInput } from '@sparkade/server/pipeline/cloud-input';
+import { defaultConfig } from '@sparkade/server/storage/config';
+import { runCloudPasses } from '../../../packages/server/testing/cloud-passes';
+import { roomKind } from '../../../packages/web/src/loading-room/feed';
+import { validatePortalBundle } from '../../../packages/web/src/portal-runtime';
+import { projectGenerationEvents } from '../lib/generation-progress';
+import { kioskPainted, websitePainted } from '../lib/hosted-shooters';
+import { newKioskJob } from '../lib/kiosk-platformer2';
+import { outputReviewImage } from '../lib/website-content-review';
+import { newWebsiteJob } from '../lib/website-generation';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+const KEYS = { META_API_KEY: 'test-key', FAL_KEY: 'test-key' };
+/** What a kiosk build that can play both sends with every job. */
+const NEW_KIOSK = [...playableArchetypeIds];
+
+/** The two of them, which work alike. */
+const TYPES = [
+  {
+    type: 'shooter2',
+    of: 'shooter',
+    other: 'hshooter',
+    kiosks: { ...KEYS, SPARKADE_SHOOTER2_GENERATION: '1', SPARKADE_SHOOTER2_KIOSKS: '1' },
+    website: {
+      ...KEYS,
+      SPARKADE_SHOOTER2_GENERATION: '1',
+      SPARKADE_SHOOTER2_REPLACE_SHOOTER: '1',
+    },
+    prefix: 'SPARKADE_SHOOTER2_',
+    replaces: 'replaceShooter',
+    room: 'hangar',
+    art: SHOOTER2_ART_ROLE,
+    music: Object.values(SHOOTER2_MUSIC_ROLES) as string[],
+    told: ['Ship is ready', 'Ship in flight is ready', 'Ground of level 1 is ready'],
+  },
+  {
+    type: 'hshooter2',
+    of: 'hshooter',
+    other: 'shooter',
+    kiosks: { ...KEYS, SPARKADE_HSHOOTER2_GENERATION: '1', SPARKADE_HSHOOTER2_KIOSKS: '1' },
+    website: {
+      ...KEYS,
+      SPARKADE_HSHOOTER2_GENERATION: '1',
+      SPARKADE_HSHOOTER2_REPLACE_HSHOOTER: '1',
+    },
+    prefix: 'SPARKADE_HSHOOTER2_',
+    replaces: 'replaceHshooter',
+    room: 'side-hangar',
+    art: HSHOOTER2_ART_ROLE,
+    music: Object.values(HSHOOTER2_MUSIC_ROLES) as string[],
+    told: ['Ship is ready', 'Cave of level 1 is ready', 'View of level 1 is ready'],
+  },
+] as const;
+
+describe.each(TYPES)(
+  'the $type switches here',
+  ({ type, of, kiosks, website, prefix, replaces }) => {
+    const older = NEW_KIOSK.filter((id) => id !== type);
+    const job = (playableArchetypes?: string[]) => ({
+      requestedArchetype: of,
+      ...(playableArchetypes ? { playableArchetypes } : {}),
+    });
+
+    it('a kiosk gets one only when it can play one and the kiosk switch is on', () => {
+      expect(NEW_KIOSK).toContain(type);
+      const made = kioskPainted(job(NEW_KIOSK), kiosks);
+      expect(made?.archetype).toBe(type);
+      expect(made?.config[type]).toEqual({
+        generation: true,
+        [replaces]: false,
+        imageModel: 'meta:muse-image-2.0',
+        music: 'generated',
+      });
+      for (const list of [undefined, [], older]) expect(kioskPainted(job(list), kiosks)).toBeNull();
+      for (const env of [{}, website, { ...kiosks, [`${prefix}KIOSKS`]: '0' }])
+        expect(kioskPainted(job(NEW_KIOSK), env)).toBeNull();
+      for (const requestedArchetype of older.filter((id) => id !== of))
+        expect(
+          kioskPainted(
+            { requestedArchetype, playableArchetypes: NEW_KIOSK } as CloudGenerationInput,
+            kiosks,
+          ),
+        ).toBeNull();
+    });
+
+    it('the website’s is its own', () => {
+      expect(websitePainted(of, website)?.archetype).toBe(type);
+      expect(websitePainted(of, kiosks)).toBeNull();
+      expect(websitePainted(of, {})).toBeNull();
+      expect(websitePainted('fighter', website)).toBeNull();
+      expect(websitePainted(undefined, website)).toBeNull();
+    });
+
+    it('needs the painter’s key, and does without recorded music for want of the other', () => {
+      expect(websitePainted(of, { ...website, META_API_KEY: '' })).toBeNull();
+      expect(websitePainted(of, { ...website, FAL_KEY: '' })?.config[type]?.music).toBe('composed');
+    });
+
+    it('stays off, with a logged reason, for a value it does not understand', () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect(websitePainted(of, { ...website, [`${prefix}MUSIC`]: 'loud' })).toBeNull();
+      expect(
+        kioskPainted(job(NEW_KIOSK), { ...kiosks, [`${prefix}KIOSKS`]: 'perhaps' }),
+      ).toBeNull();
+      expect(logged).toHaveBeenCalledTimes(2);
+    });
+  },
+);
+
+describe.each(TYPES)('a job for a $of here', (painted) => {
+  const { type, of, other, kiosks, room } = painted;
+  const kioskInput = (playableArchetypes?: string[]): CloudGenerationInput =>
+    validateCloudInput({
+      promptText: 'A lighthouse keeper flies a brass seaplane through a storm of clockwork gulls.',
+      idempotencyKey: `kiosk-${type}-test`,
+      sourceKind: 'typed',
+      requestedArchetype: of,
+      creationBrief: { version: 1, archetype: of },
+      ...(playableArchetypes ? { playableArchetypes } : {}),
+    });
+  const website = { key: `website-${type}-test`, promptText: 'x', archetype: of };
+
+  it('is the plain game while the switch is off or the kiosk is older', () => {
+    for (const job of [
+      newKioskJob(kioskInput(NEW_KIOSK), undefined, {}),
+      newKioskJob(kioskInput(NEW_KIOSK.filter((id) => id !== type)), undefined, kiosks),
+      newKioskJob(kioskInput(), undefined, kiosks),
+      newWebsiteJob(website, kiosks),
+      newWebsiteJob({ ...website, archetype: other }, painted.website),
+    ]) {
+      expect(job.state.job?.requestedArchetype).not.toBe(type);
+      expect(job.state.config).toEqual(defaultConfig());
+      expect(roomKind(job.state.events)).toBeNull();
+    }
+  });
+
+  it('asks for the painted one with its settings while it is on; the brief does not', () => {
+    for (const job of [
+      newKioskJob(kioskInput(NEW_KIOSK), undefined, kiosks),
+      newWebsiteJob(website, painted.website),
+    ]) {
+      expect(job.state.job?.requestedArchetype).toBe(type);
+      expect(job.state.job?.creationBrief?.archetype).toBe(of);
+      expect(job.state.config?.[type]).toMatchObject({ generation: true, music: 'generated' });
+      expect(job.state.config?.platformer2).toBeUndefined();
+      // The building screen opens its hangar at once.
+      expect(roomKind(job.state.events)).toBe(room);
+    }
+  });
+
+  it('runs to a game both kiosks’ install checks accept, and the website can review (mock)', async () => {
+    const { config } = kioskPainted(
+      { requestedArchetype: of, playableArchetypes: NEW_KIOSK },
+      { ...kiosks, SPARKADE_PROVIDER: 'mock' },
+    )!;
+    const dir = mkdtempSync(join(tmpdir(), `hosted-${type}-`));
+    try {
+      const { checkpoint, gameId, read } = await runCloudPasses(
+        config,
+        { ...kioskInput(NEW_KIOSK), requestedArchetype: type },
+        { dir },
+      );
+      const bundle: CloudGameBundle = {
+        spec: read('game.json'),
+        meta: read('meta.json'),
+        manifest: read('assets/manifest.json'),
+      };
+      expect(bundle.spec.archetype).toBe(type);
+      const { assets } = bundle.manifest;
+      const roles = assets.map((asset) => asset.role as string);
+      for (const role of [painted.art, ...painted.music]) expect(roles).toContain(role);
+      const files: Record<string, string> = {};
+      let bytes = 0;
+      for (const asset of assets) {
+        // The Portal's own rule for a file it installs (CloudPolicy.java).
+        expect(asset.filename).toMatch(/^[a-z0-9][a-z0-9-]{0,100}\.(png|webp|json|wav)$/);
+        const file = checkpoint.files[`games/${gameId}/assets/${asset.filename}`]!;
+        files[asset.filename] = file;
+        bytes += Buffer.byteLength(file, 'base64');
+      }
+      // Well inside what a Portal takes for one game (PortalRuntime.java).
+      expect(bytes).toBeLessThan(64 * 1024 * 1024);
+      expect(validateBundle(bundle, gameId).manifest.assets).toHaveLength(assets.length);
+      expect(validatePortalBundle(bundle, gameId).manifest.assets).toHaveLength(assets.length);
+      expect((await outputReviewImage(bundle, files))!.length).toBeGreaterThan(1000);
+      const shown = projectGenerationEvents(
+        checkpoint.state.events,
+        gameId,
+        checkpoint.state.events[0]!.attempt,
+      ).map((item) => item.message);
+      for (const words of painted.told) expect(shown).toContain(words);
+      expect(shown.filter((message) => /shooter ?2/i.test(message))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 150_000);
+});

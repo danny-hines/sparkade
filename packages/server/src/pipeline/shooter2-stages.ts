@@ -11,6 +11,7 @@
 // The numbers are those of the trial levels played by hand (2026-12-22).
 import type {
   Difficulty,
+  HShooterSpec,
   Shooter2Spec,
   ShooterPickupType,
   ShooterSpec,
@@ -25,7 +26,7 @@ import {
   type Shooter2World,
 } from './shooter2-world';
 
-interface Shape {
+export interface StageShape {
   durationS: number;
   pace: number;
   volley: number;
@@ -36,7 +37,7 @@ interface Shape {
   fire: number;
   mostFire: number;
 }
-const SHAPES: Readonly<Record<Shooter2Level, Shape>> = {
+export const SHOOTER2_SHAPES: Readonly<Record<Shooter2Level, StageShape>> = {
   level1: {
     durationS: 78,
     pace: 1,
@@ -125,7 +126,7 @@ const round = (t: number) => Math.round(t * 10) / 10;
 function newcomerWaves(
   kind: Shooter2Newcomer,
   entries: readonly Entry[],
-  shape: Shape,
+  shape: StageShape,
 ): StageWave[] {
   return entries.map(([at, count]) => ({
     t: round(at * shape.durationS),
@@ -140,7 +141,7 @@ function newcomerWaves(
 }
 
 /** As many of the level's own waves as fit, in their order. */
-function ownWaves(waves: ShooterSpec['levels'][number]['waves'], shape: Shape): StageWave[] {
+function ownWaves(waves: ShooterSpec['levels'][number]['waves'], shape: StageShape): StageWave[] {
   const [least, most] = shape.waves;
   const count = Math.min(most, waves.length);
   const kept: StageWave[] = Array.from({ length: count }, (_, n) => {
@@ -167,7 +168,7 @@ function ownWaves(waves: ShooterSpec['levels'][number]['waves'], shape: Shape): 
 }
 
 /** Waves spread evenly over the time the newcomers leave free. */
-function spread(own: StageWave[], newcomers: readonly StageWave[], shape: Shape): StageWave[] {
+function spread(own: StageWave[], newcomers: readonly StageWave[], shape: StageShape): StageWave[] {
   const step = 0.1;
   const free: number[] = [];
   for (let t = 3; t <= shape.durationS - 6; t += step)
@@ -185,7 +186,7 @@ function spread(own: StageWave[], newcomers: readonly StageWave[], shape: Shape)
 
 function pickupsFor(
   given: ShooterSpec['levels'][number]['pickups'],
-  shape: Shape,
+  shape: StageShape,
 ): ShooterStage['pickups'] {
   const weapon = given.find(({ type }) => type === 'rapid' || type === 'spread')?.type ?? 'rapid';
   const help = ['shield', 'bomb'] as const satisfies readonly ShooterPickupType[];
@@ -196,11 +197,11 @@ function pickupsFor(
 }
 
 export function shooter2Stage(
-  spec: Pick<ShooterSpec, 'levels' | 'difficulty'>,
+  spec: Pick<ShooterSpec | HShooterSpec, 'levels' | 'difficulty'>,
   level: Shooter2Level,
   world: Pick<Shooter2World, 'newcomer' | 'sky' | 'lightning'>,
+  shape: StageShape = SHOOTER2_SHAPES[level],
 ): ShooterStage {
-  const shape = SHAPES[level];
   const from = spec.levels[SHOOTER2_LEVELS.indexOf(level)]!;
   const { level2, level3 } = shooter2Newcomers(world);
   const newcomers =

@@ -3,10 +3,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineContext, InputSnapshot } from '@sparkade/engine';
 import { LOGICAL_BUTTONS, type LogicalButton, type RuntimeGameSpec } from '@sparkade/shared';
-import { ARM_PART_NAMES, TARGET_KINDS, type HangarArt } from '../src/hangar/art';
+import {
+  ARM_PART_NAMES,
+  TARGET_KINDS,
+  type HangarArt,
+  type SideHangarArt,
+} from '../src/hangar/art';
 import { RobotArm, armPose } from '../src/hangar/arms';
-import { ARM, BAY, MASTS, RIDE, SIM } from '../src/hangar/layout';
+import { ARM, BAY, DOORS, MASTS, RIDE, SIDE_BAY, SIDE_RIDE, SIM } from '../src/hangar/layout';
 import { createHangar } from '../src/hangar/room';
+import { sideFlight, sideReach, topAt } from '../src/hangar/side';
 import { BUMP_S, HangarSim, SIM_BOX, TARGETS, type SimCue } from '../src/hangar/sim';
 import {
   CHANGE,
@@ -114,6 +120,48 @@ describe('the practice flight', () => {
     expect(sim.learned).toEqual({ move: false, fire: false, roll: false });
     fly(sim, 1, { LEFT: { held: true }, Y: { held: true } });
     expect(sim.learned).toEqual({ move: true, fire: true, roll: false });
+  });
+});
+
+describe('the practice flight seen from the side', () => {
+  const held = { held: true };
+
+  it('goes where the stick points, on the glass, and never rolls', () => {
+    const sim = new HangarSim(seeded(), true);
+    const at = () => sim.onGlass(sim);
+    const fly = (down: Buttons, seconds = 0.4) => {
+      const from = at();
+      for (let step = 0; step < seconds / DT; step++) sim.step(DT, input(down));
+      return { x: at().x - from.x, y: at().y - from.y };
+    };
+    expect(at().x).toBeLessThan(SIM.w * 0.4);
+    expect(fly({ UP: held }).y).toBeLessThan(-20);
+    expect(fly({ DOWN: held }).y).toBeGreaterThan(20);
+    expect(fly({ RIGHT: held }).x).toBeGreaterThan(20);
+    expect(fly({ LEFT: held }).x).toBeLessThan(-20);
+    for (const pressed of [true, false, true])
+      sim.step(DT, input({ RIGHT: { held: pressed, pressed } }));
+    expect(sim.flight.rolling).toBeFalsy();
+    expect(sim.learned.roll).toBe(true);
+  });
+
+  it('meets its targets coming from the right, and keeps all of them on the glass', () => {
+    const sim = new HangarSim(seeded(), true);
+    const last = new Map<number, number>();
+    for (let step = 0; step < 60 * 60; step++) {
+      const down = Math.floor(step / 90) % 2 === 0;
+      sim.step(DT, input({ Y: held, UP: { held: !down }, DOWN: { held: down } }));
+      expect(sim.onGlass(sim).y).toBeLessThan(SIM.h - 20);
+      for (const target of sim.targets) {
+        const { x, y } = sim.onGlass(target);
+        expect(y).toBeGreaterThan(0);
+        expect(y).toBeLessThan(SIM.h);
+        const before = last.get(target.id);
+        if (before !== undefined && target.kind !== 'guard') expect(x).toBeLessThan(before);
+        last.set(target.id, x);
+      }
+    }
+    expect(sim.score).toBeGreaterThan(100);
   });
 });
 
@@ -226,6 +274,90 @@ describe('the ship in the hangar', () => {
     expect(halfAt(FRAME, 120)).toBe(60);
     expect(halfAt(SHIP, 120)).toBe(40);
     expect(halfAt(SHIP, 10)).toBe(6);
+  });
+});
+
+describe('a ship that lies across the hangar', () => {
+  /** A long flat hull with a fin at its tail, as wide as there is room for. */
+  const lying = (tall: number): HangarHull => {
+    const spots = [];
+    const left = SIDE_BAY.x - SIDE_BAY.w / 2;
+    for (let x = left + 1; x < left + SIDE_BAY.w; x += 3)
+      for (let y = SIDE_BAY.foot - (x < left + 24 ? tall : tall * 0.6); y < SIDE_BAY.foot; y += 3)
+        spots.push({ x, y });
+    return { spots, top: SIDE_BAY.foot - tall };
+  };
+  const FRAME_SIDE = lying(70);
+  const SHIP_SIDE = lying(56);
+
+  it('is built from both ends to the middle, by arms that stay above it', () => {
+    const state = new HangarState(FRAME_SIDE, seeded(), 'side');
+    run(state, 5);
+    expect(state.hover).toBe(0);
+    state.showShip(SHIP_SIDE);
+    state.flyShip();
+    let out = Infinity;
+    let before = state.arms.map((arm) => ({ ...arm.tip }));
+    let met = Infinity;
+    for (let step = 0; step < 60 * (CHANGE.end + 0.1); step++) {
+      run(state, DT);
+      expect(state.seamOut).toBeLessThanOrEqual(out);
+      out = state.seamOut;
+      const [left, right] = state.arms;
+      for (const [n, arm] of state.arms.entries()) {
+        expect(Math.hypot(arm.tip.x - before[n]!.x, arm.tip.y - before[n]!.y)).toBeLessThan(7);
+        expect(arm.ride).toBeLessThanOrEqual(FRAME_SIDE.top - SIDE_RIDE.clear);
+        expect(arm.ride).toBeGreaterThanOrEqual(SIDE_RIDE.top);
+      }
+      if (left.task === 'seam') met = Math.min(met, right.tip.x - left.tip.x);
+      before = state.arms.map((arm) => ({ ...arm.tip }));
+    }
+    expect(met).toBeLessThan(8);
+    expect(state.ship).toBe('whole');
+    // Afloat, and welded where it is now.
+    run(state, 1);
+    expect(state.hover).toBeGreaterThan(SIDE_BAY.hover - 2);
+    expect(state.flying).toBe('own');
+  });
+
+  it('is welded only where an arm can get to, all along it', () => {
+    const state = new HangarState(FRAME_SIDE, seeded(), 'side');
+    const welds: number[] = [];
+    for (let step = 0; step < 60 * 90; step++) {
+      const was = state.arms.map((arm) => arm.task);
+      run(state, DT);
+      state.arms.forEach((arm, n) => {
+        if (arm.task !== 'weld' || was[n] === 'weld') return;
+        const { tip } = arm.pose();
+        expect(Math.hypot(tip.x - arm.tip.x, tip.y - arm.tip.y)).toBeLessThan(1);
+        welds.push(tip.x);
+      });
+    }
+    expect(Math.min(...welds)).toBeLessThan(SIDE_BAY.x - 60);
+    expect(Math.max(...welds)).toBeGreaterThan(SIDE_BAY.x + 60);
+    const reach = sideReach(FRAME_SIDE.top);
+    expect(reach.reaches(140, { x: 0, y: 200 })).toBe(false);
+    expect(topAt(FRAME_SIDE, SIDE_BAY.x)).toBeGreaterThan(FRAME_SIDE.top + 20);
+  });
+
+  it('leaves through the doorway: small enough for it before it is behind the wall', () => {
+    const tall = 60;
+    let before = sideFlight(0, tall);
+    expect(before.scale).toBe(1);
+    expect(before.y + tall / 2).toBeCloseTo(SIDE_BAY.foot - SIDE_BAY.hover, 5);
+    let through = false;
+    for (let t = 0; t <= LIFTOFF.close; t += DT) {
+      const at = sideFlight(t, tall);
+      expect(Math.hypot(at.x - before.x, at.y - before.y)).toBeLessThan(13);
+      if (at.outside && !through) {
+        through = true;
+        expect(at.x - (SIDE_BAY.w * at.scale) / 2).toBeGreaterThan(DOORS.x - 2);
+        expect(at.x + (SIDE_BAY.w * at.scale) / 2).toBeLessThan(DOORS.x + DOORS.w);
+      }
+      before = at;
+    }
+    // Out of sight behind the wall on the right.
+    expect(before.x - (SIDE_BAY.w * before.scale) / 2).toBeGreaterThan(DOORS.x + DOORS.w);
   });
 });
 
@@ -411,6 +543,34 @@ describe('the room itself', () => {
     room.state.openDoors();
     play(DOORS_OPENING_S + 0.5);
     expect(onEnter).not.toHaveBeenCalled();
+    play(0.1, { A: { held: true, pressed: true } });
+    play(LIFTOFF.end + 0.5);
+    expect(onEnter).toHaveBeenCalledTimes(1);
+    game.dispose();
+  });
+
+  it('plays the same from the side, with the one picture such a ship has', () => {
+    const onEnter = vi.fn();
+    const { trainer: _roll, ...shared } = art();
+    const side: SideHangarArt = { ...shared, trainer: picture(72, 36) };
+    const room = createHangar({ view: 'side', art: side, onEnter });
+    expect(room.archetype.controlHelp.map(({ button }) => button)).toContain('UP');
+    const game = room.archetype.create(engine(), room.spec as unknown as RuntimeGameSpec);
+    game.start();
+    const play = (seconds: number, held: Buttons = {}) => {
+      for (let step = 0; step < seconds * 60; step++) {
+        game.update(DT, input(held));
+        game.render();
+        game.renderHud?.();
+      }
+    };
+    play(5, { Y: { held: true }, DOWN: { held: true } });
+    room.showShip(picture(375, 150));
+    play(CHANGE.end + 2);
+    expect(room.state.ship).toBe('whole');
+    expect(room.state.flying).toBe('own');
+    room.state.openDoors();
+    play(DOORS_OPENING_S + 0.5);
     play(0.1, { A: { held: true, pressed: true } });
     play(LIFTOFF.end + 0.5);
     expect(onEnter).toHaveBeenCalledTimes(1);

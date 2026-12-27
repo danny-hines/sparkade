@@ -61,7 +61,14 @@ const FLEET_COLOURS = [
   ['#9fc6dd', '#f2efe8'],
 ] as const;
 
-function fleet([a, b]: readonly [string, string], sixth: 'pod' | 'minelayer' | 'lancer') {
+/** Seen from above they fly down the picture; `aside` lays them on their side,
+ * facing left, all but the gun, which stands on its foot. */
+function fleet(
+  [a, b]: readonly [string, string],
+  sixth: 'pod' | 'minelayer' | 'lancer',
+  aside = false,
+) {
+  const turned = (body: string) => (aside ? `<g transform="rotate(90)">${body}</g>` : body);
   const last = {
     pod: `<circle r="120" fill="${a}"/><path d="M-120 -20 L-150 130 L-70 90Z" fill="${b}"/><path d="M120 -20 L150 130 L70 90Z" fill="${b}"/>${lamp(0, 52)}`,
     minelayer: `<path d="M-300 -60 L300 -60 L260 90 L-260 90Z" fill="${a}"/>${[-170, 0, 170].map((x) => `<circle cx="${x}" cy="-40" r="48" fill="#33333c"/>`).join('')}${lamp(50, 20)}`,
@@ -72,12 +79,18 @@ function fleet([a, b]: readonly [string, string], sixth: 'pod' | 'minelayer' | '
     GREEN,
     inked(
       grid(SHEET_SIZES.fleet, 3, 2, [
-        `<path d="M-150 -70 L0 -20 L150 -70 L130 30 L-130 30Z" fill="${b}"/><ellipse rx="44" ry="120" fill="${a}"/>${lamp()}`,
-        `<path d="M-300 -60 Q0 -150 300 -60 Q160 100 0 130 Q-160 100 -300 -60Z" fill="${a}"/><ellipse rx="40" ry="110" fill="${b}"/>${lamp()}`,
-        `<rect x="-200" y="-210" width="400" height="400" rx="50" fill="${b}"/><rect x="-130" y="-140" width="260" height="260" rx="30" fill="${a}"/><rect x="-120" y="170" width="50" height="90" fill="#3b3640"/><rect x="70" y="170" width="50" height="90" fill="#3b3640"/>${lamp()}`,
-        `<circle r="190" fill="${b}"/><circle r="140" fill="${a}"/><rect x="-32" y="0" width="64" height="240" rx="20" fill="#3b3640"/>${lamp()}`,
-        `<path d="M-130 -230 L0 -120 L130 -230 L70 40 L0 280 L-70 40Z" fill="${b}"/><ellipse rx="38" ry="150" cy="-40" fill="${a}"/>${lamp(-40)}`,
-        last,
+        ...[
+          `<path d="M-150 -70 L0 -20 L150 -70 L130 30 L-130 30Z" fill="${b}"/><ellipse rx="44" ry="120" fill="${a}"/>${lamp()}`,
+          `<path d="M-300 -60 Q0 -150 300 -60 Q160 100 0 130 Q-160 100 -300 -60Z" fill="${a}"/><ellipse rx="40" ry="110" fill="${b}"/>${lamp()}`,
+          `<rect x="-200" y="-210" width="400" height="400" rx="50" fill="${b}"/><rect x="-130" y="-140" width="260" height="260" rx="30" fill="${a}"/><rect x="-120" y="170" width="50" height="90" fill="#3b3640"/><rect x="70" y="170" width="50" height="90" fill="#3b3640"/>${lamp()}`,
+        ].map(turned),
+        aside
+          ? `<g transform="rotate(-50) translate(-60 40)"><rect x="-190" y="-34" width="240" height="68" rx="20" fill="#3b3640"/></g><path d="M-150 150 Q-150 -90 0 -90 Q150 -90 150 150Z" fill="${a}"/><rect x="-210" y="140" width="420" height="60" rx="10" fill="${b}"/>${lamp(20)}`
+          : `<circle r="190" fill="${b}"/><circle r="140" fill="${a}"/><rect x="-32" y="0" width="64" height="240" rx="20" fill="#3b3640"/>${lamp()}`,
+        ...[
+          `<path d="M-130 -230 L0 -120 L130 -230 L70 40 L0 280 L-70 40Z" fill="${b}"/><ellipse rx="38" ry="150" cy="-40" fill="${a}"/>${lamp(-40)}`,
+          last,
+        ].map(turned),
       ]),
     ),
   );
@@ -205,19 +218,19 @@ const wisps = () => {
   );
 };
 
-const boss = () =>
+const boss = (aside = false) =>
   svg(
     SHEET_SIZES.boss,
     GREEN,
     at(
       1024,
       640,
-      inked(
+      `<g transform="${aside ? 'rotate(90) scale(.62 1.6)' : ''}">${inked(
         `<path d="M-900 -200 L-120 -330 L120 -330 L900 -200 L760 60 L220 200 L-220 200 L-760 60Z" fill="#c22f3a"/>
 <path d="M-900 -200 L-560 -256 L-520 20 L-760 60Z" fill="#f0e6d4"/><path d="M900 -200 L560 -256 L520 20 L760 60Z" fill="#f0e6d4"/>
 <rect x="-420" y="-440" width="170" height="220" rx="70" fill="#4a4450"/><rect x="250" y="-440" width="170" height="220" rx="70" fill="#4a4450"/>
-<path d="M-170 -420 L170 -420 L200 200 L0 460 L-200 200Z" fill="#f0e6d4"/><circle r="110" fill="#ff5fae"/><circle r="64" fill="#ffffff"/>`,
-      ),
+<path d="M-170 -420 L170 -420 L200 200 L0 460 L-200 200Z" fill="#f0e6d4"/><circle cy="${aside ? 180 : 0}" r="110" fill="#ff5fae"/><circle cy="${aside ? 180 : 0}" r="64" fill="#ffffff"/>`,
+      )}</g>`,
     ),
   );
 
@@ -327,3 +340,58 @@ export async function standInPainting(name: StandIn, image?: Buffer): Promise<Bu
       );
   }
 }
+
+/** The same for a horizontal shooter's, whose craft are seen from the side. */
+export function standInFromTheSide(name: StandIn, image?: Buffer): Promise<Buffer> {
+  switch (name) {
+    case 'ship':
+      return sideShip();
+    case 'fleet-level1':
+      return fleet(FLEET_COLOURS[0], 'pod', true);
+    case 'fleet-minelayer':
+      return fleet(FLEET_COLOURS[1], 'minelayer', true);
+    case 'fleet-lancer':
+      return fleet(FLEET_COLOURS[2], 'lancer', true);
+    case 'boss':
+      return boss(true);
+    default:
+      return standInPainting(name, image);
+  }
+}
+
+export const SIDE_SHIP_SHEET = { width: 1536, height: 1024 } as const;
+const sideShip = () =>
+  svg(
+    SIDE_SHIP_SHEET,
+    GREEN,
+    at(
+      768,
+      512,
+      inked(
+        `<path d="M-430 -40 L-560 -230 L-440 -230 L-200 -60Z" fill="#2a8f8c"/><rect x="-620" y="-40" width="120" height="110" rx="26" fill="#b98a4a"/>
+<path d="M-540 -70 C-200 -130 300 -110 640 40 C300 130 -200 140 -540 100Z" fill="#e58a2c"/><path d="M-540 60 C-200 90 300 80 560 58 C300 130 -200 140 -540 100Z" fill="#2a8f8c"/>
+<path d="M-60 -96 Q60 -190 230 -76Z" fill="#20344a"/><circle cx="470" cy="20" r="24" fill="#fff1c8"/>`,
+      ),
+    ),
+  );
+
+const FAR = { width: 4096, height: 1024 } as const;
+/** Pale hills behind pale hills. */
+export const farStandIn = (): Promise<Buffer> =>
+  svg(
+    FAR,
+    '#48626e',
+    [
+      ['#42596a', 330, 90],
+      ['#394e5f', 210, 70],
+      ['#304354', 120, 40],
+    ]
+      .map(([colour, tall, swing]) => {
+        const points = Array.from({ length: 33 }, (_, n) => {
+          const y = 1024 - Number(tall) - Number(swing) * Math.sin(n * 1.7 + Number(tall));
+          return `L${n * 128} ${y.toFixed(0)}`;
+        }).join(' ');
+        return `<path d="M0 1024 ${points} L4096 1024Z" fill="${colour}"/>`;
+      })
+      .join(''),
+  );

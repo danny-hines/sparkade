@@ -27,8 +27,9 @@ export type RoomAction =
   | { type: 'hero' };
 
 /** The waiting rooms: the workshop for a painted platformer, the hangar for a
- * painted vertical shooter. No other kind of game has one. */
-export type RoomKind = 'workshop' | 'hangar';
+ * painted shooter, whose ship is seen from the side when it is a horizontal
+ * one. No other kind of game has one. */
+export type RoomKind = 'workshop' | 'hangar' | 'side-hangar';
 
 /** The room for the job these events are of, or null. The first event says
  * what is made; a cloud that does not yet is known by a platformer hero's
@@ -37,6 +38,7 @@ export function roomKind(events: readonly GenerationFeedEvent[]): RoomKind | nul
   for (const { payload } of events) {
     if (payload?.makes === 'platformer2' || payload?.hero === 'body-start') return 'workshop';
     if (payload?.makes === 'shooter2') return 'hangar';
+    if (payload?.makes === 'hshooter2') return 'side-hangar';
   }
   return null;
 }

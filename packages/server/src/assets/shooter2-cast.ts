@@ -78,6 +78,8 @@ export async function cutFleet(
   painting: Buffer,
   sixth: Shooter2Craft,
   level?: 'level2' | 'level3',
+  /** Seen from the side, nothing is the same on both sides of its middle. */
+  { symmetrical = true }: { symmetrical?: boolean } = {},
 ): Promise<CastPictures> {
   const names = [...BASE_FIVE, sixth] as Shooter2Craft[];
   const sheet = await cutFromGreen(painting);
@@ -89,7 +91,8 @@ export async function cutFleet(
       throw new UnusablePaintingError(`the ${craft} is only a speck`);
     if (cell.w > sheet.w * 0.45 || cell.h > sheet.h * 0.65)
       throw new UnusablePaintingError(`the ${craft} runs into its neighbours`);
-    if (lopsided(cell) > 0.3) throw new UnusablePaintingError(`the ${craft} is not symmetrical`);
+    if (symmetrical && lopsided(cell) > 0.3)
+      throw new UnusablePaintingError(`the ${craft} is not symmetrical`);
     const wide = Math.sqrt(cell.w / cell.h);
     pictures[level && n < BASE_FIVE.length ? `${level}/${craft}` : craft] = await drawn(
       cell,
@@ -211,8 +214,11 @@ export async function packCast(
   };
 }
 
-/** The whole boss, checked: one great symmetrical ship. */
-export async function cutBoss(painting: Buffer): Promise<Raster> {
+/** The whole boss, checked: one great ship, symmetrical when seen from above. */
+export async function cutBoss(
+  painting: Buffer,
+  { symmetrical = true }: { symmetrical?: boolean } = {},
+): Promise<Raster> {
   const sheet = await cutFromGreen(painting);
   const box = boundsOf(sheet, 100);
   if (!box) throw new UnusablePaintingError('there is no flagship in the picture');
@@ -224,7 +230,7 @@ export async function cutBoss(painting: Buffer): Promise<Raster> {
     .extract({ left: box.left, top: box.top, width: w, height: h })
     .raw()
     .toBuffer();
-  if (lopsided({ data: alone, w, h }) > 0.2)
+  if (symmetrical && lopsided({ data: alone, w, h }) > 0.2)
     throw new UnusablePaintingError('the flagship is not symmetrical');
   return sheet;
 }
@@ -247,9 +253,67 @@ export async function cutWreck(painting: Buffer, whole: Raster): Promise<Raster>
   return sheet;
 }
 
+/** The brightest, strongest-coloured round patch of a boss, its power core, of
+ * those whose middle `may` be it. */
+function coreOf(whole: Raster, may: { x: [number, number]; y: [number, number] }) {
+  const r = Math.round(whole.w * 0.03);
+  let best = -1;
+  let core = { x: whole.w / 2, y: Math.round(whole.h / 2) };
+  const step = may.x[0] === may.x[1] ? 1 : 2;
+  for (let cy = Math.max(r, may.y[0]); cy < Math.min(whole.h - r, may.y[1]); cy += step)
+    for (let cx = Math.max(r, may.x[0]); cx <= Math.min(whole.w - r - 1, may.x[1]); cx += step) {
+      let sum = 0;
+      for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++) {
+          const p = ((cy + dy) * whole.w + cx + dx) * 4;
+          if (whole.data[p + 3]! < 100) continue;
+          const [a, b, c] = [whole.data[p]!, whole.data[p + 1]!, whole.data[p + 2]!];
+          sum += Math.max(a, b, c) * 2 - Math.min(a, b, c);
+        }
+      if (sum > best) {
+        best = sum;
+        core = { x: cx, y: cy };
+      }
+    }
+  return core;
+}
+
+/** The size of a boss seen from the side: as wide as the screen allows beside
+ * the player, and no taller than leaves room above and below it. */
+const SIDE_BOSS = { w: 212, h: 150 } as const;
+
+/** The stages of a boss seen from the side, whole first, in one common box. */
+export async function packSideBoss(
+  stages: readonly Raster[],
+): Promise<{ webps: Buffer[]; boss: Shooter2ArtManifest['boss'] }> {
+  const boxes = stages.map((stage) => boundsOf(stage, 100)!);
+  const box: Box = {
+    left: Math.min(...boxes.map((b) => b.left)),
+    right: Math.max(...boxes.map((b) => b.right)),
+    top: Math.min(...boxes.map((b) => b.top)),
+    bottom: Math.max(...boxes.map((b) => b.bottom)),
+  };
+  const shape = (box.right - box.left) / (box.bottom - box.top);
+  const wide = Math.min(SIDE_BOSS.w, SIDE_BOSS.h * shape) * SCALE;
+  const small = await Promise.all(stages.map((stage) => drawn(stage, wide, box)));
+  const whole = small[0]!;
+  const part = (size: number, from: number, to: number): [number, number] => [
+    Math.round(size * from),
+    Math.round(size * to),
+  ];
+  return {
+    webps: await Promise.all(small.map(asWebp)),
+    boss: {
+      w: whole.w,
+      h: whole.h,
+      core: coreOf(whole, { x: part(whole.w, 0.1, 0.72), y: part(whole.h, 0.2, 0.8) }),
+      stages: stages.length,
+    },
+  };
+}
+
 /** The boss's stages, whole first, cut to one common box about the painting's
- * middle line, with its power core found: the brightest, strongest-coloured
- * round patch on that line. */
+ * middle line, with its power core found on that line. */
 export async function packBoss(
   stages: readonly Raster[],
 ): Promise<{ webps: Buffer[]; boss: Shooter2ArtManifest['boss'] }> {
@@ -264,22 +328,8 @@ export async function packBoss(
   };
   const small = await Promise.all(stages.map((stage) => drawn(stage, BOSS_W * SCALE, box)));
   const [whole] = small as [Raster];
-  const r = Math.round(whole.w * 0.03);
-  let best = -1;
-  let core = { x: whole.w / 2, y: Math.round(whole.h / 2) };
-  for (let cy = r; cy < whole.h - r; cy++) {
-    let sum = 0;
-    for (let dy = -r; dy <= r; dy++)
-      for (let dx = -r; dx <= r; dx++) {
-        const p = ((cy + dy) * whole.w + whole.w / 2 + dx) * 4;
-        const [a, b, c] = [whole.data[p]!, whole.data[p + 1]!, whole.data[p + 2]!];
-        sum += Math.max(a, b, c) * 2 - Math.min(a, b, c);
-      }
-    if (sum > best) {
-      best = sum;
-      core = { x: whole.w / 2, y: cy };
-    }
-  }
+  const middleX = whole.w / 2;
+  const core = coreOf(whole, { x: [middleX, middleX], y: [0, whole.h] });
   return {
     webps: await Promise.all(small.map(asWebp)),
     boss: { w: whole.w, h: whole.h, core, stages: stages.length },

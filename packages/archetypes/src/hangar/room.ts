@@ -1,4 +1,4 @@
-// The hangar: what a player does while their vertical shooter is being made.
+// The hangar: what a player does while their painted shooter is being made.
 // On the left monitor they fly a practice ship; behind it robot arms work on a
 // bare frame until the player's own ship, just painted, takes its place; the
 // right monitor shows what has been made. When the game can be played the
@@ -8,6 +8,10 @@
 // The shell makes one `Hangar`, boots a GameHost with its `spec` and
 // `archetype`, and calls `state` as pieces of the game arrive. Launching calls
 // `onEnter`: the shell then starts the real game.
+//
+// A vertical shooter's ship stands on the pad nose up and is seen from above; a
+// horizontal one's lies across it and is seen from the side (`view`). That
+// decides how both are drawn, on the pad and on the monitor.
 //
 // Drawn from the back: the bay, the doors and the sky, the ship, the arms, the
 // desk with its monitors. Nothing changes its place in that order.
@@ -37,11 +41,15 @@ import {
   jetFlame,
   monitorGlass,
   practiceSheet,
+  sideShip,
   standingShip,
   type ArmPartName,
   type HangarArt,
+  type SideHangarArt,
+  type SideShipPictures,
 } from './art';
-import { BAY, DOORS, LAUNCH, NEWS, PAD, SIM, SIM_SHIP_H } from './layout';
+import { BAY, DOORS, LAUNCH, NEWS, PAD, SIDE_BAY, SIM, SIM_SHIP_H } from './layout';
+import { sideFlight } from './side';
 import { BUMP_S, TARGETS } from './sim';
 import { hangarSpec } from './spec';
 import {
@@ -52,6 +60,7 @@ import {
   flightAway,
   type HangarCue,
   type HangarNews,
+  type HangarView,
 } from './state';
 
 const ACCENT = '#3fd0c9';
@@ -61,42 +70,56 @@ const FIRST_FRAMES = 3;
 const OPEN_S = 0.6;
 const MOST_SPARKS = 46;
 
-const CONTROLS: ControlLabel[] = [
-  { button: 'LEFT', label: 'Fly' },
-  { button: 'RIGHT', label: 'Fly' },
-  { button: 'Y', label: 'Fire' },
-];
+const CONTROLS: Record<HangarView, ControlLabel[]> = {
+  above: [
+    { button: 'LEFT', label: 'Fly' },
+    { button: 'RIGHT', label: 'Fly' },
+    { button: 'Y', label: 'Fire' },
+  ],
+  side: [
+    { button: 'UP', label: 'Fly' },
+    { button: 'DOWN', label: 'Fly' },
+    { button: 'Y', label: 'Fire' },
+  ],
+};
 
 export interface Hangar {
   readonly spec: ShooterSpec;
   readonly archetype: ArchetypeRuntime;
   /** Report what has been made here; the hangar shows it in its own time. */
   readonly state: HangarState;
-  /** The player's ship, painted: it takes the frame's place. */
+  /** The player's ship, painted: it takes the frame's place. One seen from the
+   * side takes the practice ship's too: it has no other flight pictures. */
   showShip(picture: RoomPicture): void;
   /** Its flight pictures: it takes the practice ship's place on the monitor. */
   flyShip(roll: ShooterRollSheet): void;
 }
 
-export interface HangarOptions {
-  art: HangarArt;
+export type HangarOptions = {
   onEnter(): void;
   /** What SELECT opens, if the shell has something to open. */
   select?: { label: string; open(): void };
-}
+} & ({ view?: 'above'; art: HangarArt } | { view: 'side'; art: SideHangarArt });
 
 /** The player's own ship, as far as it is here. */
 interface OwnShip {
   standing: RoomPicture | null;
   roll: ShooterRollSheet | null;
+  side: SideShipPictures | null;
 }
 
 export function createHangar(options: HangarOptions): Hangar {
-  const state = new HangarState(hullOf(options.art.frame));
-  const own: OwnShip = { standing: null, roll: null };
+  const view = options.view ?? 'above';
+  const bay = view === 'side' ? SIDE_BAY : BAY;
+  const state = new HangarState(hullOf(options.art.frame, bay), Math.random, view);
+  const own: OwnShip = { standing: null, roll: null, side: null };
   const showShip = (picture: RoomPicture): void => {
-    own.standing = standingShip(picture);
-    state.showShip(hullOf(own.standing));
+    if (view === 'side') {
+      own.side = sideShip(picture);
+      own.standing = own.side.standing;
+      state.flyShip();
+    } else own.standing = standingShip(picture);
+    state.showShip(hullOf(own.standing, bay));
   };
   return {
     spec: hangarSpec(),
@@ -105,12 +128,13 @@ export function createHangar(options: HangarOptions): Hangar {
       id: 'hangar',
       version: '1',
       controlHelp: options.select
-        ? [...CONTROLS, { button: 'SELECT', label: options.select.label }]
-        : CONTROLS,
+        ? [...CONTROLS[view], { button: 'SELECT', label: options.select.label }]
+        : CONTROLS[view],
       create: (engine) => new HangarGame(engine, options, state, own),
     },
     showShip,
     flyShip(roll) {
+      if (view === 'side') return;
       const { sheet, level } = practiceSheet(roll);
       own.roll = sheet;
       // A build that never sent the ship by itself: its level frame is the
@@ -144,7 +168,7 @@ interface Puff {
 
 class HangarGame implements GameInstance {
   readonly result = null;
-  private readonly art: HangarArt;
+  private readonly art: HangarArt | SideHangarArt;
   private readonly glass = monitorGlass();
   private readonly flame = jetFlame();
   private readonly plan: HTMLCanvasElement;
@@ -291,7 +315,7 @@ class HangarGame implements GameInstance {
     if (state.launch === 'launching' && state.ship === 'whole' && state.launchT < LIFTOFF.away)
       if (puffs.length < 16 && Math.random() < 0.4)
         puffs.push({
-          x: PAD.x + (Math.random() - 0.5) * 40,
+          x: PAD.x + (Math.random() - 0.5) * (state.view === 'side' ? 130 : 40),
           y: PAD.y,
           vx: (Math.random() - 0.5) * 130,
           t: 0,
@@ -314,7 +338,8 @@ class HangarGame implements GameInstance {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.art.bay.image, 0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);
     this.drawDoors(ctx);
-    this.drawShip(ctx);
+    if (this.state.view === 'side') this.drawSideShip(ctx);
+    else this.drawShip(ctx);
     for (const arm of this.state.arms) this.drawArm(ctx, arm);
     this.drawSparks(ctx);
     const { image, top, height } = this.art.desk;
@@ -446,6 +471,122 @@ class HangarGame implements GameInstance {
       ctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(ship.image, x - (w * scale) / 2, y - (h * scale) / 2, w * scale, h * scale);
     }
+    this.drawPuffs(ctx);
+  }
+
+  /** The ship across the pad, nose right: the bare frame, the change from its
+   * two ends to its middle, and the whole ship afloat until it leaves. */
+  private drawSideShip(ctx: CanvasRenderingContext2D): void {
+    const { state, own } = this;
+    const { frame } = this.art;
+    const { launch, launchT, hover } = state;
+    const ship = own.side?.standing;
+    const whole = state.ship === 'whole' && ship !== undefined;
+    const flown = whole && launch !== 'waiting' ? launchT : 0;
+
+    // It leaves a shadow on the pad, wider and fainter the higher it floats,
+    // and stands on light once it does.
+    const afloat = hover / SIDE_BAY.hover;
+    const stays = 1 - ease(flown / (LIFTOFF.away + 0.2));
+    if (stays > 0) {
+      ctx.fillStyle = `rgba(4, 8, 18, ${(0.62 - 0.22 * afloat) * stays})`;
+      ctx.beginPath();
+      ctx.ellipse(PAD.x, PAD.y - 1, 66 + afloat * 8, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (afloat > 0) {
+        const beat = 0.9 + 0.1 * Math.sin(state.t * 5);
+        this.pool(ctx, this.accent, PAD.x, PAD.y - 3, 190, 34, 0.55 * afloat * stays * beat);
+        this.pool(ctx, '#ffffff', PAD.x, PAD.y - 3, 96, 14, 0.3 * afloat * stays * beat);
+      }
+    }
+
+    /** The part of a picture between two places along it, from its middle. */
+    const lie = (picture: RoomPicture, from: number, to: number): void => {
+      const { image, width, height } = picture;
+      const [w, h] = [width / HANGAR_PX, height / HANGAR_PX];
+      const left = Math.max(0, Math.round((from + w / 2) * HANGAR_PX));
+      const right = Math.min(width, Math.round((to + w / 2) * HANGAR_PX));
+      if (right <= left) return;
+      const x = Math.round((SIDE_BAY.x - w / 2) * HANGAR_PX) / HANGAR_PX;
+      const cols = right - left;
+      const y = SIDE_BAY.foot - h - hover;
+      ctx.drawImage(image, left, 0, cols, height, x + left / HANGAR_PX, y, cols / HANGAR_PX, h);
+    };
+    if (!whole) {
+      const out = state.built > 0 && ship ? state.seamOut : Infinity;
+      if (!ship || out === Infinity) {
+        lie(frame, -Infinity, Infinity);
+        return;
+      }
+      lie(frame, -out, out);
+      lie(ship, -Infinity, -out);
+      lie(ship, out, Infinity);
+      if (state.shipT < CHANGE.done)
+        for (const arm of state.arms) {
+          // Light runs down the seam from the torch to the pad.
+          const { tip } = arm.pose();
+          const x = SIDE_BAY.x - arm.mast.side * out;
+          const tall = Math.max(24, SIDE_BAY.foot - tip.y + 16);
+          this.pool(ctx, '#ffd9a0', x, tip.y + tall / 2 - 10, 34, tall * 1.5, 0.75);
+          this.glow(ctx, '#ffffff', x, tip.y + 2, 40, 0.6);
+        }
+      else {
+        // They have met: light runs over the whole ship as it lifts.
+        const shine = 1 - (state.shipT - CHANGE.done) / (CHANGE.end - CHANGE.done);
+        const y = SIDE_BAY.foot - hover - ship.height / HANGAR_PX / 2;
+        this.pool(ctx, '#ffffff', SIDE_BAY.x, y, 420, 190, shine);
+      }
+      return;
+    }
+    if (launch === 'waiting') {
+      lie(ship, -Infinity, Infinity);
+      return;
+    }
+    const [w, h] = [ship.width / HANGAR_PX, ship.height / HANGAR_PX];
+    const { x, y, scale, outside, thrust } = sideFlight(launchT, h);
+    ctx.save();
+    if (outside) {
+      ctx.beginPath();
+      ctx.rect(DOORS.x, DOORS.y, DOORS.w, DOORS.h);
+      ctx.clip();
+    }
+    if (launchT < LIFTOFF.close) {
+      const { stern } = own.side!;
+      const from = { x: x + stern.x * w * scale + 4 * scale, y: y + stern.y * h * scale };
+      const long = 114 * thrust * (0.85 + Math.random() * 0.3) * scale;
+      const wide = Math.max(9, h * 0.34) * scale * (0.6 + 0.4 * Math.min(1, thrust * 2));
+      this.glow(ctx, '#ffb050', from.x - 4, from.y, (36 + 74 * thrust) * scale, thrust * 2);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(from.x, from.y);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(this.flame, -wide / 2, 0, wide, Math.max(1, long));
+      ctx.restore();
+      ctx.drawImage(ship.image, x - (w * scale) / 2, y - (h * scale) / 2, w * scale, h * scale);
+    }
+    ctx.restore();
+    this.drawPuffs(ctx);
+  }
+
+  /** A soft light that is wider than it is tall, or the other way round. */
+  private pool(
+    ctx: CanvasRenderingContext2D,
+    color: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    alpha: number,
+  ): void {
+    if (alpha <= 0.01) return;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Math.min(1, alpha);
+    ctx.drawImage(softGlow(color), x - w / 2, y - h / 2, w, h);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  private drawPuffs(ctx: CanvasRenderingContext2D): void {
     for (const puff of this.puffs) {
       const size = puff.size * (1 + puff.t * 1.6);
       ctx.globalAlpha = 0.5 * (1 - puff.t / 1.6);
@@ -518,16 +659,24 @@ class HangarGame implements GameInstance {
     const { sim, flying, flyingT, launch } = this.state;
     const { range, targets, trainer } = this.art;
     this.onGlass(ctx, SIM, () => {
-      const tall = range.height / HANGAR_PX;
-      const down = Math.round(((sim.t * 30) % tall) * HANGAR_PX) / HANGAR_PX;
-      ctx.drawImage(range.image, 0, down - tall, SIM.w, tall);
-      if (down < SIM.h) ctx.drawImage(range.image, 0, down, SIM.w, tall);
+      if (sim.sideways) {
+        const wide = range.width / HANGAR_PX;
+        const along = Math.round(((sim.t * 26) % wide) * HANGAR_PX) / HANGAR_PX;
+        ctx.drawImage(range.image, -along, 0, wide, SIM.h);
+        if (wide - along < SIM.w) ctx.drawImage(range.image, wide - along, 0, wide, SIM.h);
+      } else {
+        const tall = range.height / HANGAR_PX;
+        const down = Math.round(((sim.t * 30) % tall) * HANGAR_PX) / HANGAR_PX;
+        ctx.drawImage(range.image, 0, down - tall, SIM.w, tall);
+        if (down < SIM.h) ctx.drawImage(range.image, 0, down, SIM.w, tall);
+      }
 
       for (const target of sim.targets) {
         const { image, width, height } = targets[target.kind];
         const [w, h] = [width / HANGAR_PX, height / HANGAR_PX];
+        const { x, y } = sim.onGlass(target);
         ctx.save();
-        ctx.translate(target.x, target.y);
+        ctx.translate(x, y);
         if (target.kind === 'rock') ctx.rotate(target.t * 1.3 + target.phase);
         else if (target.kind === 'star')
           ctx.scale(0.35 + 0.65 * Math.abs(Math.cos(target.t * 3)), 1);
@@ -541,20 +690,31 @@ class HangarGame implements GameInstance {
         ctx.restore();
         if (target.kind === 'guard' && target.hp < TARGETS.guard.hp) {
           ctx.fillStyle = '#0b1a22';
-          ctx.fillRect(target.x - 11, target.y - 18, 22, 2.5);
+          ctx.fillRect(x - 11, y - 18, 22, 2.5);
           ctx.fillStyle = '#ffcf3e';
-          ctx.fillRect(target.x - 11, target.y - 18, (22 * target.hp) / TARGETS.guard.hp, 2.5);
+          ctx.fillRect(x - 11, y - 18, (22 * target.hp) / TARGETS.guard.hp, 2.5);
         }
       }
 
-      ctx.fillStyle = this.accent;
-      for (const { x, y } of sim.shots) ctx.fillRect(x - 1, y - 4, 2, 8);
-      ctx.fillStyle = '#ffffff';
-      for (const { x, y } of sim.shots) ctx.fillRect(x - 0.5, y - 4, 1, 5);
+      if (sim.sideways) {
+        const shots = sim.shots.map((shot) => sim.onGlass(shot));
+        ctx.fillStyle = this.accent;
+        for (const { x, y } of shots) ctx.fillRect(x - 5, y - 1, 10, 2);
+        ctx.fillStyle = '#ffffff';
+        for (const { x, y } of shots) ctx.fillRect(x - 1, y - 0.5, 6, 1);
+      } else {
+        ctx.fillStyle = this.accent;
+        for (const { x, y } of sim.shots) ctx.fillRect(x - 1, y - 4, 2, 8);
+        ctx.fillStyle = '#ffffff';
+        for (const { x, y } of sim.shots) ctx.fillRect(x - 0.5, y - 4, 1, 5);
+      }
 
       const own = flying === 'own' && this.own.roll;
       const blink = sim.bumpT < BUMP_S && Math.floor(sim.bumpT * 14) % 2 === 0;
-      if (!blink && launch === 'waiting') {
+      const flown = !blink && launch === 'waiting';
+      if (flown && !('frameWidth' in trainer))
+        this.flySideShip(ctx, (flying === 'own' && this.own.side?.small) || trainer);
+      else if (flown && 'frameWidth' in trainer) {
         const { flight, x, y } = sim;
         const long = 7 + Math.random() * 4;
         ctx.globalCompositeOperation = 'lighter';
@@ -572,12 +732,13 @@ class HangarGame implements GameInstance {
       }
       for (const pop of sim.pops) {
         const k = pop.t / 0.7;
+        const { x, y } = sim.onGlass(pop);
         if (pop.size && k < 0.6) {
-          this.glow(ctx, '#ffb050', pop.x, pop.y, pop.size * (1 + k * 2.4), 1 - k * 1.6);
-          this.glow(ctx, '#ffffff', pop.x, pop.y, pop.size * (0.7 + k), 0.9 - k * 1.8);
+          this.glow(ctx, '#ffb050', x, y, pop.size * (1 + k * 2.4), 1 - k * 1.6);
+          this.glow(ctx, '#ffffff', x, y, pop.size * (0.7 + k), 0.9 - k * 1.8);
         }
         if (pop.points)
-          drawText(ctx, String(pop.points), pop.x, pop.y - 4 - k * 12, '#ffcf3e', {
+          drawText(ctx, String(pop.points), Math.min(x, SIM.w - 14), y - 4 - k * 12, '#ffcf3e', {
             align: 'center',
           });
       }
@@ -609,6 +770,27 @@ class HangarGame implements GameInstance {
         drawText(ctx, words, SIM.w / 2, SIM.h - 13, '#ffcf3e', { align: 'center' });
       }
     });
+  }
+
+  /** The practice ship from the side: it noses up as it climbs. */
+  private flySideShip(ctx: CanvasRenderingContext2D, ship: RoomPicture): void {
+    const { sim } = this.state;
+    const { x, y } = sim.onGlass(sim);
+    const [w, h] = [ship.width / HANGAR_PX, ship.height / HANGAR_PX];
+    const stern = this.state.flying === 'own' ? (this.own.side?.stern.y ?? 0) : 0;
+    const long = 8 + Math.random() * 5;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(sim.tilt);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.save();
+    ctx.translate(-w / 2 + 2, stern * h);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(this.flame, -3, 0, 6, long);
+    ctx.restore();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(ship.image, -w / 2, -h / 2, w, h);
+    ctx.restore();
   }
 
   private drawNews(ctx: CanvasRenderingContext2D): void {
@@ -724,7 +906,7 @@ class HangarGame implements GameInstance {
     if (launch !== 'waiting') {
       open =
         launch === 'gone' ? 0 : 1 - ease((launchT - LIFTOFF.close) / (LIFTOFF.end - LIFTOFF.close));
-      y = DOORS.y + 74;
+      y = DOORS.y + (this.state.view === 'side' ? 96 : 74);
     } else if (this.openT < OPEN_S) open = ease(this.openT / OPEN_S);
     if (open >= 1) return;
     ctx.fillStyle = '#000000';

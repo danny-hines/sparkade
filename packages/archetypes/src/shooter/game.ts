@@ -2902,7 +2902,16 @@ class ShooterGame implements GameInstance {
         travel = flyoverTravel(this.flyover, view.w, view.h, flown, this.level.durationS);
       }
       drawFlyover(r.ctx, this.flyover, view.w, view.h, travel, DISPLAY_SCALE);
-      if (this.litT > 0) this.drawLitGround();
+      if (this.litT > 0) {
+        // Lightning shows the ground for a moment as bright as by day. Added to
+        // itself: a blend that looks at what is under it, such as soft light,
+        // takes a Pi 3 a tenth of a second a frame.
+        r.ctx.save();
+        r.ctx.globalCompositeOperation = 'lighter';
+        r.ctx.globalAlpha = this.litT * 0.6;
+        drawFlyover(r.ctx, this.flyover, view.w, view.h, travel, DISPLAY_SCALE);
+        r.ctx.restore();
+      }
       if (this.cast && this.stage?.cloud) this.drawCloud(this.cast, this.stage.cloud);
     } else if (this.generatedBackdrop) {
       r.ctx.save();
@@ -3096,17 +3105,6 @@ class ShooterGame implements GameInstance {
       );
       r.rect(0, 0, W, H, `rgba(255, 255, 255, ${Math.max(0, 0.16 - progress * 0.16)})`);
     }
-  }
-
-  /** Lightning shows the ground for a moment as bright as by day. */
-  private drawLitGround(): void {
-    const { ctx } = this.engine.renderer;
-    ctx.save();
-    ctx.globalCompositeOperation = 'soft-light';
-    ctx.globalAlpha = this.litT * 0.75;
-    ctx.fillStyle = '#dcecff';
-    ctx.fillRect(-8, -8, W + 16, H + 16);
-    ctx.restore();
   }
 
   /** Low cloud between the ground and the fight, passing faster than the one

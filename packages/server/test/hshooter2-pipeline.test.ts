@@ -1,0 +1,145 @@
+// A V2 horizontal shooter through the whole pipeline on a local server (as a
+// cloud host's passes: hshooter2-cloud-passes.test.ts). Mock provider
+// throughout: its painter draws plain stand-ins, which go through the real
+// cutting and packing. Nothing is paid.
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CaveWalls, caveProblem } from '@sparkade/archetypes';
+import {
+  GENERATED_GAME_ASSET_FILES,
+  HSHOOTER2_ART_ROLE,
+  HSHOOTER2_MUSIC_ROLES,
+  HSHOOTER2_PLACES,
+  hshooter2BackdropRoles,
+  hshooter2WallRoles,
+  type HShooter2ArtManifest,
+  type HShooter2Spec,
+} from '@sparkade/shared';
+import { readGameAssetManifest } from '../src/assets/manifest';
+import { diagnosticsForSpec } from '../src/pipeline/repair-analysis';
+import { GenerationRunner } from '../src/pipeline/runner';
+import { SseHub } from '../src/pipeline/sse';
+import { ConfigStore } from '../src/storage/config';
+import { Db } from '../src/storage/db';
+import { GameFiles } from '../src/storage/files';
+
+const cleanup: (() => void)[] = [];
+beforeEach(() => {
+  vi.stubEnv('SPARKADE_PROVIDER', 'mock');
+  vi.stubEnv('SPARKADE_MOCK_FAST', '1');
+  vi.stubEnv('SPARKADE_HSHOOTER2_GENERATION', '1');
+});
+afterEach(() => {
+  while (cleanup.length) cleanup.pop()!();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+const tempDir = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sparkade-h2-'));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+const photo = () =>
+  sharp({ create: { width: 200, height: 240, channels: 3, background: '#7b4d34' } })
+    .jpeg()
+    .toBuffer();
+const inputs = {
+  promptText:
+    'A lighthouse keeper dives a little brass submarine through sunken caves full of iron eels.',
+  sourceKind: 'typed' as const,
+  requestedArchetype: 'hshooter2' as const,
+};
+/** The old side-scroller's own art, which a V2 game never has. */
+const OLD_ART = /^hshooter(PlayerCraft|Boss|Enemy|Backdrop)/;
+
+describe('an hshooter2 job on a local server (mock)', () => {
+  it('is designed as an hshooter, painted, and stored as hshooter2 with its levels', async () => {
+    const root = tempDir();
+    const db = new Db(root);
+    cleanup.push(() => db.close());
+    const files = new GameFiles(root);
+    const runner = new GenerationRunner(db, files, new ConfigStore(root), new SseHub());
+    const { jobId, gameId } = runner.createJob({
+      ...inputs,
+      photo: await photo(),
+      idempotencyKey: 'hshooter2-local',
+    });
+    await vi.waitFor(
+      () => {
+        const job = db.getJob(jobId)!;
+        if (job.status === 'failed') throw new Error(JSON.stringify(job.error));
+        expect(job.status).toBe('done');
+      },
+      { timeout: 60_000, interval: 100 },
+    );
+
+    const spec = files.readSpec(gameId) as unknown as HShooter2Spec;
+    expect(spec.archetype).toBe('hshooter2');
+    expect(diagnosticsForSpec(spec)).toEqual([]);
+    expect(Object.keys(spec.flight.stages)).toEqual(['level1', 'level2', 'level3']);
+    const { level1, level2, level3 } = spec.flight.stages;
+    expect(level3.pace).toBeGreaterThan(level1.pace!);
+    expect(level2.scroll).toBeGreaterThan(level1.scroll);
+    expect(level3.scroll).toBeGreaterThan(level2.scroll);
+    expect(files.readMeta(gameId)?.archetype).toBe('hshooter2');
+    expect(db.getGame(gameId)?.archetype).toBe('hshooter2');
+
+    const dir = join(root, 'games', gameId, 'assets');
+    const assets = readGameAssetManifest(dir)!.assets;
+    const roles = assets.map(({ role }) => role);
+    for (const role of [
+      HSHOOTER2_ART_ROLE,
+      'hshooter2Ship',
+      'hshooter2Cast',
+      'hshooter2Boss1',
+      'hshooter2Boss3',
+      ...Object.values(HSHOOTER2_MUSIC_ROLES),
+      'keyArt',
+      'storyIntro',
+      'storyBoss',
+      'storyVictory',
+      'storyDefeat',
+      'generatedPortrait',
+    ])
+      expect(roles).toContain(role);
+    expect(roles.filter((role) => OLD_ART.test(role))).toEqual([]);
+
+    // The JSON says how many pieces each place has, and they are all there; and
+    // every level's cave can be flown from end to end at its own pace.
+    const art = JSON.parse(
+      readFileSync(join(dir, GENERATED_GAME_ASSET_FILES[HSHOOTER2_ART_ROLE]), 'utf8'),
+    ) as HShooter2ArtManifest;
+    for (const place of HSHOOTER2_PLACES) {
+      const held = (all: readonly string[]) => all.filter((role) => roles.includes(role as never));
+      expect(held(hshooter2WallRoles(place))).toHaveLength(art.walls[place].pieces);
+      expect(held(hshooter2BackdropRoles(place))).toHaveLength(art.backdrops[place]!.pieces);
+    }
+    for (const [stage, place] of [
+      [level1, 'Level1'],
+      [level2, 'Level2'],
+      [level3, 'Level3'],
+    ] as const) {
+      const { width, rock } = art.walls[place];
+      expect(
+        caveProblem(new CaveWalls(rock), { scroll: stage.scroll, speed: 100, w: 46, h: 18 }),
+      ).toBeNull();
+      const last = Math.max(...stage.waves.map(({ t }) => t));
+      expect(stage.scroll * last).toBeLessThan(width / 2 - 512);
+    }
+    for (const { filename } of assets)
+      expect(statSync(join(dir, filename)).size).toBeGreaterThan(0);
+
+    // Every painting is in the ledger once, the old shooter's calls are not.
+    const paintings = db.usageForJob(jobId).filter(({ stage }) => stage.startsWith('image:'));
+    const names = paintings.map(({ stage }) => stage.slice('image:'.length));
+    expect(new Set(names).size).toBe(names.length);
+    // Two tries at each strip of wall: four strips a level, one for the boss.
+    expect(names.filter((name) => name.startsWith('hshooter2-walls-'))).toHaveLength(26);
+    expect(names).toContain('hshooter2-card-boss');
+    expect(names.filter((name) => /^hshooter-|backdrop|enemy/.test(name))).toEqual([]);
+    expect(db.usageForJob(jobId).filter(({ stage }) => stage === 'world')).toHaveLength(1);
+  }, 90_000);
+});

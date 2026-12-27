@@ -21,6 +21,7 @@ import {
 } from '../providers/fal-music';
 import { ProviderAuthError } from '../providers/base';
 import { isTerrainRole, mockTerrainAnswer } from './platformer2-terrain';
+import { mockHShooter2Painting } from './hshooter2-paint';
 import { mockShooter2Painting } from './shooter2-paint';
 
 /** One external request, called only inside a durable workflow step. */
@@ -52,7 +53,9 @@ export async function executeProviderTask(
     const image = task.request.image ? Buffer.from(task.request.image, 'base64') : undefined;
     const { width, height, prompt } = task.request;
     if (process.env.SPARKADE_PROVIDER === 'mock') {
-      const painting = await mockShooter2Painting(task.request.role, image);
+      const painting =
+        (await mockShooter2Painting(task.request.role, image)) ??
+        (await mockHShooter2Painting(task.request.role, image));
       if (painting) return { kind: 'image-edit', image: painting.toString('base64'), costUsd: 0 };
       if (!image) throw new Error(`The mock painter has no picture for ${task.request.role}`);
     }

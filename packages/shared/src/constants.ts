@@ -362,10 +362,11 @@ export type ArchetypeId = (typeof ARCHETYPE_IDS)[number];
  * bundle and names the type to the cloud with each job; builds before it
  * refuse the bundle. The cloud makes a kiosk's Platformer job as platformer2
  * only for a job that names the type, and only while its kiosk switch is on
- * (apps/site/lib/kiosk-platformer2.ts). shooter2, the V2 vertical shooter, is
- * kept out and switched on the same way, by settings of its own (README,
- * "shooter2 generation"). */
-export const DEV_ARCHETYPE_IDS = ['platformer2', 'shooter2'] as const;
+ * (apps/site/lib/kiosk-platformer2.ts). shooter2, the V2 vertical shooter, and
+ * hshooter2, the V2 horizontal one, are kept out and switched on the same way,
+ * each by settings of its own (README, "shooter2 generation" and "hshooter2
+ * generation"). */
+export const DEV_ARCHETYPE_IDS = ['platformer2', 'shooter2', 'hshooter2'] as const;
 export type DevArchetypeId = (typeof DEV_ARCHETYPE_IDS)[number];
 /** Every archetype id the engine registry holds. */
 export type RuntimeArchetypeId = ArchetypeId | DevArchetypeId;
@@ -375,6 +376,7 @@ export type RuntimeArchetypeId = ArchetypeId | DevArchetypeId;
 const DESIGNED_AS: Readonly<Record<DevArchetypeId, ArchetypeId>> = {
   platformer2: 'platformer',
   shooter2: 'shooter',
+  hshooter2: 'hshooter',
 };
 export function designArchetypeFor(id: RuntimeArchetypeId): ArchetypeId;
 export function designArchetypeFor(id: RuntimeArchetypeId | undefined): ArchetypeId | undefined;
@@ -394,6 +396,12 @@ export function isPlatformerFamily(archetype: string): archetype is 'platformer'
  * HUD and level format. */
 export function isShooterFamily(archetype: string): archetype is 'shooter' | 'shooter2' {
   return archetype === 'shooter' || archetype === 'shooter2';
+}
+
+/** Today's horizontal shooter and its painted variant (hshooter2) share
+ * controls and HUD. */
+export function isHShooterFamily(archetype: string): archetype is 'hshooter' | 'hshooter2' {
+  return archetype === 'hshooter' || archetype === 'hshooter2';
 }
 
 /** Minimum estimated interactive play time (seconds) — the five-minute rule. */
@@ -532,6 +540,37 @@ const SHOOTER2_GROUND_FILES = Object.fromEntries(
     ]),
   ),
 ) as Readonly<Record<Shooter2GroundRole, string>>;
+
+// The painted cave of an hshooter2 level is far wider than a graphics chip
+// takes in one picture, and so is what lies behind it: both are stored in
+// pieces, the first (where the level starts) numbered 1.
+export const HSHOOTER2_PLACES = ['Level1', 'Level2', 'Level3', 'Boss'] as const;
+export type HShooter2Place = (typeof HSHOOTER2_PLACES)[number];
+const HSHOOTER2_WALL_PIECES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+const HSHOOTER2_BACKDROP_PIECES = [1, 2, 3, 4, 5] as const;
+/** The most pieces a cave, and what lies behind it, may have. */
+export const HSHOOTER2_MOST_PIECES = {
+  walls: HSHOOTER2_WALL_PIECES.length,
+  backdrop: HSHOOTER2_BACKDROP_PIECES.length,
+} as const;
+type HShooter2PlaceRole =
+  | `hshooter2Walls${HShooter2Place}Piece${(typeof HSHOOTER2_WALL_PIECES)[number]}`
+  | `hshooter2Backdrop${HShooter2Place}Piece${(typeof HSHOOTER2_BACKDROP_PIECES)[number]}`;
+const HSHOOTER2_PLACE_FILES = Object.fromEntries(
+  HSHOOTER2_PLACES.flatMap((place) => {
+    const at = place.toLowerCase().replace(/(\d)/, '-$1');
+    return [
+      ...HSHOOTER2_WALL_PIECES.map((n) => [
+        `hshooter2Walls${place}Piece${n}`,
+        `hshooter2-walls-${at}-piece-${n}.webp`,
+      ]),
+      ...HSHOOTER2_BACKDROP_PIECES.map((n) => [
+        `hshooter2Backdrop${place}Piece${n}`,
+        `hshooter2-backdrop-${at}-piece-${n}.webp`,
+      ]),
+    ];
+  }),
+) as Readonly<Record<HShooter2PlaceRole, string>>;
 
 /** Stable filenames for image-model-authored game art. These names are also the
  * HTTP allowlist; a manifest can never escape a game's assets directory. */
@@ -683,6 +722,22 @@ export const GENERATED_GAME_ASSET_FILES = {
   shooter2MusicLevel3: 'shooter2-music-level-3.wav',
   shooter2MusicBoss: 'shooter2-music-boss.wav',
   ...SHOOTER2_GROUND_FILES,
+  // hshooter2 only (HSHOOTER2_ONLY_ROLES): the painted ship in profile (the
+  // game and the building screen's hangar both read it), the cast's one atlas,
+  // the boss whole and then broken, the caves and what lies behind them, the
+  // JSON that says what is where in them and where the rock is, and a recorded
+  // track a level and one for the boss.
+  hshooter2Art: 'hshooter2-art.json',
+  hshooter2Ship: 'hshooter2-ship.webp',
+  hshooter2Cast: 'hshooter2-cast.webp',
+  hshooter2Boss1: 'hshooter2-boss-1.webp',
+  hshooter2Boss2: 'hshooter2-boss-2.webp',
+  hshooter2Boss3: 'hshooter2-boss-3.webp',
+  hshooter2MusicLevel1: 'hshooter2-music-level-1.wav',
+  hshooter2MusicLevel2: 'hshooter2-music-level-2.wav',
+  hshooter2MusicLevel3: 'hshooter2-music-level-3.wav',
+  hshooter2MusicBoss: 'hshooter2-music-boss.wav',
+  ...HSHOOTER2_PLACE_FILES,
   // Legacy, read-only compatibility: an experimental pipeline emitted these
   // files for a small number of saved games. New generations no longer create
   // them and the runtime intentionally ignores them in favor of curated packs,
@@ -808,11 +863,66 @@ export const SHOOTER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
   ...Object.values(SHOOTER2_MUSIC_ROLES),
   ...SHOOTER2_GROUNDS.flatMap(shooter2GroundRoles),
 ];
+/** A stored hshooter2 game's art description (`HShooter2ArtManifest`). */
+export const HSHOOTER2_ART_ROLE = 'hshooter2Art' as const;
+/** The boss, whole first, then more and more broken. */
+export const HSHOOTER2_BOSS_ROLES = [
+  'hshooter2Boss1',
+  'hshooter2Boss2',
+  'hshooter2Boss3',
+] as const satisfies readonly GeneratedGameAssetRole[];
+/** The roles of a cave's pieces, the start of the level first. */
+export function hshooter2WallRoles(place: HShooter2Place): GeneratedGameAssetRole[] {
+  return HSHOOTER2_WALL_PIECES.map((n) => `hshooter2Walls${place}Piece${n}` as const);
+}
+/** The roles of the pieces of what lies behind a cave. */
+export function hshooter2BackdropRoles(place: HShooter2Place): GeneratedGameAssetRole[] {
+  return HSHOOTER2_BACKDROP_PIECES.map((n) => `hshooter2Backdrop${place}Piece${n}` as const);
+}
+/** What a build screen calls one of an hshooter2 game's files, or null for a
+ * file any game may have. Files stored together are named by their first. */
+export function hshooter2AssetLabel(role: string): string | null {
+  const name = role.startsWith('hshooter2') ? role.slice('hshooter2'.length) : '';
+  const place = /^(Walls|Backdrop|Music)(Level(\d)|Boss)/.exec(name);
+  if (place) {
+    const [, what, , level] = place;
+    const called = { Walls: 'cave', Backdrop: 'view', Music: 'music' }[what!];
+    return `${called} of ${level ? `level ${level}` : 'the boss fight'}`;
+  }
+  const labels: Record<string, string> = {
+    Ship: 'ship',
+    Cast: 'enemy fleet',
+    Boss1: 'flagship',
+    Art: 'list of pictures',
+  };
+  return labels[name] ?? null;
+}
+/** A stored hshooter2 game's recorded music, when it has any. */
+export const HSHOOTER2_MUSIC_ROLES = {
+  level1: 'hshooter2MusicLevel1',
+  level2: 'hshooter2MusicLevel2',
+  level3: 'hshooter2MusicLevel3',
+  boss: 'hshooter2MusicBoss',
+} as const satisfies Record<Shooter2MusicTrack, GeneratedGameAssetRole>;
+/** Roles only an hshooter2 game may hold. */
+export const HSHOOTER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
+  HSHOOTER2_ART_ROLE,
+  'hshooter2Ship',
+  'hshooter2Cast',
+  ...HSHOOTER2_BOSS_ROLES,
+  ...Object.values(HSHOOTER2_MUSIC_ROLES),
+  ...HSHOOTER2_PLACES.flatMap(hshooter2WallRoles),
+  ...HSHOOTER2_PLACES.flatMap(hshooter2BackdropRoles),
+];
 /** The roles kept to one V2 game type, by that type: listed for, and stored
  * in, no other game. */
 export const ARCHETYPE_ONLY_ROLES: Readonly<
   Record<DevArchetypeId, readonly GeneratedGameAssetRole[]>
-> = { platformer2: PLATFORMER2_ONLY_ROLES, shooter2: SHOOTER2_ONLY_ROLES };
+> = {
+  platformer2: PLATFORMER2_ONLY_ROLES,
+  shooter2: SHOOTER2_ONLY_ROLES,
+  hshooter2: HSHOOTER2_ONLY_ROLES,
+};
 /** Whether a game of `archetype` may hold `role`. */
 export function archetypeMayHoldRole(archetype: string, role: string): boolean {
   return Object.entries(ARCHETYPE_ONLY_ROLES).every(

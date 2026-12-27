@@ -44,6 +44,7 @@ describe('which builds have a room', () => {
   it('is told by the first event of a painted game', () => {
     expect(roomKind([brief({ archetype: 'platformer', makes: 'platformer2' })])).toBe('workshop');
     expect(roomKind([brief({ archetype: 'shooter', makes: 'shooter2' })])).toBe('hangar');
+    expect(roomKind([brief({ archetype: 'hshooter', makes: 'hshooter2' })])).toBe('side-hangar');
   });
 
   it('is told by the hero of one when the cloud does not say it at once', () => {
@@ -53,7 +54,7 @@ describe('which builds have a room', () => {
   });
 
   it('is no other kind of game', () => {
-    for (const archetype of ['platformer', 'fighter', 'shooter', 'racing', 'adventure'])
+    for (const archetype of ['platformer', 'fighter', 'shooter', 'hshooter', 'racing', 'adventure'])
       expect(roomKind([brief({ archetype }), event('complete')])).toBe(null);
     expect(roomKind([])).toBe(null);
   });

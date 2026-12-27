@@ -105,7 +105,12 @@ import {
 } from './platformer2-hero';
 import { UnusablePaintingError } from '../assets/shooter2-raster';
 import { diagnosticsForSpec } from './repair-analysis';
-import { startShooter2, type Shooter2Work } from './shooter2-job';
+import { HSHOOTER2_GAME } from './hshooter2-job';
+import { hshooter2ImageModel, hshooter2Music, makesHShooter2 } from './hshooter2-settings';
+import { hshooter2Flight } from './hshooter2-stages';
+import type { HShooter2World } from './hshooter2-world';
+import { startPainted, type PaintedJob, type PaintedWork } from './painted-job';
+import { SHOOTER2_GAME } from './shooter2-job';
 import { makesShooter2, shooter2ImageModel, shooter2Music } from './shooter2-settings';
 import { shooter2Flight } from './shooter2-stages';
 import type { Shooter2World } from './shooter2-world';
@@ -128,6 +133,7 @@ import {
   platformerBossArena,
   runtimeArchetypes,
   toPlatformer2Spec,
+  toHShooter2Spec,
   toShooter2Spec,
 } from '@sparkade/archetypes';
 import {
@@ -135,6 +141,7 @@ import {
   fighterStyleInWords,
   fighterStylePreference,
   shooterStyleInWords,
+  hshooter2AssetLabel,
   shooter2AssetLabel,
   bossRecipePlan,
   isBossRecipeArchetype,
@@ -171,6 +178,7 @@ import {
   type StageName,
   type RuntimeArchetypeId,
   type Platformer2Spec,
+  type HShooter2Spec,
   type Shooter2Spec,
   type Platformer2HeroRecord,
   PLATFORMER2_MUSIC_ROLES,
@@ -736,10 +744,11 @@ type PipelineLlmCall = (
 /** A stored game's spec for the design history: a V2 game is read as the type
  * it was designed as (its fingerprint, hero, boss and palette). */
 export function designedSpecForHistory(
-  spec: GameSpec | Platformer2Spec | Shooter2Spec | null,
+  spec: GameSpec | Platformer2Spec | Shooter2Spec | HShooter2Spec | null,
 ): GameSpec | null {
   if (spec?.archetype === 'platformer2') return { ...spec, archetype: 'platformer' };
   if (spec?.archetype === 'shooter2') return { ...spec, archetype: 'shooter' };
+  if (spec?.archetype === 'hshooter2') return { ...spec, archetype: 'hshooter' };
   return spec;
 }
 
@@ -851,7 +860,8 @@ export interface NewJobInputs {
   /** Explicit engine chosen by the player; authoritative over model classification.
    * `platformer2` only when the platformer2 switch let the request through
    * (platformer2-settings.ts); it is designed as a platformer, see
-   * `designArchetypeFor`. `shooter2` likewise (shooter2-settings.ts). */
+   * `designArchetypeFor`. `shooter2` and `hshooter2` likewise
+   * (shooter2-settings.ts, hshooter2-settings.ts). */
   requestedArchetype?: RuntimeArchetypeId;
   /** User-approved guided creation inputs. */
   creationBrief?: CreationBrief;
@@ -1610,7 +1620,9 @@ export class GenerationRunner {
       archetypeVersion: '',
     });
     const makes =
-      wantsLibraryHero(inputs) || makesShooter2(inputs) ? inputs.requestedArchetype : undefined;
+      wantsLibraryHero(inputs) || makesShooter2(inputs) || makesHShooter2(inputs)
+        ? inputs.requestedArchetype
+        : undefined;
     this.publishFeed({
       jobId,
       gameId,
@@ -1629,7 +1641,7 @@ export class GenerationRunner {
                   }
                 : {}),
               // The brief says `platformer` for a platformer2 job too, and
-              // `shooter` for a shooter2 one. The building screen opens its
+              // `shooter` (or `hshooter`) for a painted one. The building screen opens its
               // waiting room on this.
               ...(makes ? { makes } : {}),
             },
@@ -2503,7 +2515,7 @@ export class GenerationRunner {
       }
 
       // A V2 job is designed and generated as the type it is a version of (the
-      // design model never sees `platformer2` or `shooter2`); `wantsLibraryHero(job)`
+      // design model never sees `platformer2`, `shooter2` or `hshooter2`); `wantsLibraryHero(job)`
       // (job.requestedArchetype === 'platformer2') is the flag that later
       // swaps the generated hero for a body-library hero.
       const designArchetype = designArchetypeFor(job.requestedArchetype);
@@ -2774,7 +2786,9 @@ export class GenerationRunner {
           for (const waiter of roleWaiters) if (waiter.role === asset.role) waiter.resolve();
           onLateAsset?.();
           const label =
-            shooter2AssetLabel(asset.role) ?? asset.role.replace(/([A-Z])/g, ' $1').toLowerCase();
+            shooter2AssetLabel(asset.role) ??
+            hshooter2AssetLabel(asset.role) ??
+            asset.role.replace(/([A-Z])/g, ' $1').toLowerCase();
           feed('asset', `Finished ${label}`, 'building-assets', {
             role: asset.role,
             filename: asset.filename,
@@ -2785,18 +2799,30 @@ export class GenerationRunner {
       // Assigned here for platformer2, at the asset stage otherwise; nothing
       // reads it before then except the platformer2 early key art.
       let assetWorkspace!: GameAssetWorkspace;
-      const paintedShooter = makesShooter2(job) && design.archetype === 'shooter';
-      if (libraryHero || paintedShooter) assetWorkspace = openAssetWorkspace();
+      const paintedAs =
+        makesShooter2(job) && design.archetype === 'shooter'
+          ? 'shooter2'
+          : makesHShooter2(job) && design.archetype === 'hshooter'
+            ? 'hshooter2'
+            : null;
+      if (libraryHero || paintedAs) assetWorkspace = openAssetWorkspace();
 
-      // ---- shooter2 (shooter2-job.ts) ----------------------------------------
+      // ---- shooter2 and hshooter2 (painted-job.ts) ----------------------------------------
       // Its world, paintings and music start now, from the design alone, beside
       // the shooter that is written as usual. They take the place of that
       // shooter's own craft, enemies, boss and backgrounds further down.
-      const shooter2Work: Shooter2Work | null = paintedShooter
-        ? startShooter2({
+      const paintedJob: PaintedJob | null = paintedAs
+        ? {
             design,
-            painter: shooter2ImageModel(config, settingsEnv),
-            music: shooter2Music(config, settingsEnv) === 'generated',
+            ...(paintedAs === 'shooter2'
+              ? {
+                  painter: shooter2ImageModel(config, settingsEnv),
+                  music: shooter2Music(config, settingsEnv) === 'generated',
+                }
+              : {
+                  painter: hshooter2ImageModel(config, settingsEnv),
+                  music: hshooter2Music(config, settingsEnv) === 'generated',
+                }),
             mock: mockImages,
             mockDelay: mockImageDelay,
             durable: this.durable,
@@ -2804,11 +2830,11 @@ export class GenerationRunner {
             timeoutMs: imageConfig.timeoutMs,
             maxRetries: GENERATION.maxTransientRetriesPerCall,
             workspace: assetWorkspace,
-            cacheDir: join(this.files.checkpointsDir, jobId, 'shooter2'),
+            cacheDir: join(this.files.checkpointsDir, jobId, paintedAs),
             // Not on a cloud host, whose passes carry their files with them.
             ...(this.durable || mockImages
               ? {}
-              : { refusedDir: join(this.files.checkpointsDir, jobId, 'shooter2-refused') }),
+              : { refusedDir: join(this.files.checkpointsDir, jobId, `${paintedAs}-refused`) }),
             describe: (prompt) =>
               callLlm(
                 'entities',
@@ -2842,8 +2868,13 @@ export class GenerationRunner {
               if (error instanceof PipelineError && ['auth', 'timeout'].includes(error.code))
                 throw error;
             },
-          })
+          }
         : null;
+      const shooter2Work: PaintedWork<Shooter2World> | null =
+        paintedJob && paintedAs === 'shooter2' ? startPainted(paintedJob, SHOOTER2_GAME) : null;
+      const hshooter2Work: PaintedWork<HShooter2World> | null =
+        paintedJob && paintedAs === 'hshooter2' ? startPainted(paintedJob, HSHOOTER2_GAME) : null;
+      const paintedWork = shooter2Work ?? hshooter2Work;
 
       // ---- platformer2 recorded music (platformer2.music: generated) -------
       // A level theme and a boss theme from a music model, asked for now, from
@@ -4032,14 +4063,20 @@ export class GenerationRunner {
 
       // ---- Build Muse Image assets + atomic publish -----------------------
       // (A V2 job opened the asset workspace before the spec passes, so it can
-      // paint early; see startEarlyKeyArt and startShooter2.)
+      // paint early; see startEarlyKeyArt and startPainted.)
       emit('building-assets', 'Painting the game art…');
-      if (!libraryHero && !shooter2Work) assetWorkspace = openAssetWorkspace();
-      const shooter2World: Shooter2World | null = shooter2Work ? await shooter2Work.world : null;
+      if (!libraryHero && !paintedWork) assetWorkspace = openAssetWorkspace();
+      const shooter2World = shooter2Work ? await shooter2Work.world : null;
+      const hshooter2World = hshooter2Work ? await hshooter2Work.world : null;
       // The other pictures (the cover, the portraits) name the ship as it was
       // painted.
-      if (shooter2World && spec.archetype === 'shooter' && spec.playerCraft)
-        spec.playerCraft.visualConcept = shooter2World.ship.name;
+      const paintedShip = (shooter2World ?? hshooter2World)?.ship;
+      if (
+        paintedShip &&
+        (spec.archetype === 'shooter' || spec.archetype === 'hshooter') &&
+        spec.playerCraft
+      )
+        spec.playerCraft.visualConcept = paintedShip.name;
       // Directional head patches existed only to keep library player bodies
       // usable. They are not part of any generated-player contract now; clear
       // them from interrupted pre-migration attempts before a retry publishes.
@@ -4563,8 +4600,8 @@ export class GenerationRunner {
         gameplay: Buffer;
         presentationReference: Buffer;
       };
-      const playerCraftTask: Promise<PlayerCraftAssets | null> = shooter2Work
-        ? shooter2Work.ship.then((ship) => ({ gameplay: ship, presentationReference: ship }))
+      const playerCraftTask: Promise<PlayerCraftAssets | null> = paintedWork
+        ? paintedWork.ship.then((ship) => ({ gameplay: ship, presentationReference: ship }))
         : playerCraftIdentity
         ? (async () => {
             const horizontal = spec.archetype === 'hshooter';
@@ -6197,10 +6234,10 @@ export class GenerationRunner {
             });
           },
         );
-      /** shooter2: the scene painted from the ship and the flagship as they
+      /** shooter2 and hshooter2: the scene painted from the ship and the flagship as they
        * fly; one that could not be is painted as in every other game. */
       const flownStoryTask = async (
-        { card }: Shooter2Work,
+        { card }: PaintedWork,
         role: StoryArtRole,
         assetRole: GeneratedGameAssetRole,
       ): Promise<Buffer> => {
@@ -6210,7 +6247,7 @@ export class GenerationRunner {
         );
       };
       const storyAssetTask = (role: StoryArtRole, assetRole: GeneratedGameAssetRole) =>
-        shooter2Work ? flownStoryTask(shooter2Work, role, assetRole) : paintStory(role, assetRole);
+        paintedWork ? flownStoryTask(paintedWork, role, assetRole) : paintStory(role, assetRole);
       const storyAssets = {
         intro: storyAssetTask('intro', 'storyIntro'),
         boss: storyAssetTask('boss', 'storyBoss'),
@@ -7126,7 +7163,7 @@ export class GenerationRunner {
           : Promise.resolve();
 
       let hshooterBackdropArtStatus: GameMetaFile['hshooterBackdropArt'] =
-        spec.archetype === 'hshooter'
+        spec.archetype === 'hshooter' && !hshooter2Work
           ? {
               mode: 'procedural',
               attempted: true,
@@ -7134,7 +7171,7 @@ export class GenerationRunner {
             }
           : undefined;
       const hshooterBackdropTask =
-        spec.archetype === 'hshooter'
+        spec.archetype === 'hshooter' && !hshooter2Work
           ? keyArtTask.then(async (keyArt): Promise<void> => {
               const generationStarted = Date.now();
               const generated = new Set<GeneratedHShooterBackdrop>();
@@ -8164,7 +8201,7 @@ export class GenerationRunner {
 
       let hshooterBossArtStatus: GameMetaFile['hshooterBossArt'];
       const hshooterBossTask =
-        spec.archetype === 'hshooter'
+        spec.archetype === 'hshooter' && !hshooter2Work
           ? storyAssets.boss.then(async (storyBoss): Promise<void> => {
               const colors = spec.palette
                 .filter((hex) => {
@@ -8368,7 +8405,7 @@ export class GenerationRunner {
 
       let hshooterEnemyArtStatus: GameMetaFile['hshooterEnemyArt'];
       const hshooterEnemyTask =
-        spec.archetype === 'hshooter'
+        spec.archetype === 'hshooter' && !hshooter2Work
           ? keyArtTask.then(async (keyArt): Promise<void> => {
               const colors = spec.palette
                 .filter((hex) => {
@@ -11634,7 +11671,7 @@ export class GenerationRunner {
         portraitTask,
         portraitDefeatTask,
         playerCraftTask,
-        ...(shooter2Work ? [shooter2Work.painted, shooter2Work.music] : []),
+        ...(paintedWork ? [paintedWork.painted, paintedWork.music] : []),
       ];
 
       // Write the game as it stands into staging: game.json, mechanics.json
@@ -11644,11 +11681,13 @@ export class GenerationRunner {
       const storeGame = (earlyOpen?: GameMetaFile['earlyOpen']) => {
         // A V2 game is stored as its own type (game.json, meta, row); it was
         // designed, validated and painted as the type it is a version of.
-        const storedSpec: GameSpec | Platformer2Spec | Shooter2Spec =
+        const storedSpec: GameSpec | Platformer2Spec | Shooter2Spec | HShooter2Spec =
           libraryHero && spec.archetype === 'platformer'
             ? toPlatformer2Spec(spec)
             : shooter2World && spec.archetype === 'shooter'
               ? toShooter2Spec(spec, shooter2Flight(spec, shooter2World))
+              : hshooter2World && spec.archetype === 'hshooter'
+                ? toHShooter2Spec(spec, hshooter2Flight(spec, hshooter2World))
               : spec;
         const storedArchetype = storedSpec.archetype as ArchetypeId;
         const storedArchetypeVersion = runtimeArchetypes[storedSpec.archetype].version;

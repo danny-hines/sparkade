@@ -1,0 +1,120 @@
+// Asking a painter for a game's pictures: each is checked and cut as it comes,
+// asked for again when it cannot be used, and kept in the job's artifact cache
+// once it can, so neither a retry nor a cloud job's next pass pays for it or
+// cuts it again. What the painted game types share (shooter2-paint.ts,
+// hshooter2-paint.ts).
+import { createHash } from 'node:crypto';
+import { UnusablePaintingError } from '../assets/shooter2-raster';
+import type { ArtifactCache } from './artifact-cache';
+
+/** One painting to ask for. */
+export interface PaintAsk {
+  /** Names the call in the ledger and picks the mock provider's stand-in:
+   * the game type and what it is, then `-try<n>` when it is asked for again. */
+  role: string;
+  /** For the build screen. */
+  label: string;
+  prompt: string;
+  width: number;
+  height: number;
+  /** Painted over. */
+  image?: Buffer;
+  /** Looked at only: `@Image2` and on in the prompt. */
+  references?: readonly Buffer[];
+}
+
+export interface PaintKit<World = unknown> {
+  world: World;
+  /** The version of the wording and of the cutting: another one's results are
+   * never taken for this one's. */
+  version: string;
+  /** What paints, so that another painter's results are never taken for its. */
+  model: string;
+  /** One paid painting. Throws when there is none. */
+  paint(ask: PaintAsk): Promise<Buffer>;
+  cache: Pick<ArtifactCache, 'getOrCompute'>;
+  /** Rethrows what must end the branch: a cloud step still to be answered, a
+   * canceled job, a refused key. */
+  rethrow(error: unknown): void;
+  /** Something the player may read on the build screen. */
+  note(message: string): void;
+  /** A painting that was not used, and why. */
+  refused?(ask: PaintAsk, painting: Buffer, reason: string): void;
+}
+
+/** The most often a picture is asked for: those the game cannot do without,
+ * and the others. */
+export const TRIES = { needed: 3, other: 2 } as const;
+
+export const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
+
+/** A painting that passed its checks, as `cut` left it; null when no try did. */
+export async function painted<T>(
+  kit: PaintKit,
+  ask: PaintAsk,
+  tries: number,
+  cut: (painting: Buffer) => Promise<T>,
+): Promise<T | null> {
+  const key = JSON.stringify([
+    kit.version,
+    kit.model,
+    ask.role,
+    ask.width,
+    ask.height,
+    sha256(ask.prompt),
+    ...[ask.image, ...(ask.references ?? [])].map((picture) => (picture ? sha256(picture) : '')),
+  ]);
+  return kit.cache.getOrCompute<T | null>(key, async () => {
+    for (let n = 1; n <= tries; n++) {
+      const again = n === 1 ? ask : { ...ask, role: `${ask.role}-try${n}` };
+      let painting: Buffer;
+      try {
+        painting = await kit.paint(again);
+      } catch (error) {
+        kit.rethrow(error);
+        continue;
+      }
+      try {
+        return await cut(painting);
+      } catch (error) {
+        kit.rethrow(error);
+        if (!(error instanceof UnusablePaintingError)) throw error;
+        kit.refused?.(again, painting, error.message);
+        kit.note(`${ask.label}: ${error.message}${n < tries ? '; painting it again' : ''}`);
+      }
+    }
+    return null;
+  });
+}
+
+export async function needed<T>(
+  kit: PaintKit,
+  ask: PaintAsk,
+  cut: (painting: Buffer) => Promise<T>,
+): Promise<T> {
+  const made = await painted(kit, ask, TRIES.needed, cut);
+  if (made === null) throw new UnusablePaintingError(`${ask.label} could not be painted`);
+  return made;
+}
+
+/** The plain drawn one when the painter's cannot be used. */
+export async function orPlain<T>(
+  kit: PaintKit,
+  ask: PaintAsk,
+  cut: (painting: Buffer) => Promise<T>,
+  plain: () => Promise<Buffer>,
+): Promise<T> {
+  const made = await painted(kit, ask, TRIES.other, cut);
+  if (made !== null) return made;
+  kit.note(`${ask.label}: drawn plainly instead`);
+  return cut(await plain());
+}
+
+/** `make`'s result, kept: these take seconds of drawing, and a cloud job goes
+ * over all of it again in every pass. `from` is what it is made of. */
+export const kept = <T>(
+  kit: PaintKit,
+  what: string,
+  from: readonly Buffer[],
+  make: () => Promise<T>,
+) => kit.cache.getOrCompute(JSON.stringify([kit.version, what, ...from.map(sha256)]), make);

@@ -36,6 +36,8 @@ export type HangarAction =
 const LABELS: Record<string, string> = {
   shooter2Cast: 'Enemy fleet',
   shooter2Boss1: 'The flagship',
+  hshooter2Cast: 'Enemy fleet',
+  hshooter2Boss1: 'The flagship',
   storyIntro: 'Opening',
   storyBoss: 'Boss scene',
   storyVictory: 'Victory',
@@ -45,16 +47,25 @@ const LABELS: Record<string, string> = {
   keyArt: 'Cover',
 };
 /** Cut out on transparency. */
-const SPRITE_ROLE = /^shooter2Boss/;
+const SPRITE_ROLE = /^h?shooter2Boss/;
 /** One sheet of many small pictures: nothing to look at as it is. */
-const SHEET_ROLE = /^shooter2Cast$/;
+const SHEET_ROLE = /^h?shooter2Cast$/;
+
+/** A level's ground, or a cave's walls and the view through it. */
+function placeLabel(role: string): string | null {
+  const [, what, level] =
+    /^(shooter2Ground|hshooter2Walls|hshooter2Backdrop)(?:Level(\d)|Boss)/.exec(role) ?? [];
+  if (!what) return null;
+  if (what === 'shooter2Ground') return level ? `Level ${level}` : 'Last battle';
+  return `${level ? `Level ${level}` : 'Boss'} ${what === 'hshooter2Walls' ? 'cave' : 'view'}`;
+}
 
 /** What one event means for the hangar, in order; often nothing. */
 export function hangarActions(event: GenerationFeedEvent): HangarAction[] {
   const role = String(event.payload?.role ?? '');
   const filename = String(event.payload?.filename ?? '');
   if (event.kind === 'asset' && filename) {
-    if (role === 'shooter2Ship') return [{ type: 'ship', filename }];
+    if (role === 'shooter2Ship' || role === 'hshooter2Ship') return [{ type: 'ship', filename }];
     if (role === 'shooter2Roll') return [{ type: 'roll', filename }];
   }
   return roomActions(event).flatMap((action): HangarAction[] => {
@@ -63,16 +74,11 @@ export function hangarActions(event: GenerationFeedEvent): HangarAction[] {
     // The tracks are finished together: they are one piece of news.
     if (action.look === 'record')
       return [{ type: 'news', id: 'music', label: 'The music', filename: null, look: 'picture' }];
-    const ground = /^shooter2Ground(?:Level(\d)|Boss)/.exec(role);
     return [
       {
         type: 'news',
         id: action.id,
-        label: ground
-          ? ground[1]
-            ? `Level ${ground[1]}`
-            : 'Last battle'
-          : (LABELS[role] ?? action.label),
+        label: placeLabel(role) ?? LABELS[role] ?? action.label,
         filename: SHEET_ROLE.test(role) ? null : action.filename,
         look: SPRITE_ROLE.test(role) ? 'sprite' : 'picture',
       },

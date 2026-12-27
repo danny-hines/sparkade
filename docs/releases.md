@@ -64,8 +64,12 @@ devices before calling it live: a kiosk on an older build still gets and plays a
 and an updated kiosk gets, installs and plays a platformer2 game.
 
 For shooter2 it is `SPARKADE_SHOOTER2_KIOSKS` (with `SPARKADE_SHOOTER2_GENERATION`), by the same
-rule (`apps/site/lib/hosted-shooter2.ts`). Its pictures are WebP, a file kind the Portal's native
+rule (`apps/site/lib/hosted-shooters.ts`). Its pictures are WebP, a file kind the Portal's native
 layer first installs in the release whose shell names `shooter2`, so the two always arrive together.
+
+For hshooter2 it is `SPARKADE_HSHOOTER2_KIOSKS` (with `SPARKADE_HSHOOTER2_GENERATION`), read in the
+same place. It needs no file kind that shooter2 does not, but a kiosk build of its own: one that
+plays shooter2 does not play hshooter2 until it names it.
 
 `SPARKADE_PLATFORMER2_OPEN_EARLY` in the site's environment (off by default) lets a kiosk play a
 platformer2 game once level 1 is made. The job then carries `early` in its snapshot, and the same

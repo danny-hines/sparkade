@@ -30,6 +30,10 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 describe('what an event means for the hangar', () => {
   it('knows the ship and its flight pictures from the rest', () => {
     expect(hangarActions(SHIP())).toEqual([{ type: 'ship', filename: 'shooter2-ship.webp' }]);
+    // One that is seen from the side has no others.
+    expect(hangarActions(asset('hshooter2Ship', 'hshooter2-ship.webp'))).toEqual([
+      { type: 'ship', filename: 'hshooter2-ship.webp' },
+    ]);
     expect(hangarActions(ROLL())).toEqual([{ type: 'roll', filename: 'shooter2-roll.webp' }]);
   });
 
@@ -51,13 +55,27 @@ describe('what an event means for the hangar', () => {
       'story-intro.png',
       'picture',
     ]);
+    expect(told('hshooter2Cast', 'c.webp')).toEqual(['Enemy fleet', null, 'picture']);
+    expect(told('hshooter2Boss1', 'b.webp')).toEqual(['The flagship', 'b.webp', 'sprite']);
+    expect(told('hshooter2WallsLevel1Piece1', 'w.webp')).toEqual([
+      'Level 1 cave',
+      'w.webp',
+      'picture',
+    ]);
+    expect(told('hshooter2BackdropBossPiece1', 'f.webp')).toEqual([
+      'Boss view',
+      'f.webp',
+      'picture',
+    ]);
     // Data the game reads its pictures by is not news.
     expect(told('shooter2Art', 'shooter2-art.json')).toBeUndefined();
   });
 
   it('makes one piece of news of all the music', () => {
     const tracks = ['Level1', 'Level2', 'Level3', 'Boss'].flatMap((track) =>
-      hangarActions(asset(`shooter2Music${track}`, `${track}.wav`)),
+      ['shooter2', 'hshooter2'].flatMap((type) =>
+        hangarActions(asset(`${type}Music${track}`, `${track}.wav`)),
+      ),
     );
     expect(new Set(tracks.map((action) => action.type === 'news' && action.id))).toEqual(
       new Set(['music']),

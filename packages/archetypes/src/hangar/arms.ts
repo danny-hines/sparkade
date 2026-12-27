@@ -1,6 +1,6 @@
 // The two robot arms, with no drawing: each rides its mast, reaches for a
 // place on the ship, welds there for a moment and moves on. While the real
-// ship is put in the frame's place they both follow the seam up the hull.
+// ship is put in the frame's place they both follow the seam between the two.
 import { ARM, BAY, MASTS, RIDE } from './layout';
 
 export interface Point {
@@ -17,6 +17,31 @@ export interface ArmPose {
   fore: number;
   torch: number;
 }
+
+/** Where an arm may work on a ship: what differs between one that stands
+ * between the masts and one that lies across them (./side.ts). */
+export interface ArmReach {
+  /** `away` is how far a place is from the arm's own mast, toward the ship. */
+  reaches(away: number, spot: Point): boolean;
+  /** Where its carriage goes for it; `random` answers 0 to 1. */
+  ride(spot: Point, random: () => number): number;
+  /** A place to go to when none can be reached. */
+  idle(side: number, random: () => number): Point;
+}
+const clampRide = (y: number) => Math.max(RIDE.top, Math.min(RIDE.bottom, y));
+/** Where an arm welds the seam that climbs a standing ship: `half` out from its
+ * middle, `y` up it. */
+export const uprightSeam = (side: number, y: number, half: number) => ({
+  x: BAY.x - side * Math.min(half, 46),
+  y,
+  ride: clampRide(y),
+});
+/** Its own half of a standing ship, no closer to the mast than it can fold. */
+export const UPRIGHT_REACH: ArmReach = {
+  reaches: (away) => away > 34 && away < 90,
+  ride: (spot, random) => clampRide(spot.y - 14 + random() * 28),
+  idle: (side, random) => ({ x: BAY.x - side * 10, y: BAY.foot - 40 - random() * 110 }),
+};
 
 const TRAVEL_S = 1.15;
 /** How far the torch backs away from the hull between two welds. */
@@ -80,9 +105,10 @@ export class RobotArm {
   constructor(
     which: 0 | 1,
     private readonly random: () => number,
+    rides: readonly [number, number] = [90, 150],
   ) {
     this.mast = MASTS[which];
-    this.ride = which ? 150 : 90;
+    this.ride = rides[which];
     this.tip = { x: this.mast.x + FOLDED * this.mast.side, y: this.ride };
     this.from = this.to = { ...this.tip, ride: this.ride };
     this.left = 0.3 + which * 0.9;
@@ -97,7 +123,7 @@ export class RobotArm {
   }
 
   /** `spots` are places on the ship that is standing there, in the world. */
-  step(dt: number, spots: readonly Point[]): void {
+  step(dt: number, spots: readonly Point[], reach: ArmReach = UPRIGHT_REACH): void {
     this.left -= dt;
     if (this.task === 'travel') {
       const k = ease(1 - this.left / TRAVEL_S);
@@ -111,7 +137,7 @@ export class RobotArm {
     } else if (this.left <= 0) {
       if (this.task === 'weld' && this.random() < 0.45)
         this.start('rest', 0.3 + this.random() * 0.7);
-      else this.travel(spots);
+      else this.travel(spots, reach);
     }
   }
 
@@ -120,35 +146,27 @@ export class RobotArm {
     this.left = seconds;
   }
 
-  private travel(spots: readonly Point[]): void {
+  private travel(spots: readonly Point[], reach: ArmReach): void {
     const { x, side } = this.mast;
-    // Its own half of the ship, no closer to the mast than it can fold.
-    const mine = spots.filter((spot) => {
-      const away = (spot.x - x) * side;
-      return away > 34 && away < 90;
-    });
+    const mine = spots.filter((spot) => reach.reaches((spot.x - x) * side, spot));
     const spot = mine.length
       ? mine[Math.min(mine.length - 1, Math.floor(this.random() * mine.length))]!
-      : { x: BAY.x - side * 10, y: BAY.foot - 40 - this.random() * 110 };
+      : reach.idle(side, this.random);
     this.from = { ...this.tip, ride: this.ride };
-    const ride = Math.max(RIDE.top, Math.min(RIDE.bottom, spot.y - 14 + this.random() * 28));
-    this.to = { ...spot, ride };
+    this.to = { ...spot, ride: reach.ride(spot, this.random) };
     this.start('travel', TRAVEL_S);
   }
 
-  /** Follows the seam between the frame and the ship, `y` up the hull and
-   * `half` out from its middle; `k` runs in from where the arm was. */
-  seam(y: number, half: number, k: number): void {
+  /** Follows the seam between the frame and the ship: `goal` is where on it
+   * this arm welds; `k` runs in from where the arm was. */
+  seam(goal: Point & { ride: number }, k: number): void {
     if (this.task !== 'seam') {
       this.from = { ...this.tip, ride: this.ride };
       this.task = 'seam';
     }
     this.left = 0;
-    const { side } = this.mast;
-    const goal = { x: BAY.x - side * Math.min(half, 46), y };
-    const ride = Math.max(RIDE.top, Math.min(RIDE.bottom, y));
     this.tip = { x: lerp(this.from.x, goal.x, k), y: lerp(this.from.y, goal.y, k) };
-    this.ride = lerp(this.from.ride, ride, k);
+    this.ride = lerp(this.from.ride, goal.ride, k);
   }
 
   /** Folds back against the mast, for the ship to leave. */

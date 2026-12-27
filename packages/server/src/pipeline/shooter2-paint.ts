@@ -11,10 +11,6 @@
 //
 // The ship, the first fleet and the flagship are the game: without one of them
 // there is none. Everything else has something to fall back on.
-//
-// Each result is kept in the job's artifact cache once it has passed its
-// checks, so neither a retry nor a cloud job's next pass pays or cuts again.
-import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import type { Shooter2ArtManifest } from '@sparkade/shared';
 import type { StoryArtRole } from '../assets/game-art';
@@ -46,7 +42,7 @@ import {
   nextStripInput,
   type Ground,
 } from '../assets/shooter2-ground';
-import { UnusablePaintingError } from '../assets/shooter2-raster';
+import type { Raster } from '../assets/shooter2-raster';
 import {
   ROLL_BOARD,
   ROLL_FIT,
@@ -60,12 +56,11 @@ import {
   type RollGuide,
 } from '../assets/shooter2-roll';
 import { SHIP_SIZE, standInPainting, type StandIn } from '../assets/shooter2-standins';
-import type { ArtifactCache } from './artifact-cache';
+import { TRIES, kept, needed, orPlain, painted, type PaintKit } from './painting';
 import { settleAll } from './parallel';
 import {
   BLAST_PROMPT,
   LIGHTNING_PROMPT,
-  SHOOTER2_ART_VERSION,
   WISPS_PROMPT,
   bossPrompt,
   cardPrompt,
@@ -82,114 +77,17 @@ import {
 import {
   SHOOTER2_LEVELS,
   shooter2Newcomers,
+  type Shooter2Fleet,
   type Shooter2Place,
   type Shooter2World,
 } from './shooter2-world';
 
-/** One painting to ask for. */
-export interface PaintAsk {
-  /** Names the call in the ledger and picks the mock provider's stand-in:
-   * `shooter2-` and what it is, then `-try<n>` when it is asked for again. */
-  role: string;
-  /** For the build screen. */
-  label: string;
-  prompt: string;
-  width: number;
-  height: number;
-  /** Painted over. */
-  image?: Buffer;
-  /** Looked at only: `@Image2` and on in the prompt. */
-  references?: readonly Buffer[];
-}
-
-export interface Shooter2Kit {
-  world: Shooter2World;
-  /** What paints, so that another painter's results are never taken for its. */
-  model: string;
-  /** One paid painting. Throws when there is none. */
-  paint(ask: PaintAsk): Promise<Buffer>;
-  cache: Pick<ArtifactCache, 'getOrCompute'>;
-  /** Rethrows what must end the branch: a cloud step still to be answered, a
-   * canceled job, a refused key. */
-  rethrow(error: unknown): void;
-  /** Something the player may read on the build screen. */
-  note(message: string): void;
-  /** A painting that was not used, and why. */
-  refused?(ask: PaintAsk, painting: Buffer, reason: string): void;
-}
+export type Shooter2Kit = PaintKit<Shooter2World>;
 
 const PREFIX = 'shooter2-';
 /** Paintings in a game when each is right at the first try, and a few more for
  * the ones that are not: what an estimate counts. */
 export const SHOOTER2_PAINTINGS = 36;
-/** The most often a picture is asked for: those the game cannot do without,
- * and the others. */
-const TRIES = { needed: 3, other: 2 } as const;
-
-const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
-
-/** A painting that passed its checks, as `cut` left it; null when no try did. */
-async function painted<T>(
-  kit: Shooter2Kit,
-  ask: PaintAsk,
-  tries: number,
-  cut: (painting: Buffer) => Promise<T>,
-): Promise<T | null> {
-  const key = JSON.stringify([
-    SHOOTER2_ART_VERSION,
-    kit.model,
-    ask.role,
-    ask.width,
-    ask.height,
-    sha256(ask.prompt),
-    ...[ask.image, ...(ask.references ?? [])].map((picture) => (picture ? sha256(picture) : '')),
-  ]);
-  return kit.cache.getOrCompute<T | null>(key, async () => {
-    for (let n = 1; n <= tries; n++) {
-      const again = n === 1 ? ask : { ...ask, role: `${ask.role}-try${n}` };
-      let painting: Buffer;
-      try {
-        painting = await kit.paint(again);
-      } catch (error) {
-        kit.rethrow(error);
-        continue;
-      }
-      try {
-        return await cut(painting);
-      } catch (error) {
-        kit.rethrow(error);
-        if (!(error instanceof UnusablePaintingError)) throw error;
-        kit.refused?.(again, painting, error.message);
-        kit.note(`${ask.label}: ${error.message}${n < tries ? '; painting it again' : ''}`);
-      }
-    }
-    return null;
-  });
-}
-
-async function needed<T>(
-  kit: Shooter2Kit,
-  ask: PaintAsk,
-  cut: (painting: Buffer) => Promise<T>,
-): Promise<T> {
-  const made = await painted(kit, ask, TRIES.needed, cut);
-  if (made === null) throw new UnusablePaintingError(`${ask.label} could not be painted`);
-  return made;
-}
-
-/** The plain drawn one when the painter's cannot be used. */
-async function orPlain<T>(
-  kit: Shooter2Kit,
-  ask: PaintAsk,
-  cut: (painting: Buffer) => Promise<T>,
-  plain: StandIn,
-): Promise<T> {
-  const made = await painted(kit, ask, TRIES.other, cut);
-  if (made !== null) return made;
-  kit.note(`${ask.label}: drawn plainly instead`);
-  return cut(await standInPainting(plain));
-}
-
 interface Ship {
   /** As it was painted, on its green ground (PNG): what the painters of the
    * roll and of the story cards look at. */
@@ -223,11 +121,6 @@ async function paintShip(kit: Shooter2Kit): Promise<Ship> {
 }
 
 type Roll = Awaited<ReturnType<typeof packRoll>>;
-
-/** `make`'s result, kept: these take seconds of drawing, and a cloud job goes
- * over all of it again in every pass. `from` is what it is made of. */
-const kept = <T>(kit: Shooter2Kit, what: string, from: readonly Buffer[], make: () => Promise<T>) =>
-  kit.cache.getOrCompute(JSON.stringify([SHOOTER2_ART_VERSION, what, ...from.map(sha256)]), make);
 
 /** The best of several sheets of the roll; failing all, the guide itself,
  * which is the painted ship turned by the computer. */
@@ -263,20 +156,45 @@ async function paintRoll(kit: Shooter2Kit, { painting: ship, guide }: Ship): Pro
   );
 }
 
-type Cast = Awaited<ReturnType<typeof packCast>>;
+export type Cast = Awaited<ReturnType<typeof packCast>>;
 
-async function paintCast(kit: Shooter2Kit): Promise<Cast> {
+/** How a game type's enemies are painted: from above, or from the side. */
+export interface CastLook {
+  /** What its paintings' roles begin with. */
+  prefix: string;
+  fleetPrompt(fleet: Shooter2Fleet): string;
+  bossPrompt: string;
+  symmetrical: boolean;
+  packBoss(stages: readonly Raster[]): Promise<BossPack>;
+  standIn(name: StandIn, image?: Buffer): Promise<Buffer>;
+}
+type CastWorld = Pick<
+  Shooter2World,
+  'fleets' | 'newcomer' | 'pickups' | 'shots' | 'mine' | 'lightning' | 'sky' | 'boss'
+>;
+
+const fromAbove = (world: Shooter2World): CastLook => ({
+  prefix: PREFIX,
+  fleetPrompt,
+  bossPrompt: bossPrompt(world),
+  symmetrical: true,
+  packBoss,
+  standIn: standInPainting,
+});
+
+export async function paintCast(kit: PaintKit<CastWorld>, look: CastLook): Promise<Cast> {
   const { world } = kit;
+  const { prefix, fleetPrompt, symmetrical } = look;
   const newcomers = shooter2Newcomers(world);
   const first = needed(
     kit,
     {
-      role: `${PREFIX}fleet-level1`,
+      role: `${prefix}fleet-level1`,
       label: 'The enemies of level 1',
       prompt: fleetPrompt(world.fleets.level1),
       ...SHEET_SIZES.fleet,
     },
-    (painting) => cutFleet(painting, 'pod'),
+    (painting) => cutFleet(painting, 'pod', undefined, { symmetrical }),
   );
   // A later level without its own fleet meets the first one again, and its
   // newcomer comes in the shape of the first fleet's heaviest craft.
@@ -285,13 +203,13 @@ async function paintCast(kit: Shooter2Kit): Promise<Cast> {
     const fleet = await painted(
       kit,
       {
-        role: `${PREFIX}fleet-${newcomer}`,
+        role: `${prefix}fleet-${newcomer}`,
         label: `The enemies of level ${level.slice(-1)}`,
         prompt: fleetPrompt(world.fleets[level]),
         ...SHEET_SIZES.fleet,
       },
       TRIES.other,
-      (painting) => cutFleet(painting, newcomer, level),
+      (painting) => cutFleet(painting, newcomer, level, { symmetrical }),
     );
     if (fleet) return fleet;
     kit.note(`Level ${level.slice(-1)} meets the enemies of level 1 again`);
@@ -303,7 +221,10 @@ async function paintCast(kit: Shooter2Kit): Promise<Cast> {
     label: string,
     prompt: string,
     cut: (painting: Buffer) => Promise<CastPictures>,
-  ) => orPlain(kit, { role: `${PREFIX}${name}`, label, prompt, ...SHEET_SIZES[name] }, cut, name);
+  ) =>
+    orPlain(kit, { role: `${prefix}${name}`, label, prompt, ...SHEET_SIZES[name] }, cut, () =>
+      look.standIn(name),
+    );
   const cloudy = SHOOTER2_LEVELS.some((level) => world.sky[level].cloud > 0);
   const parts = await settleAll<Promise<CastPictures>[]>([
     first,
@@ -322,33 +243,40 @@ async function paintCast(kit: Shooter2Kit): Promise<Cast> {
 }
 
 /** The flagship whole, as it was painted (PNG). */
-async function paintFlagship(kit: Shooter2Kit): Promise<Buffer> {
+export async function paintFlagship(
+  kit: PaintKit<CastWorld>,
+  { prefix, bossPrompt: prompt, symmetrical }: CastLook,
+): Promise<Buffer> {
   return needed(
     kit,
     {
-      role: `${PREFIX}boss`,
+      role: `${prefix}boss`,
       label: 'The flagship',
-      prompt: bossPrompt(kit.world),
+      prompt,
       ...SHEET_SIZES.boss,
     },
     async (painting) => {
-      await cutBoss(painting);
+      await cutBoss(painting, { symmetrical });
       return painting;
     },
   );
 }
 
-type BossPack = Awaited<ReturnType<typeof packBoss>>;
+export type BossPack = Awaited<ReturnType<typeof packBoss>>;
 
 /** The flagship whole, damaged, and almost destroyed: each is painted over the
  * last. It has fewer looks when one cannot be. */
-async function paintWrecks(kit: Shooter2Kit, whole: Buffer): Promise<BossPack> {
+export async function paintWrecks(
+  kit: PaintKit<CastWorld>,
+  whole: Buffer,
+  { prefix, symmetrical, packBoss }: CastLook,
+): Promise<BossPack> {
   const stages = [whole];
   for (const n of [1, 2] as const) {
     const wreck = await painted(
       kit,
       {
-        role: `${PREFIX}wreck-${n}`,
+        role: `${prefix}wreck-${n}`,
         label: n === 1 ? 'The damaged flagship' : 'The broken flagship',
         prompt: wreckPrompt(kit.world, n),
         ...SHEET_SIZES.boss,
@@ -356,7 +284,7 @@ async function paintWrecks(kit: Shooter2Kit, whole: Buffer): Promise<BossPack> {
       },
       TRIES.other,
       async (painting) => {
-        await cutWreck(painting, await cutBoss(whole));
+        await cutWreck(painting, await cutBoss(whole, { symmetrical }));
         return painting;
       },
     );
@@ -364,7 +292,7 @@ async function paintWrecks(kit: Shooter2Kit, whole: Buffer): Promise<BossPack> {
     stages.push(wreck);
   }
   return kept(kit, 'boss', stages, async () => {
-    const cut = await cutBoss(whole);
+    const cut = await cutBoss(whole, { symmetrical });
     return packBoss([
       cut,
       ...(await Promise.all(stages.slice(1).map((wreck) => cutWreck(wreck, cut)))),
@@ -446,49 +374,68 @@ export interface Shooter2Paintings {
 const CARD = { width: 1792, height: 768 } as const;
 const CARD_DRAWN = { width: 840, height: 360 } as const;
 
+/** Whoever asks for a picture hears why there is none; until then nobody
+ * listens, and that must not count as an error nobody handled. */
+export const started = <T>(made: Promise<T>): Promise<T> => {
+  made.catch(() => {});
+  return made;
+};
+
 export function paintShooter2(kit: Shooter2Kit): Shooter2Paintings {
-  // Whoever asks for a picture hears why there is none; until then nobody
-  // listens, and that must not count as an error nobody handled.
-  const started = <T>(made: Promise<T>): Promise<T> => {
-    made.catch(() => {});
-    return made;
-  };
+  const look = fromAbove(kit.world);
   const ship = started(paintShip(kit));
-  const flagship = started(paintFlagship(kit));
+  const flagship = started(paintFlagship(kit, look));
   return {
     ship,
     roll: started(ship.then((made) => paintRoll(kit, made))),
-    cast: started(paintCast(kit)),
+    cast: started(paintCast(kit, look)),
     flagship,
-    boss: started(flagship.then((made) => paintWrecks(kit, made))),
+    boss: started(flagship.then((made) => paintWrecks(kit, made, look))),
     grounds: {
       level1: started(paintGround(kit, 'level1')),
       level2: started(paintGround(kit, 'level2')),
       level3: started(paintGround(kit, 'level3')),
       boss: started(paintGround(kit, 'boss')),
     },
-    card: async (role, pilot) => {
-      const [{ painting }, enemy] = await settleAll([ship, flagship] as const);
-      const beside = role === 'boss' ? enemy : pilot;
-      return painted(
-        kit,
-        {
-          role: `${PREFIX}card-${role}`,
-          label: `The ${role} scene`,
-          prompt: cardPrompt(kit.world, role, role !== 'boss' && !!pilot),
-          ...CARD,
-          image: painting,
-          ...(beside ? { references: [beside] } : {}),
-        },
-        TRIES.other,
-        (card) =>
-          sharp(card)
-            .resize(CARD_DRAWN.width, CARD_DRAWN.height, { fit: 'cover' })
-            .png()
-            .toBuffer(),
-      );
-    },
+    card: (role, pilot) =>
+      paintCard(kit, PREFIX, role, {
+        prompt: cardPrompt(kit.world, role, role !== 'boss' && !!pilot),
+        ship: ship.then(({ painting }) => painting),
+        flagship,
+        pilot,
+      }),
   };
+}
+
+/** A story card, painted while looking at what is flown; null when it could
+ * not be. */
+export async function paintCard(
+  kit: PaintKit,
+  prefix: string,
+  role: StoryArtRole,
+  seen: {
+    prompt: string;
+    ship: Promise<Buffer>;
+    flagship: Promise<Buffer>;
+    pilot: Buffer | null;
+  },
+): Promise<Buffer | null> {
+  const [ship, enemy] = await settleAll([seen.ship, seen.flagship] as const);
+  const beside = role === 'boss' ? enemy : seen.pilot;
+  return painted(
+    kit,
+    {
+      role: `${prefix}card-${role}`,
+      label: `The ${role} scene`,
+      prompt: seen.prompt,
+      ...CARD,
+      image: ship,
+      ...(beside ? { references: [beside] } : {}),
+    },
+    TRIES.other,
+    (card) =>
+      sharp(card).resize(CARD_DRAWN.width, CARD_DRAWN.height, { fit: 'cover' }).png().toBuffer(),
+  );
 }
 
 /** What the game reads its painted files by. */

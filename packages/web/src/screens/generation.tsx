@@ -639,7 +639,7 @@ export function GenerationScreen(props: {
   // them all, at every event, while the player walks the room.
   const cards = listHidden ? [] : shownEvents;
   const backToRoom: [string, string][] = roomOn
-    ? [['SELECT', kind === 'hangar' ? 'Hangar' : 'Lab']]
+    ? [['SELECT', kind === 'workshop' ? 'Lab' : 'Hangar']]
     : [];
   const list = (
     <div class="screen generation-feed-screen" style={listHidden ? 'display:none' : undefined}>

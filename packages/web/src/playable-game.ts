@@ -9,6 +9,7 @@ import { createLateArt, heroArtVersion, terrainArtVersion, versionedAssetUrl } f
 import { loadLikenessAssets } from './likeness-assets';
 import { loadRecordedMusic, type RecordedMusic } from './recorded-music';
 import { storedPlatformer2 } from './stored-platformer2';
+import { storedHShooter2Archetype } from './stored-hshooter2';
 import { storedShooter2Archetype } from './stored-shooter2';
 
 type GameLateArt = ReturnType<typeof createLateArt<GameDetail['assets']>>;
@@ -65,7 +66,9 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
       ? hero!.archetype
       : spec.archetype === 'shooter2'
         ? await storedShooter2Archetype(id)
-        : archetypes[spec.archetype];
+        : spec.archetype === 'hshooter2'
+          ? await storedHShooter2Archetype(id)
+          : archetypes[spec.archetype];
   return {
     spec,
     archetype,

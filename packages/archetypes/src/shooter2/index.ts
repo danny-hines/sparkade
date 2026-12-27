@@ -27,7 +27,9 @@ function asShooterSpec(spec: RuntimeGameSpec): ShooterSpec {
   return { ...shared, archetype: 'shooter' };
 }
 
-function lintStage(stage: ShooterStage, path: string): LintError[] {
+/** What is wrong with a stage beyond its schema; an hshooter2's are checked the
+ * same way. */
+export function lintStage(stage: ShooterStage, path: string): LintError[] {
   const problems: LintError[] = [];
   const say = (code: string, at: string, message: string) =>
     problems.push({ code, path: `${path}/${at}`, message });

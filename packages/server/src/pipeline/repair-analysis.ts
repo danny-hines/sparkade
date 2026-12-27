@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { archetypes, shooter2 } from '@sparkade/archetypes';
+import { archetypes, hshooter2, shooter2 } from '@sparkade/archetypes';
 import type {
   ArchetypeId,
   DesignDoc,
@@ -583,7 +583,7 @@ export function diagnosticsForSpec(spec: RuntimeGameSpec): LintError[] {
   try {
     const schema = validation.validateGameSchema(spec.archetype, spec);
     // A stored V2 game is checked as the type it was designed as, plus, for
-    // shooter2, how its levels are flown.
+    // the painted shooters, how their levels are flown.
     const checked = (base ? { ...spec, archetype: base } : spec) as GameSpec;
     const security = validation.securityScan(checked);
     if (schema.length) return dedupeDiagnostics([...schema, ...security]);
@@ -593,7 +593,9 @@ export function diagnosticsForSpec(spec: RuntimeGameSpec): LintError[] {
       ...sprites,
       ...(spec.archetype === 'shooter2'
         ? shooter2.lint(spec)
-        : archetypes[checked.archetype].lint(checked)),
+        : spec.archetype === 'hshooter2'
+          ? hshooter2.lint(spec)
+          : archetypes[checked.archetype].lint(checked)),
     ]);
   } catch (error) {
     return [

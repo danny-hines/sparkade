@@ -1,0 +1,108 @@
+// When a Shooter request is made as a shooter2 game on this deployment, an
+// H-Shooter request as an hshooter2 game, and the settings that game is made
+// with. It works as platformer2's does (website-platformer2.ts,
+// kiosk-platformer2.ts), with a set of switches for each type
+// (SPARKADE_SHOOTER2_*, SPARKADE_HSHOOTER2_*):
+//   - a website game when _GENERATION and _REPLACE_SHOOTER (for hshooter2,
+//     _REPLACE_HSHOOTER) are both on;
+//   - a kiosk's game when _GENERATION and _KIOSKS are both on and the kiosk
+//     that sent the job says it can play the type.
+// Off (the default), a game is made exactly as before; nothing a visitor or a
+// kiosk sends or shows changes either way.
+//
+// The settings are resolved once, when the job is admitted, and stored in the
+// job's own config, so every pass of it decides the same whatever is deployed
+// meanwhile. Without the painter's key there is no such game at all (its ship
+// and enemies are paintings), so the request stays what it was; without the
+// music key the game gets composed music.
+import type { CloudGenerationInput, SparkadeConfig } from '@sparkade/shared';
+import { defaultConfig } from '@sparkade/server/storage/config';
+import {
+  HSHOOTER2_ARCHETYPE,
+  hshooter2ForKiosks,
+  hshooter2ReplacesHShooter,
+  resolvedHShooter2Settings,
+} from '@sparkade/server/pipeline/hshooter2-settings';
+import {
+  SHOOTER2_ARCHETYPE,
+  resolvedShooter2Settings,
+  shooter2ForKiosks,
+  shooter2ReplacesShooter,
+} from '@sparkade/server/pipeline/shooter2-settings';
+import { falMusicKey } from '@sparkade/server/providers/fal-music';
+
+type Env = Record<string, string | undefined>;
+type KioskJob = Pick<CloudGenerationInput, 'requestedArchetype' | 'playableArchetypes'>;
+type Switch = (config: SparkadeConfig, env: Env) => boolean;
+
+/** A painted V2 shooter, the type asked for that it is made of, and its
+ * switches. */
+const PAINTED = [
+  {
+    archetype: SHOOTER2_ARCHETYPE,
+    of: 'shooter',
+    replaces: shooter2ReplacesShooter as Switch,
+    forKiosks: shooter2ForKiosks as Switch,
+    settings: resolvedShooter2Settings,
+  },
+  {
+    archetype: HSHOOTER2_ARCHETYPE,
+    of: 'hshooter',
+    replaces: hshooter2ReplacesHShooter as Switch,
+    forKiosks: hshooter2ForKiosks as Switch,
+    settings: resolvedHShooter2Settings,
+  },
+] as const;
+
+/** What a job is made as here instead of what it asks for, and the config it
+ * is admitted with. */
+export interface PaintedHere {
+  archetype: (typeof PAINTED)[number]['archetype'];
+  config: SparkadeConfig;
+}
+
+/** The painted game a request for `asked` is made as when `on` says so, or
+ * null. A setting this host does not understand is logged and read as off,
+ * rather than stopping every game from being created. */
+function paintedHere(
+  asked: string | undefined,
+  who: 'website games' | 'kiosk games',
+  on: (painted: (typeof PAINTED)[number]) => Switch | null,
+  env: Env,
+): PaintedHere | null {
+  const painted = PAINTED.find(({ of }) => of === asked);
+  const enabled = painted && on(painted);
+  if (!enabled) return null;
+  const { archetype } = painted;
+  const config = defaultConfig();
+  try {
+    if (!enabled(config, env)) return null;
+    const settings = painted.settings(config, env);
+    const music =
+      env.SPARKADE_PROVIDER === 'mock' || falMusicKey(env) ? settings.music : 'composed';
+    return { archetype, config: { ...config, [archetype]: { ...settings, music } } };
+  } catch (error) {
+    console.error(
+      `${archetype} is off for ${who}: a setting is not valid:`,
+      error instanceof Error ? error.message : error,
+    );
+    return null;
+  }
+}
+
+/** The painted game a website job is made as, or null when it is made as the
+ * type it asked for. */
+export const websitePainted = (
+  archetype: string | undefined,
+  env: Env = process.env,
+): PaintedHere | null => paintedHere(archetype, 'website games', ({ replaces }) => replaces, env);
+
+/** The painted game a kiosk's job is made as, or null when it is made as the
+ * type it asked for. */
+export const kioskPainted = (job: KioskJob, env: Env = process.env): PaintedHere | null =>
+  paintedHere(
+    job.requestedArchetype,
+    'kiosk games',
+    ({ archetype, forKiosks }) => (job.playableArchetypes?.includes(archetype) ? forKiosks : null),
+    env,
+  );

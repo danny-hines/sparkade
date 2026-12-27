@@ -12,10 +12,9 @@ import {
   PLATFORMER2_FIXTURE_ROLES,
   PLATFORMER2_ONLY_ROLES,
   PLATFORMER2_TERRAIN_ROLES,
-  SHOOTER2_MUSIC_ROLES,
+  HSHOOTER2_ONLY_ROLES,
   SHOOTER2_ONLY_ROLES,
   type Platformer2MusicTrack,
-  type Shooter2MusicTrack,
   generatedGameAssetMimeType,
   isForeignGameAsset,
   isGeneratedGameAsset,
@@ -366,8 +365,8 @@ export class GameAssetWorkspace {
       throw new Error(
         `${role} is written only with storePlatformer2Hero, storePlatformer2Music or storePlatformer2Terrain`,
       );
-    if (SHOOTER2_ONLY_ROLES.includes(role))
-      throw new Error(`${role} is written only with storeShooter2 or storeShooter2Music`);
+    if (SHOOTER2_ONLY_ROLES.includes(role) || HSHOOTER2_ONLY_ROLES.includes(role))
+      throw new Error(`${role} is written only with storePainted or storePaintedMusic`);
     return this.storePng(role, image, promptVersion, promptSha256);
   }
 
@@ -573,13 +572,13 @@ export class GameAssetWorkspace {
     return this.storeMusic(archetype, PLATFORMER2_MUSIC_ROLES[track], music);
   }
 
-  /** The same for one of a shooter2 game's four tracks. */
-  async storeShooter2Music(
+  /** The same for one of a painted V2 shooter's four tracks. */
+  async storePaintedMusic(
     archetype: string,
-    track: Shooter2MusicTrack,
+    role: GeneratedGameAssetRole,
     music: RecordedMusicInput,
   ): Promise<GeneratedGameAsset> {
-    return this.storeMusic(archetype, SHOOTER2_MUSIC_ROLES[track], music);
+    return this.storeMusic(archetype, role, music);
   }
 
   private async storeMusic(
@@ -609,12 +608,12 @@ export class GameAssetWorkspace {
   }
 
   /**
-   * Write some of a shooter2 game's painted files, together: a ground's pieces,
+   * Write some of a painted V2 shooter's files, together: a ground's pieces,
    * the boss's looks, a story card, or the JSON that says what is where in
    * them. The build screen hears of the first of them only, as one thing made,
    * and of nothing when they are stored already (a cloud job's next pass).
    */
-  async storeShooter2(
+  async storePainted(
     archetype: string,
     files: readonly { role: GeneratedGameAssetRole; bytes: Buffer }[],
     about: { model: string; promptVersion: string },
@@ -662,7 +661,7 @@ export class GameAssetWorkspace {
       )
     )
       return;
-    await this.commit(entries, `the shooter2 art (${files[0]?.role})`);
+    await this.commit(entries, `the painted art (${files[0]?.role})`);
     if (entries[0]) this.onStored?.(entries[0].entry);
   }
 }

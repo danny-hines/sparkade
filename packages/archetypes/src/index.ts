@@ -9,6 +9,7 @@ import { fighter } from './fighter/index';
 import { racing } from './racing/index';
 import { platformer2 } from './platformer2/index';
 import { shooter2 } from './shooter2/index';
+import { hshooter2 } from './hshooter2/index';
 
 export const archetypes: Record<ArchetypeId, Archetype> = {
   platformer,
@@ -21,12 +22,13 @@ export const archetypes: Record<ArchetypeId, Archetype> = {
 
 /** Everything the engine can run: the archetypes above plus ones nothing
  * offers (DEV_ARCHETYPE_IDS), booted by the dev playtest page and by stored
- * platformer2 and shooter2 games (play screen, library demo). Kept apart from
+ * platformer2, shooter2 and hshooter2 games (play screen, library demo). Kept apart from
  * `archetypes`, which the server, the pipeline and the menus read. */
 export const runtimeArchetypes: Record<RuntimeArchetypeId, Archetype> = {
   ...archetypes,
   platformer2,
   shooter2,
+  hshooter2,
 };
 
 /** The game types this build can install and play, as a kiosk tells the cloud
@@ -63,6 +65,27 @@ export type { ShooterFlyover } from './shooter/flyover';
 export type { CastFrame, ShooterCastArt } from './shooter/cast';
 export { CRAFT_SIZE } from './shooter/stages';
 export { shooter2, shooter2Archetype, toShooter2Spec, type Shooter2Art } from './shooter2/index';
+export {
+  hshooter2,
+  hshooter2Archetype,
+  toHShooter2Spec,
+  type HShooter2Art,
+} from './hshooter2/index';
+export {
+  CAVE_H,
+  CAVE_STYLES,
+  CaveWalls,
+  caveProblem,
+  caveShape,
+  chamberShape,
+  packRock,
+  shapeRock,
+  type CavePoint,
+  type CaveShape,
+  type CaveStyle,
+} from './hshooter2/cave';
+export { STRIP_BLEED, STRIP_SCALE, type SideStrip } from './hshooter2/strip';
+export { type SideShip } from './hshooter2/ship';
 export { lintHShooter, estimateHShooterDurationS } from './hshooter/lint';
 export {
   analyzeHShooterRoute,
@@ -149,8 +172,14 @@ export {
 } from './platformer/painted-terrain';
 export { platformerBossArena, platformerDefaultArenaTiles } from './platformer/arena';
 export { createHangar, type Hangar, type HangarOptions } from './hangar/room';
-export { ARM_PART_NAMES, TARGET_KINDS, type ArmPartName, type HangarArt } from './hangar/art';
-export { HangarState, type HangarNews } from './hangar/state';
+export {
+  ARM_PART_NAMES,
+  TARGET_KINDS,
+  type ArmPartName,
+  type HangarArt,
+  type SideHangarArt,
+} from './hangar/art';
+export { HangarState, type HangarNews, type HangarView } from './hangar/state';
 export { createLoadingRoom, type LoadingRoom, type LoadingRoomOptions } from './loading-room/room';
 export {
   ROOM_PROPS,

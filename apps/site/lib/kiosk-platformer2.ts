@@ -35,11 +35,10 @@ import {
   PLATFORMER2_ARCHETYPE,
   platformer2ForKiosks,
 } from '@sparkade/server/pipeline/platformer2-settings';
-import { SHOOTER2_ARCHETYPE } from '@sparkade/server/pipeline/shooter2-settings';
 import { GameFiles } from '@sparkade/server/storage/files';
 import { defaultConfig } from '@sparkade/server/storage/config';
 import { SseHub } from '@sparkade/server/pipeline/sse';
-import { kioskShooter2Config } from './hosted-shooter2';
+import { kioskPainted } from './hosted-shooters';
 import { hostedPlatformer2Config, hostedPlatformer2Settings } from './website-platformer2';
 
 type Env = Record<string, string | undefined>;
@@ -81,16 +80,17 @@ export function playableFromQuery(value: string | null): string[] | undefined {
  * prices every pass of it will use) and its files (the photo). No provider
  * work and no database. A Platformer job from a kiosk that can play
  * platformer2 asks for `platformer2` while that switch is on, and a Shooter
- * job for `shooter2` the same way (hosted-shooter2.ts); the creation brief,
- * which is what the design model reads, still says platformer or shooter. */
+ * or H-Shooter job for `shooter2` or `hshooter2` the same way
+ * (hosted-shooters.ts); the creation brief, which is what the design model
+ * reads, still says platformer, shooter or hshooter. */
 export function newKioskJob(
   input: CloudGenerationInput,
   photo?: Buffer,
   env: Env = process.env,
 ): { state: PipelineState; files: Record<string, string> } {
   const platformer2 = kioskPlatformer2Config(input, env);
-  const shooter2 = kioskShooter2Config(input, env);
-  const config = platformer2 ?? shooter2 ?? defaultConfig();
+  const painted = kioskPainted(input, env);
+  const config = platformer2 ?? painted?.config ?? defaultConfig();
   const dir = mkdtempSync(join(tmpdir(), 'sparkade-new-'));
   const db = new JobState();
   db.state.config = config;
@@ -105,7 +105,7 @@ export function newKioskJob(
       {
         ...input,
         ...(platformer2 ? { requestedArchetype: PLATFORMER2_ARCHETYPE } : {}),
-        ...(shooter2 ? { requestedArchetype: SHOOTER2_ARCHETYPE } : {}),
+        ...(painted ? { requestedArchetype: painted.archetype } : {}),
         photo,
       },
       { defer: true },

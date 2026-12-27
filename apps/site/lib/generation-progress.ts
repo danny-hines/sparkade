@@ -1,4 +1,8 @@
-import { shooter2AssetLabel, type GenerationFeedEvent } from '@sparkade/shared';
+import {
+  hshooter2AssetLabel,
+  shooter2AssetLabel,
+  type GenerationFeedEvent,
+} from '@sparkade/shared';
 
 export interface ProgressItem {
   id: string;
@@ -144,6 +148,7 @@ export function projectGenerationEvents(
       if (e.kind === 'asset' && imageFilename(e.payload?.filename)) {
         const role =
           shooter2AssetLabel(briefText(e.payload?.role)) ??
+          hshooter2AssetLabel(briefText(e.payload?.role)) ??
           briefText(e.payload?.role)
             .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
             .replace(/([a-z])(\d+)/gi, '$1 $2')

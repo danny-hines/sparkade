@@ -147,6 +147,11 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   music (default "generated"; also "composed"; env SPARKADE_SHOOTER2_MUSIC): "generated" adds a
   recorded track for each level and the boss (needs FAL_KEY).
   See README "shooter2 generation".
+- hshooter2 (optional, absent by default): experimental painted horizontal shooter, with the same
+  settings: generation (env SPARKADE_HSHOOTER2_GENERATION), replaceHshooter (makes an H-Shooter
+  request one; env SPARKADE_HSHOOTER2_REPLACE_HSHOOTER), imageModel (about fifty pictures a game;
+  env SPARKADE_HSHOOTER2_IMAGE_MODEL) and music (env SPARKADE_HSHOOTER2_MUSIC).
+  See README "hshooter2 generation".
 `;
 
 const HISTORICAL_DEFAULT_TEXT_MODELS = new Set(['muse-spark-1.1', ...RETIRED_DEFAULT_TEXT_MODELS]);

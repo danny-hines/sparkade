@@ -64,6 +64,8 @@ import goldenHshooter from '../../../generation/golden/golden-hshooter.json';
 const GOLDENS: Record<string, unknown> = { hshooter: goldenHshooter };
 const SHOOTER2_KEYS =
   'Shooter V2 · arrows steer · tap left or right twice to roll · S fires · A changes weapon · X speed · Z bomb';
+const HSHOOTER2_KEYS =
+  'H-Shooter V2 · arrows fly · S fires · hold A for a charged shot · X speed · Z bomb';
 
 /** `&track=flat`: the first level becomes an empty floor with one two-tile
  * step, so a run cycle, a jump and an attack can be judged with nothing in
@@ -295,17 +297,21 @@ export function PlaytestScreen(): ComponentChildren {
           };
           setStarts(['1', '2', '3', 'boss'].map((to) => ({ to, href: at(to) })));
         };
-        if (spec.archetype === 'shooter2' && gameId && detail) {
-          // A stored shooter2 game: its own art and music, as the play screen
+        if ((spec.archetype === 'shooter2' || spec.archetype === 'hshooter2') && gameId && detail) {
+          // A stored painted shooter: its own art and music, as the play screen
           // loads them.
-          const [{ storedShooter2Archetype }, { loadRecordedMusic }] = await Promise.all([
-            import('../stored-shooter2'),
-            import('../recorded-music'),
-          ]);
-          shooterV2 = await storedShooter2Archetype(gameId, undefined, startAt);
+          const { loadRecordedMusic } = await import('../recorded-music');
+          shooterV2 =
+            spec.archetype === 'shooter2'
+              ? await (
+                  await import('../stored-shooter2')
+                ).storedShooter2Archetype(gameId, undefined, startAt)
+              : await (
+                  await import('../stored-hshooter2')
+                ).storedHShooter2Archetype(gameId, undefined, startAt);
           recordedMusic = await loadRecordedMusic(gameId, detail.assets);
           offerStarts();
-          setArtNote(SHOOTER2_KEYS);
+          setArtNote(spec.archetype === 'shooter2' ? SHOOTER2_KEYS : HSHOOTER2_KEYS);
         }
         if (flight) {
           if (spec.archetype !== 'shooter')

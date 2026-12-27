@@ -1,7 +1,8 @@
 // The hangar: the waiting room of a painted vertical shooter. A practice
-// flight, while robot arms build the player's own ship behind it.
+// flight, while robot arms build the player's own ship behind it. A horizontal
+// shooter's is ./side-view.tsx.
 import type { ComponentChildren } from 'preact';
-import { createHangar } from '@sparkade/archetypes';
+import { createHangar, type Hangar } from '@sparkade/archetypes';
 import {
   RoomStage,
   type OpenRoom,
@@ -25,19 +26,17 @@ export async function openRoom({
   onEnter,
   select,
 }: Omit<OpenRoomOptions, 'gameId'>): Promise<OpenRoom> {
-  const room = createHangar({
-    art: await loadHangarArt(),
-    onEnter,
-    ...(select ? { select } : {}),
-  });
-  return {
-    room,
-    spec: room.spec,
-    archetype: room.archetype,
-    catchUp: () => room.state.catchUp(),
-    feed: createHangarFeed({ room, assetUrl }),
-  };
+  const art = await loadHangarArt();
+  return openHangar(createHangar({ art, onEnter, ...(select ? { select } : {}) }), assetUrl);
 }
+
+export const openHangar = (room: Hangar, assetUrl: OpenRoomOptions['assetUrl']): OpenRoom => ({
+  room,
+  spec: room.spec,
+  archetype: room.archetype,
+  catchUp: () => room.state.catchUp(),
+  feed: createHangarFeed({ room, assetUrl }),
+});
 
 export default function HangarView(props: RoomViewProps): ComponentChildren {
   return <RoomStage {...props} openRoom={openRoom} />;

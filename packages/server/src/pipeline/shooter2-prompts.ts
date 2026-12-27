@@ -7,17 +7,17 @@ import type { Shooter2Fleet, Shooter2Ground, Shooter2World } from './shooter2-wo
 
 export const SHOOTER2_ART_VERSION = 'shooter2-art-v1';
 
-const PAINTED =
+export const PAINTED =
   'Polished hand-painted 2D game art, like a modern hand-drawn arcade shooter: clean confident shapes, a thin dark outline around the whole silhouette, smooth cel shading with three or four tones per colour, and sharp fine detail at the full resolution of this picture. This is NOT pixel art: no visible square pixels, no blocky clusters, no retro game look. No photorealism, 3D rendering or blur.';
-const GREEN =
+export const GREEN =
   'The entire background, including any gap enclosed by an object, is perfectly flat solid #00ff00 green with nothing in it: no shadows, flames, trails, lines, borders, numbers or text. The objects themselves use no bright green and have no glow beyond their outline.';
 const BLACK = 'The entire background is perfectly flat pure black #000000';
 const FROM_ABOVE =
   'seen from STRAIGHT ABOVE (a flat plan view, no perspective, no tilt), nose pointing to the BOTTOM of the picture and engines at the TOP, because it flies down the screen toward the player';
 
 /** Joins a described thing to the sentence around it. */
-const said = (text: string) => text.replace(/[.;,\s]+$/, '');
-const upper = (text: string) => text[0]!.toUpperCase() + text.slice(1);
+export const said = (text: string) => text.replace(/[.;,\s]+$/, '');
+export const upper = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 
 export const shipPrompt = ({ ship }: Shooter2World) =>
   `Paint exactly ONE isolated player ship for a vertical arcade shooter, seen from STRAIGHT ABOVE (a flat plan view, no perspective, no tilt), nose pointing to the TOP of the picture and engines at the BOTTOM. The ship: ${said(ship.look)}. It must be PERFECTLY SYMMETRICAL left to right about the vertical centre line: both wings identical in shape, colour and markings, nothing on one side only. Lit from straight above, so neither side is darker than the other. A slender round hull clearly narrower than the wings, wings clearly thinner than the hull, wingspan about two thirds of the ship's length. Bold, simple, instantly readable at small size, with bright colours that stand out on a dark ground. Nobody visible inside; any canopy is dark reflective glass. No people, faces, text, letters, numbers, logo, exhaust flames, smoke, shadow, scenery or second object. ${PAINTED} The whole ship is visible, centred and large, with clear margin on every side. The entire background, including any gap enclosed by the ship, is perfectly flat solid #00ff00 green; the ship itself uses no bright green.`;
@@ -47,7 +47,7 @@ Bottom row, left to right:
 6. ${said(fleet.sixth)}.
 Each has its own bold silhouette that a player tells apart at a glance when it is only as large as a thumbnail: few large shapes, big clear colour areas, one bright accent. All are lit from straight above. No people, faces, text, letters, numbers, logos, exhaust flames, smoke, bullets or scenery. ${PAINTED} ${GREEN}`;
 
-export const pickupsPrompt = ({ pickups: { frame, missile } }: Shooter2World) => {
+export const pickupsPrompt = ({ pickups: { frame, missile } }: Pick<Shooter2World, 'pickups'>) => {
   const medal = (colour: string, emblem: string) =>
     `a ${said(frame).replace(/^an? /i, '')} glowing ${colour}, with a large emblem of ${emblem};`;
   return `A sprite sheet of exactly FIVE small objects for a vertical arcade shooter, in a tidy grid of three columns and two rows: three in the top row, two in the bottom row at the left and in the middle, and nothing at all in the bottom right cell. Each object is centred in its cell with wide empty margins all round.
@@ -61,7 +61,7 @@ Bottom row:
 The first four are a matching set of power-ups: the same round frame, size and weight, each with its own strong colour and one large simple emblem, readable when it is only as large as a thumbnail. No people, faces, text, letters, numbers or logos. ${PAINTED} ${GREEN}`;
 };
 
-export const glowsPrompt = ({ shots }: Shooter2World) =>
+export const glowsPrompt = ({ shots }: Pick<Shooter2World, 'shots'>) =>
   `A sprite sheet of exactly SIX glowing shots for a vertical arcade shooter, in a tidy grid of three columns and two rows, one centred in each cell with wide black margins all round.
 Top row, left to right, all fired by the player and flying UP the picture (${said(shots.player)}):
 1. a slim bright bolt, about four times as tall as it is wide, pointed at the top, with a white-hot middle and a short fading tail at the bottom;
@@ -78,7 +78,7 @@ Top row: 1. a small white-hot star-shaped flash; 2. a bright yellow-white ball b
 Bottom row: 5. the ball breaking up into a ring of orange puffs, dark and empty in the middle; 6. a wider, thinner broken ring of dull red puffs with a few glowing embers; 7. a few small dim red wisps far apart; 8. only a few tiny fading embers.
 Bold rounded cartoon fire shapes with three or four clean tones, like a hand-drawn animated film. No smoke, debris, aircraft, text, letters, numbers, lines or borders. NOT pixel art, no photorealism. ${BLACK}.`;
 
-export const minePrompt = ({ mine }: Shooter2World) =>
+export const minePrompt = ({ mine }: Pick<Shooter2World, 'mine'>) =>
   `Paint exactly ONE small isolated object for a vertical arcade shooter: ${said(mine)}. Bold, simple and readable when it is only as large as a thumbnail. Lit from straight above. No people, faces, text, letters, numbers, logos, flames, smoke, chain, water, scenery or second object. ${PAINTED} It is centred with wide empty margins on every side. ${GREEN}`;
 
 export const LIGHTNING_PROMPT = `A sheet of exactly THREE different LIGHTNING BOLTS for a 2D arcade shooter, side by side in three equal columns with wide black gaps between them. Each bolt is one long, jagged, nearly vertical strike that runs without a break from the very top edge of the picture to the very bottom edge, about a tenth as wide as it is tall, with a thick white-hot core, a pale ice-blue edge and two or three thin short side branches. Bold clean hand-drawn shapes with crisp corners, like a hand-drawn animated film. No clouds, ground, sparks scattered about, text, letters, numbers, lines or borders. NOT pixel art, no photorealism. ${BLACK}.`;
@@ -89,7 +89,7 @@ export const bossPrompt = ({ boss, fleets }: Shooter2World) =>
   `Paint exactly ONE isolated enemy flagship, the giant final boss of a vertical arcade shooter, ${FROM_ABOVE}. The ship: ${said(boss.look)}. It is much wider than it is long: its wings reach almost from the left edge of the picture to the right edge, and its length is about three fifths of its width. In the exact middle of its hull sits one large round glowing power core, its weak point, clearly the brightest thing on it. It is PERFECTLY SYMMETRICAL left to right about the vertical centre line. It belongs to this fleet: ${said(fleets.level1.look)}. Huge, menacing and richly detailed, yet with a bold clear silhouette and big readable colour areas. Lit from straight above. No people, faces, text, letters, numbers, logos, exhaust flames, smoke, bullets, scenery or second object. ${PAINTED} The whole ship is visible with a clear margin on every side. ${GREEN}`;
 
 /** Paints over the boss, or over the first wreck for the second. */
-export const wreckPrompt = ({ boss }: Shooter2World, stage: 1 | 2) =>
+export const wreckPrompt = ({ boss }: Pick<Shooter2World, 'boss'>, stage: 1 | 2) =>
   `Repaint this picture of a giant enemy flagship as the SAME ship ${stage === 1 ? 'damaged in battle' : 'almost destroyed, about to break apart'}. Keep the ship exactly where it is, at the same size and with the same outline, wings, engines, cannons and colours, and keep its glowing round power core in the exact middle in the same place. ${
     stage === 1
       ? `Add clear battle damage painted onto it: ragged holes and burnt tears in its ${said(boss.material)} with the dark inside showing through them, some cracked and missing plates with black burnt metal beneath, long scorch marks, and glowing cracks spreading out from the power core.`
@@ -117,17 +117,27 @@ export const loopPrompt = (ground: Shooter2Ground) =>
 /** A story card, painted while looking at the finished ship (and, for the
  * boss's, the finished flagship; for the others, the game's own cover, which
  * shows the pilot), so the cards show what is really flown. */
-export function cardPrompt(world: Shooter2World, role: StoryArtRole, showsPilot: boolean): string {
+export function cardPrompt(
+  world: Pick<Shooter2World, 'scenes' | 'pilot' | 'place' | 'boss'> & { ship: { look: string } },
+  role: StoryArtRole,
+  showsPilot: boolean,
+  /** How the attached ship and flagship are seen there. */
+  seen: { ship: string; boss: string; view: string } = {
+    ship: 'from straight above, nose up',
+    boss: 'from straight above with its prow down',
+    view: 'their straight-from-above view',
+  },
+): string {
   const boss = role === 'boss';
   const scene = said(world.scenes[role]);
   const pilot = `the pilot (${said(world.pilot)})`;
   return [
     `Paint a wide story illustration for an arcade flying game. The world: ${said(world.place)}.`,
     `The scene: ${upper(scene.replaceAll('{pilot}', pilot)).replace(/([.!?] )the pilot/g, '$1The pilot')}.`,
-    `THE SHIP (@Image1, seen there from straight above, nose up) is the most important thing in this picture and must be recognisably that exact machine: ${said(world.ship.look)}. Turn it to the angle this scene asks for, and keep every one of those parts, colours and proportions; add no part the attached picture does not show.`,
+    `THE SHIP (@Image1, seen there ${seen.ship}) is the most important thing in this picture and must be recognisably that exact machine: ${said(world.ship.look)}. Turn it to the angle this scene asks for, and keep every one of those parts, colours and proportions; add no part the attached picture does not show.`,
     ...(boss
       ? [
-          `THE FLAGSHIP (@Image2, seen there from straight above with its prow down) must be recognisably that exact machine: ${said(world.boss.look)}, with one huge round glowing core in its middle.`,
+          `THE FLAGSHIP (@Image2, seen there ${seen.boss}) must be recognisably that exact machine: ${said(world.boss.look)}, with one huge round glowing core in its middle.`,
         ]
       : showsPilot
         ? [
@@ -139,6 +149,6 @@ export function cardPrompt(world: Shooter2World, role: StoryArtRole, showsPilot:
         ? 'the flagship stays in the right half, the ship in the lower middle, and the upper left quarter is calm dark sky, because words go there.'
         : 'the ship sits in the lower right two thirds of this wide low picture, whole, with no part cut off; the upper left quarter is calm with little in it, because words go there.'
     }`,
-    'Style: the finished painted look of @Image1, with bold dark outlines, rich colour and clear shapes, on a fully painted background. Not pixel art, not a photograph. One single wide picture that fills the frame from edge to edge. The attached pictures are design references only: do not copy their flat backgrounds, their layout or their straight-from-above view. No words, letters, numbers, logos, frames, panels or user interface.',
+    'Style: the finished painted look of @Image1, with bold dark outlines, rich colour and clear shapes, on a fully painted background. Not pixel art, not a photograph. One single wide picture that fills the frame from edge to edge. The attached pictures are design references only: do not copy their flat backgrounds, their layout or ${seen.view}. No words, letters, numbers, logos, frames, panels or user interface.',
   ].join('\n\n');
 }

@@ -7,6 +7,7 @@ import type { RoomKind } from './feed';
 const ROOMS = {
   workshop: () => import('./view'),
   hangar: () => import('../hangar/view'),
+  'side-hangar': () => import('../hangar/side-view'),
 } as const satisfies Record<RoomKind, () => Promise<unknown>>;
 const used = new Set<RoomKind>();
 

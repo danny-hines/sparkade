@@ -76,24 +76,24 @@ export interface Shooter2World {
 }
 
 /** The sizes a design may choose between, as `CraftSizes`. */
-const SIZES = { small: 0.74, usual: 0.85, large: 0.98 } as const;
-type SizeWord = keyof typeof SIZES;
+export const SIZES = { small: 0.74, usual: 0.85, large: 0.98 } as const;
+export type SizeWord = keyof typeof SIZES;
 
 // ------------------------------------------------------------------ schema
 
-const text = (maxLength: number, description?: string) => ({
+export const text = (maxLength: number, description?: string) => ({
   type: 'string',
   minLength: 3,
   maxLength,
   ...(description ? { description } : {}),
 });
-const object = (properties: Record<string, object>) => ({
+export const object = (properties: Record<string, object>) => ({
   type: 'object',
   properties,
   required: Object.keys(properties),
   additionalProperties: false,
 });
-const each = <K extends string>(names: readonly K[], schema: (name: K) => object) =>
+export const each = <K extends string>(names: readonly K[], schema: (name: K) => object) =>
   object(Object.fromEntries(names.map((name) => [name, schema(name)])));
 
 const fleet = (sixth: string) =>
@@ -106,7 +106,7 @@ const fleet = (sixth: string) =>
     kamikaze: text(240, 'a long thin ram, nearly twice as long as it is wide'),
     sixth: text(260, sixth),
   });
-const track = object({
+export const track = object({
   mood: text(160),
   bpm: { type: 'integer', minimum: 90, maximum: 180 },
   key: text(16),
@@ -213,7 +213,7 @@ export function shooter2WorldPrompt(design: DesignDoc): { system: string; user: 
 
 // ---------------------------------------------------------- filling the gaps
 
-const plain = (value: unknown, least: number, most: number): string | null => {
+export const plain = (value: unknown, least: number, most: number): string | null => {
   if (typeof value !== 'string') return null;
   const clean = value
     .normalize('NFKD')
@@ -359,7 +359,7 @@ export function worldFromDesign(design: DesignDoc): Shooter2World {
 
 /** Fills `into`'s every field from `from` where that has a usable one: a text
  * of sensible length, a number within its limits, one of the listed words. */
-function overlay<T>(into: T, from: unknown, schema: Record<string, unknown>): T {
+export function overlay<T>(into: T, from: unknown, schema: Record<string, unknown>): T {
   if (typeof into === 'string' && !schema.enum)
     return (plain(from, Math.min(8, into.length), Number(schema.maxLength ?? 400)) ?? into) as T;
   if (schema.enum) return ((schema.enum as unknown[]).includes(from) ? from : into) as T;
@@ -385,11 +385,12 @@ function overlay<T>(into: T, from: unknown, schema: Record<string, unknown>): T 
   ) as T;
 }
 
+export const sizeWord = (size: number): SizeWord =>
+  (Object.keys(SIZES) as SizeWord[]).find((word) => SIZES[word] === size) ?? 'usual';
+
 /** The model's answer as a world every later step can rely on. */
 export function settledWorld(answer: unknown, design: DesignDoc): Shooter2World {
   const base = worldFromDesign(design);
-  const sizeWord = (size: number): SizeWord =>
-    (Object.keys(SIZES) as SizeWord[]).find((word) => SIZES[word] === size) ?? 'usual';
   const worded = {
     ...base,
     sizes: { ship: sizeWord(base.sizes.ship), enemies: sizeWord(base.sizes.enemies) },

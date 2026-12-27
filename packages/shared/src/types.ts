@@ -8,6 +8,7 @@ import type {
   Difficulty,
   GeneratedGameAssetRole,
   GameplayArtDensity,
+  HShooter2Place,
   HeroFeel,
   JobStage,
   LightingMode,
@@ -857,8 +858,54 @@ export interface Shooter2ArtManifest {
   grounds: Partial<Record<Shooter2Ground, { width: number; height: number; pieces: number }>>;
 }
 
+/** How one hshooter2 level plays, in place of the level's own waves and tiles:
+ * a shooter2 stage flown sideways through a painted cave. A lightning strike
+ * here is whatever bursts between the cave's floor and its roof. */
+export interface HShooterStage extends ShooterStage {
+  /** World units the cave moves past in a second. */
+  scroll: number;
+}
+
+/** Today's horizontal shooter with a painted ship in profile, painted caves
+ * whose rock is what the ship runs into, a painted cast, and levels that each
+ * play their own way. A horizontal shooter's fields, plus `flight`. Its levels
+ * keep the tiles they were designed with, which only a game whose paintings
+ * cannot be loaded is played on. Kept out of `GameSpec` like Shooter2Spec. */
+export interface HShooter2Spec extends Omit<HShooterSpec, 'archetype'> {
+  archetype: 'hshooter2';
+  flight: {
+    sizes: CraftSizes;
+    stages: Record<'level1' | 'level2' | 'level3', HShooterStage>;
+    /** Over the boss fight. */
+    bossWeather: WeatherKind;
+  };
+}
+
+/** Where a painted cave is solid: its columns from left to right, `cell` world
+ * units wide each, every one as the heights of rock and open air by turns from
+ * the top down (rock first, 0 where there is none), adding up to the height of
+ * the screen. */
+export interface CaveRock {
+  cell: number;
+  runs: readonly number[];
+}
+
+/** A stored hshooter2 game's art description (the `hshooter2Art` file): what is
+ * where in its pictures, which are drawn at two pixels to a world unit. */
+export interface HShooter2ArtManifest {
+  version: 1;
+  /** The ship in profile, nose to the right, at more than the size it flies. */
+  ship: { width: number; height: number };
+  cast: Shooter2ArtManifest['cast'];
+  boss: Shooter2ArtManifest['boss'];
+  /** A cave is `width` pixels long; the boss fight's comes round again. */
+  walls: Record<HShooter2Place, { width: number; height: number; pieces: number; rock: CaveRock }>;
+  /** What lies behind them. A place that could not be painted has none. */
+  backdrops: Partial<Record<HShooter2Place, { width: number; height: number; pieces: number }>>;
+}
+
 /** What the engine can run: every stored game, plus dev-only archetypes. */
-export type RuntimeGameSpec = GameSpec | Platformer2Spec | Shooter2Spec;
+export type RuntimeGameSpec = GameSpec | Platformer2Spec | Shooter2Spec | HShooter2Spec;
 
 // ---------------------------------------------------------------------------
 // Design doc (output of the design pass; design.schema.json)
@@ -1329,7 +1376,7 @@ export interface JobRecord {
   promptText: string;
   sourceKind: 'voice' | 'preset' | 'surprise' | 'typed';
   /** Explicit engine selected by the player; survives retries. `platformer2`
-   * (and `shooter2`, its own switch) only on a local server with the platformer2 generation switch on (see
+   * (and `shooter2` and `hshooter2`, each its own switch) only on a local server with the platformer2 generation switch on (see
    * packages/server/src/pipeline/platformer2-settings.ts). */
   requestedArchetype?: import('./constants').RuntimeArchetypeId;
   /** Structured guided-creation inputs. Absent on legacy jobs. */
@@ -1426,8 +1473,8 @@ export interface GeneratedGameAsset {
   role: GeneratedGameAssetRole;
   filename: string;
   /** A PNG but for a V2 game's own files (`generatedGameAssetMimeType`): the
-   * platformer2 hero manifest and the shooter2 art description are JSON, the
-   * recorded music WAV, and the shooter2 pictures WebP. For the platformer2
+   * platformer2 hero manifest and the shooter2 and hshooter2 art descriptions
+   * are JSON, the recorded music WAV, and those two types' pictures WebP. For the platformer2
    * manifest `width` and `height` are the scale-1 sheet size it describes, for
    * the shooter2 one a roll frame's size; for a music track `width` is its
    * length in milliseconds and `height` its sample rate in Hz. */
@@ -1678,6 +1725,21 @@ export interface SparkadeConfig {
     /** With `generation` on, make a local request for `shooter` as a shooter2
      * game. Default false. */
     replaceShooter?: boolean;
+    /** The image model that paints it, as `<provider>:<model id>`; it must take
+     * reference pictures. Default `meta:muse-image-2.0`. */
+    imageModel?: string | null;
+    /** `generated` (the default) asks a music model for a recorded track a
+     * level and one for the boss; `composed` plays the spec's note data only. */
+    music?: 'composed' | 'generated';
+  };
+  /** Server-only hshooter2 generation settings; absent means all defaults.
+   * Read ONLY through packages/server/src/pipeline/hshooter2-settings.ts. */
+  hshooter2?: {
+    /** Accept `requestedArchetype=hshooter2` (local generation only). Default false. */
+    generation?: boolean;
+    /** With `generation` on, make a local request for `hshooter` as an
+     * hshooter2 game. Default false. */
+    replaceHshooter?: boolean;
     /** The image model that paints it, as `<provider>:<model id>`; it must take
      * reference pictures. Default `meta:muse-image-2.0`. */
     imageModel?: string | null;

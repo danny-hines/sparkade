@@ -5,9 +5,14 @@
 // made (`showShip`, `flyShip`, `addNews`, `openDoors`); the hangar decides
 // when it is shown.
 import type { InputSnapshot } from '@sparkade/engine';
-import { RobotArm, type Point } from './arms';
-import { BAY, DOORS } from './layout';
+import { RobotArm, uprightSeam, type Point } from './arms';
+import { BAY, DOORS, SIDE_BAY } from './layout';
+import { sideReach, sideSeam } from './side';
 import { HangarSim, type SimCue } from './sim';
+
+/** How the ship is seen: from above, standing nose up on its pad (it flies up
+ * the screen), or from the side, across it (it flies along the screen). */
+export type HangarView = 'above' | 'side';
 
 /** The bare frame stands there for at least this long: a player who comes in
  * late still sees the change. */
@@ -81,15 +86,22 @@ export class HangarState {
   private allDone = false;
   /** How far out from the middle the seam is, eased. */
   private seamHalf = 0;
+  /** From the side: how high the seam is under each arm, eased. */
+  private seamAt: [number, number] | null = null;
   private readonly seen = new Set<string>();
   private readonly waiting: HangarNews[] = [];
   private readonly shown: HangarNews[] = [];
   private again = 0;
 
-  constructor(frame: HangarHull, random: () => number = Math.random) {
+  constructor(
+    frame: HangarHull,
+    random: () => number = Math.random,
+    readonly view: HangarView = 'above',
+  ) {
     this.hull = frame;
-    this.sim = new HangarSim(random);
-    this.arms = [new RobotArm(0, random), new RobotArm(1, random)];
+    this.sim = new HangarSim(random, view === 'side');
+    const rides = view === 'side' ? ([80, 104] as const) : undefined;
+    this.arms = [new RobotArm(0, random, rides), new RobotArm(1, random, rides)];
   }
 
   get ready(): boolean {
@@ -169,6 +181,20 @@ export class HangarState {
     return BAY.foot - (BAY.foot - top) * this.built;
   }
 
+  /** From the side: how far from the middle of the ship the two seams still
+   * are. What lies further out is the real ship. */
+  get seamOut(): number {
+    return (SIDE_BAY.w / 2 + 2) * (1 - this.built);
+  }
+  /** How far above the pad a ship seen from the side floats now. */
+  get hover(): number {
+    if (this.view !== 'side') return 0;
+    if (this.ship === 'whole') return SIDE_BAY.hover + Math.sin(this.shipT * 1.8) * 1.3;
+    if (this.ship !== 'changing') return 0;
+    const k = Math.max(0, Math.min(1, (this.shipT - CHANGE.done) / (CHANGE.end - CHANGE.done)));
+    return SIDE_BAY.hover * k * k * (3 - 2 * k);
+  }
+
   step(dt: number, input: InputSnapshot): HangarCue[] {
     this.t += dt;
     if (!this.doorsAsked) this.buildS += dt;
@@ -192,11 +218,12 @@ export class HangarState {
       this.ship = 'changing';
       this.shipT = 0;
       this.seamHalf = 0;
+      this.seamAt = null;
       say('gather');
     } else if (this.ship === 'changing' && this.shipT >= CHANGE.end) {
       this.ship = 'whole';
       this.shipT = 0;
-      this.hull = this.nextHull!;
+      this.hull = this.view === 'side' ? lifted(this.nextHull!, SIDE_BAY.hover) : this.nextHull!;
     } else if (
       this.ship === 'changing' &&
       this.shipT >= CHANGE.done &&
@@ -251,16 +278,42 @@ export class HangarState {
       for (const arm of this.arms) arm.fold(dt);
       return;
     }
+    if (this.view === 'side') {
+      this.stepSideArms(dt);
+      return;
+    }
     if (this.ship === 'changing' && this.shipT < CHANGE.done) {
       const y = this.seamY;
       // Both hulls count: the frame may be wider here than the ship.
       const goal = Math.max(halfAt(this.hull, y), halfAt(this.nextHull!, y));
       this.seamHalf += (goal - this.seamHalf) * Math.min(1, dt * 7);
       const k = Math.min(1, this.shipT / CHANGE.gather);
-      for (const arm of this.arms) arm.seam(y, this.seamHalf, k * k * (3 - 2 * k));
+      for (const arm of this.arms)
+        arm.seam(uprightSeam(arm.mast.side, y, this.seamHalf), k * k * (3 - 2 * k));
       return;
     }
     for (const arm of this.arms) arm.step(dt, this.hull.spots);
+  }
+
+  /** From the side: each arm starts at its own end of the ship and welds
+   * toward the other, until they meet in the middle. */
+  private stepSideArms(dt: number): void {
+    const { hull, nextHull } = this;
+    if (this.ship !== 'changing' || this.shipT >= CHANGE.done || !nextHull) {
+      for (const arm of this.arms) arm.step(dt, hull.spots, sideReach(hull.top));
+      return;
+    }
+    const top = Math.min(hull.top, nextHull.top);
+    const at = this.arms.map((arm) =>
+      sideSeam([hull, nextHull], arm.mast.side, this.seamOut, top),
+    ) as [SideSeamPoint, SideSeamPoint];
+    this.seamAt ??= [at[0].y, at[1].y];
+    const k = Math.min(1, this.shipT / CHANGE.gather);
+    this.arms.forEach((arm, n) => {
+      const y = this.seamAt![n]! + (at[n]!.y - this.seamAt![n]!) * Math.min(1, dt * 9);
+      this.seamAt![n] = y;
+      arm.seam({ ...at[n]!, y }, k * k * (3 - 2 * k));
+    });
   }
 
   private stepNews(dt: number, say: (kind: 'news') => void): void {
@@ -280,6 +333,12 @@ export class HangarState {
     } else if (!this.news && this.shown.length) this.news = this.shown[0]!;
   }
 }
+
+type SideSeamPoint = Point & { ride: number };
+const lifted = ({ spots, top }: HangarHull, by: number): HangarHull => ({
+  spots: spots.map(({ x, y }) => ({ x, y: y - by })),
+  top: top - by,
+});
 
 /** How far a hull reaches from its middle at one height. */
 export function halfAt({ spots }: HangarHull, y: number): number {

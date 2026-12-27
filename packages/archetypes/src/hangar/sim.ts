@@ -4,18 +4,25 @@
 // player knows the controls by the time their own ship is ready.
 //
 // Everything is in the monitor's own units, from the top left of its glass.
+// A game that flies to the right is practised on the same range turned on its
+// side: here the ship still flies up, `onGlass` says where that is seen, and
+// the buttons are turned with it. Such a ship does not roll.
 import type { InputSnapshot } from '@sparkade/engine';
 import { ROLL_DISTANCE, ShooterFlight } from '../shooter/flight';
 import { SIM } from './layout';
 
 /** Where the middle of the ship may go. */
 export const SIM_BOX = { left: 14, right: SIM.w - 14, top: 52, bottom: SIM.h - 26 } as const;
+/** Turned on its side, the ship stays above the words at the glass's foot. */
+const SIDE_BOX = { ...SIM_BOX, right: SIM.w - 22 } as const;
 const SPEED = 96;
 /** The monitor is a quarter of the screen: a roll is that much shorter. */
 const ROLL_SHARE = 34 / ROLL_DISTANCE;
 const FIRE_S = 0.15;
 const SHOT_SPEED = 210;
 const SHIP = { rx: 8, ry: 9 } as const;
+/** From the side it is longer and flatter. */
+const SIDE_SHIP = { rx: 8, ry: 17 } as const;
 /** How long a bumped ship blinks, and cannot be bumped again. */
 export const BUMP_S = 1.1;
 /** The most targets at once: more would hide the ship, and cost a Pi 3. */
@@ -87,6 +94,8 @@ export class HangarSim {
   score = 0;
   bumpT = Infinity;
   readonly flight = new ShooterFlight();
+  /** From the side: its nose up or down a little, as it climbs or dives. */
+  tilt = 0;
   readonly shots: { x: number; y: number }[] = [];
   readonly targets: SimTarget[] = [];
   readonly pops: SimPop[] = [];
@@ -98,8 +107,18 @@ export class HangarSim {
   private made = 0;
   private flown = 0;
 
-  /** `random` answers 0 to 1. */
-  constructor(private readonly random: () => number) {}
+  /** `random` answers 0 to 1. `sideways`: seen from the side, flying right. */
+  constructor(
+    private readonly random: () => number,
+    readonly sideways = false,
+  ) {
+    this.learned.roll = sideways;
+  }
+
+  /** Where a place on the range is on the glass. */
+  onGlass({ x, y }: { x: number; y: number }): { x: number; y: number } {
+    return this.sideways ? { x: SIM.w * (1 - y / SIM.h), y: (x * SIM.h) / SIM.w } : { x, y };
+  }
 
   /** Out of the way of a new ship: the sky is cleared, the score stays. */
   clear(): void {
@@ -127,16 +146,19 @@ export class HangarSim {
   }
 
   private stepShip(dt: number, input: InputSnapshot, cues: SimCue[]): void {
-    const { flight } = this;
-    if (flight.step(dt, input)) {
+    const { flight, sideways } = this;
+    if (!sideways && flight.step(dt, input)) {
       this.learned.roll = true;
       cues.push('roll');
     }
-    const steerX = (input.RIGHT.held ? 1 : 0) - (input.LEFT.held ? 1 : 0);
-    const steerY = (input.DOWN.held ? 1 : 0) - (input.UP.held ? 1 : 0);
+    const right = (input.RIGHT.held ? 1 : 0) - (input.LEFT.held ? 1 : 0);
+    const down = (input.DOWN.held ? 1 : 0) - (input.UP.held ? 1 : 0);
+    const [steerX, steerY] = sideways ? [down, -right] : [right, down];
+    if (sideways) this.tilt += (steerX * 0.16 - this.tilt) * Math.min(1, dt * 9);
     const slant = steerX && steerY ? Math.SQRT1_2 : 1;
     const vx = flight.rolling ? flight.rollSpeed * ROLL_SHARE : steerX * SPEED * slant;
-    this.x = Math.max(SIM_BOX.left, Math.min(SIM_BOX.right, this.x + vx * dt));
+    const box = sideways ? SIDE_BOX : SIM_BOX;
+    this.x = Math.max(box.left, Math.min(box.right, this.x + vx * dt));
     this.y = Math.max(
       SIM_BOX.top,
       Math.min(SIM_BOX.bottom, this.y + steerY * SPEED * 0.8 * slant * dt),
@@ -146,7 +168,9 @@ export class HangarSim {
     this.fireT -= dt;
     if (input.Y.held && !flight.rolling && this.fireT <= 0) {
       this.fireT = FIRE_S;
-      this.shots.push({ x: this.x - 4, y: this.y - 10 }, { x: this.x + 4, y: this.y - 10 });
+      // From under each wing, or one after the other from its nose.
+      if (sideways) this.shots.push({ x: this.x, y: this.y - 17 });
+      else this.shots.push({ x: this.x - 4, y: this.y - 10 }, { x: this.x + 4, y: this.y - 10 });
       this.learned.fire = true;
       cues.push('shot');
     }
@@ -202,7 +226,8 @@ export class HangarSim {
         this.targets.splice(this.targets.indexOf(target), 1);
         continue;
       }
-      if (!near(this.x, this.y, target, SHIP.rx - 3, SHIP.ry - 3)) continue;
+      const { rx, ry } = this.sideways ? SIDE_SHIP : SHIP;
+      if (!near(this.x, this.y, target, rx - 3, ry - 3)) continue;
       if (target.kind === 'star') this.popTarget(target, cues);
       else if (this.flight.rolling) {
         if (target.dodged) continue;

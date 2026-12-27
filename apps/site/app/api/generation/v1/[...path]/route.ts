@@ -15,6 +15,7 @@ import { validateCloudInput } from '@sparkade/server/pipeline/cloud-input';
 import {
   generationEstimate,
   platformer2GenerationEstimate,
+  hshooter2GenerationEstimate,
   shooter2GenerationEstimate,
 } from '@sparkade/server/pipeline/generation-estimate';
 import { defaultConfig } from '@sparkade/server/storage/config';
@@ -24,7 +25,12 @@ import ffmpeg from '@ffmpeg-installer/ffmpeg';
 import { getSql } from '@/lib/db';
 import { kioskMetaCredentialId, withKioskMetaCredential } from '@/lib/kiosk-meta-credentials';
 import { ProviderAuthError } from '@sparkade/server/providers/base';
-import { assertMetaBudgetAvailable, MetaBudgetError, MetaCapacityError, SHARED_META_KEY } from '@/lib/kiosk-meta-spend';
+import {
+  assertMetaBudgetAvailable,
+  MetaBudgetError,
+  MetaCapacityError,
+  SHARED_META_KEY,
+} from '@/lib/kiosk-meta-spend';
 import { readCheckpointFile } from '@/lib/generation/checkpoints';
 import { readEarlyBundle, readGenerationAssetPreview } from '@/lib/generation/asset-preview';
 import { reservePublicGame } from '@/lib/public-games';
@@ -43,7 +49,7 @@ import { readPrivate, writePrivate } from '@/lib/generation/storage';
 import { generationLimits } from '@/lib/generation/limits';
 import { generateGameWorkflow } from '@/workflows/generate-game';
 import { resetJobForRetry } from '@/lib/generation/retry';
-import { kioskShooter2Config } from '@/lib/hosted-shooter2';
+import { kioskPainted } from '@/lib/hosted-shooters';
 import { kioskPlatformer2Config, newKioskJob, playableFromQuery } from '@/lib/kiosk-platformer2';
 
 export const runtime = 'nodejs';
@@ -111,8 +117,14 @@ async function handle(request: NextRequest, context: Context): Promise<Response>
       const playableArchetypes = playableFromQuery(request.nextUrl.searchParams.get('playable'));
       if (kioskPlatformer2Config({ requestedArchetype: kind as ArchetypeId, playableArchetypes }))
         return NextResponse.json(platformer2GenerationEstimate(defaultConfig(), photo, false));
-      if (kioskShooter2Config({ requestedArchetype: kind as ArchetypeId, playableArchetypes }))
-        return NextResponse.json(shooter2GenerationEstimate(defaultConfig(), photo, false));
+      const painted = kioskPainted({ requestedArchetype: kind as ArchetypeId, playableArchetypes });
+      if (painted) {
+        const estimate =
+          painted.archetype === 'hshooter2'
+            ? hshooter2GenerationEstimate
+            : shooter2GenerationEstimate;
+        return NextResponse.json(estimate(defaultConfig(), photo, false));
+      }
       return NextResponse.json(
         generationEstimate(
           defaultConfig(),
@@ -186,7 +198,8 @@ async function handle(request: NextRequest, context: Context): Promise<Response>
           'x-content-type-options': 'nosniff',
         };
         const bytes = await readGenerationAssetPreview(row, path[3]);
-        if (!bytes) return NextResponse.json({ error: 'Asset not ready' }, { status: 404, headers });
+        if (!bytes)
+          return NextResponse.json({ error: 'Asset not ready' }, { status: 404, headers });
         return new Response(new Uint8Array(bytes), {
           headers: { ...headers, 'content-type': gameAssetContentType(path[3]) ?? 'image/png' },
         });

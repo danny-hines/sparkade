@@ -9,6 +9,7 @@
 //       --size <w>x<h> [--image <png>] [--ref <png> ...] [--tries <n>]
 //   npx tsx scripts/hangar-art.mts practice-ship
 //   npx tsx scripts/hangar-art.mts pack
+//   npx tsx scripts/hangar-art.mts pack-side
 //
 // `guides` draws the flat colour plans the paintings are painted over, from
 // the room's own layout. No calls. `paint` is ONE Muse Image 2.0 call (1 cent)
@@ -16,7 +17,9 @@
 // prompt beside it, and recorded in the V2 spend ledger. `practice-ship` makes
 // the monitor's own ship with the painter of the games' ships, rolls and all:
 // three or four calls. `pack` cuts the chosen paintings out, sizes them for the
-// screen and writes the files the shell ships. No calls.
+// screen and writes the files the shell ships. No calls. `pack-side` makes what
+// is seen from the side in the hangar of a horizontal shooter out of the same
+// paintings: a frame, a practice ship and the sky it flies in. No calls.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -30,8 +33,10 @@ import {
   MASTS,
   NEWS,
   PAD,
+  SIDE_BAY,
   SIM,
   SIM_SHIP_H,
+  SIM_SHIP_W,
 } from '../packages/archetypes/src/hangar/layout';
 import {
   ROLL_BOARD,
@@ -44,7 +49,7 @@ import {
 import { SHIP_SIZE } from '../packages/server/src/assets/shooter2-standins';
 import { rollPrompt, shipPrompt } from '../packages/server/src/pipeline/shooter2-prompts';
 import type { Shooter2World } from '../packages/server/src/pipeline/shooter2-world';
-import { cutOut, roomArtKit, root, sized, trimmed, type Cut } from './room-art-kit.mts';
+import { asSharp, cutOut, roomArtKit, root, sized, trimmed, type Cut } from './room-art-kit.mts';
 
 const command = process.argv[2];
 const { outDir, paint, paintCommand } = roomArtKit({
@@ -403,4 +408,130 @@ if (command === 'pack') {
   );
   const art = { deskTop, parts: boxes, roll: { frameWidth: frameW, frameHeight: frameH } };
   writeFileSync(join(artDir, 'art.json'), `${JSON.stringify(art, null, 2)}\n`);
+}
+
+if (command === 'pack-side') {
+  const artDir = join(root, 'packages/web/src/hangar/art');
+  const PX = 2;
+  const write = async (name: string, picture: sharp.Sharp, quality: number) => {
+    const { width, height, size } = await picture
+      .webp({ quality, alphaQuality: 95, effort: 6 })
+      .toFile(join(artDir, name));
+    console.log(`${name} ${width}x${height} ${Math.round(size / 1024)} KB`);
+  };
+
+  // The painted airframe lies on its side, nose right. Its body, its two engine
+  // mounts and one tail fin are what is seen of it from there; the wing on our
+  // side comes toward us, so it is short.
+  const lying = await asSharp(await cutOut(join(outDir, 'frame-2.png')))
+    .rotate(90)
+    .png()
+    .toBuffer();
+  const { width: w = 0, height: h = 0 } = await sharp(lying).metadata();
+  // Outlines in a picture 900 wide.
+  const k = w / 900;
+  const piece = (outline: string) =>
+    sharp(lying)
+      .composite([
+        {
+          input: Buffer.from(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><path transform="scale(${k})" d="${outline}" fill="#fff"/></svg>`,
+          ),
+          blend: 'dest-in',
+        },
+      ])
+      .png()
+      .toBuffer();
+  const body = await piece(
+    'M60 283 L112 283 V250 H166 V283 L186 268 L330 252 L332 243 H374 L376 249 L504 245 L506 236 H542 L544 248 L700 268 L880 315 V352 L700 396 L544 416 L542 424 H506 L504 419 L376 414 L374 422 H332 L330 411 L186 397 L172 384 L158 398 V413 H112 V380 L60 380Z',
+  );
+  const fin = await piece('M60 170 H190 V285 H60Z');
+  const wing = await piece('M318 402 H376 L506 402 H545 V640 H318Z');
+  const wingTop = Math.round(398 * k);
+  const shortWing = await sharp(wing)
+    .extract({ left: 0, top: wingTop, width: w, height: h - wingTop })
+    .resize(w, Math.round((h - wingTop) * 0.36), { fit: 'fill' })
+    .png()
+    .toBuffer();
+  const side = await sharp({ create: { width: w, height: h, channels: 4, background: '#0000' } })
+    .composite([
+      { input: fin, left: 0, top: 0 },
+      { input: body, left: 0, top: 0 },
+      { input: shortWing, left: 0, top: wingTop },
+    ])
+    .raw()
+    .toBuffer();
+  const frame = await trimmed({ data: side, width: w, height: h });
+  const fit = Math.min((SIDE_BAY.w * PX) / frame.width, (SIDE_BAY.h * PX) / frame.height);
+  const framePng = await sized(frame, frame.width * fit, frame.height * fit);
+  const { width: fw = 0, height: fh = 0 } = await sharp(framePng).metadata();
+
+  // The practice ship is on its side in the middle of its own roll.
+  const roll = sharp(join(outDir, 'practice-roll.webp'));
+  const { width: rollW = 0, height: rollH = 0 } = await roll.metadata();
+  const one = rollW / 9;
+  const turned = await sharp(
+    await roll
+      .extract({ left: Math.round(one * 2), top: 0, width: Math.floor(one), height: rollH })
+      .rotate(90)
+      .png()
+      .toBuffer(),
+  )
+    .flip()
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const ship = await trimmed({
+    data: turned.data,
+    width: turned.info.width,
+    height: turned.info.height,
+  });
+  const [sw, sh] = [SIM_SHIP_W * PX, (SIM_SHIP_W * PX * ship.height) / ship.width];
+  const shipPng = await sized(ship, sw, sh);
+
+  await write(
+    'side-parts.webp',
+    sharp(
+      await sharp({
+        create: { width: fw, height: fh + 2 + Math.round(sh), channels: 4, background: '#0000' },
+      })
+        .composite([
+          { input: framePng, left: 0, top: 0 },
+          { input: shipPng, left: 0, top: fh + 2 },
+        ])
+        .png()
+        .toBuffer(),
+    ),
+    92,
+  );
+
+  // The sky behind the doors, dimmed for a monitor. It is followed by its own
+  // mirror image, so it goes round without a seam.
+  const tall = SIM.h * PX;
+  const sky = await sharp(join(outDir, 'sky-1.png'))
+    .extract({ left: 0, top: 330, width: 1024, height: 700 })
+    .resize({ height: tall })
+    .modulate({ brightness: 0.46, saturation: 0.85 })
+    .toBuffer({ resolveWithObject: true });
+  await write(
+    'side-range.webp',
+    sharp({
+      create: { width: sky.info.width * 2, height: tall, channels: 3, background: '#000' },
+    }).composite([
+      { input: sky.data, left: 0, top: 0 },
+      { input: await sharp(sky.data).flop().toBuffer(), left: sky.info.width, top: 0 },
+    ]),
+    82,
+  );
+  writeFileSync(
+    join(artDir, 'side.json'),
+    `${JSON.stringify(
+      {
+        frame: { x: 0, y: 0, w: fw, h: fh },
+        trainer: { x: 0, y: fh + 2, w: sw, h: Math.round(sh) },
+      },
+      null,
+      2,
+    )}\n`,
+  );
 }

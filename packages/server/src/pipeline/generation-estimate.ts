@@ -10,6 +10,7 @@ import {
   imageEditExpectedCost,
   imageEditKeySet,
   terrainPaintExpectedCost,
+  type ImageEditModel,
 } from '../providers/image-edit';
 import { META_SAM_PRICE_PER_IMAGE_USD } from '../providers/meta-sam';
 import {
@@ -30,6 +31,8 @@ import {
   platformer2TextConfig,
   platformer2TextModel,
 } from './platformer2-settings';
+import { HSHOOTER2_PAINTINGS } from './hshooter2-paint';
+import { hshooter2ImageModel, hshooter2Music } from './hshooter2-settings';
 import { SHOOTER2_PAINTINGS } from './shooter2-paint';
 import { shooter2ImageModel, shooter2Music } from './shooter2-settings';
 
@@ -159,11 +162,56 @@ export function platformer2GenerationEstimate(
   };
 }
 
-/** The shooter2 estimate: a shooter's text passes and the one that describes
- * its world, its cover (and portraits, with a photo) by the server's own image
- * model, every painting by shooter2's painter, and its music. Same shape as
- * `generationEstimate`. */
-export function shooter2GenerationEstimate(
+/** What a painted V2 shooter costs beside its text passes: its painter, how
+ * many paintings, and whether music is recorded. */
+interface PaintedCosts {
+  painter: ImageEditModel;
+  paintings: number;
+  music: boolean;
+}
+
+export const shooter2GenerationEstimate = (
+  c: SparkadeConfig,
+  hasPhoto: boolean,
+  busy: boolean,
+  env: Record<string, string | undefined> = process.env,
+) =>
+  paintedGenerationEstimate(
+    {
+      painter: shooter2ImageModel(c, env),
+      paintings: SHOOTER2_PAINTINGS,
+      music: shooter2Music(c, env) === 'generated',
+    },
+    c,
+    hasPhoto,
+    busy,
+    env,
+  );
+
+export const hshooter2GenerationEstimate = (
+  c: SparkadeConfig,
+  hasPhoto: boolean,
+  busy: boolean,
+  env: Record<string, string | undefined> = process.env,
+) =>
+  paintedGenerationEstimate(
+    {
+      painter: hshooter2ImageModel(c, env),
+      paintings: HSHOOTER2_PAINTINGS,
+      music: hshooter2Music(c, env) === 'generated',
+    },
+    c,
+    hasPhoto,
+    busy,
+    env,
+  );
+
+/** The estimate for a painted V2 shooter: a shooter's text passes and the one
+ * that describes its world, its cover (and portraits, with a photo) by the
+ * server's own image model, every painting by its own painter, and its music.
+ * Same shape as `generationEstimate`. */
+function paintedGenerationEstimate(
+  { painter, paintings: count, music }: PaintedCosts,
   c: SparkadeConfig,
   hasPhoto: boolean,
   busy: boolean,
@@ -184,17 +232,14 @@ export function shooter2GenerationEstimate(
     c.pricing,
     { worldDescription: true },
   );
-  const painter = shooter2ImageModel(c, env);
   const paintings = mock ? 0 : imageEditExpectedCost(painter);
   const musicUsd =
-    !mock && shooter2Music(c, env) === 'generated' && falMusicKey(env)
-      ? SHOOTER2_MUSIC_TRACKS.length * FAL_MUSIC_CLIP_USD
-      : 0;
+    !mock && music && falMusicKey(env) ? SHOOTER2_MUSIC_TRACKS.length * FAL_MUSIC_CLIP_USD : 0;
   const usd =
     textUsd === null || paintings === null
       ? null
       : textUsd +
-        paintings * SHOOTER2_PAINTINGS +
+        paintings * count +
         (hasPhoto ? 3 : 1) * Math.max(0, c.imageGeneration.pricePerImageUsd) +
         musicUsd;
   return {

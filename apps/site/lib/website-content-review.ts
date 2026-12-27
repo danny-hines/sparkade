@@ -115,7 +115,9 @@ export async function reviewContent(
         await sql`UPDATE arcade_content_reviews SET provider_attempts=GREATEST(0,provider_attempts-1)
           WHERE job_id=${row.id} AND attempt=${row.attempt} AND phase=${phase}
           AND policy=${CONTENT_POLICY} AND version_hash=${version}`;
-        throw new RetryableError(error.message, { retryAfter: error instanceof MetaCapacityError ? '10s' : '5m' });
+        throw new RetryableError(error.message, {
+          retryAfter: error instanceof MetaCapacityError ? '10s' : '5m',
+        });
       }
       if (Number(claimed[0]!.provider_attempts) < 2 && !(error instanceof ArcadeError))
         throw new RetryableError('Content check temporarily unavailable', { retryAfter: '15s' });
@@ -183,7 +185,7 @@ export async function reviewWebsiteInput(row: GenerationRow): Promise<boolean> {
 /** All visual assets are checked in a bounded contact sheet. Source photos are never included. */
 export async function outputReviewImage(bundle: CloudGameBundle, files: Record<string, string>) {
   const images = bundle.manifest.assets.filter((a) => a.mimeType.startsWith('image/'));
-  // A shooter2 game's grounds are stored in pieces, a few dozen in all.
+  // A painted shooter's grounds or walls are stored in pieces, a few dozen in all.
   if (images.length > 96) throw new Error('Too many images for content review');
   if (!images.length) return undefined;
   const tile = 256,

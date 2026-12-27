@@ -57,11 +57,11 @@ export type GameAssetAvailability = {
 } & Record<Exclude<GeneratedGameAssetRole, V2AssetRole>, boolean> &
   Partial<Record<V2AssetRole, boolean>>;
 
-/** The roles only a V2 game has (platformer2's hero, shooter2's art, recorded
+/** The roles only a V2 game has (platformer2's hero, the painted shooters' art, recorded
  * music): listed only in the detail of a stored game of that type. */
 export type V2AssetRole = Extract<
   GeneratedGameAssetRole,
-  `platformer2${string}` | `shooter2${string}`
+  `platformer2${string}` | `shooter2${string}` | `hshooter2${string}`
 >;
 
 export interface LateArtState {

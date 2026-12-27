@@ -39,7 +39,7 @@ import { Rng } from './rng';
 import { SpriteStore } from './sprites';
 import { StoryCards } from './storycard';
 import { Hud } from './hud';
-import type { GameInstance, LateArt, LikenessAssets, RacingArtBundle } from './types';
+import type { GameInstance, HeldButtons, LateArt, LikenessAssets, RacingArtBundle } from './types';
 
 /** Lighting mood → a translucent color wash over the scene. undefined = untinted. */
 const LIGHTING_TINTS: Record<string, { color: string; alpha: number } | undefined> = {
@@ -187,6 +187,8 @@ export class GameHost {
       attract?: boolean;
       /** Library demos may reveal their music alongside a visual crossfade. */
       attractMusicFadeInMs?: number;
+      /** No sound at all, and none made ready. */
+      silent?: boolean;
       /** Button names shown in prompts; omitted = gamepad names (A/B/X/Y). */
       buttonLabels?: ButtonLabels;
       /** A game whose later art is still being made (see `LateArt`). */
@@ -206,7 +208,7 @@ export class GameHost {
     this.renderer.uiKit = kit;
     this.renderer.theme = makeUiTheme(opts.spec.palette, family, kit?.scheme);
     this.renderer.buttonLabels = opts.buttonLabels ?? {};
-    this.audio = new AudioSys();
+    this.audio = new AudioSys(opts.silent);
     const fadeAttractMusic = !!opts.attract && (opts.attractMusicFadeInMs ?? 0) > 0;
     this.audio.setVolumes({
       ...opts.volumes,
@@ -214,7 +216,7 @@ export class GameHost {
     });
     this.music = new ChiptunePlayer(this.audio, opts.spec.music);
     for (const [track, bytes] of Object.entries(opts.recordedMusic ?? {})) {
-      if (!bytes) continue;
+      if (!bytes || opts.silent) continue;
       // decodeAudioData detaches its input; the caller keeps its own copy.
       void this.audio
         .context()
@@ -369,7 +371,18 @@ export class GameHost {
     this.startHeldMs = 0;
   }
 
+  /** What the game's own bot holds down now (see `GameInstance.pilot`);
+   * undefined for a game without one. */
+  pilot(): HeldButtons | null | undefined {
+    return this.instance.pilot && (this.engineCtx.cards.active ? {} : this.instance.pilot());
+  }
+
   private update(dt: number): void {
+    if (this.opts.attract && this.state === 'game' && this.hitStopMs > 0) {
+      // Before the bot is asked: it is asked once for each step the game takes.
+      this.hitStopMs -= dt * 1000;
+      return;
+    }
     const input = this.opts.input.poll();
     this.audio.resume(); // autoplay fallback: resume on any tick after first gesture
 

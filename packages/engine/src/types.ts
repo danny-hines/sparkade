@@ -183,6 +183,9 @@ export interface LateArt {
   prepareLevel(level: number): Promise<void> | null;
 }
 
+/** The buttons held down in one step. */
+export type HeldButtons = Partial<Record<LogicalButton, boolean>>;
+
 export interface GameInstance {
   start(): void;
   update(dt: number, input: InputSnapshot): void;
@@ -219,5 +222,10 @@ export interface GameInstance {
    * has one (`ArchetypeRuntime.ownCanvas`): the host lays it under its own, which
    * then holds only what is drawn over the world. */
   readonly worldCanvas?: HTMLCanvasElement | null;
+  /** What a bot would hold down now, seeing the game as it is: asked once
+   * before each update while the game plays itself. Null, now and then: it has
+   * tried for a while and gets no further. Omitted: the shell's timed script
+   * plays the game, unless it plays itself on `engine.attract`. */
+  pilot?(): HeldButtons | null;
   dispose(): void;
 }

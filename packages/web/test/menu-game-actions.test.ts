@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameListItem } from '@sparkade/shared';
-import { actionsFor } from '../src/screens/home';
+import { actionsFor } from '../src/menu/game-actions';
 
 function game(overrides: Partial<GameListItem> = {}): GameListItem {
   return {
@@ -19,7 +19,7 @@ function game(overrides: Partial<GameListItem> = {}): GameListItem {
   };
 }
 
-describe('home game actions', () => {
+describe('actions of a game', () => {
   it('never offers deletion for a built-in game', () => {
     expect(actionsFor(game({ golden: true })).map((action) => action.key)).toEqual([
       'play',

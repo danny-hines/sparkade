@@ -36,7 +36,12 @@ class ShellInputImpl {
   private capture: ((c: RawCapture) => void) | null = null;
   private prevRaw = new Set<string>();
 
-  onAnyInput: (() => void) | null = null;
+  /** When there was last anyone there: a button, a touch, a key typed. */
+  lastInputAt = Date.now();
+  /** What covers everything until any input, which then does nothing else. */
+  private curtain: (() => void) | null = null;
+  /** The input that lifted the curtain is still held. */
+  private lifting = false;
 
   start(): void {
     if (this.started) return;
@@ -50,9 +55,17 @@ class ShellInputImpl {
       const rawActive = this.broker.activeRaw();
 
       if (rawActive.length > 0) {
-        this.onAnyInput?.();
+        this.lastInputAt = Date.now();
         this.audio.resume(); // autoplay fallback: first d-pad/button press unlocks audio
       }
+      const held = rawActive.length > 0 || LOGICAL_BUTTONS.some((btn) => snap[btn].held);
+      if (this.curtain && held) {
+        this.lastInputAt = Date.now();
+        this.lifting = true;
+        this.curtain();
+      }
+      const { lifting } = this;
+      if (!held) this.lifting = false;
 
       // ---- raw capture mode (remap wizard) --------------------------------
       if (this.capture) {
@@ -96,6 +109,7 @@ class ShellInputImpl {
       }
 
       // ---- logical dispatch ------------------------------------------------
+      if (lifting) return;
       for (const btn of LOGICAL_BUTTONS) {
         const directional = btn === 'UP' || btn === 'DOWN' || btn === 'LEFT' || btn === 'RIGHT';
         const fire = directional ? this.repeater.fires(snap, btn) : snap[btn].pressed;
@@ -139,7 +153,24 @@ class ShellInputImpl {
    * the loop; double-reporting it here is harmless.
    */
   pokeActivity(): void {
-    this.onAnyInput?.();
+    this.lastInputAt = Date.now();
+  }
+
+  /**
+   * Something is over the whole screen, the attract mode, and goes at any
+   * input: a button of any kind, mapped or not, or the stick. That input only
+   * calls `lift`; it presses nothing under it, however long it is held.
+   * Returns a function that takes the curtain away without one.
+   */
+  drawCurtain(lift: () => void): () => void {
+    const curtain = () => {
+      if (this.curtain === curtain) this.curtain = null;
+      lift();
+    };
+    this.curtain = curtain;
+    return () => {
+      if (this.curtain === curtain) this.curtain = null;
+    };
   }
 
   /** Hand the broker to a GameHost (gameplay) and back. */
@@ -152,7 +183,7 @@ class ShellInputImpl {
       // The shell saw zero input while a game owned the broker — without this,
       // a long play session reads as "idle" and bounces the player to Attract
       // moments after they return to a menu.
-      this.onAnyInput?.();
+      this.lastInputAt = Date.now();
     }
   }
 

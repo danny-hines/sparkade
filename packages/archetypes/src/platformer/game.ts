@@ -20,6 +20,7 @@ import {
   type EngineContext,
   type GameInstance,
   type GameResult,
+  type HeldButtons,
   type HudState,
   type InputSnapshot,
   type ResolvedSprite,
@@ -68,6 +69,7 @@ import {
 } from './poses';
 import { platformerBossArena } from './arena';
 import { decorationVariantIndex, surfaceDecorations } from './decor';
+import { PlatformerPilot } from './pilot';
 import { drawPixelCharge, drawPixelStrike, drawSoftCharge, drawSoftStrike } from './effects';
 import { stepTowerMotion, TOWER_MOTION, type TowerMotion } from './tower-motion';
 import {
@@ -1014,6 +1016,47 @@ class PlatformerGame implements GameInstance {
     if (this.levelIndex >= 3) this.enterBoss(false);
     else this.loadLevel(this.levelIndex);
     this.hud.health = this.hud.maxHealth;
+  }
+
+  private bot: PlatformerPilot | null = null;
+
+  /** Plays the game by itself (see `GameInstance.pilot`). */
+  pilot(): HeldButtons | null {
+    if (this.phase !== 'play' || this.bossDeath || this.room) return {};
+    this.bot ??= new PlatformerPilot();
+    return this.bot.think({
+      level: this.levelIndex < 3 ? this.level : null,
+      heightTiles: this.spec.playerHeightTiles ?? 1,
+      grid: this.grid,
+      x: this.px,
+      y: this.py,
+      w: this.playerW,
+      h: this.playerH,
+      vx: this.pvx,
+      vy: this.pvy,
+      onGround: this.onGround,
+      safeT: this.invulnT,
+      coyoteT: this.coyoteT,
+      airJump: !this.power.doubleJump ? 'none' : this.airJumpUsed ? 'used' : 'ready',
+      tower: this.towerMotion,
+      physics: {
+        run: this.run,
+        jumpV: this.jumpV,
+        gravity: this.grav,
+        maxFall: this.maxFall,
+        cutV: this.jumpReleaseV,
+      },
+      movement: this.movement,
+      velocity: stepPlatformerHorizontalVelocity,
+      surface: platformerSurfaceMaterial,
+      kit: this.kit,
+      canStomp: this.canStomp,
+      canThrow: this.power.projectile,
+      springV: SPRING_V,
+      creatures: this.ents,
+      shots: this.projs,
+      boss: this.boss?.active ? this.boss : null,
+    });
   }
 
   dispose(): void {

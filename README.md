@@ -145,7 +145,7 @@ boxes. For local generation, Muse Image and Muse Voice Transcribe always run thr
 non-Meta text provider still needs `META_API_KEY` for generated art and voice. Without it, the six
 preinstalled games and mock demo remain playable, but new real-model games cannot publish.
 
-After reboot the cabinet boots straight to the attract screen. Useful commands:
+After reboot the cabinet boots straight to the menu: the machine that asks "What should we make?". Useful commands:
 
 ```bash
 sparkade status | logs -f | doctor | restart
@@ -220,7 +220,7 @@ secret stable across deployments and separate between production and preview. Se
                        │  Chromium kiosk (1024×600, no mouse/keyboard)  │
                        │  ┌──────────────────────────────────────────┐  │
    d-pad + A/B ──────▶ │  │ packages/web  — Preact shell             │  │
-   (gamepad or         │  │  attract · library · wizard · settings   │  │
+   (gamepad or         │  │  make a game · library · settings        │  │
     keyboard encoder)  │  │  remap wizard · on-screen keyboard       │  │
                        │  ├──────────────────────────────────────────┤  │
                        │  │ packages/engine — Canvas2D+WebAudio      │  │
@@ -303,6 +303,28 @@ provenance in `assets/manifest.json` and are reused across job retries.
 `staging/<jobId>/` and is atomically renamed into `games/<gameId>/` only after every gate
 passes. Yank the plug mid-generation and the boot reconciliation marks the job failed-retryable —
 no half-written game is ever visible as playable, and existing games/scores can't corrupt (WAL).
+
+### The menu
+
+`packages/web/src/menu` is the kiosk's opening screen, its library and the way a game is made, one
+screen for the shell's `attract`, `home` and `wizard`. The machine shows games of this kiosk being
+made from the words they came from; A makes a new one, down goes to the games, SELECT opens the
+settings (they are also at the end of the row under the games).
+
+- `making.ts` is the whole way from an idea to a start, without a browser: the microphone, the
+  camera, the server and the clock are given to it, so its tests need none. Nothing has to be
+  told: an idea, a name, a kind of game and a photo are each optional.
+- `scene.ts` draws the machine on one canvas (keep it to tens of calls a frame: a Pi 3 draws it);
+  `making-words.tsx` and `library.tsx` are ordinary elements around it.
+- A kind of game with a waiting room is entered through the machine's screen. The others go to the
+  build list. `types.ts` says which is which.
+- With nobody there for 30 seconds the opening becomes the attract mode (`reel.ts`): the machine
+  makes one of the kiosk's games, its screen opens into it, and a bot plays it for half a minute,
+  without sound; then the next one, of another kind. Any input ends it and does nothing else. The
+  shell still counts this as `attract`, so a Portal may install an update meanwhile. A game that
+  cannot be loaded or played is left out until the shell restarts.
+- `/api/games` sends each game's `idea`: the player's own words, taken out of the stored prompt by
+  `packages/shared/src/player-idea.ts`. They are shown on the opening screen, to everyone.
 
 ## Privacy
 
@@ -389,7 +411,7 @@ live in `packages/server/src/providers/meta.ts` (text/audio) and
 ## platformer2 generation (experimental, off by default)
 
 `platformer2` is today's platformer with a hero built from a player body library. It is never in
-`ARCHETYPE_IDS`, so the kiosk wizard, "surprise me" and the website never offer it. Five server
+`ARCHETYPE_IDS`, so the kiosk's menu, "surprise me" and the website never offer it. Five server
 settings control it; all are read only through
 `packages/server/src/pipeline/platformer2-settings.ts`, a non-empty environment variable wins over
 `config.json` (as `SPARKADE_PROVIDER` does), and a malformed value stops the server at start:
@@ -397,7 +419,7 @@ settings control it; all are read only through
 | `config.json` path         | Environment                          | Default     | Meaning |
 | -------------------------- | ------------------------------------ | ----------- | ------- |
 | `platformer2.generation`   | `SPARKADE_PLATFORMER2_GENERATION`    | `false`     | `true` (env `1`/`true`) lets `POST /api/games` accept `requestedArchetype=platformer2`; off, it is an unknown id like any other (HTTP 400). `GET /api/generation/estimate` never accepts it: on or off, `archetype=platformer2` gets the same response as any unknown id. Local generation only: in cloud generation mode the request is refused with a 400 either way. |
-| `platformer2.replacePlatformer` | `SPARKADE_PLATFORMER2_REPLACE_PLATFORMER` | `false` | With `generation` on too, a local `POST /api/games` asking for `platformer` (the wizard's Platformer card, or "surprise me" landing on it) is made as a platformer2 game, and `GET /api/generation/estimate?archetype=platformer` prices it as one. No client changes and nothing new is offered; the other game types are untouched. Does nothing while `generation` is off or in cloud generation mode. |
+| `platformer2.replacePlatformer` | `SPARKADE_PLATFORMER2_REPLACE_PLATFORMER` | `false` | With `generation` on too, a local `POST /api/games` asking for `platformer` (the menu's Platformer type, or "surprise me" landing on it) is made as a platformer2 game, and `GET /api/generation/estimate?archetype=platformer` prices it as one. No client changes and nothing new is offered; the other game types are untouched. Does nothing while `generation` is off or in cloud generation mode. |
 | `platformer2.openEarly` | `SPARKADE_PLATFORMER2_OPEN_EARLY` | `false` | A platformer2 game is marked ready as soon as its hero and level 1 art exist (level 1 art that is late by more than 75 s opens with stand-in art). The later levels, boss, ending pictures and anything still missing are finished in the background and copied into the stored game as they land; the game picks new art up at each level start and shows a short "building the next level" screen if a level's art is not there yet. A restart during the background work leaves the game playable with the art it has. |
 | `platformer2.music` | `SPARKADE_PLATFORMER2_MUSIC` | `generated` | `generated` (the default since a live game on 2026-12-12) asks a music model (Stable Audio 3 Medium on fal.ai, `FAL_KEY`, 3.8 cents a track) for a recorded level theme and boss theme from the design's music brief, beside the rest of the job. Each clip is cut where its rhythm lines up with its start (`packages/server/src/assets/music-loop.ts`) and stored with the game as a looping 16-bit mono WAV (`platformer2-music-level.wav`, `platformer2-music-boss.wav`, about 2 MB each). The player uses the boss track for the boss song and the level track for every other song; jingles and any song without a track still play from the spec's notes, which are composed as before. `composed` plays the spec's notes only. A track that cannot be made (no key, a failed call, or two clips that will not loop) is left out and the game plays its composed music. With `openEarly`, a game whose two tracks are stored opens without waiting for the composed music. Only the text of the music brief (mood, tempo, key) is sent. |
 | `platformer2.textModel` | `SPARKADE_PLATFORMER2_TEXT_MODEL` | none | A model id, such as `muse-ember-1.1`, that writes a platformer2 game's levels, entities and composed music in place of those stages' models, on the same provider. The design, repair and review stages keep `stages.*`, and no other game is affected. On four saved games Muse Ember 1.1 answered those three stages in about 4, 11 and 18 seconds against 6, 13 and 61 for the default model, and Muse Ember 1.0 in about 2, 5 and 9, each with the same number of first-time passes (`scripts/text-model-lab.mts`). Prices for both Ember models are built in for such a job; any other model needs a `pricing` row. |
@@ -656,7 +678,7 @@ see [docs/EXTENDING.md](docs/EXTENDING.md).
 
 ## On-device smoke checklist (hardware-only — cannot be tested in CI)
 
-- [ ] Fresh flash → one curl command → reboot → **attract screen appears** with no keyboard/mouse
+- [ ] Fresh flash → one curl command → reboot → **the menu appears** with no keyboard/mouse
       ever attached, even if Chromium starts before the server is ready.
 - [ ] First boot with an unmapped encoder walks through **raw-input mapping** before any menu
       needs mapped buttons ("DragonRise Inc. Generic USB Joystick" and keyboard-mode clones both).
@@ -675,7 +697,7 @@ see [docs/EXTENDING.md](docs/EXTENDING.md).
 - [ ] **Power-loss safety**: yank power mid-generation; on reboot the job shows failed-retryable,
       library intact.
 - [ ] `sparkade update` completes and the kiosk **hard-reloads itself** via the version poll.
-- [ ] Audio autoplays at the attract screen without any input (kiosk flag).
+- [ ] Audio autoplays on the menu without any input (kiosk flag).
 
 ## Hardening later (deliberately out of MVP scope)
 

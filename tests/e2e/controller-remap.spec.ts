@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { trackErrors } from './helpers';
+import { chosenTile, opening, trackErrors } from './helpers';
 
 test.use({ userAgent: 'SparkadePortal/0.1' });
 
-test('an unmapped gamepad button opens control setup from Press Start', async ({ page }) => {
+test('an unmapped gamepad button opens control setup from the opening screen', async ({ page }) => {
   const errors = trackErrors(page);
   // A saved profile suppresses first-boot setup. A different controller still
-  // needs a way to remap when none of its buttons can dismiss the attract screen.
+  // needs a way to remap when none of its buttons can leave the opening screen.
   await page.route('**/api/settings', async (route) => {
     const response = await route.fetch();
     const settings = await response.json();
@@ -31,12 +31,12 @@ test('an unmapped gamepad button opens control setup from Press Start', async ({
     });
   });
   await page.goto('/?kiosk=adaptive&touch=0');
-  await expect(page.locator('.press-start')).toBeVisible();
+  await expect(opening(page)).toBeVisible();
   await page.evaluate(() => {
     document.documentElement.dataset.controllerHeld = '1';
   });
   await expect(page.getByText('Keep holding to remap controls')).toBeVisible({ timeout: 4000 });
-  await expect(page.locator('.press-start')).toBeVisible();
+  await expect(opening(page)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'CONTROL SETUP' })).toBeVisible({ timeout: 5000 });
   await page.evaluate(() => {
     delete document.documentElement.dataset.controllerHeld;
@@ -57,7 +57,7 @@ test('native USB reports drive menus and disconnect releases a held direction', 
     await route.fulfill({ response, json: settings });
   });
   await page.goto('/?kiosk=adaptive&touch=0');
-  await expect(page.locator('.press-start')).toBeVisible();
+  await expect(opening(page)).toBeVisible();
   const report = async (buttons: number[], axes = [0, 0]) =>
     page.evaluate(
       ({ buttons, axes }) => {
@@ -69,30 +69,24 @@ test('native USB reports drive menus and disconnect releases a held direction', 
       },
       { buttons, axes },
     );
-  await report([9]);
-  await expect(page.locator('.home-item.new.focused')).toBeVisible();
-  await report([]);
+  await expect(page.locator('.menu-down')).toBeVisible();
   await report([], [0, 1]);
-  await expect(page.locator('.home-item.game.focused')).toBeVisible();
+  await expect(chosenTile(page)).toBeVisible();
   await page.evaluate(() =>
     window.dispatchEvent(new CustomEvent('sparkade:usb-gamepad', { detail: null })),
   );
-  const selected = await page.locator('.home-item.game.focused').innerText();
+  // Still held, it would have gone on to the kinds of game.
   await page.waitForTimeout(650);
-  await expect(page.locator('.home-item.game.focused')).toHaveText(selected, {
-    useInnerText: true,
-  });
-  await report([1]);
-  await expect(page.locator('.home-action.focused')).toBeVisible();
-  await report([]);
-  await page.waitForTimeout(50); // One released input frame between presses.
+  await expect(chosenTile(page)).toBeVisible();
   await report([1]);
   await expect(page.locator('.play-screen canvas')).toBeVisible();
   await report([]);
   expect(errors).toEqual([]);
 });
 
-test('a twelve-button Zero Delay report opens remapping from Press Start', async ({ page }) => {
+test('a twelve-button Zero Delay report opens remapping from the opening screen', async ({
+  page,
+}) => {
   const errors = trackErrors(page);
   await page.route('**/api/settings', async (route) => {
     const response = await route.fetch();
@@ -101,7 +95,7 @@ test('a twelve-button Zero Delay report opens remapping from Press Start', async
     await route.fulfill({ response, json: settings });
   });
   await page.goto('/?kiosk=adaptive&touch=0');
-  await expect(page.locator('.press-start')).toBeVisible();
+  await expect(opening(page)).toBeVisible();
   await page.evaluate(() => {
     window.dispatchEvent(
       new CustomEvent('sparkade:usb-gamepad', {

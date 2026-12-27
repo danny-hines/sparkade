@@ -1,8 +1,8 @@
 // platformer2 is requestable only through the server's platformer2 switch;
-// the kiosk wizard and "surprise me" must never offer or produce it.
-import { readFileSync } from 'node:fs';
+// the kiosk's menu and "surprise me" must never offer or produce it.
 import { describe, expect, it } from 'vitest';
 import { ARCHETYPE_IDS } from '@sparkade/shared';
+import { GAME_KINDS } from '../src/menu/types';
 import { drawSurpriseArchetype } from '../src/surprise';
 
 describe('platformer2 is not offered by the kiosk', () => {
@@ -21,12 +21,7 @@ describe('platformer2 is not offered by the kiosk', () => {
     expect([...seen].sort()).toEqual([...ARCHETYPE_IDS].sort());
   });
 
-  it("the wizard's archetype cards are exactly ARCHETYPE_IDS, without platformer2", () => {
-    const source = readFileSync(new URL('../src/screens/wizard.tsx', import.meta.url), 'utf8');
-    const block = /const ARCHETYPES: readonly ArchetypeChoice\[\] = \[([\s\S]*?)\n\];/.exec(source);
-    expect(block).not.toBeNull();
-    const ids = [...block![1]!.matchAll(/^\s{4}id: '([^']+)'/gm)].map((match) => match[1]);
-    expect(ids).toEqual([...ARCHETYPE_IDS]);
-    expect(source).not.toContain('platformer2');
+  it('the kinds of game on the ticket are exactly ARCHETYPE_IDS, without platformer2', () => {
+    expect(GAME_KINDS.map((kind) => kind.id).sort()).toEqual([...ARCHETYPE_IDS].sort());
   });
 });

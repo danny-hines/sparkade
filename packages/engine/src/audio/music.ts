@@ -93,6 +93,7 @@ export class ChiptunePlayer {
    * playing from its notes right now, it starts over as the recording.
    */
   setRecordedTrack(track: RecordedTrackName, buffer: AudioBuffer): void {
+    if (this.audio.silent) return;
     this.recorded[track] = buffer;
     const { songName: name, asked } = this;
     // A level's own recording also takes over from the one shared by all.
@@ -127,6 +128,7 @@ export class ChiptunePlayer {
   /** Plays the song `name`, or the recording that stands in for it: `asked`
    * when the game has that one. */
   playSong(name: string, asked?: RecordedTrackName): void {
+    if (this.audio.silent) return;
     if (this.songName === name && this.asked === asked && (this.timer || this.recordedLive)) return;
     this.stopSong();
     this.asked = asked;
@@ -166,7 +168,12 @@ export class ChiptunePlayer {
     const ctx = this.audio.context();
     while (this.nextBarTime < ctx.currentTime + LOOKAHEAD_S) {
       const bar = this.song.bars[this.nextBarIndex % this.song.bars.length]!;
-      this.scheduleBar(bar, this.nextBarTime, this.song.secondsPerStep, this.outputBus ?? this.audio.musicBus);
+      this.scheduleBar(
+        bar,
+        this.nextBarTime,
+        this.song.secondsPerStep,
+        this.outputBus ?? this.audio.musicBus,
+      );
       this.nextBarTime += this.song.barSeconds;
       this.nextBarIndex++;
     }
@@ -182,11 +189,35 @@ export class ChiptunePlayer {
   ): void {
     const inst = this.music.instruments;
     for (const ev of bar.pulse1)
-      this.scheduleTone(ev.freq, barStart + ev.step * spb, ev.durSteps * spb, 'pulse1', inst, bus, gainScale);
+      this.scheduleTone(
+        ev.freq,
+        barStart + ev.step * spb,
+        ev.durSteps * spb,
+        'pulse1',
+        inst,
+        bus,
+        gainScale,
+      );
     for (const ev of bar.pulse2)
-      this.scheduleTone(ev.freq, barStart + ev.step * spb, ev.durSteps * spb, 'pulse2', inst, bus, gainScale);
+      this.scheduleTone(
+        ev.freq,
+        barStart + ev.step * spb,
+        ev.durSteps * spb,
+        'pulse2',
+        inst,
+        bus,
+        gainScale,
+      );
     for (const ev of bar.bass)
-      this.scheduleTone(ev.freq / 2, barStart + ev.step * spb, ev.durSteps * spb, 'bass', inst, bus, gainScale);
+      this.scheduleTone(
+        ev.freq / 2,
+        barStart + ev.step * spb,
+        ev.durSteps * spb,
+        'bass',
+        inst,
+        bus,
+        gainScale,
+      );
     if (this.drumBuffers) {
       const ctx = this.audio.context();
       for (const ev of bar.drums) {
@@ -252,6 +283,7 @@ export class ChiptunePlayer {
   }
 
   stopSong(): void {
+    if (this.audio.silent) return;
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
@@ -292,6 +324,7 @@ export class ChiptunePlayer {
 
   /** One-shot jingle; ducks the music bus to ~30% while it plays. */
   playJingle(name: 'victory' | 'gameover' | 'levelIntro', onDone?: () => void): void {
+    if (this.audio.silent) return onDone?.();
     this.ensureWaves();
     const ctx = this.audio.context();
     const pattern = this.music.jingles[name];
@@ -319,7 +352,7 @@ export class ChiptunePlayer {
   }
 
   isJinglePlaying(): boolean {
-    return this.audio.context().currentTime < this.jingleUntil;
+    return !this.audio.silent && this.audio.context().currentTime < this.jingleUntil;
   }
 
   dispose(): void {

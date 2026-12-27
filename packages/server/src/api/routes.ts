@@ -14,6 +14,7 @@ import {
   PLATFORMER2_TERRAIN_ROLES,
   gameAssetContentType,
   platformer2TerrainPaintsHazards,
+  playerIdea,
   type ArchetypeId,
   type GeneratedGameAssetRole,
   type JobEvent,
@@ -43,7 +44,7 @@ import { ProviderHttpError, ProviderNetworkError, stageProvider } from '../provi
 import type { GenerationRunner } from '../pipeline/runner';
 import type { SseHub } from '../pipeline/sse';
 import type { ConfigStore } from '../storage/config';
-import type { Db } from '../storage/db';
+import type { Db, GameRow } from '../storage/db';
 import type { GameFiles } from '../storage/files';
 import { connectWifi, listNetworks, wifiStatus } from '../system/wifi';
 import { checkForUpdate, getUpdateStatus, startUpdate } from '../system/update';
@@ -298,12 +299,35 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     return reply.code(202).send({ ...res, ...(publicGame ? { publicGame } : {}) });
   });
 
+  // A game's words never change, and the menu asks for the list every few
+  // seconds: its file is read once.
+  const ideas = new Map<string, string | null>();
+  const ideaOf = (row: GameRow): string | null => {
+    const known = ideas.get(row.id);
+    if (known !== undefined) return known;
+    const job = row.jobId ? db.getJob(row.jobId) : null;
+    const meta = job ? null : files.readMeta(row.id);
+    const prompt = job?.promptText ?? meta?.sourcePrompt;
+    if (prompt === undefined) return null;
+    const idea = playerIdea({
+      prompt,
+      creationBrief: job?.creationBrief ?? meta?.creationBrief,
+      golden: row.golden,
+    });
+    ideas.set(row.id, idea);
+    return idea;
+  };
+
   app.get('/api/games', async () => {
     return db.listGames().map((row) => {
-      const item = db.listItem(row);
       const publication =
         cloudForGame(row.id)?.publication ?? publicGames?.publicationForGame(row.id);
-      return publication ? { ...item, publication } : item;
+      const idea = ideaOf(row);
+      return {
+        ...db.listItem(row),
+        ...(publication ? { publication } : {}),
+        ...(idea ? { idea } : {}),
+      };
     });
   });
 

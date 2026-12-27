@@ -1,17 +1,13 @@
-// Racing creator flow with a failed first Create: the wizard must show an
-// accessible error, keep the whole draft (photo, typed name/details, Racing,
+// Racing creator flow with a failed first Create: the machine must show an
+// accessible error, keep the whole draft (photo, typed name/idea, Racing,
 // idempotency key), and the retry must travel the real mock pipeline exactly
 // once — no double-create — through GAME READY, reload, and library play.
 // Only the first Create POST is failed (HTTP 503); everything else is real.
 import { expect, test } from '@playwright/test';
 import type { GameDetail } from '../../packages/web/src/api';
-import { tap, toMenu, trackErrors } from './helpers';
+import { MADE_UP_DEVICES, tap, toGame, toLibrary, toMenu, trackErrors } from './helpers';
 
-test.use({
-  launchOptions: {
-    args: ['--mute-audio', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
-  },
-});
+test.use({ launchOptions: MADE_UP_DEVICES });
 
 const HERO_NAME = 'Axel Rider';
 const CYCLING_BRIEF =
@@ -42,7 +38,7 @@ test('racing creation survives a failed first Create without double-creating', a
   test.setTimeout(300_000);
   const errors = trackErrors(page);
 
-  // Desktop wizard surface (typed name/details + camera capture). The real API
+  // Not a cabinet: there is a keyboard, so the words can be typed. The real API
   // underneath is untouched — only the Pi flag is masked for this page.
   await page.route('**/api/system/info', async (route) => {
     const res = await route.fetch();
@@ -76,61 +72,67 @@ test('racing creation survives a failed first Create without double-creating', a
   });
 
   await toMenu(page);
-
-  // New Game is the selected launcher row.
   await tap(page, 'KeyX');
-  await expect(page.locator('.screen-title', { hasText: 'NEW GAME' })).toBeVisible();
 
-  // Step 1: capture through the kiosk camera using Chromium's fake video device.
-  await expect(page.locator('.menu-list [role="button"]')).toHaveText(['Take photo', 'Skip']);
-  await expect(page.locator('input[type="file"]')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Take photo', exact: true }).click();
-  await expect
-    .poll(() => page.locator('.camera-stage video').evaluate((video: HTMLVideoElement) => video.videoWidth))
-    .toBeGreaterThan(0);
+  // The idea, typed.
+  const step = (name: string) => page.locator(`.menu-words.step-${name}`);
+  await expect(step('listen')).toBeAttached();
+  await page.getByLabel('Game idea').fill(CYCLING_BRIEF);
+  await page.getByLabel('Game idea').press('Enter');
+
+  // The photo, through the kiosk camera using Chromium's fake video device.
+  await expect(step('photo')).toBeAttached();
   await tap(page, 'KeyX');
-  await expect(page.getByText('Use photo', { exact: true })).toBeVisible({ timeout: 20_000 });
-  await page.getByText('Use photo', { exact: true }).click();
-
-  // Step 2: typed hero name + cycling brief.
-  await expect(page.getByText('TELL MUSE WHAT MATTERS')).toBeVisible();
-  await page.fill('#wizard-hero-name', HERO_NAME);
-  await page.fill('#wizard-details', CYCLING_BRIEF);
-
-  // Explicit Racing via the normal carousel UI (cursor starts on Platformer).
-  await page.locator('.game-detail-row', { hasText: 'Type' }).click();
-  await expect(page.locator('.archetype-card').first()).toBeVisible();
-  await tap(page, 'ArrowRight', 5); // Platformer → … → Racing
+  await expect(step('camera').locator('.menu-prompt')).toBeVisible();
+  expect(
+    await page.locator('video.menu-eye').evaluate((video: HTMLVideoElement) => video.videoWidth),
+  ).toBeGreaterThan(0);
   await tap(page, 'KeyX');
-  await expect(page.locator('.game-details-stage')).toContainText('Racing');
-  await expect(page.locator('#wizard-hero-name')).toHaveValue(HERO_NAME);
-  await expect(page.locator('#wizard-details')).toHaveValue(CYCLING_BRIEF);
+  await expect(step('count')).toBeAttached();
+  await expect(step('ready')).toBeAttached();
+
+  // The name, from its row of the ticket.
+  const line = (name: string) => page.locator(`.menu-line.${name}`);
+  await expect(line('photo')).toContainText("THAT'S YOU");
+  await tap(page, 'ArrowUp', 4);
+  await expect(line('hero')).toHaveClass(/focused/);
+  await tap(page, 'KeyX');
+  await page.getByLabel('Hero name').fill(HERO_NAME);
+  await page.getByLabel('Hero name').press('Enter');
+  await expect(line('hero')).toContainText(HERO_NAME);
+
+  // The kind of game, the last one before "surprise me" again.
+  await tap(page, 'ArrowUp', 3);
+  await expect(line('type')).toHaveClass(/focused/);
+  await tap(page, 'ArrowLeft');
+  await expect(line('type')).toContainText('RACER');
+  await tap(page, 'ArrowDown', 3);
 
   // First Create fails with the injected 503: a visible, accessible error…
-  await page.locator('.game-details-create').click();
+  await tap(page, 'KeyX');
   const alert = page.getByRole('alert');
   await expect(alert).toContainText('Mock outage');
-  await expect(alert).toContainText('try Create again');
   expect(postedBodies).toHaveLength(1);
 
-  // …and the draft is unchanged: typed fields, Racing, and the photo.
-  await expect(page.locator('#wizard-hero-name')).toHaveValue(HERO_NAME);
-  await expect(page.locator('#wizard-details')).toHaveValue(CYCLING_BRIEF);
-  await expect(page.locator('.game-details-stage')).toContainText('Racing');
+  // …and the draft is unchanged, also after a step back.
+  const unchanged = async () => {
+    await expect(line('hero')).toContainText(HERO_NAME);
+    await expect(line('type')).toContainText('RACER');
+    await expect(line('idea')).toContainText('High-speed cycling');
+    await expect(line('photo')).toContainText("THAT'S YOU");
+  };
+  await unchanged();
   await tap(page, 'KeyZ'); // B → back to the photo step
-  await expect(page.getByText('Use photo', { exact: true })).toBeVisible();
-  await page.getByText('Use photo', { exact: true }).click();
-  await expect(page.getByText('TELL MUSE WHAT MATTERS')).toBeVisible();
-  await expect(page.locator('#wizard-hero-name')).toHaveValue(HERO_NAME);
-  await expect(page.locator('#wizard-details')).toHaveValue(CYCLING_BRIEF);
-  await expect(page.locator('.game-details-stage')).toContainText('Racing');
+  await expect(step('photo').locator('.menu-prompt')).toContainText('KEEP MY PHOTO');
+  await tap(page, 'KeyA');
+  await unchanged();
 
   // Retry against the real server: same draft, same idempotency key, photo kept.
   const [retryResponse] = await Promise.all([
     page.waitForResponse(
       (res) => res.url().includes('/api/games') && res.request().method() === 'POST',
     ),
-    page.locator('.game-details-create').click(),
+    tap(page, 'KeyX'),
   ]);
   expect(retryResponse.ok()).toBe(true);
   const created = (await retryResponse.json()) as { jobId: string; gameId: string };
@@ -242,20 +244,9 @@ test('racing creation survives a failed first Create without double-creating', a
   );
   expect(frameB).not.toBe(frameA);
 
-  // Reload, then open the generated game from the library and play it.
-  await page.reload();
-  await toMenu(page);
-  const library = (await (await request.get('/api/games')).json()) as {
-    id: string;
-    title: string;
-  }[];
-  const mine = library.find((game) => game.id === created.gameId);
-  expect(mine).toBeDefined();
-  const position = library.findIndex((game) => game.id === created.gameId);
-  expect(position).toBeGreaterThanOrEqual(0);
-  await tap(page, 'ArrowDown', position + 1);
-  await tap(page, 'KeyX');
-  await expect(page.locator('.home-detail-title')).toHaveText(mine!.title);
+  // Load again, then open the generated game from the library and play it.
+  await toLibrary(page);
+  await toGame(page, detail.item.title);
   await tap(page, 'KeyX');
   const canvasAfterReload = page.locator('.play-screen canvas');
   await expect(canvasAfterReload).toBeVisible();

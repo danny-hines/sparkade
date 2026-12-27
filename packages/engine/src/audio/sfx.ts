@@ -35,6 +35,7 @@ export class SfxSynth {
 
   /** Render every event's buffer up front (call at game load). */
   bake(): void {
+    if (this.audio.silent) return;
     for (const event of Object.keys(DEFAULT_SFX)) this.load(event);
   }
 
@@ -57,6 +58,7 @@ export class SfxSynth {
   }
 
   play(event: SfxEvent | string, opts: { gain?: number } = {}): void {
+    if (this.audio.silent) return;
     // Loaded on first use when nothing baked it (e.g. shell UI blips before
     // any game loads).
     const buf = this.buffers.get(event) ?? this.load(event);

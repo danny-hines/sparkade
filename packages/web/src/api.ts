@@ -632,6 +632,11 @@ export const api = {
       | 'portrait.png'
       | (typeof GENERATED_GAME_ASSET_FILES)[GeneratedGameAssetRole],
   ) => `/api/games/${gameId}/assets/${name}`,
+  /** A game's key art. It changes when the game is made again. */
+  coverUrl: (game: Pick<GameListItem, 'id' | 'jobId' | 'createdAt'>) =>
+    `/api/games/${game.id}/assets/${GENERATED_GAME_ASSET_FILES.keyArt}?v=${encodeURIComponent(
+      game.jobId ?? game.createdAt,
+    )}`,
   jobAssetUrl: (jobId: string, filename: string) =>
     `/api/jobs/${encodeURIComponent(jobId)}/assets/${encodeURIComponent(filename)}`,
 };

@@ -25,6 +25,7 @@ import { Icon } from '../icons';
 import { roomKind, roomUndecided, type RoomKind } from '../loading-room/feed';
 import { importRoom } from '../loading-room/prepare';
 import type { RoomViewProps } from '../loading-room/stage';
+import { ArrivalCover } from '../menu/arrival';
 import { shellInput } from '../shell-input';
 import type { Screen } from '../app';
 
@@ -324,6 +325,8 @@ export function GenerationScreen(props: {
   jobId: string;
   gameId: string;
   publicGame?: PublicGameLink;
+  /** The player comes out of the menu's machine (menu/arrival.tsx). */
+  arrival?: RoomKind | 'list';
   settings: SettingsPayload | null;
   onSettingsChanged: () => void;
 }): ComponentChildren {
@@ -364,6 +367,7 @@ export function GenerationScreen(props: {
   // `View` is null until its code is here; null for good when it cannot open.
   const [room, setRoom] = useState<{ View: RoomView | null } | 'none'>('none');
   const [listOpen, setListOpen] = useState(false);
+  const [roomRuns, setRoomRuns] = useState(false);
   const roomBroken = useRef(false);
   const kind = roomKind(events);
   const wantsRoom = jobEvent?.type === 'progress' && kind !== null;
@@ -592,13 +596,13 @@ export function GenerationScreen(props: {
             void startRetry();
           } else if (button === 'B') {
             shellInput.blip('back');
-            props.go({ name: 'home' });
+            props.go({ name: 'home', id: props.gameId });
           }
           return;
         }
         if (button === 'B') {
           shellInput.blip('back');
-          props.go({ name: 'home' });
+          props.go({ name: 'home', id: props.gameId });
         }
       }),
     [jumpToBottom, props.gameId, props.go, startRetry],
@@ -755,6 +759,13 @@ export function GenerationScreen(props: {
           onLeave={() => props.go({ name: 'home', id: props.gameId })}
           onEnter={() => props.go({ name: 'play', id: props.gameId })}
           onUnavailable={closeRoom}
+          onOpen={() => setRoomRuns(true)}
+        />
+      ) : null}
+      {props.arrival ? (
+        <ArrivalCover
+          arrival={props.arrival}
+          there={!listHidden ? 'list' : roomRuns ? 'room' : null}
         />
       ) : null}
     </>

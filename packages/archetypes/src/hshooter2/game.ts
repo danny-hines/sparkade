@@ -11,6 +11,7 @@ import type {
   EngineContext,
   GameInstance,
   GameResult,
+  HeldButtons,
   HudState,
   InputSnapshot,
 } from '@sparkade/engine';
@@ -43,6 +44,7 @@ import {
   HSHOOTER_PLAYER_SPEED_HIGH as SPEED_HIGH,
   HSHOOTER_PLAYER_SPEED_LOW as SPEED_LOW,
 } from '../hshooter/traversal';
+import { FlierPilot, type FlierThing } from '../shooter/pilot';
 import { ShooterCast, bossStage, resizeCast, type ShooterCastArt } from '../shooter/cast';
 import {
   LANCE,
@@ -422,6 +424,91 @@ class HShooter2Game implements GameInstance {
     else this.loadLevel(this.levelIndex);
     this.phase = 'play';
     this.hud.health = this.hud.maxHealth;
+  }
+
+  private bot: FlierPilot | null = null;
+  private readonly inRock = (x: number, y: number): boolean => this.touches(x, y);
+
+  /** Plays the game by itself (see `GameInstance.pilot`). */
+  pilot(): HeldButtons {
+    if (this.phase !== 'play') return {};
+    this.bot ??= new FlierPilot();
+    const threats: FlierThing[] = [];
+    const targets: FlierThing[] = [];
+    const right = this.scrollX + W;
+    const drift = this.scroll();
+    for (const s of this.eshots) {
+      if (!s.active) continue;
+      const reach = s.dmg > 1 ? 10 : 7;
+      threats.push({ x: s.x, y: s.y, vx: s.vx, vy: s.vy, w: reach, h: reach });
+    }
+    for (const e of this.foes) {
+      if (!e.active || e.x > right + 20) continue;
+      const foe = { x: e.x, y: e.y, vx: e.vx, vy: e.vy, ...this.cast.hit(e.type) };
+      threats.push(foe);
+      if (e.x < right) targets.push(foe);
+      if (e.type !== 'lancer' || e.state !== LANCING) continue;
+      const { step, part } = lanceStep(e.workT);
+      if (step !== 'warn' && step !== 'fire') continue;
+      threats.push({
+        x: e.x - W / 2,
+        y: e.y,
+        vx: drift,
+        vy: 0,
+        w: W,
+        h: LANCE.half * 2,
+        from: step === 'warn' ? (1 - part) * LANCE.warn : 0,
+      });
+    }
+    for (const m of this.mines.mines) {
+      if (!m.active || m.x > right) continue;
+      const mine = { x: m.x, y: m.y, vx: 0, vy: 0, w: 26, h: 26 };
+      threats.push(mine);
+      targets.push(mine);
+    }
+    for (const s of this.strikes?.strikes ?? [])
+      threats.push({
+        x: s.x + this.scrollX,
+        y: H / 2,
+        vx: 0,
+        vy: 0,
+        w: STRIKE_HALF * 2,
+        h: H,
+        from: STRIKE_WARN_S - s.t,
+        until: STRIKE_WARN_S - s.t + 0.1,
+      });
+    const b = this.boss;
+    if (b?.active) {
+      const boss = { x: b.x, y: b.y, vx: 0, vy: 0, w: 120, h: 90 };
+      threats.push(boss);
+      targets.push(boss);
+    }
+    return this.bot.think({
+      fires: 'right',
+      x: this.px,
+      y: this.py,
+      w: this.ship.hurt.w,
+      h: this.ship.hurt.h,
+      speed: this.fast ? SPEED_HIGH : SPEED_LOW,
+      drift,
+      bounds: {
+        left: this.scrollX + this.ship.w / 2 + 6,
+        top: 26 + this.ship.h / 2,
+        right: this.scrollX + W * 0.6,
+        bottom: H - 8 - this.ship.h / 2,
+      },
+      safe: this.invulnT > 0,
+      threats,
+      targets,
+      loot: this.picks
+        .filter((p) => p.active && p.x < right)
+        .map((p) => ({ x: p.x, y: p.y, vx: 0, vy: 0, w: 12, h: 12 })),
+      rock: this.inRock,
+      arm: 'both',
+      fast: this.fast,
+      bombs: this.hud.bombs,
+      rolls: false,
+    });
   }
 
   dispose(): void {

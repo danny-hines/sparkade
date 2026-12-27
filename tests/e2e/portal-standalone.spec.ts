@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve, extname, sep } from 'node:path';
-import { trackErrors } from './helpers';
+import { chosenTile, opening, trackErrors } from './helpers';
 
 // Exercises the exact packaged shell without either the Node API or production.
 // Native storage/network is replaced at the same narrow message boundary used on Android.
@@ -70,10 +70,12 @@ test('packaged Portal shell starts, saves settings and plays a starter without a
     window.SparkadePortalNative = host;
   });
   await page.goto('https://appassets.androidplatform.net/?kiosk=adaptive&touch=1');
-  await expect(page.locator('.press-start')).toBeVisible();
-  await press('Enter');
-  await expect(page.locator('.home-item.game')).toHaveCount(6);
-  await press('ArrowUp');
+  await expect(opening(page)).toBeVisible();
+  await expect(page.locator('.menu-down')).toBeVisible();
+  await press('ArrowDown');
+  await expect(page.locator('.menu-tile')).toHaveCount(6);
+  await press('ArrowDown');
+  await press('ArrowLeft');
   await press('x');
   await expect(page.getByText('Remap controls', { exact: true })).toBeVisible();
   await press('ArrowDown');
@@ -88,11 +90,10 @@ test('packaged Portal shell starts, saves settings and plays a starter without a
     )
     .toBeLessThan(0.7);
   await page.reload();
-  await expect(page.locator('.press-start')).toBeVisible();
-  await press('Enter');
+  await expect(opening(page)).toBeVisible();
+  await expect(page.locator('.menu-down')).toBeVisible();
   await press('ArrowDown');
-  await press('x');
-  await expect(page.locator('.home-action.focused')).toBeVisible();
+  await expect(chosenTile(page)).toBeVisible();
   await press('x');
   await expect(page.locator('.play-screen canvas')).toBeVisible();
   expect(

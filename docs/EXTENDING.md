@@ -39,8 +39,15 @@ Checklist for a new archetype:
 5. **Golden game** — a complete spec that passes `npx tsx scripts/check-golden.mts <id>` with zero
    repairs and a 360–540s duration estimate. It becomes a launch title, the few-shot example, and
    the mock-provider fixture automatically.
-6. **UI** — nothing to do; the shell reads `controlHelp` and the library/detail screens are
-   archetype-agnostic. Never present unsupported genres as playable options.
+6. **UI** — add it to `GAME_KINDS` in `packages/web/src/menu/types.ts` (its sign, and the words
+   that can only mean it) and to the types sheet in `packages/web/src/menu/art`. The rest of the
+   shell reads `controlHelp` and is archetype-agnostic. Never present unsupported genres as playable options.
+7. **A bot** — `GameInstance.pilot()` says, before each step, which buttons a player who sees the game
+   as it is would hold down. The attract mode and the library's previews play the game with it (or
+   read `engine.attract`, as the fighter and the racer do). It must get visibly somewhere in 30
+   seconds and cost well under a millisecond on a Pi 3; it returns null once in a while when it
+   gets no further. See `platformer/pilot.ts`, `adventure/pilot.ts` and `shooter/pilot.ts`, and
+   `packages/archetypes/test/pilots.test.ts`.
 
 ## Supported archetype controls
 

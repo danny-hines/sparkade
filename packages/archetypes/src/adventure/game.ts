@@ -14,6 +14,7 @@ import {
   type EngineContext,
   type GameInstance,
   type GameResult,
+  type HeldButtons,
   type HudState,
   type InputSnapshot,
   type ResolvedSprite,
@@ -45,6 +46,7 @@ import {
   type DifficultyScale,
 } from '@sparkade/shared';
 import { estimateAdventureDurationS } from './lint';
+import { AdventurePilot, type PilotBeing, type PilotDoor } from './pilot';
 
 const COLS = ADVENTURE_ROOM_COLUMNS;
 const ROWS = ADVENTURE_ROOM_ROWS;
@@ -942,6 +944,99 @@ class AdventureGame implements GameInstance {
     this.hud.health = this.hud.maxHealth;
     this.enterRoom(this.checkpoint.roomIx, this.checkpoint.x, this.checkpoint.y);
     this.invulnT = 1;
+  }
+
+  private bot: AdventurePilot | null = null;
+
+  /** Plays the game by itself (see `GameInstance.pilot`). */
+  pilot(): HeldButtons | null {
+    if (this.phase !== 'play' || !this.roomReady || this.mapOpen) return {};
+    this.bot ??= new AdventurePilot();
+    const beings: PilotBeing[] = [];
+    for (const e of this.ents) {
+      if (!e.active) continue;
+      const { x, y, w, h } = e;
+      if (!isEnemyType(e.type)) {
+        if (e.type !== 'npc') beings.push({ kind: 'loot', x, y, w, h, speed: 0 });
+        else if (e.props.rescue) beings.push({ kind: 'captive', x, y, w, h, speed: 0 });
+        continue;
+      }
+      const pace = e.props.speed ?? 1;
+      const speed = e.type === 'chaser' ? 70 * pace : e.type === 'bruiser' ? 30 * pace : 40 * pace;
+      if (e.type === 'walker')
+        beings.push({
+          kind: 'foe',
+          x,
+          y,
+          w,
+          h,
+          speed,
+          vx: e.dirX * speed,
+          vy: e.dirY * speed,
+        });
+      else beings.push({ kind: 'foe', x, y, w, h, speed: e.type === 'shooter' ? 0 : speed });
+    }
+    const b = this.boss;
+    if (b.active && b.visible) {
+      const { x, y, w, h } = b;
+      const charging = b.mode === 'charge';
+      beings.push({
+        kind: 'boss',
+        x,
+        y,
+        w,
+        h,
+        speed: 0,
+        vx: charging ? b.vx : 0,
+        vy: charging ? b.vy : 0,
+      });
+    }
+    const opens = (from: number, door: AdventureDoor, to: number): boolean =>
+      to >= 0 &&
+      (door === 'open' ||
+        this.openedDoors.has(this.pairKey(from, to)) ||
+        (this.keys > 0 &&
+          (door === 'locked' ||
+            (this.hasItem && adventurePlayStyle(this.spec) === 'dungeonExpedition'))));
+    const doorsOf = (ix: number): PilotDoor[] => {
+      const room = this.dungeon.rooms[ix]!;
+      return DOOR_GEOM.filter((g) => room.doors[g.dir] !== 'none').map((g) => {
+        const neighbor =
+          this.posIndex.get(`${room.gridPos.x + g.dx},${room.gridPos.y + g.dy}`) ?? -1;
+        return {
+          dir: g.dir,
+          neighbor,
+          cells: g.cells,
+          opens: opens(ix, room.doors[g.dir], neighbor),
+        };
+      });
+    };
+    return this.bot.think({
+      room: this.roomIx,
+      cols: COLS,
+      rows: ROWS,
+      cell: (tx, ty) =>
+        this.solidity(tx, ty, false) === 'solid'
+          ? 'solid'
+          : this.hazardsActive && this.kindAt(tx, ty) === 'hazard'
+            ? 'pain'
+            : 'free',
+      player: { x: this.px, y: this.py, w: PLAYER_W, h: PLAYER_H },
+      speed: PLAYER_SPEED,
+      safe: this.invulnT > 0.3,
+      swingIn: this.meleeCd,
+      reach: this.meleeTuning.reach,
+      thickness: this.meleeTuning.thickness,
+      secondary: this.hasItem ? this.spec.combatKit.secondary.behavior : null,
+      beings,
+      shots: this.projs.filter((p) => p.active && !p.friendly),
+      doors: this.sealed ? [] : doorsOf(this.roomIx),
+      nextTo: (ix) =>
+        doorsOf(ix)
+          .filter((door) => door.opens)
+          .map((door) => door.neighbor),
+      seen: (ix) => this.visited.has(ix),
+    });
   }
 
   dispose(): void {

@@ -61,6 +61,8 @@ export interface RoomViewProps {
   onEnter: () => void;
   /** The room cannot be shown: its art did not load. */
   onUnavailable: () => void;
+  /** The room is running: it opens now. */
+  onOpen?: () => void;
 }
 
 type RoomWindow = Window & { sparkadeRoom?: { room: unknown; host: GameHost } };
@@ -120,6 +122,7 @@ export function RoomStage(
       // Development builds only: the running room, for checks in the console.
       if (import.meta.env.DEV) (window as RoomWindow).sparkadeRoom = { room: made.room, host };
       setOpen({ host, room: made });
+      latest.current.onOpen?.();
     })().catch((cause: unknown) => {
       console.warn('[loading-room] the room could not open', cause);
       if (!disposed) latest.current.onUnavailable();

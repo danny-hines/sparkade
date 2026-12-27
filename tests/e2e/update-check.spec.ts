@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { tap, toMenu, trackErrors } from './helpers';
+import { tap, toSettings, trackErrors } from './helpers';
 
 test('update check distinguishes a failed check, a successful retry, and an available update', async ({
   page,
@@ -23,9 +23,7 @@ test('update check distinguishes a failed check, a successful retry, and an avai
   await page.route('**/api/system/update/status', (route) =>
     route.fulfill({ contentType: 'application/json', body: JSON.stringify({ state: 'idle' }) }),
   );
-  await toMenu(page);
-  await tap(page, 'ArrowUp');
-  await tap(page, 'KeyX');
+  await toSettings(page);
   await expect(page.locator('.settings-tab')).toHaveCount(7);
   await tap(page, 'ArrowDown', 5);
   await tap(page, 'KeyX'); // Focus the update action.

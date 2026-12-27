@@ -10,6 +10,7 @@ import {
   type Backdrop,
   type GameInstance,
   type GameResult,
+  type HeldButtons,
   type HudState,
   type InputSnapshot,
   type ResolvedSprite,
@@ -41,6 +42,7 @@ import {
   type ShooterTarget,
 } from './weapons';
 import { estimateShooterDurationS } from './lint';
+import { FlierPilot, type FlierThing } from './pilot';
 import {
   SHOOTER_SPAWN_MARGIN_PX,
   planShooterWaveCenterX,
@@ -738,6 +740,83 @@ class ShooterGame implements GameInstance {
     if (this.isBoss()) this.enterBoss(false);
     else this.loadLevel(this.levelIndex);
     this.hud.health = this.hud.maxHealth;
+  }
+
+  private bot: FlierPilot | null = null;
+
+  /** Plays the game by itself (see `GameInstance.pilot`). */
+  pilot(): HeldButtons {
+    if (this.phase !== 'play') return {};
+    this.bot ??= new FlierPilot();
+    const threats: FlierThing[] = [];
+    const targets: FlierThing[] = [];
+    for (const s of this.eshots) {
+      if (!s.active) continue;
+      const reach = this.cast ? (s.dmg > 1 ? 10 : 7) : 5;
+      threats.push({ x: s.x, y: s.y, vx: s.vx, vy: s.vy, w: reach, h: reach });
+    }
+    for (const e of this.foes) {
+      if (!e.active) continue;
+      const foe = { x: e.x, y: e.y, vx: e.vx, vy: e.vy, ...this.foeDims[e.type] };
+      threats.push(foe);
+      if (e.y > (this.cast ? V2_FOE_SHOWN_Y : 0)) targets.push(foe);
+      if (e.type !== 'lancer' || e.state !== ST_LANCE) continue;
+      const { step, part } = lanceStep(e.workT);
+      if (step !== 'warn' && step !== 'fire') continue;
+      threats.push({
+        x: e.x,
+        y: e.y + H / 2,
+        vx: 0,
+        vy: 0,
+        w: LANCE.half * 2,
+        h: H,
+        from: step === 'warn' ? (1 - part) * LANCE.warn : 0,
+      });
+    }
+    for (const m of this.mines.mines) {
+      if (!m.active) continue;
+      const mine = { x: m.x, y: m.y, vx: 0, vy: 30, w: 26, h: 26 };
+      threats.push(mine);
+      targets.push(mine);
+    }
+    for (const s of this.strikes?.strikes ?? [])
+      threats.push({
+        x: s.x,
+        y: H / 2,
+        vx: 0,
+        vy: 0,
+        w: STRIKE_HALF * 2,
+        h: H,
+        from: STRIKE_WARN_S - s.t,
+        until: STRIKE_WARN_S - s.t + 0.1,
+      });
+    const b = this.boss;
+    if (b?.active) {
+      const boss = { x: b.x, y: b.y, vx: 0, vy: 0, ...this.bossDims };
+      threats.push(boss);
+      targets.push(boss);
+    }
+    const style = shooterPlayStyle(this.spec);
+    return this.bot.think({
+      fires: 'up',
+      x: this.px,
+      y: this.py,
+      w: this.hurt.w,
+      h: this.hurt.h,
+      speed: this.fast ? SPEED_HIGH : SPEED_LOW,
+      drift: 0,
+      bounds: { left: 14, top: 110, right: W - 14, bottom: MAX_Y - (this.flight ? V2_FLOOR : 0) },
+      safe: this.untouchable(),
+      threats,
+      targets,
+      loot: this.picks
+        .filter((p) => p.active)
+        .map((p) => ({ x: p.x, y: p.y, vx: 0, vy: 45, w: 12, h: 12 })),
+      arm: style === 'lockOnStriker' ? 'lock' : style === 'weaponSwitch' ? 'switch' : 'charge',
+      fast: this.fast,
+      bombs: this.hud.bombs,
+      rolls: this.flight !== null,
+    });
   }
 
   dispose(): void {

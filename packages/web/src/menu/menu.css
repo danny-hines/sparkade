@@ -1,0 +1,817 @@
+/* The menu (screen.tsx). Everything lies on the 1024x600 stage in whole
+   pixels, over a machine that is drawn there too (scene.ts). */
+
+.menu {
+  background: #04050e;
+  line-height: 1;
+}
+.menu h1,
+.menu h2,
+.menu p {
+  font-weight: normal;
+}
+.menu button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  text-align: left;
+}
+.menu-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 22px;
+  font-size: 12px;
+  color: #eef1ff;
+  white-space: nowrap;
+}
+.menu-key b {
+  padding: 4px 5px 4px 7px;
+  background: var(--spark);
+  color: #12100c;
+  font-weight: normal;
+}
+
+/* Words over a picture. */
+.menu h1,
+.menu-title,
+.menu-press,
+.menu-press-to,
+.menu-idea,
+.menu-stages,
+.menu-tagline {
+  text-shadow:
+    -2px -2px #05060f,
+    0 -2px #05060f,
+    2px -2px #05060f,
+    -2px 0 #05060f,
+    2px 0 #05060f,
+    -2px 2px #05060f,
+    0 2px #05060f,
+    2px 2px #05060f;
+}
+
+/* ------------------------------------------------------------ the machine */
+
+.menu-machine {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  transition:
+    opacity 0.35s,
+    visibility 0.35s;
+}
+.menu.library .menu-machine {
+  opacity: 0;
+  visibility: hidden;
+}
+.menu-behind {
+  position: absolute;
+  inset: 0;
+  background: url('./art/front.webp');
+}
+.menu-hole {
+  /* SCREEN in scene.ts, and 4 px more above and below for the room. */
+  position: absolute;
+  left: 592px;
+  top: 165px;
+  width: 360px;
+  height: 211px;
+  overflow: hidden;
+  visibility: hidden;
+}
+.menu.at-camera .menu-hole,
+.menu.at-count .menu-hole,
+.menu.at-start .menu-hole,
+.menu.at-dive .menu-hole {
+  visibility: visible;
+}
+.menu-room {
+  position: absolute;
+  inset: 0;
+  width: 360px;
+  height: 211px;
+}
+.menu-eye {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  /* EYE_ZOOM of the screen's height. */
+  height: 264px;
+  min-width: 100%;
+  object-fit: cover;
+  background: #0d111d;
+  transform: translate(-50%, -50%) scaleX(-1);
+}
+.menu.at-start .menu-eye,
+.menu.at-dive .menu-eye {
+  display: none;
+}
+.menu-scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.menu-big-button {
+  position: absolute;
+  left: 38px;
+  top: 356px;
+  width: 168px;
+  height: 116px;
+}
+
+.menu-title {
+  position: absolute;
+  z-index: 5;
+  left: 32px;
+  top: 20px;
+  font-size: 16px;
+  color: #fff;
+  white-space: nowrap;
+}
+.menu.at-dive .menu-title {
+  opacity: 0;
+}
+.menu-title[data-long='true'] {
+  top: 22px;
+  font-size: 12px;
+}
+.menu-tagline {
+  position: absolute;
+  right: 32px;
+  top: 22px;
+  max-width: 600px;
+  font-size: 12px;
+  line-height: 16px;
+  color: #9aa3c7;
+  text-align: right;
+}
+.menu-tagline[data-long='true'] {
+  top: 12px;
+  max-width: 440px;
+  font-size: 10px;
+  line-height: 15px;
+}
+.menu-offline {
+  position: absolute;
+  /* Beside the way to the settings. */
+  right: 252px;
+  top: 516px;
+  font-size: 12px;
+  color: var(--gold);
+}
+
+.menu-words h1 {
+  position: absolute;
+  left: 32px;
+  top: 66px;
+  font-size: 24px;
+  color: #fffaf0;
+  white-space: nowrap;
+}
+.menu-stages {
+  position: absolute;
+  right: 32px;
+  top: 24px;
+  display: flex;
+  gap: 30px;
+  font-size: 12px;
+  color: #5b648f;
+}
+.menu-stages span {
+  position: relative;
+}
+.menu-stages span + span::before {
+  content: '►';
+  position: absolute;
+  left: -21px;
+  color: #5b648f;
+}
+.menu-stages .done {
+  color: #dfe4fa;
+}
+.menu-stages .now {
+  color: var(--gold);
+}
+.menu-stages .now::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 2px;
+  top: 17px;
+  height: 3px;
+  background: var(--gold);
+}
+
+.menu-plate {
+  position: absolute;
+  left: 24px;
+  top: 108px;
+  width: 452px;
+  border: 14px solid transparent;
+  border-image: url('./art/plate.webp') 14 / 14px;
+  background: rgba(8, 11, 26, 0.94) padding-box;
+  padding: 14px 12px 0 14px;
+}
+.menu-plate p {
+  font-size: 12px;
+  line-height: 21px;
+  color: #dfe4fa;
+}
+.menu-plate p + p {
+  margin-top: 10px;
+}
+.menu-plate p.strong {
+  font-size: 14px;
+  line-height: 24px;
+  color: #eef1ff;
+}
+.menu-plate p.dim {
+  color: #9aa3c7;
+}
+.menu-plate p.menu-like {
+  color: var(--gold);
+}
+.menu-like b {
+  margin-right: 12px;
+  font-weight: normal;
+  color: var(--spark);
+}
+.menu-unseen {
+  position: absolute;
+  opacity: 0;
+}
+
+.menu-prompt {
+  position: absolute;
+  left: 304px;
+  top: 350px;
+}
+.menu-prompt.late {
+  animation: menu-late 0s 0.5s both;
+}
+@keyframes menu-late {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}
+.menu-press {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  font-size: 24px;
+  color: #fffaf0;
+  white-space: nowrap;
+}
+.menu-press b {
+  padding: 6px 5px 6px 7px;
+  background: var(--spark);
+  color: #12100c;
+  font-weight: normal;
+  text-shadow: none;
+}
+.menu-press-to {
+  margin: 12px 0 17px;
+  font-size: 13px;
+  color: var(--gold);
+  white-space: nowrap;
+}
+.menu-press-to small {
+  display: block;
+  margin-top: 17px;
+  font-size: 12px;
+  color: #9aa3c7;
+}
+.step-hear .menu-prompt {
+  top: 372px;
+}
+.menu-foot {
+  position: absolute;
+  left: 32px;
+  right: 32px;
+  top: 536px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #9aa3c7;
+  text-transform: uppercase;
+}
+.menu-error {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  top: 480px;
+  max-height: 46px;
+  overflow: hidden;
+  padding: 8px 10px;
+  background: rgba(8, 11, 26, 0.94);
+  border-left: 4px solid var(--danger);
+  font-size: 12px;
+  line-height: 15px;
+  color: #ffb3b8;
+}
+
+.menu-ticket {
+  height: 226px;
+  padding: 1px 0 0;
+  background-color: rgba(8, 11, 26, 0.95);
+}
+.menu-ticket.posted {
+  /* Into the slot of the machine. */
+  animation: menu-post 0.5s cubic-bezier(0.55, 0, 1, 0.45) both;
+}
+@keyframes menu-post {
+  to {
+    transform: translate(241px, -19px) scale(0.1);
+    visibility: hidden;
+  }
+}
+.menu-line {
+  position: relative;
+  display: flex;
+  height: 30px;
+  margin-top: 3px;
+  padding: 9px 12px 0;
+  font-size: 13px;
+  color: #8f99c4;
+}
+.menu-line b {
+  flex: 0 0 92px;
+  font-weight: normal;
+  color: var(--spark);
+}
+.menu-line.own {
+  color: #eef1ff;
+}
+.menu-line.idea {
+  height: 88px;
+}
+.menu-line span {
+  overflow: hidden;
+  white-space: nowrap;
+}
+.menu-line.idea span {
+  font-size: 12px;
+  line-height: 19px;
+  margin-top: -3px;
+  white-space: pre;
+}
+.menu-line i {
+  position: absolute;
+  right: 10px;
+  font-style: normal;
+  color: #5b648f;
+}
+.menu-line.focused,
+.menu-line.focused b,
+.menu-line.focused i {
+  color: #12100c;
+}
+.menu-line.focused {
+  background: var(--spark);
+}
+
+.menu-type-it {
+  position: absolute;
+  /* Beside the robot, who stands on the button in front of the plate. */
+  left: 136px;
+  right: 12px;
+  bottom: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border: 2px solid var(--line);
+  border-radius: 0;
+  background: #0a1330;
+  font: inherit;
+  font-size: 12px;
+  color: #eef1ff;
+  user-select: text;
+}
+.menu-type-it::placeholder {
+  color: #7780a8;
+}
+.menu-type-it:focus {
+  outline: none;
+  border-color: var(--spark);
+}
+/* ------------------------------------------------------------ the library */
+
+.menu-down,
+.menu-settings {
+  position: absolute;
+  left: 32px;
+  top: 516px;
+  font-size: 12px;
+  color: #9aa3c7;
+  transition:
+    opacity 0.25s,
+    visibility 0.25s;
+}
+.menu.library .menu-down,
+.menu.library .menu-settings {
+  opacity: 0;
+  visibility: hidden;
+}
+.menu-settings {
+  /* Quieter than what A does, with room around it for a finger. */
+  left: auto;
+  right: 20px;
+  top: 500px;
+  padding: 12px;
+}
+.menu-settings .menu-key {
+  margin: 0;
+  color: inherit;
+}
+.menu-settings .menu-key b {
+  background: #2a3060;
+  color: #dfe4fa;
+}
+.menu-library {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.35s,
+    visibility 0.35s;
+}
+.menu.library .menu-library {
+  opacity: 1;
+  visibility: visible;
+}
+.menu-big,
+.menu-demo {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1024px;
+  height: 576px;
+}
+.menu-demo {
+  z-index: 2;
+}
+.menu-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background:
+    linear-gradient(rgba(4, 5, 14, 0.85), rgba(4, 5, 14, 0) 72px),
+    linear-gradient(rgba(4, 5, 14, 0) 190px, rgba(4, 5, 14, 0.74) 315px, rgba(4, 5, 14, 0.96) 440px);
+}
+.menu .menu-make-tag {
+  position: absolute;
+  z-index: 4;
+  right: 32px;
+  top: 14px;
+  height: 30px;
+  padding: 3px 11px 0 13px;
+  background: #c92f16;
+  border-top: 3px solid #ff6a3c;
+  font-size: 12px;
+  color: #fffaf0;
+}
+.menu-about {
+  position: absolute;
+  z-index: 4;
+  left: 32px;
+  right: 32px;
+  bottom: 187px;
+}
+.menu-about h1 {
+  overflow: hidden;
+  /* Room for the edge of the letters. */
+  margin: -4px;
+  padding: 4px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #fffaf0;
+}
+.menu-idea {
+  display: flex;
+  margin: 14px 0 18px;
+  font-size: 12px;
+  line-height: 17px;
+  color: #dfe4fa;
+  white-space: pre;
+}
+.menu-idea b {
+  flex: 0 0 60px;
+  font-weight: normal;
+  color: var(--spark);
+}
+.menu-idea .bad,
+.menu-more .bad {
+  color: #ffb3b8;
+}
+.menu-keys {
+  display: flex;
+  align-items: center;
+  height: 20px;
+  font-size: 12px;
+}
+.menu-keys em {
+  font-style: normal;
+  color: var(--gold);
+  white-space: pre;
+}
+.menu-keys > span:last-child {
+  margin-left: auto;
+  color: #9aa3c7;
+}
+
+.menu-row,
+.menu-filters {
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  right: 0;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.menu-row {
+  top: 420px;
+  height: 120px;
+}
+.menu-filters {
+  top: 552px;
+  height: 28px;
+}
+.menu.machine .menu-row,
+.menu.machine .menu-filters {
+  /* The row peeks in under the machine. */
+  transform: translateY(122px);
+}
+.menu.making .menu-row,
+.menu.making .menu-filters {
+  transform: translateY(184px);
+}
+.menu-tiles {
+  animation: menu-tiles 0.22s ease-out;
+}
+@keyframes menu-tiles {
+  from {
+    transform: translateX(60px);
+    opacity: 0.2;
+  }
+}
+.menu-tile {
+  position: absolute;
+  left: 0;
+  top: 13px;
+  width: 168px;
+  height: 94px;
+  background: #141a36;
+  transition: transform 0.16s ease-out;
+}
+.menu-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.62;
+}
+.menu-tile.chosen {
+  box-shadow: 0 0 0 2px #5b648f;
+}
+.menu-tile.chosen img {
+  opacity: 1;
+}
+.menu-tile.focused {
+  box-shadow: 0 0 0 4px var(--spark);
+}
+.menu-filters span {
+  height: 28px;
+  padding: 8px 9px 0 11px;
+  font-size: 12px;
+  color: #7780a8;
+}
+.menu-filters {
+  display: flex;
+  gap: 6px;
+  padding: 0 32px;
+}
+.menu-filters span:last-child {
+  margin-left: auto;
+}
+.menu-filters .on {
+  background: #2a3060;
+  color: var(--gold);
+}
+.menu-filters .focused {
+  background: var(--spark);
+  color: #12100c;
+}
+
+.menu-arrival {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+
+/* -------------------------------------------------------- the attract mode */
+
+.menu-reel {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  overflow: hidden;
+  pointer-events: none;
+}
+.menu-reel[class*='at-'] {
+  pointer-events: auto;
+}
+.menu-reel canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  /* Its first pictures come slowly: the cover is still there behind it. */
+  opacity: 0;
+}
+.menu-reel.at-play canvas {
+  opacity: 1;
+  transition: opacity 0.3s 0.25s;
+}
+.menu-reel.at-out canvas {
+  opacity: 1;
+}
+.menu-reel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.menu-reel.at-out::after {
+  opacity: 1;
+}
+.menu-reel-line {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 36px;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  background: #05060f;
+  color: #fff;
+  font-size: 13px;
+  text-transform: uppercase;
+  transform: translateY(100%);
+}
+.menu-reel.at-play .menu-reel-line {
+  transform: none;
+  transition: transform 0.3s 0.7s;
+}
+.menu-reel-line span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.menu-reel-line b {
+  flex: none;
+  color: var(--spark);
+  font-weight: normal;
+}
+
+/* ------------------------------------------------- everything about a game */
+
+.menu-more-back {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: rgba(3, 4, 10, 0.72);
+}
+.menu-more {
+  position: absolute;
+  left: 72px;
+  top: 48px;
+  width: 880px;
+  height: 504px;
+  border: 14px solid transparent;
+  border-image: url('./art/plate.webp') 14 / 14px;
+  background: rgba(8, 11, 26, 0.97) padding-box;
+  font-size: 12px;
+}
+.menu-more h2 {
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  top: 20px;
+  overflow: hidden;
+  font-size: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #fffaf0;
+}
+.menu-more-kind {
+  position: absolute;
+  left: 22px;
+  top: 52px;
+  color: var(--gold);
+  white-space: pre;
+}
+.menu-more-actions {
+  position: absolute;
+  left: 22px;
+  top: 90px;
+  width: 270px;
+}
+.menu-action {
+  height: 38px;
+  margin-bottom: 8px;
+  padding: 13px 12px 0;
+  background: #171b3a;
+  color: #dfe4fa;
+}
+.menu-action.danger {
+  color: #ff9aa1;
+}
+.menu-action.focused {
+  background: var(--spark);
+  color: #12100c;
+}
+.menu-action.danger.focused {
+  background: var(--danger);
+}
+.menu-more-story {
+  position: absolute;
+  left: 322px;
+  right: 22px;
+  top: 90px;
+  height: 200px;
+  overflow: hidden;
+  line-height: 18px;
+  color: #dfe4fa;
+}
+.menu-more-story p + p {
+  margin-top: 12px;
+}
+.menu-more-story b {
+  font-weight: normal;
+  color: var(--spark);
+}
+.menu-more-story .story {
+  color: #9aa3c7;
+}
+.menu-more-scores {
+  position: absolute;
+  left: 322px;
+  top: 306px;
+  width: 340px;
+  border-collapse: collapse;
+}
+.menu-more-scores td {
+  height: 22px;
+  color: #dfe4fa;
+}
+.menu-more-scores td:first-child:not(:last-child) {
+  width: 36px;
+  color: #7780a8;
+}
+.menu-more-scores .initials {
+  color: var(--gold);
+}
+.menu-more-scores .initials + td {
+  text-align: right;
+}
+.menu-more-foot {
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+}
+.menu-more-foot > span:last-child {
+  margin-left: auto;
+  color: #9aa3c7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu *,
+  .menu-tiles {
+    transition-duration: 0s !important;
+  }
+  .menu-tiles {
+    animation: none;
+  }
+}
+
+/* The shell's own pop-ups are set wider than the machine's words. */
+.menu .modal {
+  line-height: 1.35;
+}

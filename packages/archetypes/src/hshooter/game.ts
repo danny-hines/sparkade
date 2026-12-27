@@ -26,6 +26,7 @@ import {
   type EngineContext,
   type GameInstance,
   type GameResult,
+  type HeldButtons,
   type HudState,
   type InputSnapshot,
   type ResolvedSprite,
@@ -60,6 +61,7 @@ import {
   type HShooterTurretMount,
 } from './encounters';
 import { estimateHShooterDurationS } from './lint';
+import { FlierPilot, type FlierThing } from '../shooter/pilot';
 import {
   HSHOOTER_PLAYER_HITBOX,
   HSHOOTER_PLAYER_MAX_SCREEN_X as PLAYER_MAX_SX,
@@ -640,6 +642,72 @@ class HShooterGame implements GameInstance {
     if (this.isBoss()) this.enterBoss(false);
     else this.loadLevel(this.levelIndex);
     this.hud.health = this.hud.maxHealth;
+  }
+
+  private bot: FlierPilot | null = null;
+  private readonly inRock = (x: number, y: number): boolean => {
+    for (const ox of [-PW / 2 - 1, PW / 2 + 1])
+      for (const oy of [-PH / 2 - 1, PH / 2 + 1]) {
+        const kind = this.grid.kind(Math.floor((x + ox) / TILE), Math.floor((y + oy) / TILE));
+        if (kind === 'solid' || kind === 'hazard') return true;
+      }
+    return false;
+  };
+
+  /** Plays the game by itself (see `GameInstance.pilot`). */
+  pilot(): HeldButtons {
+    if (this.phase !== 'play') return {};
+    this.bot ??= new FlierPilot();
+    const threats: FlierThing[] = [];
+    const targets: FlierThing[] = [];
+    const right = this.scrollX + W;
+    for (const s of this.eshots)
+      if (s.active) threats.push({ x: s.x, y: s.y, vx: s.vx, vy: s.vy, w: 5, h: 5 });
+    for (const e of this.foes) {
+      if (!e.active || e.x > right + 20) continue;
+      const foe = { x: e.x, y: e.y, vx: e.vx, vy: e.vy, ...this.foeDims[e.type] };
+      threats.push(foe);
+      if (e.x < right) targets.push(foe);
+    }
+    const b = this.boss;
+    if (b?.active) {
+      const boss = { x: b.x, y: b.y, vx: 0, vy: 0, ...this.bossDims };
+      threats.push(boss);
+      targets.push(boss);
+    }
+    return this.bot.think({
+      fires: 'right',
+      x: this.px,
+      y: this.py,
+      w: 4,
+      h: 4,
+      speed: this.fast ? SPEED_HIGH : SPEED_LOW,
+      drift: this.isBoss() ? 0 : this.level.scroll,
+      bounds: {
+        left: this.scrollX + PLAYER_MIN_SX,
+        top: 26,
+        right: this.scrollX + W * 0.6,
+        bottom: H - 10,
+      },
+      safe: this.invulnT > 0,
+      threats,
+      targets,
+      loot: this.picks
+        .filter((p) => p.active && p.x < right)
+        .map((p) => ({
+          x: p.x,
+          y: p.y,
+          vx: this.level.scroll - HSHOOTER_PICKUP_SCREEN_SPEED_PX,
+          vy: 0,
+          w: 12,
+          h: 12,
+        })),
+      rock: this.inRock,
+      arm: 'both',
+      fast: this.fast,
+      bombs: this.hud.bombs,
+      rolls: false,
+    });
   }
 
   dispose(): void {

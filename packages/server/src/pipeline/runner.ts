@@ -675,6 +675,7 @@ import {
   type LevelPromptOptions,
   buildMusicPrompt,
   buildPlatformerAbilityLoadoutPrompt,
+  buildRacingIdentityPrompt,
   buildRepairPrompt,
   parseModelJson,
   type RecentUse,
@@ -810,22 +811,43 @@ async function completeDesignAbilityContract(
           fighterStylePreference(asked.recentMechanics ?? []),
         ),
       };
+    if (complete.archetype === 'racing' && complete.racingIdentity === undefined) {
+      const racingIdentity = await missingDesignField(callLlm, 'racingIdentity', {
+        prompt: buildRacingIdentityPrompt(
+          complete,
+          `${asked.promptText}\n${asked.creationBrief?.details ?? ''}`,
+        ),
+        label: 'Racers chosen',
+      });
+      if (isRecord(racingIdentity)) return { ...complete, racingIdentity };
+    }
     return complete;
   }
   if (Array.isArray(candidate.abilityLoadout) && candidate.abilityLoadout.length > 0) {
     return candidate;
   }
 
+  const abilityLoadout = await missingDesignField(callLlm, 'abilityLoadout', {
+    prompt: buildPlatformerAbilityLoadoutPrompt(candidate),
+    label: 'Abilities selected',
+  });
+  return Array.isArray(abilityLoadout) ? { ...candidate, abilityLoadout } : candidate;
+}
+
+/** One field of a design, asked for by itself; undefined when that fails. */
+async function missingDesignField(
+  callLlm: PipelineLlmCall,
+  field: string,
+  { prompt, label }: { prompt: BuiltPrompt; label: string },
+): Promise<unknown> {
   try {
-    const completion = await callLlm('design', buildPlatformerAbilityLoadoutPrompt(candidate), {
-      label: 'Abilities selected',
+    const completion = await callLlm('design', prompt, {
+      label,
       stage: 'designing',
       repair: true,
       reasoningEffort: 'minimal',
     });
-    if (isRecord(completion) && Array.isArray(completion.abilityLoadout)) {
-      return { ...candidate, abilityLoadout: completion.abilityLoadout };
-    }
+    return isRecord(completion) ? completion[field] : undefined;
   } catch (error) {
     if (
       error instanceof PipelineError &&
@@ -834,8 +856,8 @@ async function completeDesignAbilityContract(
       throw error;
     }
     // Let the ordinary full-design redraft path handle a malformed focused response.
+    return undefined;
   }
-  return candidate;
 }
 
 function isOptionalGeneratedArtProviderFailure(error: unknown): boolean {

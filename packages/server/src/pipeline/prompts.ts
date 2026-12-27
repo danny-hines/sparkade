@@ -136,7 +136,58 @@ export function buildDesignPrompt(opts: {
     ...(opts.extraNote ? [`IMPORTANT: ${opts.extraNote}`] : []),
     'Design the game now.',
   ].join('\n\n');
-  return { system, user, jsonSchema: DESIGN_SCHEMA, maxTokens: 4000 };
+  const jsonSchema =
+    opts.creationBrief?.archetype === 'racing' ? RACING_DESIGN_SCHEMA : DESIGN_SCHEMA;
+  return { system, user, jsonSchema, maxTokens: 4000 };
+}
+
+const { racingIdentity: racingIdentitySchema } = (
+  DESIGN_SCHEMA as { properties: { racingIdentity: { required: string[] } } }
+).properties;
+/** With how it is ridden, which only the cups of old leave out. */
+const RACING_IDENTITY_SCHEMA = {
+  ...racingIdentitySchema,
+  required: [...racingIdentitySchema.required, 'traversal'],
+};
+
+/** The design schema when racing was asked for. Muse Wonder writes the fields a
+ * schema names as required and skips the rest, conditions or not: 2 of 2 racing
+ * designs came without `racingIdentity` (2026-12-26). */
+const RACING_DESIGN_SCHEMA = {
+  ...DESIGN_SCHEMA,
+  properties: {
+    ...(DESIGN_SCHEMA as { properties: Record<string, unknown> }).properties,
+    racingIdentity: RACING_IDENTITY_SCHEMA,
+  },
+  required: [...(DESIGN_SCHEMA as { required: string[] }).required, 'racingIdentity'],
+};
+
+const RACING_IDENTITY_COMPLETION_SCHEMA = {
+  type: 'object',
+  properties: { racingIdentity: RACING_IDENTITY_SCHEMA },
+  required: ['racingIdentity'],
+  additionalProperties: false,
+};
+
+/** Asks for the one field a racing design was written without, by the design
+ * prompt's own rules for it. */
+export function buildRacingIdentityPrompt(
+  design: Record<string, unknown>,
+  request: string,
+): BuiltPrompt {
+  const { title, tagline, heroConcept, story, levelPlan, cast, musicBrief } = design;
+  const rules = loadTemplate('design')
+    .split('\n')
+    .filter((line) => line.startsWith('Author the REQUIRED `racingIdentity`'));
+  const system = [
+    'You are completing one missing field in an already-authored Sparkade racing design. Do not redesign any other part of the game.',
+    ...rules,
+    'Return raw JSON matching this schema, with no prose or markdown:',
+    JSON.stringify(RACING_IDENTITY_COMPLETION_SCHEMA, null, 1),
+  ].join('\n');
+  const context = { title, tagline, heroConcept, story, levelPlan, cast, musicBrief };
+  const user = `PLAYER REQUEST:\n${request.slice(0, 1200)}\n\nEXISTING DESIGN CONTEXT:\n${JSON.stringify(context)}\n\nComplete racingIdentity now.`;
+  return { system, user, jsonSchema: RACING_IDENTITY_COMPLETION_SCHEMA, maxTokens: 1800 };
 }
 
 const designAbilityLoadoutSchema = (

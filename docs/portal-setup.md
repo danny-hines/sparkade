@@ -12,7 +12,7 @@ Open **Terminal** on the Mac and paste:
 
 ```sh
 curl -fL --proto '=https' --proto-redir '=https' \
-  https://github.com/danny-hines/sparkade/releases/download/portal-v0.5.0/install-portal.sh \
+  https://github.com/danny-hines/sparkade/releases/download/portal-v0.6.0/install-portal.sh \
   -o /tmp/install-sparkade-portal.sh && bash /tmp/install-sparkade-portal.sh
 ```
 
@@ -223,6 +223,8 @@ a library of large covers, and games that play themselves when nobody is there. 
 play the painted (V2) platformers, shooters, fighters, and racers, and asks the cloud
 for them. It also runs beside the arcade menu on a Portal set up as a retro arcade
 machine; see the next section.
+Version **0.6.0** adds the painted adventure, with its own playable waiting room, the
+test dungeon.
 
 ## A Portal that also runs the arcade menu
 

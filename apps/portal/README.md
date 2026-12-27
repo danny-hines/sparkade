@@ -566,6 +566,9 @@ playable types with every cloud job, so an updated Portal gets V2 games wherever
 site's `SPARKADE_<TYPE>2_KIOSKS` switch is on, and an older one keeps getting the first
 versions. It takes its controls from the arcade menu (`dev.portalarcade`) where that is
 installed, and from the USB encoder itself elsewhere.
+Release v0.6.0 adds `adventure2` and its waiting room, the test dungeon. The native layer
+needed no change: its files are the WebP, JSON and WAV that 0.5.0 already installs. The site
+makes one for a kiosk only where `SPARKADE_ADVENTURE2_KIOSKS` is on and the job names it.
 
 The app only downloads from pinned GitHub release hosts, bounds download size/time,
 checks SHA-256 and the installed app's signing certificate, and rejects debug builds,

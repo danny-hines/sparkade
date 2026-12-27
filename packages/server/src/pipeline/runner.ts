@@ -155,6 +155,9 @@ import {
   toPlatformer2Spec,
   toFighter2Spec,
   asAdventureSpec,
+  fighter2,
+  lintHShooter2Design,
+  plainWalls,
   toHShooter2Spec,
   toRacing2Spec,
   toShooter2Spec,
@@ -184,6 +187,7 @@ import {
   SPEC_VERSION,
   stageSchema,
   type ArchetypeId,
+  type DevArchetypeId,
   type CreationBrief,
   type DesignDoc,
   type FighterCharacter,
@@ -207,6 +211,7 @@ import {
   type Fighter2Spec,
   type Adventure2Spec,
   type HShooter2Spec,
+  type HShooterSpec,
   type Racing2Spec,
   type Shooter2Spec,
   type Platformer2HeroRecord,
@@ -1161,11 +1166,40 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** What a job designed as one type is painted as, when that is a V2 type. */
+type PaintedAs = Exclude<DevArchetypeId, 'platformer2'> | null;
+
+/** The V2 types whose design answers to other rules than the type it is designed
+ * as: an hshooter2 flies through painted caves, and a painted fighter is not
+ * told apart by a pixel fighter's colours. */
+const DESIGN_LINTS: Partial<Record<NonNullable<PaintedAs>, (spec: GameSpec) => LintError[]>> = {
+  hshooter2: (spec) => lintHShooter2Design(spec as HShooterSpec),
+  fighter2: (spec) => fighter2.lint(spec),
+};
+
+/** An hshooter2's level as it was written, but for its walls, which it has no
+ * use for (hshooter2/plain-walls.ts). */
+function plainWalledLevel(level: unknown): unknown {
+  if (!isRecord(level)) return level;
+  const { tileRuns: _tileRuns, ...rest } = level;
+  const { scroll, durationS } = rest;
+  if (typeof scroll !== 'number' || typeof durationS !== 'number' || !(scroll > 0 && durationS > 0))
+    return rest;
+  return { ...rest, ...plainWalls({ scroll, durationS }) };
+}
+
 function compileGeneratedLevels(
   archetype: ArchetypeId,
   output: unknown,
+  paintedAs: PaintedAs,
   requireCompact = false,
 ): unknown {
+  if (paintedAs === 'hshooter2') {
+    if (Array.isArray(output)) return output.map(plainWalledLevel);
+    if (isRecord(output) && Array.isArray(output['levels']))
+      return { ...output, levels: output['levels'].map(plainWalledLevel) };
+    throw new TileRunsError('$.levels', 'expected an array');
+  }
   if (archetype === 'adventure') {
     const result = structuredClone(output);
     const levels = Array.isArray(result) ? result : isRecord(result) ? result['levels'] : null;
@@ -1213,7 +1247,12 @@ function compileGeneratedLevels(
   return compileTileRunsStage(archetype, output, { normalizeWidths: true });
 }
 
-function compileGeneratedLevel(archetype: ArchetypeId, level: unknown): unknown {
+function compileGeneratedLevel(
+  archetype: ArchetypeId,
+  level: unknown,
+  paintedAs: PaintedAs,
+): unknown {
+  if (paintedAs === 'hshooter2') return plainWalledLevel(level);
   if (archetype !== 'platformer' && archetype !== 'hshooter') return level;
   if (
     !isRecord(level) ||
@@ -1241,8 +1280,9 @@ function canonicalLevelsFallback(
   archetype: ArchetypeId,
   output: unknown,
   compactError: TileRunsError,
+  paintedAs: PaintedAs,
 ): unknown {
-  const canonical = compileGeneratedLevels(archetype, output);
+  const canonical = compileGeneratedLevels(archetype, output, paintedAs);
   const errors = validateAgainst(
     `canonical-fallback:${archetype}:levels`,
     stageSchema(archetype, 'levels'),
@@ -2953,7 +2993,7 @@ export class GenerationRunner {
       // Assigned here for platformer2, at the asset stage otherwise; nothing
       // reads it before then except the platformer2 early key art.
       let assetWorkspace!: GameAssetWorkspace;
-      const paintedAs =
+      const paintedAs: PaintedAs =
         makesShooter2(job) && design.archetype === 'shooter'
           ? 'shooter2'
           : makesHShooter2(job) && design.archetype === 'hshooter'
@@ -3809,7 +3849,7 @@ export class GenerationRunner {
             continue;
           }
           const candidate = ensureLikenessHeroBody(structuredClone(checkpoint.spec), !!photo);
-          if (this.collectDiagnostics(candidate, archetype).length === 0) {
+          if (this.collectDiagnostics(candidate, archetype, paintedAs).length === 0) {
             resumedValidatedSpec = candidate;
             resumedValidatedAttempt = attempt;
             break;
@@ -3867,7 +3907,7 @@ export class GenerationRunner {
               try {
                 const candidate =
                   stage === 'levels'
-                    ? compileGeneratedLevels(archetype, checkpoint.document)
+                    ? compileGeneratedLevels(archetype, checkpoint.document, paintedAs)
                     : structuredClone(checkpoint.document);
                 if (
                   validateAgainst(
@@ -3912,7 +3952,7 @@ export class GenerationRunner {
           if (!repair) return undefined;
           let compiled: unknown;
           try {
-            compiled = compileGeneratedLevels(archetype, repair.document, true);
+            compiled = compileGeneratedLevels(archetype, repair.document, paintedAs, true);
           } catch (error) {
             throwIfSuspended(error);
             return undefined;
@@ -3971,7 +4011,7 @@ export class GenerationRunner {
             },
           );
           try {
-            return compileGeneratedLevels(archetype, raw, true);
+            return compileGeneratedLevels(archetype, raw, paintedAs, true);
           } catch (error) {
             throwIfSuspended(error);
             if (!(error instanceof TileRunsError)) throw error;
@@ -3994,13 +4034,13 @@ export class GenerationRunner {
               );
               let compiled: unknown;
               try {
-                compiled = compileGeneratedLevels(archetype, retryRaw, true);
+                compiled = compileGeneratedLevels(archetype, retryRaw, paintedAs, true);
               } catch (retryError) {
                 throwIfSuspended(retryError);
                 if (!(retryError instanceof TileRunsError)) throw retryError;
                 compiled =
                   repairAdjacentEncounters(retryRaw) ??
-                  canonicalLevelsFallback(archetype, retryRaw, retryError);
+                  canonicalLevelsFallback(archetype, retryRaw, retryError, paintedAs);
               }
               recordEarlyRepairEvent(
                 'levels',
@@ -4193,6 +4233,7 @@ export class GenerationRunner {
           { jobId, gameId, attempt: job.attempt },
           recentMechanics,
           levelPrompt,
+          paintedAs,
         );
         // A level a repair rewrote may carry ice or a conveyor again.
         if (libraryHero && spec.archetype === 'platformer')
@@ -4305,7 +4346,7 @@ export class GenerationRunner {
         const withMusic = (music: unknown): GameSpec => ({ ...validated, music }) as GameSpec;
         lateMusic = (musicStillComing as Promise<unknown>).then(async (music) => {
           let checked = music;
-          if (this.collectDiagnostics(withMusic(checked), archetype).length) {
+          if (this.collectDiagnostics(withMusic(checked), archetype, paintedAs).length) {
             checked = (
               await this.validateAndRepair(
                 withMusic(checked),
@@ -4318,9 +4359,10 @@ export class GenerationRunner {
                 { jobId, gameId, attempt: job.attempt },
                 recentMechanics,
                 levelPrompt,
+                paintedAs,
               )
             ).music;
-            const problems = this.collectDiagnostics(withMusic(checked), archetype);
+            const problems = this.collectDiagnostics(withMusic(checked), archetype, paintedAs);
             if (problems.length)
               throw new PipelineError(
                 'validation-failed',
@@ -5610,26 +5652,26 @@ export class GenerationRunner {
                 ? // Painted from the hero's own sheet and the guardian.
                   adventure2Work.cover().then((cover) => cover ?? paintKeyArt(keyArtReference))
                 : settleAll([playerCraftTask, racingPlayerStripTask]).then(
-                  async ([craftAssets, racingCraft]) => {
-                    const craftBrief = craftAssets
-                      ? playerCraftIdentity
-                      : racingCraft && racingIdentity
-                        ? { visualConcept: racingIdentity.playerCraftConcept }
-                        : undefined;
-                    const reference = craftAssets
-                      ? await buildHShooterIdentityReference(
-                          photoReference,
-                          craftAssets.presentationReference,
-                        )
-                      : racingCraft
-                        ? await buildRacingIdentityReference(
+                    async ([craftAssets, racingCraft]) => {
+                      const craftBrief = craftAssets
+                        ? playerCraftIdentity
+                        : racingCraft && racingIdentity
+                          ? { visualConcept: racingIdentity.playerCraftConcept }
+                          : undefined;
+                      const reference = craftAssets
+                        ? await buildHShooterIdentityReference(
                             photoReference,
-                            racingCraft.presentationReference,
+                            craftAssets.presentationReference,
                           )
-                        : keyArtReference;
-                    return paintKeyArt(reference, craftBrief);
-                  },
-                );
+                        : racingCraft
+                          ? await buildRacingIdentityReference(
+                              photoReference,
+                              racingCraft.presentationReference,
+                            )
+                          : keyArtReference;
+                      return paintKeyArt(reference, craftBrief);
+                    },
+                  );
 
       // One visual identity feeds gameplay foundations and both portrait expressions.
       // Racing establishes this before its gameplay work; other genres share keyArtTask.
@@ -12935,7 +12977,11 @@ export class GenerationRunner {
     } as GameSpec);
   }
 
-  private collectDiagnostics(spec: GameSpec, archetype: ArchetypeId): LintError[] {
+  private collectDiagnostics(
+    spec: GameSpec,
+    archetype: ArchetypeId,
+    paintedAs: PaintedAs,
+  ): LintError[] {
     const schemaErrors = validateGameSchema(archetype, spec);
     const scan = securityScan(spec);
     // Semantic linters assume schema-valid input, but independent security
@@ -12944,7 +12990,8 @@ export class GenerationRunner {
     // boss cannot mask a broken level until the next paid repair call.
     if (schemaErrors.length) return dedupeDiagnostics([...schemaErrors, ...scan]);
     const bossSpriteErrors = customBossSpriteDiagnostics(spec);
-    return dedupeDiagnostics([...scan, ...bossSpriteErrors, ...archetypes[archetype].lint(spec)]);
+    const lint = (paintedAs && DESIGN_LINTS[paintedAs]) ?? archetypes[archetype].lint;
+    return dedupeDiagnostics([...scan, ...bossSpriteErrors, ...lint(spec)]);
   }
 
   /**
@@ -12976,6 +13023,7 @@ export class GenerationRunner {
     repairContext?: { jobId: string; gameId: string; attempt: number },
     recentMechanics: readonly MechanicalFingerprint[] = [],
     levelPrompt: LevelPromptOptions = {},
+    paintedAs: PaintedAs = null,
   ): Promise<GameSpec> {
     const fallbackOptions = { recentBosses: recentUse?.bosses };
     const passByOwner = new Map<string, number>();
@@ -13062,11 +13110,11 @@ export class GenerationRunner {
       }
     };
 
-    const initialDiagnostics = this.collectDiagnostics(input, archetype);
+    const initialDiagnostics = this.collectDiagnostics(input, archetype, paintedAs);
     const initialPrepareStarted = Date.now();
     const prepared = prepareForRepair(input);
     let spec = prepared.spec;
-    let diagnostics = this.collectDiagnostics(spec, archetype);
+    let diagnostics = this.collectDiagnostics(spec, archetype, paintedAs);
     if (prepared.fixes.length || JSON.stringify(spec) !== JSON.stringify(input)) {
       const owners = new Set<RepairOwner>(
         prepared.fixes.map((fix) =>
@@ -13134,7 +13182,7 @@ export class GenerationRunner {
             return;
           }
           const nextPrepared = prepareForRepair(patched);
-          const nextDiagnostics = this.collectDiagnostics(nextPrepared.spec, archetype);
+          const nextDiagnostics = this.collectDiagnostics(nextPrepared.spec, archetype, paintedAs);
           const after = diagnosticsForOwner(nextDiagnostics, owner);
           const progress = repairMadeProgress(before, after);
           record(
@@ -13191,7 +13239,7 @@ export class GenerationRunner {
     const fallbackStarted = Date.now();
     let fallbackResult = applyFallbacksSafely(spec);
     spec = fallbackResult.spec;
-    diagnostics = this.collectDiagnostics(spec, archetype);
+    diagnostics = this.collectDiagnostics(spec, archetype, paintedAs);
     if (fallbackResult.downgraded.length) {
       record(
         'entities',
@@ -13272,7 +13320,7 @@ export class GenerationRunner {
                 checkpointReplacement(raw);
                 try {
                   const level = isRecord(raw) ? (raw['level'] ?? raw) : raw;
-                  return [index, compileGeneratedLevel(archetype, level)] as const;
+                  return [index, compileGeneratedLevel(archetype, level, paintedAs)] as const;
                 } catch (error) {
                   if (this.durable?.suspended() && this.durable.abort.signal.aborted) throw error;
                   if (!(error instanceof TileRunsError)) throw error;
@@ -13286,7 +13334,7 @@ export class GenerationRunner {
                   const level = isRecord(raw) ? (raw['level'] ?? raw) : raw;
                   let replacement: unknown;
                   try {
-                    replacement = compileGeneratedLevel(archetype, level);
+                    replacement = compileGeneratedLevel(archetype, level, paintedAs);
                   } catch (retryError) {
                     if (this.durable?.suspended() && this.durable.abort.signal.aborted)
                       throw retryError;
@@ -13337,7 +13385,7 @@ export class GenerationRunner {
             );
             let canonical: unknown;
             try {
-              canonical = compileGeneratedLevels(archetype, raw, true);
+              canonical = compileGeneratedLevels(archetype, raw, paintedAs, true);
             } catch (error) {
               if (this.durable?.suspended() && this.durable.abort.signal.aborted) throw error;
               if (!(error instanceof TileRunsError)) throw error;
@@ -13360,12 +13408,12 @@ export class GenerationRunner {
                 },
               );
               try {
-                canonical = compileGeneratedLevels(archetype, raw, true);
+                canonical = compileGeneratedLevels(archetype, raw, paintedAs, true);
               } catch (retryError) {
                 if (this.durable?.suspended() && this.durable.abort.signal.aborted)
                   throw retryError;
                 if (!(retryError instanceof TileRunsError)) throw retryError;
-                canonical = canonicalLevelsFallback(archetype, raw, retryError);
+                canonical = canonicalLevelsFallback(archetype, raw, retryError, paintedAs);
               }
               record(
                 'levels',
@@ -13438,7 +13486,7 @@ export class GenerationRunner {
         }
         const regenerated = prepareForRepair(spec);
         spec = regenerated.spec;
-        diagnostics = this.collectDiagnostics(spec, archetype);
+        diagnostics = this.collectDiagnostics(spec, archetype, paintedAs);
         record(
           owner,
           'regenerate',
@@ -13474,7 +13522,7 @@ export class GenerationRunner {
     const finalFallbackStarted = Date.now();
     fallbackResult = applyFallbacksSafely(spec);
     spec = fallbackResult.spec;
-    diagnostics = this.collectDiagnostics(spec, archetype);
+    diagnostics = this.collectDiagnostics(spec, archetype, paintedAs);
     if (fallbackResult.downgraded.length) {
       record(
         'entities',
@@ -13523,7 +13571,7 @@ export class GenerationRunner {
       if (routeFallback.fixes.length) {
         const preparedRoute = prepareForRepair(routeFallback.spec);
         spec = preparedRoute.spec;
-        diagnostics = this.collectDiagnostics(spec, archetype);
+        diagnostics = this.collectDiagnostics(spec, archetype, paintedAs);
         record(
           'levels',
           'fallback',

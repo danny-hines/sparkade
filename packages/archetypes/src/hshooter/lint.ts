@@ -35,7 +35,9 @@ const WAVE_LIFETIME_S = 8;
 const MAX_BULLETS_PER_SECOND = 14;
 const ROWS_EXPECT = Math.round(INTERNAL_HEIGHT / TILE_SIZE); // ~19
 
-export function lintHShooter(spec: HShooterSpec): LintError[] {
+/** With `walls` off, nothing about the tile stage is checked, nor whether
+ * enemies and pickups fit it: an hshooter2 flies through painted caves. */
+export function lintHShooter(spec: HShooterSpec, { walls = true } = {}): LintError[] {
   const out: LintError[] = [];
   out.push(...lintMusic(spec), ...lintSpriteRefs(spec));
 
@@ -48,11 +50,13 @@ export function lintHShooter(spec: HShooterSpec): LintError[] {
     out.push(...lintSongRef(level.musicSong, `${path}/musicSong`, spec));
 
     // Tile stage
-    out.push(...lintRowLengths(level.tiles, path, 'HSHOOT_ROW_LEN'));
-    out.push(...lintLegendCoverage(level.tiles, level.legend, path, 'HSHOOT_LEGEND'));
+    if (walls) {
+      out.push(...lintRowLengths(level.tiles, path, 'HSHOOT_ROW_LEN'));
+      out.push(...lintLegendCoverage(level.tiles, level.legend, path, 'HSHOOT_LEGEND'));
+    }
     const rows = level.tiles.length;
     const cols = level.tiles[0]?.length ?? 0;
-    if (rows < 12 || rows > 20) {
+    if (walls && (rows < 12 || rows > 20)) {
       out.push(
         err(
           'HSHOOT_STAGE_HEIGHT',
@@ -64,7 +68,7 @@ export function lintHShooter(spec: HShooterSpec): LintError[] {
     const need = level.scroll * level.durationS + INTERNAL_WIDTH + 16;
     const stageIsRectangular = cols > 0 && level.tiles.every((row) => row.length === cols);
     const stageIsLongEnough = cols * TILE_SIZE >= need;
-    if (!stageIsLongEnough) {
+    if (walls && !stageIsLongEnough) {
       out.push(
         err(
           'HSHOOT_STAGE_SHORT',
@@ -73,7 +77,7 @@ export function lintHShooter(spec: HShooterSpec): LintError[] {
         ),
       );
     }
-    if (stageIsRectangular && stageIsLongEnough) {
+    if (walls && stageIsRectangular && stageIsLongEnough) {
       const route = analyzeHShooterRoute(level);
       if (!route.reachable) {
         const time = route.failureTimeS?.toFixed(1) ?? '0.0';
@@ -118,8 +122,8 @@ export function lintHShooter(spec: HShooterSpec): LintError[] {
           ),
         );
       }
-      const placement = analyzeAuthoredHShooterWavePlacement(level, w);
-      if (!placement.complete) {
+      const placement = walls ? analyzeAuthoredHShooterWavePlacement(level, w) : null;
+      if (placement && !placement.complete) {
         const mounted = w.enemyType === 'turret';
         out.push(
           err(
@@ -143,7 +147,7 @@ export function lintHShooter(spec: HShooterSpec): LintError[] {
           ),
         );
       }
-      if (stageIsRectangular && stageIsLongEnough) {
+      if (walls && stageIsRectangular && stageIsLongEnough) {
         const trajectory = planHShooterPickupTrajectory(level, p.t);
         if (!trajectory.complete) {
           const worldX = Math.round(trajectory.failureWorldX ?? 0);

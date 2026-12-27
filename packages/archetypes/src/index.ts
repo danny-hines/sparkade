@@ -97,6 +97,7 @@ export { shooter2, shooter2Archetype, toShooter2Spec, type Shooter2Art } from '.
 export {
   hshooter2,
   hshooter2Archetype,
+  lintHShooter2Design,
   toHShooter2Spec,
   type HShooter2Art,
 } from './hshooter2/index';
@@ -124,6 +125,7 @@ export {
   type CaveShape,
   type CaveStyle,
 } from './hshooter2/cave';
+export { plainWalls } from './hshooter2/plain-walls';
 export { STRIP_BLEED, STRIP_SCALE, type SideStrip } from './hshooter2/strip';
 export { type SideShip } from './hshooter2/ship';
 export { lintHShooter, estimateHShooterDurationS } from './hshooter/lint';

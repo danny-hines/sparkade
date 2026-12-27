@@ -6,9 +6,11 @@ import {
   LIB_BOSSES_PLATFORMER,
   PRESENTATION_FAMILIES,
   type DesignDoc,
+  type FighterSpec,
   type GameSpec,
   type HShooterSpec,
   type JobStage,
+  type LintError,
   type PlatformerSpec,
   type StageName,
 } from '@sparkade/shared';
@@ -174,6 +176,28 @@ async function validateAndRepairForTest(
       : { jobId: 'j-route-budget', gameId: 'g-route-budget', attempt: 1 },
   );
 }
+
+describe('the rules a V2 game is designed by', () => {
+  it('are its own: a painted fighter may wear what a pixel fighter may not', () => {
+    const spec = golden('fighter') as FighterSpec;
+    for (const { opponent } of spec.levels)
+      Object.assign(opponent, { colorSlot: spec.player.colorSlot, outfit: spec.player.outfit });
+    const check = (paintedAs: 'fighter2' | null) =>
+      (
+        GenerationRunner.prototype as unknown as {
+          collectDiagnostics(
+            spec: GameSpec,
+            designedAs: 'fighter',
+            paintedAs: unknown,
+          ): LintError[];
+        }
+      )
+        .collectDiagnostics(spec, 'fighter', paintedAs)
+        .map(({ code }) => code);
+    expect(check(null)).toContain('FIGHT_COLOR_CLASH');
+    expect(check('fighter2')).toEqual([]);
+  });
+});
 
 describe('security scan', () => {
   it('rejects unsafe display strings during design instead of after dependent stages run', () => {

@@ -66,6 +66,40 @@ describe('an hshooter2 job as cloud passes (mock)', () => {
     expect(roles.filter((role) => OLD_ART.test(role))).toEqual([]);
   }, 90_000);
 
+  // The first real one from a cabinet was refused twice over walls its caves do
+  // not have, after minutes of repairs (2026-12-27).
+  it('is not held to the walls an hshooter would have', async () => {
+    const run = await runCloudPasses(
+      config(),
+      { ...inputs, idempotencyKey: 'hshooter2-walls' },
+      {
+        dir: tempDir(),
+        answer: async (task, gameId) => {
+          const answer = await executeProviderTask(task, config(), gameId);
+          if (task.kind !== 'text' || task.stage !== 'levels' || answer.kind !== 'text')
+            return answer;
+          const drawn = JSON.parse(answer.response.text) as {
+            levels: { tileRuns: unknown; waves: object[] }[];
+          };
+          // Rock from top to bottom, a row that is none, and more turrets in one
+          // column than it has room for.
+          drawn.levels[0]!.tileRuns = Array.from({ length: 19 }, () => [['#', 300]]);
+          drawn.levels[1]!.tileRuns = [['?', -4]];
+          Object.assign(drawn.levels[2]!.waves[0]!, {
+            enemyType: 'turret',
+            count: 3,
+            formation: 'line',
+          });
+          return { ...answer, response: { ...answer.response, text: JSON.stringify(drawn) } };
+        },
+      },
+    );
+    expect(run.checkpoint.state.job?.status).toBe('done');
+    const asked = run.tasks.flatMap((task) => (task.kind === 'text' ? [task.stage] : []));
+    expect(asked).not.toContain('repair');
+    expect(asked.filter((stage) => stage === 'levels')).toHaveLength(1);
+  }, 90_000);
+
   it('does without what cannot be painted, and fails without the ship', async () => {
     const refuse =
       (pattern: RegExp) =>

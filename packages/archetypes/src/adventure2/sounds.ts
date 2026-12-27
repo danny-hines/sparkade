@@ -1,0 +1,162 @@
+// The sounds of an adventure2 game beyond those every game has.
+import type { SfxParams } from '@sparkade/shared';
+import type { SimSound } from './sim';
+
+/** Which of a game's own sounds (its spec may have set them) stand for what. */
+export const SHARED_SOUNDS: Partial<Record<SimSound, string>> = {
+  wound: 'hit',
+  down: 'hit',
+  hurt: 'hurt',
+  gasp: 'hurt',
+  dead: 'die',
+  heart: 'pickup',
+  item: 'powerup',
+  deny: 'uiBack',
+};
+
+export const ADVENTURE2_SOUNDS = {
+  'adventure2:swing': { wave: 'noise', freq: 1500, freqSlide: 40, decay: 0.1, vol: 0.28 },
+  'adventure2:clang': {
+    wave: 'triangle',
+    freq: 1500,
+    freqSlide: -8,
+    decay: 0.22,
+    arpSemitones: 7,
+    arpTime: 0.03,
+    vol: 0.4,
+  },
+  'adventure2:bat': { wave: 'triangle', freq: 700, freqSlide: 90, decay: 0.12, vol: 0.45 },
+  'adventure2:fall': { wave: 'sine', freq: 900, freqSlide: -70, decay: 0.55, vol: 0.4 },
+  'adventure2:cross': {
+    wave: 'sine',
+    freq: 300,
+    freqSlide: 62,
+    decay: 0.3,
+    sustain: 0.04,
+    vibratoDepth: 0.5,
+    vibratoSpeed: 18,
+    vol: 0.5,
+  },
+  'adventure2:push': { wave: 'noise', freq: 190, decay: 0.2, vol: 0.55, lowpass: 700 },
+  'adventure2:fill': {
+    wave: 'noise',
+    freq: 150,
+    freqSlide: -30,
+    decay: 0.45,
+    vol: 0.8,
+    lowpass: 900,
+  },
+  'adventure2:bars': {
+    wave: 'triangle',
+    freq: 523,
+    decay: 0.4,
+    sustain: 0.08,
+    arpSemitones: 7,
+    arpTime: 0.12,
+    vol: 0.5,
+  },
+  'adventure2:back': { wave: 'sine', freq: 640, freqSlide: -36, decay: 0.4, vol: 0.4 },
+  'adventure2:wind': {
+    wave: 'square',
+    freq: 190,
+    freqSlide: 50,
+    duty: 0.25,
+    decay: 0.1,
+    vol: 0.14,
+  },
+  'adventure2:lunge': { wave: 'noise', freq: 700, freqSlide: 60, decay: 0.12, vol: 0.25 },
+  'adventure2:shot': { wave: 'sine', freq: 500, freqSlide: -60, decay: 0.08, vol: 0.14 },
+  'adventure2:raise': {
+    wave: 'saw',
+    freq: 70,
+    freqSlide: 22,
+    decay: 0.8,
+    sustain: 0.1,
+    vol: 0.3,
+    lowpass: 900,
+  },
+  'adventure2:slam': {
+    wave: 'noise',
+    freq: 120,
+    freqSlide: -34,
+    decay: 0.6,
+    vol: 0.95,
+    lowpass: 1100,
+  },
+  'adventure2:throw': { wave: 'noise', freq: 900, freqSlide: 70, decay: 0.14, vol: 0.28 },
+  'adventure2:bite': {
+    wave: 'square',
+    freq: 260,
+    freqSlide: -40,
+    duty: 0.25,
+    decay: 0.07,
+    vol: 0.3,
+    lowpass: 2200,
+  },
+  'adventure2:clink': { wave: 'triangle', freq: 1900, freqSlide: -14, decay: 0.1, vol: 0.32 },
+  'adventure2:zip': {
+    wave: 'saw',
+    freq: 240,
+    freqSlide: 85,
+    decay: 0.24,
+    vol: 0.24,
+    lowpass: 2600,
+  },
+  'adventure2:land': {
+    wave: 'noise',
+    freq: 240,
+    freqSlide: -30,
+    decay: 0.1,
+    vol: 0.45,
+    lowpass: 900,
+  },
+  'adventure2:ring': {
+    wave: 'triangle',
+    freq: 392,
+    decay: 0.5,
+    sustain: 0.05,
+    arpSemitones: 5,
+    arpTime: 0.1,
+    vol: 0.5,
+  },
+  'adventure2:strip': {
+    wave: 'noise',
+    freq: 1100,
+    freqSlide: -46,
+    decay: 0.3,
+    vol: 0.5,
+    lowpass: 3200,
+  },
+  'adventure2:charge': {
+    wave: 'saw',
+    freq: 60,
+    freqSlide: 34,
+    decay: 0.55,
+    sustain: 0.1,
+    vol: 0.42,
+    lowpass: 800,
+  },
+  'adventure2:crash': {
+    wave: 'noise',
+    freq: 150,
+    freqSlide: -38,
+    decay: 0.5,
+    vol: 0.95,
+    lowpass: 1300,
+  },
+  'adventure2:bossCross': { wave: 'sine', freq: 700, freqSlide: -60, decay: 0.35, vol: 0.42 },
+  'adventure2:phase': {
+    wave: 'saw',
+    freq: 90,
+    freqSlide: -24,
+    decay: 0.5,
+    vol: 0.45,
+    lowpass: 1200,
+  },
+} as const satisfies Record<string, SfxParams>;
+
+/** What to play for something that happened in the rules, if anything. */
+export function soundFor(type: SimSound): string | null {
+  const own = `adventure2:${type}`;
+  return SHARED_SOUNDS[type] ?? (own in ADVENTURE2_SOUNDS ? own : null);
+}

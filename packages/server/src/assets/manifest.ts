@@ -13,6 +13,7 @@ import {
   PLATFORMER2_ONLY_ROLES,
   PLATFORMER2_TERRAIN_ROLES,
   FIGHTER2_ONLY_ROLES,
+  ADVENTURE2_ONLY_ROLES,
   HSHOOTER2_ONLY_ROLES,
   RACING2_ONLY_ROLES,
   SHOOTER2_ONLY_ROLES,
@@ -369,9 +370,13 @@ export class GameAssetWorkspace {
         `${role} is written only with storePlatformer2Hero, storePlatformer2Music or storePlatformer2Terrain`,
       );
     if (
-      [SHOOTER2_ONLY_ROLES, HSHOOTER2_ONLY_ROLES, FIGHTER2_ONLY_ROLES, RACING2_ONLY_ROLES].some(
-        (own) => own.includes(role),
-      )
+      [
+        SHOOTER2_ONLY_ROLES,
+        HSHOOTER2_ONLY_ROLES,
+        FIGHTER2_ONLY_ROLES,
+        RACING2_ONLY_ROLES,
+        ADVENTURE2_ONLY_ROLES,
+      ].some((own) => own.includes(role))
     )
       throw new Error(`${role} is written only with storePainted or storePaintedMusic`);
     return this.storePng(role, image, promptVersion, promptSha256);

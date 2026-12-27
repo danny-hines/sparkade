@@ -195,6 +195,39 @@ describe('making one track', () => {
     expect(await make(0.2, silence())).toBeNull();
   }, 30_000);
 
+  it('fades out and starts again when a clip never repeats, where asked to', async () => {
+    // Notes of any length and height: nothing in it comes back.
+    let turn = 7;
+    const any = () => (turn = (turn * 48271) % 2147483647) / 2147483647;
+    const samples = new Float32Array(32000 * 47);
+    for (let at = 0; at < samples.length;) {
+      const long = Math.round(32000 * (0.15 + any() * 0.9));
+      const high = 180 + any() * 700;
+      for (let i = 0; i < long && at + i < samples.length; i++)
+        samples[at + i] = 0.5 * Math.exp((-3 * i) / long) * Math.sin((i * high * 6.283) / 32000);
+      at += long;
+    }
+    const wandering = encodeWav16(samples, 32000);
+    const ask = { track: 'level1', prompt: 'p', model: 'm', promptSha256: 'x', seconds: 47 };
+    const make = (clip: Buffer, fades?: true) =>
+      makeMusicTrack({
+        ask: { ...ask, settle: 0.2, fades },
+        mock: false,
+        generate: async () => clip,
+      });
+    expect(await make(wandering)).toBeNull();
+    const made = await make(wandering, true);
+    expect(made!.match).toBe(0);
+    expect(made!.seconds).toBeCloseTo(31.4, 1);
+    const heard = decodeWav(made!.wav).channels[0]!;
+    const loud = (from: number, to: number) =>
+      heard.slice(from * 32000, to * 32000).reduce((most, v) => Math.max(most, Math.abs(v)), 0);
+    expect(loud(10, 14)).toBeGreaterThan(0.2);
+    expect(loud(30.7, 31)).toBeLessThan(0.1);
+    expect(loud(31.05, 31.4)).toBe(0);
+    expect(await make(silence(), true)).toBeNull();
+  });
+
   it('gives up after two tries; a failed call is not billed', async () => {
     const attempts: MusicTrackAttempt[] = [];
     let calls = 0;

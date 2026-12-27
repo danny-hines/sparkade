@@ -2,7 +2,8 @@
 // plays the room while a finished V2 game's own build events arrive again at
 // their real pace, then goes into that game. A platformer2 game has the
 // workshop, a shooter2 or hshooter2 game the hangar, a fighter2 game the gym, a
-// racing2 game the test track. No generation, no paid calls.
+// racing2 game the test track, an adventure2 game the test dungeon. No generation,
+// no paid calls.
 // `&speed=4` runs the build faster, `&from=60` starts that many seconds in,
 // `&mute=1` is silent, `&go=1` starts without waiting for a key or click.
 // DEV-gated in app.tsx (stripped from production).
@@ -17,6 +18,7 @@ import {
 import {
   GENERATED_GAME_ASSET_FILES,
   RACING2_ART_ROLE,
+  type Adventure2Spec,
   type GenerationFeedEvent,
   type Racing2ArtManifest,
   type Racing2Plan,
@@ -36,6 +38,7 @@ const ROOMS: Partial<Record<string, RoomKind>> = {
   hshooter2: 'side-hangar',
   fighter2: 'gym',
   racing2: 'test-track',
+  adventure2: 'test-dungeon',
 };
 const KEYS: Record<RoomKind, string> = {
   workshop:
@@ -44,6 +47,7 @@ const KEYS: Record<RoomKind, string> = {
   'side-hangar': 'Arrows fly · hold S to fire · X launches',
   gym: 'Arrows walk, jump, crouch · S high punch · Z low punch · A high kick · X low kick · Q or W block · right through the gate',
   'test-track': 'Arrows steer · hold Z to drive · X boosts · Q slides · S brakes',
+  'test-dungeon': 'Arrows walk · Z strikes · X uses the tool · S sets the room right',
 };
 
 /** A racing game built before its server sent what the test track is laid with:
@@ -106,6 +110,17 @@ async function withRacingNotes(
     ),
     ...note(-3, 'The light of race 1 is set', { racing2Sky: level1.sky }, role('racing2SkyLevel1')),
   ];
+}
+
+/** An adventure built before its server said which of the two kinds it makes. */
+function withIdea(
+  events: readonly GenerationFeedEvent[],
+  spec: RuntimeGameSpec,
+): readonly GenerationFeedEvent[] {
+  if (events.some(({ payload }) => payload?.idea)) return events;
+  // The first of them all had two worlds, before there was another idea.
+  const idea = (spec as Partial<Adventure2Spec>).quest?.idea ?? 'worlds';
+  return events.map((event, n) => (n ? event : { ...event, payload: { ...event.payload, idea } }));
 }
 
 type LabWindow = Window & { sparkadeRoom?: { room: unknown; host: GameHost } };
@@ -173,19 +188,24 @@ export function LoadingRoomLabScreen(): ComponentChildren {
       const which = spec ? ROOMS[spec.archetype] : undefined;
       if (!spec || !which || !detail.job)
         throw new Error(
-          'A waiting room replays a finished platformer2, shooter2, hshooter2, fighter2 or racing2 game.',
+          'A waiting room replays a finished platformer2, shooter2, hshooter2, fighter2, racing2 or adventure2 game.',
         );
       setKind(which);
-      const { events } = await api.getGenerationFeed(detail.job.id);
-      const replay = createFeedReplay(
-        which === 'test-track' ? await withRacingNotes(events, spec, gameId) : events,
-      );
+      const { events: told } = await api.getGenerationFeed(detail.job.id);
+      const events =
+        which === 'test-track'
+          ? await withRacingNotes(told, spec, gameId)
+          : which === 'test-dungeon'
+            ? withIdea(told, spec)
+            : told;
+      const replay = createFeedReplay(events);
       let game: Promise<PlayableGame> | null = null;
       const loadGame = () => (game ??= loadPlayableGame(gameId));
 
       const { openRoom } = await importRoom(which);
       const room = await openRoom({
         gameId,
+        events,
         assetUrl: (filename) => api.assetUrl(gameId, filename as AssetFileName),
         onEnter: () => {
           setNote('Loading the game…');

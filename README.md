@@ -659,6 +659,68 @@ a dev server plays it with a finished game's own build events; `scripts/track-ar
 The world is on a canvas of its own under the game's (`packages/engine/src/world-canvas.ts`), at
 1024x600 even on a Pi 3, and needs WebGL. `/?dev=racing2` tries any way of moving in any place.
 
+## adventure2 generation (experimental, off by default)
+
+`adventure2` is an adventure built around one idea, which opens the way in every room and beats the
+guardian. There are two: `worlds`, where every place exists twice and what is a wall in one world is
+open floor in the other, and `hook`, a thrown hook that pulls the hero to posts across the drops and
+pulls crates, rings, shields and foes to the hero. A game has one of them for good. It shares only
+its design with the adventure; the rules, rooms and controls are its own
+(`packages/archetypes/src/adventure2/`). It is never in `ARCHETYPE_IDS`, and
+its settings work as shooter2's do (`packages/server/src/pipeline/adventure2-settings.ts`).
+
+| Setting (`config.json`) | Environment | Default | What it does |
+| ----------------------- | ----------- | ------- | ------------ |
+| `adventure2.generation` | `SPARKADE_ADVENTURE2_GENERATION` | `false` | Lets `POST /api/games` accept `requestedArchetype: "adventure2"`. Counts as off while the painter's key is missing. |
+| `adventure2.replaceAdventure` | `SPARKADE_ADVENTURE2_REPLACE_ADVENTURE` | `false` | With `generation` on too, a request for `adventure` (local, or at the website) is made as one. |
+| none | `SPARKADE_ADVENTURE2_KIOSKS` | off | In the site's environment, with `generation` on too: an Adventure job from a kiosk that says it can play `adventure2` is made as one. |
+| `adventure2.imageModel` | `SPARKADE_ADVENTURE2_IMAGE_MODEL` | `meta:muse-image-2.0` | The painter, written `<provider>:<model id>`. |
+| `adventure2.music` | `SPARKADE_ADVENTURE2_MUSIC` | `generated` | As `shooter2.music`. |
+| `adventure2.idea` | `SPARKADE_ADVENTURE2_IDEA` | `auto` | `worlds`, `hook`, or `auto`: what the player's own words ask for (a grappling hook, a parallel world), else one or the other by the job's id. |
+
+It is designed as an adventure, then one more text step describes its world or two, its people and
+its three areas (`adventure2-world.ts`). No model draws a room: code makes them from the design's own
+seed (`adventure2/dungeon.ts`), and a solver walks each one (`solve.ts`), so every room can be
+finished and no puzzle can be done without the idea: without crossing between the worlds, or without
+the hook (`hook-rooms.ts`, `hook-solve.ts`). The text steps for levels and cast are not asked for.
+
+The painter paints each area as one picture over the plan of its rooms, once for each world there is. Code
+holds every ground against its plan, since walls that slid would be walked through: each is painted
+twice, a third time if neither is close, and the closest is kept, or the ground is drawn plainly. A
+world painted too dark to play in is brightened first, and walls whose fronts were painted too tall,
+the commonest fault, are pulled back to their line (`adventure2-straighten.ts`). Where the two worlds of a room differ, the
+game lets the other one's painting show through faintly
+(`packages/archetypes/src/adventure2/look.ts`), so that a crossing can be planned.
+
+The hero (with the player's face when there is a photo), the two kinds of foe and the guardian are
+painted standing first, then move by move over filmed mannequins, one picture for each move and way
+to face (`packages/generation/adventure-mannequins`, `adventure2-boards.ts`). The hero's mannequin
+holds a rod on which the head of the game's own weapon is drawn, in one of four shapes, so it is
+painted in the hand. Every frame is held against its mannequin (`adventure2-figures.ts`): one that
+lost its pose, its weapon or its step has the board painted again, up to three times, and each frame
+is then taken from the try that has it best. Foes, guardian, objects and story cards have plainer
+stand-ins; the job fails without its hero. About forty-one paintings a game, with the two of its
+waiting room, and three fewer with the hook.
+
+A recorded track that never comes back to its start is asked for once more, then faded out after
+half a minute and begun again (`fadedTrackFromWav`), so an area is not left without music.
+
+`packages/web/src/stored-adventure2.ts` loads it.
+
+While one is made, the building screen is the test dungeon (`packages/archetypes/src/test-dungeon`, run
+by `packages/web/src/test-dungeon`): four rooms of the workshop that a robot walks by the game's own
+rules, with the hook or with a second world, as the job's first event says (`idea`). Nobody is worn
+down in it, and nothing done there can shut the way to the gate. Each thing that is painted takes the
+workshop's place as it comes, one at a time: the objects, the foes, the rooms themselves (painted for
+the waiting room alone, in the look of the first area), the hero in place of the robot, and the guardian,
+which stands under a cloth until the player is there to see it. The strip above is a map with a room for
+every piece, and the gate at its end opens when the game can be played. Two worlds are shown only once
+both are painted; rooms that could not be painted stay the workshop's.
+
+Each picture carries what is where in it (`packages/shared/src/adventure2-list.ts`), so it can be shown
+before the list of all the art, which is stored last. The workshop's own art is made by
+`scripts/test-dungeon-art.mts`. `/?dev=loading-room&game=<id>` plays a finished game's build again.
+
 ## Adding another archetype
 
 1. `packages/shared/src/schemas/<id>.schema.json` — full game schema (copy the shared `$defs`

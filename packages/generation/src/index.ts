@@ -58,6 +58,10 @@ export function packagedRacingGuides(): string {
   return join(generationRoot(), 'racing-guides');
 }
 
+/** The filmed mannequins an adventure2 game's figures are painted over: see
+ * the README in there. */
+export const adventureMannequins = (): string => join(generationRoot(), 'adventure-mannequins');
+
 export type TemplateName =
   | 'design'
   | 'levels-platformer'

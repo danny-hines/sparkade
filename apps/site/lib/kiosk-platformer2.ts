@@ -80,10 +80,10 @@ export function playableFromQuery(value: string | null): string[] | undefined {
  * prices every pass of it will use) and its files (the photo). No provider
  * work and no database. A Platformer job from a kiosk that can play
  * platformer2 asks for `platformer2` while that switch is on, and a Shooter,
- * H-Shooter, Fighter or Racing job for `shooter2`, `hshooter2`, `fighter2` or
- * `racing2` the same way (hosted-shooters.ts); the creation brief, which is what
- * the design model reads, still says platformer, shooter, hshooter, fighter or
- * racing. */
+ * H-Shooter, Fighter, Racing or Adventure job for `shooter2`, `hshooter2`,
+ * `fighter2`, `racing2` or `adventure2` the same way (hosted-shooters.ts); the
+ * creation brief, which is what the design model reads, still says platformer,
+ * shooter, hshooter, fighter, racing or adventure. */
 export function newKioskJob(
   input: CloudGenerationInput,
   photo?: Buffer,

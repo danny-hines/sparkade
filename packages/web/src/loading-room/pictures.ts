@@ -92,10 +92,10 @@ export async function pictureSize(blob: Blob): Promise<{ width: number; height: 
   return { width, height };
 }
 
-/** One picture is decoded at a time: a level's ground is 15 MB unpacked, and
- * a Pi 3 has little memory left. */
+/** One picture is decoded at a time: a level's ground is 15 MB unpacked, a
+ * sheet of frames 13, and a Pi 3 has little memory left. */
 let decoding: Promise<unknown> = Promise.resolve();
-function inTurn<T>(work: () => Promise<T>): Promise<T> {
+export function inTurn<T>(work: () => Promise<T>): Promise<T> {
   const turn = decoding.then(work);
   decoding = turn.catch(() => {});
   return turn;

@@ -10,6 +10,7 @@ import { loadLikenessAssets } from './likeness-assets';
 import { loadRecordedMusic, type RecordedMusic } from './recorded-music';
 import { storedPlatformer2 } from './stored-platformer2';
 import { storedFighter2Archetype } from './stored-fighter2';
+import { storedAdventure2Archetype } from './stored-adventure2';
 import { storedHShooter2Archetype } from './stored-hshooter2';
 import { storedRacing2Archetype } from './stored-racing2';
 import { storedShooter2Archetype } from './stored-shooter2';
@@ -74,7 +75,9 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
             ? await storedFighter2Archetype(id)
             : spec.archetype === 'racing2'
               ? await storedRacing2Archetype(id)
-              : archetypes[spec.archetype];
+              : spec.archetype === 'adventure2'
+                ? await storedAdventure2Archetype(id)
+                : archetypes[spec.archetype];
   return {
     spec,
     archetype,

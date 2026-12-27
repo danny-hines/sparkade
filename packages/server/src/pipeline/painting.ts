@@ -2,7 +2,7 @@
 // asked for again when it cannot be used, and kept in the job's artifact cache
 // once it can, so neither a retry nor a cloud job's next pass pays for it or
 // cuts it again. What the painted game types share (shooter2-paint.ts,
-// hshooter2-paint.ts, fighter2-paint.ts, racing2-paint.ts).
+// hshooter2-paint.ts, fighter2-paint.ts, racing2-paint.ts, adventure2-paint.ts).
 import { createHash } from 'node:crypto';
 import { UnusablePaintingError } from '../assets/shooter2-raster';
 import type { ArtifactCache } from './artifact-cache';

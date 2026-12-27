@@ -162,6 +162,13 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   SPARKADE_RACING2_REPLACE_RACING), imageModel (about twenty pictures a game; env
   SPARKADE_RACING2_IMAGE_MODEL) and music (env SPARKADE_RACING2_MUSIC).
   See README "racing2 generation".
+- adventure2 (optional, absent by default): experimental painted adventure built around one idea,
+  with the same settings: generation (env SPARKADE_ADVENTURE2_GENERATION), replaceAdventure (makes an
+  Adventure request one; env SPARKADE_ADVENTURE2_REPLACE_ADVENTURE), imageModel (about 39 pictures
+  a game; env SPARKADE_ADVENTURE2_IMAGE_MODEL) music (env SPARKADE_ADVENTURE2_MUSIC) and
+  idea (default "auto"; also "worlds", "hook"; env SPARKADE_ADVENTURE2_IDEA): two worlds the hero
+  crosses between, or a hook that pulls them across drops; "auto" goes by the player's words.
+  See README "adventure2 generation".
 `;
 
 const HISTORICAL_DEFAULT_TEXT_MODELS = new Set(['muse-spark-1.1', ...RETIRED_DEFAULT_TEXT_MODELS]);

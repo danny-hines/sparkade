@@ -190,11 +190,11 @@ export function buildRacingIdentityPrompt(
   return { system, user, jsonSchema: RACING_IDENTITY_COMPLETION_SCHEMA, maxTokens: 1800 };
 }
 
-const designAbilityLoadoutSchema = (
+const { abilityLoadout: designAbilityLoadoutSchema, combatKit: designCombatKitSchema } = (
   DESIGN_SCHEMA as {
-    properties: { abilityLoadout: Record<string, unknown> };
+    properties: Record<'abilityLoadout' | 'combatKit', Record<string, unknown>>;
   }
-).properties.abilityLoadout;
+).properties;
 
 const PLATFORMER_ABILITY_LOADOUT_COMPLETION_SCHEMA = {
   type: 'object',
@@ -241,6 +241,33 @@ export function buildPlatformerAbilityLoadoutPrompt(design: unknown): BuiltPromp
     user,
     jsonSchema: PLATFORMER_ABILITY_LOADOUT_COMPLETION_SCHEMA,
     maxTokens: 500,
+  };
+}
+
+const ADVENTURE_COMBAT_KIT_COMPLETION_SCHEMA = {
+  type: 'object',
+  properties: { combatKit: designCombatKitSchema },
+  required: ['combatKit'],
+  additionalProperties: false,
+};
+
+/** The same for an adventure design without its equipment. The schema a design
+ * is asked with can only name the fields every type needs as required, and Muse
+ * Wonder leaves out the others, also when told (2026-12-26: 2 of 2). */
+export function buildAdventureCombatKitPrompt(design: Record<string, unknown>): BuiltPrompt {
+  const { title, tagline, heroConcept, story, levelPlan } = design;
+  return {
+    system: [
+      'You are completing one missing field in an already-authored Sparkade adventure design.',
+      'combatKit is what the hero carries: a primary weapon swung up close, and a secondary tool used at a distance. Both belong to this hero and this story: a tool of their trade is better than a sword.',
+      'Primary profile: close for fists or a knife, sweep for a sword, bat or wrench, reach for a spear or staff; unarmed is true only for bare hands. Secondary behavior: shot, returning or blast.',
+      'Give each a short name (at most 24 characters) and a concrete visualConcept (shape, materials, colours; at most 160 characters). Plain ASCII. Do not redesign any other part of the game.',
+      'Return raw JSON matching this schema, with no prose or markdown:',
+      JSON.stringify(ADVENTURE_COMBAT_KIT_COMPLETION_SCHEMA, null, 1),
+    ].join('\n'),
+    user: `EXISTING DESIGN CONTEXT:\n${JSON.stringify({ title, tagline, heroConcept, story, levelPlan })}\n\nComplete combatKit now.`,
+    jsonSchema: ADVENTURE_COMBAT_KIT_COMPLETION_SCHEMA,
+    maxTokens: 700,
   };
 }
 

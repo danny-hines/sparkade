@@ -9,6 +9,7 @@
     "./photo-upload": "./src/photo-upload.ts",
     "./stored-platformer2": "./src/stored-platformer2.ts",
     "./stored-fighter2": "./src/stored-fighter2.ts",
+    "./stored-adventure2": "./src/stored-adventure2.ts",
     "./stored-hshooter2": "./src/stored-hshooter2.ts",
     "./stored-racing2": "./src/stored-racing2.ts",
     "./stored-shooter2": "./src/stored-shooter2.ts",

@@ -40,6 +40,7 @@ const ROOM_NAMES: Record<RoomKind, string> = {
   'side-hangar': 'Hangar',
   gym: 'Gym',
   'test-track': 'Track',
+  'test-dungeon': 'Dungeon',
 };
 
 const STAGE_LABELS: Record<JobStage, string> = {

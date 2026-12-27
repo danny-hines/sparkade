@@ -22,6 +22,7 @@ const GAMES = {
   vertical: 'vertical-scrolling arcade shoot-em-up',
   horizontal: 'horizontal-scrolling arcade shoot-em-up',
   race: 'arcade racing game',
+  topDown: 'top-down action adventure',
 } as const;
 export type MusicFor = keyof typeof GAMES | 'versus';
 
@@ -35,13 +36,18 @@ function prompt(
   game: MusicFor,
 ): string {
   if (game === 'versus') return fightPrompt({ mood, bpm, key }, boss);
+  const arcade = game !== 'topDown';
   return [
     `Instrumental ${game === 'race' ? (boss ? 'final lap' : 'race') : boss ? 'boss battle' : 'stage'} theme for a 16-bit era ${GAMES[game]}.`,
     `Mood: ${mood}.`,
     `${bpm} BPM. Key of ${key}.`,
     boss
-      ? 'Arcade sound: urgent sampled synth leads, driving slap bass, hard rock drums, orchestral hits.'
-      : 'Arcade sound: soaring sampled synth leads, driving slap bass, tight fast drums, a catchy heroic melody.',
+      ? arcade
+        ? 'Arcade sound: urgent sampled synth leads, driving slap bass, hard rock drums, orchestral hits.'
+        : 'Console adventure sound: urgent sampled strings and brass, pounding timpani and drums, a relentless bass line.'
+      : arcade
+        ? 'Arcade sound: soaring sampled synth leads, driving slap bass, tight fast drums, a catchy heroic melody.'
+        : 'Console adventure sound: sampled flute, plucked strings, warm strings and light hand drums, a curious melody that is easy to remember.',
     LOOPS,
     PLAYED,
   ].join(' ');
@@ -90,6 +96,9 @@ export function shooter2MusicAsk(
     bpm: music[track].bpm,
     // A bout is over after a loop or two: a loose one is hardly heard there.
     ...(game === 'versus' ? { settle: 0.2 } : {}),
+    // Flutes and plucked strings repeat less strictly than drums and bass: of the
+    // first real game's six clips one looped cleanly, the others at 0.27 to 0.42.
+    ...(game === 'topDown' ? { settle: 0.2, fades: true } : {}),
   };
 }
 

@@ -6,7 +6,7 @@
 // because the demo loops and restarts on death:
 //  - shmups actively weave + autofire (enemies supply the action);
 //  - the fighter ignores this entirely and runs both sides on its own AI
-//    (engine.attract), so its pilot is neutral;
+//    (engine.attract), so its pilot is neutral, and so does adventure2;
 //  - platformer/adventure stay low-risk (idle/short shuffles) so the real world,
 //    backdrop and weather read as a living diorama rather than a bot faceplanting.
 import { InputBroker, type GameHost, type InputSnapshot } from '@sparkade/engine';

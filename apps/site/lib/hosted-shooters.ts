@@ -1,12 +1,13 @@
 // When a Shooter request is made as a shooter2 game on this deployment, an
 // H-Shooter request as an hshooter2 game, a Fighter request as a fighter2 game,
-// a Racing request as a racing2 game, and the settings that game is made with.
-// It works as platformer2's does (website-platformer2.ts, kiosk-platformer2.ts),
-// with a set of switches for each type (SPARKADE_SHOOTER2_*,
-// SPARKADE_HSHOOTER2_*, SPARKADE_FIGHTER2_*, SPARKADE_RACING2_*):
+// a Racing request as a racing2 game, an Adventure request as an adventure2 game,
+// and the settings that game is made with. It works as platformer2's does
+// (website-platformer2.ts, kiosk-platformer2.ts), with a set of switches for each
+// type (SPARKADE_SHOOTER2_*, SPARKADE_HSHOOTER2_*, SPARKADE_FIGHTER2_*,
+// SPARKADE_RACING2_*, SPARKADE_ADVENTURE2_*):
 //   - a website game when _GENERATION and _REPLACE_SHOOTER (for hshooter2,
 //     _REPLACE_HSHOOTER; for fighter2, _REPLACE_FIGHTER; for racing2,
-//     _REPLACE_RACING) are both on;
+//     _REPLACE_RACING; for adventure2, _REPLACE_ADVENTURE) are both on;
 //   - a kiosk's game when _GENERATION and _KIOSKS are both on and the kiosk
 //     that sent the job says it can play the type.
 // Off (the default), a game is made exactly as before; nothing a visitor or a
@@ -25,6 +26,12 @@ import {
   fighter2ReplacesFighter,
   resolvedFighter2Settings,
 } from '@sparkade/server/pipeline/fighter2-settings';
+import {
+  ADVENTURE2_ARCHETYPE,
+  adventure2ForKiosks,
+  adventure2ReplacesAdventure,
+  resolvedAdventure2Settings,
+} from '@sparkade/server/pipeline/adventure2-settings';
 import {
   HSHOOTER2_ARCHETYPE,
   hshooter2ForKiosks,
@@ -79,6 +86,13 @@ const PAINTED = [
     replaces: racing2ReplacesRacing as Switch,
     forKiosks: racing2ForKiosks as Switch,
     settings: resolvedRacing2Settings,
+  },
+  {
+    archetype: ADVENTURE2_ARCHETYPE,
+    of: 'adventure',
+    replaces: adventure2ReplacesAdventure as Switch,
+    forKiosks: adventure2ForKiosks as Switch,
+    settings: resolvedAdventure2Settings,
   },
 ] as const;
 

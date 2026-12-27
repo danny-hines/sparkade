@@ -33,6 +33,8 @@ import {
 } from './platformer2-settings';
 import { FIGHTER2_CHECKS, FIGHTER2_PAINTINGS } from './fighter2-paint';
 import { fighter2ImageModel, fighter2Music } from './fighter2-settings';
+import { ADVENTURE2_PAINTINGS } from './adventure2-paint';
+import { adventure2ImageModel, adventure2Music } from './adventure2-settings';
 import { HSHOOTER2_PAINTINGS } from './hshooter2-paint';
 import { hshooter2ImageModel, hshooter2Music } from './hshooter2-settings';
 import { RACING2_PAINTINGS } from './racing2-paint';
@@ -174,6 +176,9 @@ interface PaintedCosts {
   paintings: number;
   checks?: number;
   music: boolean;
+  /** Its levels and cast are not asked of a text model, nor its cover of the
+   * server's own image model. */
+  madeRooms?: boolean;
 }
 
 export const shooter2GenerationEstimate = (
@@ -249,12 +254,31 @@ export const racing2GenerationEstimate = (
     env,
   );
 
-/** The estimate for a painted V2 game: its text passes and the one
+export const adventure2GenerationEstimate = (
+  c: SparkadeConfig,
+  hasPhoto: boolean,
+  busy: boolean,
+  env: Record<string, string | undefined> = process.env,
+) =>
+  paintedGenerationEstimate(
+    {
+      painter: adventure2ImageModel(c, env),
+      paintings: ADVENTURE2_PAINTINGS,
+      music: adventure2Music(c, env) === 'generated',
+      madeRooms: true,
+    },
+    c,
+    hasPhoto,
+    busy,
+    env,
+  );
+
+/** The estimate for a painted V2 game: its type's text passes and the one
  * that describes its world, its cover (and portraits, with a photo) by the
  * server's own image model, every painting by its own painter, and its music.
  * Same shape as `generationEstimate`. */
 function paintedGenerationEstimate(
-  { painter, paintings: count, checks, music }: PaintedCosts,
+  { painter, paintings: count, checks, music, madeRooms }: PaintedCosts,
   c: SparkadeConfig,
   hasPhoto: boolean,
   busy: boolean,
@@ -273,7 +297,7 @@ function paintedGenerationEstimate(
       review: stageModel('review'),
     },
     c.pricing,
-    { worldDescription: true, ...(checks ? { paintingChecks: checks } : {}) },
+    { worldDescription: true, madeRooms, ...(checks ? { paintingChecks: checks } : {}) },
   );
   const paintings = mock ? 0 : imageEditExpectedCost(painter);
   const musicUsd =
@@ -283,7 +307,8 @@ function paintedGenerationEstimate(
       ? null
       : textUsd +
         paintings * count +
-        (hasPhoto ? 3 : 1) * Math.max(0, c.imageGeneration.pricePerImageUsd) +
+        ((hasPhoto ? 2 : 0) + (madeRooms ? 0 : 1)) *
+          Math.max(0, c.imageGeneration.pricePerImageUsd) +
         musicUsd;
   return {
     usd,

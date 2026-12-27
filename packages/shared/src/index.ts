@@ -25,3 +25,5 @@ export * from './shooter2';
 export * from './fighter2';
 export * from './fighter2-sheet';
 export * from './racing2';
+export * from './adventure2';
+export * from './adventure2-list';

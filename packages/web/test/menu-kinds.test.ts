@@ -12,6 +12,7 @@ describe('kinds of game', () => {
     expect(gameKind({ archetype: 'hshooter2' as ArchetypeId })?.id).toBe('hshooter');
     expect(gameKind({ archetype: 'fighter2' as ArchetypeId })?.id).toBe('fighter');
     expect(gameKind({ archetype: 'racing2' as ArchetypeId })?.id).toBe('racing');
+    expect(gameKind({ archetype: 'adventure2' as ArchetypeId })?.id).toBe('adventure');
   });
 
   it('gets the waiting room of its painted version ready', () => {
@@ -22,7 +23,7 @@ describe('kinds of game', () => {
       hshooter: 'side-hangar',
       fighter: 'gym',
       racing: 'test-track',
-      adventure: undefined,
+      adventure: 'test-dungeon',
     });
   });
 });

@@ -1,5 +1,6 @@
 import {
   fighter2AssetLabel,
+  adventure2AssetLabel,
   hshooter2AssetLabel,
   racing2AssetLabel,
   shooter2AssetLabel,
@@ -153,6 +154,7 @@ export function projectGenerationEvents(
           hshooter2AssetLabel(briefText(e.payload?.role)) ??
           fighter2AssetLabel(briefText(e.payload?.role)) ??
           racing2AssetLabel(briefText(e.payload?.role)) ??
+          adventure2AssetLabel(briefText(e.payload?.role)) ??
           briefText(e.payload?.role)
             .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
             .replace(/([a-z])(\d+)/gi, '$1 $2')

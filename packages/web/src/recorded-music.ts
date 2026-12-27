@@ -1,13 +1,15 @@
 // A stored V2 game's recorded music (platformer2-music-*.wav,
 // shooter2-music-*.wav, hshooter2-music-*.wav, fighter2-music-*.wav,
-// racing2-music-*.wav), when the server made any: fetched as bytes for the game
-// host, which decodes them and plays them in place of the spec's notes. A track
-// that is not listed or cannot be fetched is simply left out; that song then
-// plays from its notes, or in a fighter2 game from another bout's recording.
+// racing2-music-*.wav, adventure2-music-*.wav), when the server made any:
+// fetched as bytes for the game host, which decodes them and plays them in place
+// of the spec's notes. A track that is not listed or cannot be fetched is simply
+// left out; that song then plays from its notes, or in a fighter2 game from
+// another bout's recording.
 import type { RecordedTrackName } from '@sparkade/engine';
 import {
   FIGHTER2_MUSIC_ROLES,
   GENERATED_GAME_ASSET_FILES,
+  ADVENTURE2_MUSIC_ROLES,
   HSHOOTER2_MUSIC_ROLES,
   PLATFORMER2_MUSIC_ROLES,
   RACING2_MUSIC_ROLES,
@@ -22,6 +24,7 @@ const TRACKS = [
   HSHOOTER2_MUSIC_ROLES,
   FIGHTER2_MUSIC_ROLES,
   RACING2_MUSIC_ROLES,
+  ADVENTURE2_MUSIC_ROLES,
 ].flatMap((roles) => Object.entries(roles) as [RecordedTrackName, V2AssetRole][]);
 
 export type RecordedMusic = Partial<Record<RecordedTrackName, ArrayBuffer>>;

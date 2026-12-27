@@ -46,6 +46,7 @@ describe('which builds have a room', () => {
     expect(roomKind([brief({ archetype: 'shooter', makes: 'shooter2' })])).toBe('hangar');
     expect(roomKind([brief({ archetype: 'hshooter', makes: 'hshooter2' })])).toBe('side-hangar');
     expect(roomKind([brief({ archetype: 'racing', makes: 'racing2' })])).toBe('test-track');
+    expect(roomKind([brief({ archetype: 'adventure', makes: 'adventure2' })])).toBe('test-dungeon');
   });
 
   it('is told by the hero of one when the cloud does not say it at once', () => {

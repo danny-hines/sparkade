@@ -16,6 +16,7 @@ import {
   generationEstimate,
   platformer2GenerationEstimate,
   fighter2GenerationEstimate,
+  adventure2GenerationEstimate,
   hshooter2GenerationEstimate,
   racing2GenerationEstimate,
   shooter2GenerationEstimate,
@@ -126,6 +127,7 @@ async function handle(request: NextRequest, context: Context): Promise<Response>
           hshooter2: hshooter2GenerationEstimate,
           fighter2: fighter2GenerationEstimate,
           racing2: racing2GenerationEstimate,
+          adventure2: adventure2GenerationEstimate,
         }[painted.archetype];
         return NextResponse.json(estimate(defaultConfig(), photo, false));
       }

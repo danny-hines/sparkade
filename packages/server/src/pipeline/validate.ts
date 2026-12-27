@@ -4,6 +4,7 @@
 // from the runner via the archetypes registry.
 import Ajv2020, { type ValidateFunction } from 'ajv/dist/2020.js';
 import {
+  ADVENTURE2_QUEST_SCHEMA,
   platformerMechanics,
   ADVENTURE_ROOM_COLUMNS,
   ARCHETYPE_SCHEMAS,
@@ -80,9 +81,7 @@ export function validateAgainst(
 }
 
 /** The type a V2 game's spec is otherwise a spec of; null for any other type. */
-export const v2SpecBase = (
-  archetype: string,
-): 'platformer' | 'shooter' | 'hshooter' | 'fighter' | 'racing' | null =>
+export const v2SpecBase = (archetype: string): V2Base | null =>
   archetype in V2_BASES ? V2_BASES[archetype as DevArchetypeId] : null;
 const V2_BASES = {
   platformer2: 'platformer',
@@ -90,28 +89,34 @@ const V2_BASES = {
   hshooter2: 'hshooter',
   fighter2: 'fighter',
   racing2: 'racing',
+  adventure2: 'adventure',
 } as const satisfies Record<DevArchetypeId, ArchetypeId>;
-/** How the levels of a painted shooter are flown: a field only it has. */
-const FLIGHT_SCHEMAS: Partial<Record<RuntimeArchetypeId, Record<string, unknown>>> = {
-  shooter2: SHOOTER2_FLIGHT_SCHEMA,
-  hshooter2: HSHOOTER2_FLIGHT_SCHEMA,
+type V2Base = (typeof V2_BASES)[DevArchetypeId];
+/** The field only a painted V2 game has, for those that have one: how a
+ * shooter's levels are flown, an adventure's two worlds. */
+const OWN_FIELDS: Partial<
+  Record<RuntimeArchetypeId, { field: string; schema: Record<string, unknown> }>
+> = {
+  shooter2: { field: 'flight', schema: SHOOTER2_FLIGHT_SCHEMA },
+  hshooter2: { field: 'flight', schema: HSHOOTER2_FLIGHT_SCHEMA },
+  adventure2: { field: 'quest', schema: ADVENTURE2_QUEST_SCHEMA },
 };
 
 export function validateGameSchema(archetype: RuntimeArchetypeId, spec: unknown): LintError[] {
   // A stored V2 game is checked against the schema of the type it was designed
-  // as, its archetype aside (and, for a painted shooter, the field only it has).
+  // as, its archetype aside (and, for a painted one, the field only it has).
   const base = v2SpecBase(archetype);
   if (base) {
     const schema = [`game:${base}`, ARCHETYPE_SCHEMAS[base]] as const;
     const record = spec as Record<string, unknown> | null;
     if (typeof record !== 'object' || record === null || Array.isArray(record))
       return validateAgainst(...schema, spec);
-    const { flight, ...shared } = record;
-    const flightSchema = FLIGHT_SCHEMAS[archetype];
-    const own = flightSchema
-      ? validateAgainst(`game:${archetype}:flight`, flightSchema, flight).map((error) => ({
+    const own = OWN_FIELDS[archetype];
+    const { [own?.field ?? '']: value, ...shared } = record;
+    const ownErrors = own
+      ? validateAgainst(`game:${archetype}:${own.field}`, own.schema, value).map((error) => ({
           ...error,
-          path: `/flight${error.path === '/' ? '' : error.path}`,
+          path: `/${own.field}${error.path === '/' ? '' : error.path}`,
         }))
       : [];
     const errors =
@@ -126,9 +131,9 @@ export function validateGameSchema(archetype: RuntimeArchetypeId, spec: unknown)
           ];
     return [
       ...errors,
-      ...own,
+      ...ownErrors,
       ...validateAgainst(...schema, {
-        ...(flightSchema ? shared : record),
+        ...shared,
         archetype: base,
       }),
     ];

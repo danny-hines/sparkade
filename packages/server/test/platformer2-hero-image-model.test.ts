@@ -333,6 +333,26 @@ describe('an image edit with retries', () => {
     return { result, attempts, waits, calls: () => calls, slots: () => inSlot };
   };
 
+  it('gives the first try a minute when another can follow, and the last one all its time', async () => {
+    const given = async (maxRetries: number) => {
+      const times: (number | undefined)[] = [];
+      await editImageWithRetries(NB3, request, {
+        signal: new AbortController().signal,
+        maxRetries,
+        timeoutMs: 120_000,
+        wait: async () => {},
+        edit: async (_model, _request, options) => {
+          times.push(options?.timeoutMs);
+          if (times.length <= maxRetries) throw new ProviderHttpError('busy', 503, null, '');
+          return { png, costUsd: 0.05 };
+        },
+      });
+      return times;
+    };
+    expect(await given(1)).toEqual([60_000, 120_000]);
+    expect(await given(0)).toEqual([120_000]);
+  });
+
   it('asks again after a busy server, a dead line and an answer with no picture', async () => {
     const r = run([
       new ProviderHttpError('busy', 429, 4, ''),

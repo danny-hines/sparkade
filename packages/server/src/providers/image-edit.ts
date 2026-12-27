@@ -82,6 +82,11 @@ export interface ImageEditModel {
  * 1536 by 1024, so 2K is the smallest size that does not shrink it. */
 export const IMAGE_EDIT_SIZE = '2K';
 const DEFAULT_TIMEOUT_MS = 300_000;
+/** How long the first try of a picture is waited for. One takes about ten
+ * seconds and hardly ever forty; now and then a call just hangs, and asking
+ * again is far quicker than waiting for it. Later tries get the whole time, for
+ * a day on which the provider is slow. */
+const FIRST_TRY_MS = 60_000;
 
 const nearestAspect = (width: number, height: number, choices: readonly string[]): string => {
   const ratio = width / height;
@@ -570,11 +575,14 @@ export async function editImageWithRetries(
       }));
   for (let attempt = 0; ; attempt++) {
     if (options.signal.aborted) throw new Error('aborted');
+    const longest = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    // Only when there is another try to come.
+    const hurried = attempt === 0 && options.maxRetries > 0;
     try {
       const answer = await slot(() =>
         edit(model, request, {
           signal: options.signal,
-          ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
+          timeoutMs: hurried ? Math.min(longest, FIRST_TRY_MS) : longest,
         }),
       );
       options.onAttempt?.({ costUsd: answer.costUsd, failed: false });

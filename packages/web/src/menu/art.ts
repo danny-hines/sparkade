@@ -10,6 +10,7 @@ import plateUrl from './art/plate.webp';
 import gymUrl from './art/room-gym.webp';
 import hangarUrl from './art/room-hangar.webp';
 import sideHangarUrl from './art/room-side-hangar.webp';
+import testDungeonUrl from './art/room-test-dungeon.webp';
 import testTrackUrl from './art/room-test-track.webp';
 import workshopUrl from './art/room-workshop.webp';
 import typesUrl from './art/types.webp';
@@ -62,6 +63,7 @@ const ROOMS: Record<RoomKind, string> = {
   'side-hangar': sideHangarUrl,
   gym: gymUrl,
   'test-track': testTrackUrl,
+  'test-dungeon': testDungeonUrl,
 };
 const stills = new Map<RoomKind, Promise<ImageBitmap>>();
 

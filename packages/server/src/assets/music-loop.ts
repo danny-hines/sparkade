@@ -364,6 +364,30 @@ export interface LoopedTrack {
   match: number;
 }
 
+const FADE_SECONDS = 3;
+/** For a clip that never comes back to where it was: the first half minute of it,
+ * which fades out and then starts again. */
+export function fadedTrackFromWav(source: Buffer): LoopedTrack | null {
+  const pcm = decodeWav(source);
+  const mono = resample(toMono(pcm), pcm.sampleRate, MUSIC_TRACK_SAMPLE_RATE);
+  const length = Math.min(mono.length, (MAX_LOOP_SECONDS - 1) * MUSIC_TRACK_SAMPLE_RATE);
+  const fade = FADE_SECONDS * MUSIC_TRACK_SAMPLE_RATE;
+  if (length < MIN_LOOP_SECONDS * MUSIC_TRACK_SAMPLE_RATE + fade) return null;
+  // Nothing to be heard on it.
+  if (mono.reduce((most, v) => Math.max(most, Math.abs(v)), 0) < 0.01) return null;
+  // A short breath of silence before it starts again.
+  const samples = new Float32Array(length + Math.round(0.4 * MUSIC_TRACK_SAMPLE_RATE));
+  samples.set(mono.subarray(0, length));
+  for (let i = 0; i < fade; i++) samples[length - 1 - i]! *= Math.sin(((i / fade) * Math.PI) / 2);
+  return {
+    wav: encodeWav16(normalizeLoudness(samples), MUSIC_TRACK_SAMPLE_RATE),
+    seconds: samples.length / MUSIC_TRACK_SAMPLE_RATE,
+    bpm: null,
+    bars: null,
+    match: 0,
+  };
+}
+
 /** A model's WAV as a stored, looping track; null when it will not loop. */
 export function loopTrackFromWav(
   source: Buffer,

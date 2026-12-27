@@ -2,6 +2,11 @@
 // for. What each is designed as is `designArchetypeFor` (packages/shared).
 import type { DevArchetypeId, SparkadeConfig } from '@sparkade/shared';
 import {
+  ADVENTURE2_ARCHETYPE,
+  adventure2Ready,
+  adventure2ReplacesAdventure,
+} from './adventure2-settings';
+import {
   PLATFORMER2_ARCHETYPE,
   platformer2GenerationEnabled,
   platformer2ReplacesPlatformer,
@@ -18,7 +23,7 @@ import { SHOOTER2_ARCHETYPE, shooter2Ready, shooter2ReplacesShooter } from './sh
 type Env = Record<string, string | undefined>;
 type V2Config = Pick<
   SparkadeConfig,
-  'platformer2' | 'shooter2' | 'hshooter2' | 'fighter2' | 'racing2'
+  'platformer2' | 'shooter2' | 'hshooter2' | 'fighter2' | 'racing2' | 'adventure2'
 >;
 
 /** The V2 type a local request for `value` is made as, or null when it is made
@@ -36,6 +41,8 @@ export function madeAsV2(
     return hshooter2Ready(config(), env) ? HSHOOTER2_ARCHETYPE : null;
   if (value === FIGHTER2_ARCHETYPE) return fighter2Ready(config(), env) ? FIGHTER2_ARCHETYPE : null;
   if (value === RACING2_ARCHETYPE) return racing2Ready(config(), env) ? RACING2_ARCHETYPE : null;
+  if (value === ADVENTURE2_ARCHETYPE)
+    return adventure2Ready(config(), env) ? ADVENTURE2_ARCHETYPE : null;
   if (value === 'platformer')
     return platformer2ReplacesPlatformer(config(), env) ? PLATFORMER2_ARCHETYPE : null;
   if (value === 'shooter')
@@ -45,5 +52,7 @@ export function madeAsV2(
   if (value === 'fighter')
     return fighter2ReplacesFighter(config(), env) ? FIGHTER2_ARCHETYPE : null;
   if (value === 'racing') return racing2ReplacesRacing(config(), env) ? RACING2_ARCHETYPE : null;
+  if (value === 'adventure')
+    return adventure2ReplacesAdventure(config(), env) ? ADVENTURE2_ARCHETYPE : null;
   return null;
 }

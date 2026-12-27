@@ -1,7 +1,8 @@
 // A Shooter job made as a shooter2 game on this deployment, an H-Shooter job as
-// an hshooter2 game, a Fighter job as a fighter2 game and a Racing job as a
-// racing2 game: for the website by one switch, for a kiosk that says it can play
-// one by another, and the bundle that comes out passes both kiosks'
+// an hshooter2 game, a Fighter job as a fighter2 game, a Racing job as a racing2
+// game and an Adventure job as an adventure2 game: for the website by one switch,
+// for a kiosk that says it can play one by another, and the bundle that comes out
+// passes both kiosks'
 // own install checks. Mock provider throughout: no network, nothing paid, no
 // database.
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -11,6 +12,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   FIGHTER2_ART_ROLE,
   FIGHTER2_MUSIC_ROLES,
+  ADVENTURE2_ART_ROLE,
+  ADVENTURE2_MUSIC_ROLES,
   HSHOOTER2_ART_ROLE,
   HSHOOTER2_MUSIC_ROLES,
   RACING2_ART_ROLE,
@@ -56,6 +59,7 @@ const TYPES = [
     },
     prefix: 'SPARKADE_SHOOTER2_',
     replaces: 'replaceShooter',
+    more: {},
     room: 'hangar',
     art: SHOOTER2_ART_ROLE,
     music: Object.values(SHOOTER2_MUSIC_ROLES) as string[],
@@ -73,6 +77,7 @@ const TYPES = [
     },
     prefix: 'SPARKADE_HSHOOTER2_',
     replaces: 'replaceHshooter',
+    more: {},
     room: 'side-hangar',
     art: HSHOOTER2_ART_ROLE,
     music: Object.values(HSHOOTER2_MUSIC_ROLES) as string[],
@@ -83,6 +88,7 @@ const TYPES = [
     of: 'fighter',
     other: 'shooter',
     kiosks: { ...KEYS, SPARKADE_FIGHTER2_GENERATION: '1', SPARKADE_FIGHTER2_KIOSKS: '1' },
+    more: {},
     website: {
       ...KEYS,
       SPARKADE_FIGHTER2_GENERATION: '1',
@@ -100,6 +106,7 @@ const TYPES = [
     of: 'racing',
     other: 'shooter',
     kiosks: { ...KEYS, SPARKADE_RACING2_GENERATION: '1', SPARKADE_RACING2_KIOSKS: '1' },
+    more: {},
     website: {
       ...KEYS,
       SPARKADE_RACING2_GENERATION: '1',
@@ -112,11 +119,35 @@ const TYPES = [
     music: Object.values(RACING2_MUSIC_ROLES) as string[],
     told: ['Starting grid is ready', 'Track is ready', 'View of race 1 is ready'],
   },
+  {
+    type: 'adventure2',
+    of: 'adventure',
+    other: 'shooter',
+    kiosks: {
+      ...KEYS,
+      SPARKADE_ADVENTURE2_GENERATION: '1',
+      SPARKADE_ADVENTURE2_KIOSKS: '1',
+      SPARKADE_ADVENTURE2_IDEA: 'worlds',
+    },
+    /** Which kind it makes: without this setting, either. */
+    more: { idea: 'worlds' },
+    website: {
+      ...KEYS,
+      SPARKADE_ADVENTURE2_GENERATION: '1',
+      SPARKADE_ADVENTURE2_REPLACE_ADVENTURE: '1',
+    },
+    prefix: 'SPARKADE_ADVENTURE2_',
+    replaces: 'replaceAdventure',
+    room: 'test-dungeon',
+    art: ADVENTURE2_ART_ROLE,
+    music: Object.values(ADVENTURE2_MUSIC_ROLES) as string[],
+    told: ['Hero on the move is ready', 'Area 1 is ready', 'Area 1 in the other world is ready'],
+  },
 ] as const;
 
 describe.each(TYPES)(
   'the $type switches here',
-  ({ type, of, other, kiosks, website, prefix, replaces }) => {
+  ({ type, of, other, kiosks, website, prefix, replaces, more }) => {
     const older = NEW_KIOSK.filter((id) => id !== type);
     const job = (playableArchetypes?: string[]) => ({
       requestedArchetype: of,
@@ -132,6 +163,7 @@ describe.each(TYPES)(
         [replaces]: false,
         imageModel: 'meta:muse-image-2.0',
         music: 'generated',
+        ...more,
       });
       for (const list of [undefined, [], older]) expect(kioskPainted(job(list), kiosks)).toBeNull();
       for (const env of [{}, website, { ...kiosks, [`${prefix}KIOSKS`]: '0' }])
@@ -251,7 +283,9 @@ describe.each(TYPES)('a job for a $of here', (painted) => {
         checkpoint.state.events[0]!.attempt,
       ).map((item) => item.message);
       for (const words of painted.told) expect(shown).toContain(words);
-      expect(shown.filter((message) => /(shooter|fighter|racing) ?2/i.test(message))).toEqual([]);
+      expect(
+        shown.filter((message) => /(shooter|fighter|racing|adventure) ?2/i.test(message)),
+      ).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

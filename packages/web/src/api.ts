@@ -66,6 +66,7 @@ export type V2AssetRole = Extract<
   | `hshooter2${string}`
   | `fighter2${string}`
   | `racing2${string}`
+  | `adventure2${string}`
 >;
 
 export interface LateArtState {

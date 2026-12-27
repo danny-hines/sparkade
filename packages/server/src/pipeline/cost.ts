@@ -80,6 +80,8 @@ export function estimateGenerationCost(
     worldDescription?: boolean;
     /** fighter2: painted boards a text model looks at. */
     paintingChecks?: number;
+    /** adventure2: its levels and cast are made without a text model. */
+    madeRooms?: boolean;
   } = {},
 ): number | null {
   const judges: ProviderUsage[] = [
@@ -134,8 +136,12 @@ export function estimateGenerationCost(
   ];
   const typical: [EstimateStage, ProviderUsage][] = [
     ['design', { input: 5200, output: 1800 }],
-    ['levels', { input: 7400, output: 4200 }],
-    ['entities', { input: 6800, output: 3200 }],
+    ...(options.madeRooms
+      ? []
+      : ([
+          ['levels', { input: 7400, output: 4200 }],
+          ['entities', { input: 6800, output: 3200 }],
+        ] as [EstimateStage, ProviderUsage][])),
     ['music', { input: 5600, output: 2600 }],
     ...(options.worldDescription
       ? [['entities', { input: 3600, output: 6000 }] as [EstimateStage, ProviderUsage]]

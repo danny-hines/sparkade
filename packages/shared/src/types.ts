@@ -2,7 +2,10 @@
 // the schemas are the contract (embedded verbatim in LLM prompts); these types
 // are the compile-time view of the same shapes.
 
+import type { Adventure2Idea, Adventure2Quest } from './adventure2';
 import type {
+  Adventure2Figure,
+  Adventure2Prop,
   ArchetypeId,
   BackdropVariantId,
   Difficulty,
@@ -904,6 +907,47 @@ export interface HShooter2ArtManifest {
   backdrops: Partial<Record<HShooter2Place, { width: number; height: number; pieces: number }>>;
 }
 
+/** An adventure built around one idea: two worlds the hero crosses between, or a
+ * hook that pulls them across the drops. An adventure's fields, plus `quest`,
+ * which holds the idea and the rooms that are played: `levels` only keeps the
+ * shape of the adventure it was designed as.
+ * Kept out of `GameSpec` like Shooter2Spec. */
+export interface Adventure2Spec extends Omit<AdventureSpec, 'archetype'> {
+  archetype: 'adventure2';
+  quest: Adventure2Quest;
+}
+
+/** A painted sheet of one figure's frames, drawn with its feet at a spot. */
+export interface Adventure2Sheet {
+  /** Frames lie in reading order. A hero's sheet has as many for each of the
+   * three ways to face (toward, to the right, away), in that order. */
+  columns: number;
+  rows: number;
+  /** A frame, in world units, and where in it the feet are. */
+  cell: readonly [w: number, h: number];
+  foot: readonly [x: number, y: number];
+  /** Where a hand is in each frame, in units from the feet, and how far toward
+   * the camera (one behind the body is below 0). Of a hero painted with empty
+   * hands it is the right one, and the game draws the weapon there; without this
+   * the weapon is in the painting. Of `heroHook` it is the one that throws, where
+   * the line begins. */
+  hands?: readonly (readonly [x: number, y: number, near: number])[];
+}
+
+/** A stored adventure2 game's art description (the `adventure2Art` file). What
+ * it leaves out could not be painted, and the game draws it plainly. */
+export interface Adventure2ArtManifest {
+  version: 1;
+  /** The light of each world (hex), for what crosses over; with the hook, its
+   * own, twice. */
+  glow: readonly [string, string];
+  figures: Partial<Record<Adventure2Figure, Adventure2Sheet>>;
+  /** Cut from the one picture of them, in its pixels. */
+  props: Partial<Record<Adventure2Prop, { x: number; y: number; w: number; h: number }>>;
+  /** For each area, whether each of the worlds there are is painted. */
+  grounds: readonly (readonly boolean[])[];
+}
+
 /** What the engine can run: every stored game, plus dev-only archetypes. */
 export type RuntimeGameSpec =
   | GameSpec
@@ -911,7 +955,8 @@ export type RuntimeGameSpec =
   | Shooter2Spec
   | HShooter2Spec
   | import('./fighter2').Fighter2Spec
-  | import('./racing2').Racing2Spec;
+  | import('./racing2').Racing2Spec
+  | Adventure2Spec;
 
 // ---------------------------------------------------------------------------
 // Design doc (output of the design pass; design.schema.json)
@@ -1382,7 +1427,7 @@ export interface JobRecord {
   promptText: string;
   sourceKind: 'voice' | 'preset' | 'surprise' | 'typed';
   /** Explicit engine selected by the player; survives retries. `platformer2`
-   * (and `shooter2` and `hshooter2`, each its own switch) only on a local server with the platformer2 generation switch on (see
+   * (and `shooter2`, `hshooter2` and `adventure2`, each its own switch) only on a local server with the platformer2 generation switch on (see
    * packages/server/src/pipeline/platformer2-settings.ts). */
   requestedArchetype?: import('./constants').RuntimeArchetypeId;
   /** Structured guided-creation inputs. Absent on legacy jobs. */
@@ -1479,8 +1524,8 @@ export interface GeneratedGameAsset {
   role: GeneratedGameAssetRole;
   filename: string;
   /** A PNG but for a V2 game's own files (`generatedGameAssetMimeType`): the
-   * platformer2 hero manifest and the shooter2 and hshooter2 art descriptions
-   * are JSON, the recorded music WAV, and those two types' pictures WebP. For the platformer2
+   * platformer2 hero manifest and the shooter2, hshooter2 and adventure2 art
+   * descriptions are JSON, the recorded music WAV, and those types' pictures WebP. For the platformer2
    * manifest `width` and `height` are the scale-1 sheet size it describes, for
    * the shooter2 one a roll frame's size; for a music track `width` is its
    * length in milliseconds and `height` its sample rate in Hz. */
@@ -1785,6 +1830,24 @@ export interface SparkadeConfig {
     /** `generated` (the default) asks a music model for a recorded track a race
      * and one for the last lap; `composed` plays the spec's note data only. */
     music?: 'composed' | 'generated';
+  };
+  /** Server-only adventure2 generation settings; absent means all defaults.
+   * Read ONLY through packages/server/src/pipeline/adventure2-settings.ts. */
+  adventure2?: {
+    /** Accept `requestedArchetype=adventure2` (local generation only). Default false. */
+    generation?: boolean;
+    /** With `generation` on, make a local request for `adventure` as an
+     * adventure2 game. Default false. */
+    replaceAdventure?: boolean;
+    /** The image model that paints it, as `<provider>:<model id>`; it must take
+     * reference pictures. Default `meta:muse-image-2.0`. */
+    imageModel?: string | null;
+    /** `generated` (the default) asks a music model for a recorded track an
+     * area and one for the guardian; `composed` plays the spec's note data only. */
+    music?: 'composed' | 'generated';
+    /** What its games are built around: `worlds`, `hook`, or `auto` (the
+     * default): what the player's words ask for, else either one. */
+    idea?: Adventure2Idea | 'auto';
   };
 }
 

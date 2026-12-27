@@ -22,6 +22,7 @@ import {
 import { ProviderAuthError } from '../providers/base';
 import { isTerrainRole, mockTerrainAnswer } from './platformer2-terrain';
 import { mockFighter2Painting } from './fighter2-paint';
+import { mockAdventure2Painting } from './adventure2-paint';
 import { mockHShooter2Painting } from './hshooter2-paint';
 import { mockRacing2Painting } from './racing2-paint';
 import { mockShooter2Painting } from './shooter2-paint';
@@ -59,7 +60,8 @@ export async function executeProviderTask(
         (await mockShooter2Painting(task.request.role, image)) ??
         (await mockHShooter2Painting(task.request.role, image)) ??
         (await mockFighter2Painting(task.request.role, image)) ??
-        (await mockRacing2Painting(task.request.role, image));
+        (await mockRacing2Painting(task.request.role, image)) ??
+        (await mockAdventure2Painting(task.request.role, image));
       if (painting) return { kind: 'image-edit', image: painting.toString('base64'), costUsd: 0 };
       if (!image) throw new Error(`The mock painter has no picture for ${task.request.role}`);
     }
@@ -87,7 +89,7 @@ export async function executeProviderTask(
         ).toString('base64'),
         costUsd: 0,
       };
-    const answer = await editImageWith(parseImageEditModel(task.request.model), {
+    const request = {
       prompt,
       ...(image ? { image } : {}),
       width,
@@ -98,6 +100,11 @@ export async function executeProviderTask(
             references: task.request.references.map((picture) => Buffer.from(picture, 'base64')),
           }
         : {}),
+    };
+    // Well inside the time a cloud host gives one step, so that a call that
+    // hangs is given up here and asked for again by the host.
+    const answer = await editImageWith(parseImageEditModel(task.request.model), request, {
+      timeoutMs: 120_000,
     });
     return { kind: 'image-edit', image: answer.png.toString('base64'), costUsd: answer.costUsd };
   }

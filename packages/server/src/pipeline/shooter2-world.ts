@@ -213,6 +213,8 @@ export function shooter2WorldPrompt(design: DesignDoc): { system: string; user: 
 
 // ---------------------------------------------------------- filling the gaps
 
+/** Text a painter or the screen can use: plain ASCII, `most` long. What is longer
+ * ends with its last whole sentence, or else its last whole phrase. */
 export const plain = (value: unknown, least: number, most: number): string | null => {
   if (typeof value !== 'string') return null;
   const clean = value
@@ -225,7 +227,10 @@ export const plain = (value: unknown, least: number, most: number): string | nul
   if (clean.length < least) return null;
   if (clean.length <= most) return clean;
   const cut = clean.slice(0, most);
-  return cut.slice(0, Math.max(cut.lastIndexOf('. ') + 1, cut.lastIndexOf(' '))).trim();
+  const sentence = cut.lastIndexOf('. ') + 1;
+  if (sentence > most * 0.6) return cut.slice(0, sentence);
+  const phrase = Math.max(cut.lastIndexOf('; '), cut.lastIndexOf(', '));
+  return cut.slice(0, phrase > most * 0.5 ? phrase : cut.lastIndexOf(' ')).trim();
 };
 
 const FLEETS: readonly Omit<Shooter2Fleet, 'sixth'>[] = [

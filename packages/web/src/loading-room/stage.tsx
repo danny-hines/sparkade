@@ -2,8 +2,9 @@
 // feeds it the job's own events, and hands over to the play screen when the
 // player goes into the game. The building screen decides when it is there and
 // keeps its list. The rooms themselves are ./view.tsx (the workshop, for a
-// painted platformer), ../hangar/view.tsx (for a painted shooter) and
-// ../gym/view.tsx (for a painted fighter).
+// painted platformer), ../hangar/view.tsx (for a painted shooter),
+// ../gym/view.tsx (for a painted fighter), ../test-track/view.tsx (for a painted
+// racer) and ../test-dungeon/view.tsx (for a painted adventure).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { GameHost, type ArchetypeRuntime, type LikenessAssets } from '@sparkade/engine';
@@ -37,6 +38,8 @@ export interface OpenRoom {
 
 export interface OpenRoomOptions {
   gameId: string;
+  /** What has happened so far; the feed is given it too. */
+  events: readonly GenerationFeedEvent[];
   /** A finished file's address. */
   assetUrl(filename: string): string;
   onEnter(): void;
@@ -87,6 +90,7 @@ export function RoomStage(
     void (async () => {
       const made = await props.openRoom({
         gameId,
+        events: latest.current.events,
         assetUrl: (filename) => api.jobAssetUrl(jobId, filename),
         onEnter: () => {
           entered = true;

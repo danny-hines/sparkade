@@ -365,16 +365,18 @@ export type ArchetypeId = (typeof ARCHETYPE_IDS)[number];
  * refuse the bundle. The cloud makes a kiosk's Platformer job as platformer2
  * only for a job that names the type, and only while its kiosk switch is on
  * (apps/site/lib/kiosk-platformer2.ts). shooter2, the V2 vertical shooter,
- * hshooter2, the V2 horizontal one, fighter2, the V2 fighter, and racing2, the
- * V2 racer, are kept out and switched on the same way, each by settings of its
- * own (README, "shooter2 generation", "hshooter2 generation", "fighter2
- * generation" and "racing2 generation"). */
+ * hshooter2, the V2 horizontal one, fighter2, the V2 fighter, racing2, the V2
+ * racer, and adventure2, the V2 adventure, are kept out and switched on the same
+ * way, each by settings of its own (README, "shooter2 generation", "hshooter2
+ * generation", "fighter2 generation", "racing2 generation" and "adventure2
+ * generation"). */
 export const DEV_ARCHETYPE_IDS = [
   'platformer2',
   'shooter2',
   'hshooter2',
   'fighter2',
   'racing2',
+  'adventure2',
 ] as const;
 export type DevArchetypeId = (typeof DEV_ARCHETYPE_IDS)[number];
 /** Every archetype id the engine registry holds. */
@@ -388,6 +390,7 @@ const DESIGNED_AS: Readonly<Record<DevArchetypeId, ArchetypeId>> = {
   hshooter2: 'hshooter',
   fighter2: 'fighter',
   racing2: 'racing',
+  adventure2: 'adventure',
 };
 export function designArchetypeFor(id: RuntimeArchetypeId): ArchetypeId;
 export function designArchetypeFor(id: RuntimeArchetypeId | undefined): ArchetypeId | undefined;
@@ -423,6 +426,11 @@ export function isFighterFamily(archetype: string): archetype is 'fighter' | 'fi
 /** Today's racer and its 3D variant (racing2) share spec and cup rules. */
 export function isRacingFamily(archetype: string): archetype is 'racing' | 'racing2' {
   return archetype === 'racing' || archetype === 'racing2';
+}
+/** Today's adventure and its two-worlds variant (adventure2) are both called
+ * an adventure. They share story and boss, not rooms, controls or HUD. */
+export function isAdventureFamily(archetype: string): archetype is 'adventure' | 'adventure2' {
+  return archetype === 'adventure' || archetype === 'adventure2';
 }
 
 /** Minimum estimated interactive play time (seconds) — the five-minute rule. */
@@ -592,6 +600,21 @@ const HSHOOTER2_PLACE_FILES = Object.fromEntries(
     ];
   }),
 ) as Readonly<Record<HShooter2PlaceRole, string>>;
+
+// Each area of an adventure2 game is painted as one picture for each of its two
+// worlds.
+const ADVENTURE2_AREA_NUMBERS = [1, 2, 3] as const;
+const ADVENTURE2_WORLD_NUMBERS = [1, 2] as const;
+type Adventure2GroundRole =
+  `adventure2GroundArea${(typeof ADVENTURE2_AREA_NUMBERS)[number]}World${(typeof ADVENTURE2_WORLD_NUMBERS)[number]}`;
+const ADVENTURE2_GROUND_FILES = Object.fromEntries(
+  ADVENTURE2_AREA_NUMBERS.flatMap((area) =>
+    ADVENTURE2_WORLD_NUMBERS.map((world) => [
+      `adventure2GroundArea${area}World${world}`,
+      `adventure2-ground-area-${area}-world-${world}.webp`,
+    ]),
+  ),
+) as Readonly<Record<Adventure2GroundRole, string>>;
 
 /** Stable filenames for image-model-authored game art. These names are also the
  * HTTP allowlist; a manifest can never escape a game's assets directory. */
@@ -798,6 +821,28 @@ export const GENERATED_GAME_ASSET_FILES = {
   racing2MusicLevel2: 'racing2-music-level-2.wav',
   racing2MusicLevel3: 'racing2-music-level-3.wav',
   racing2MusicBoss: 'racing2-music-boss.wav',
+  // adventure2 only (ADVENTURE2_ONLY_ROLES): the hero's sheets, the two kinds of
+  // foe, the guardian, the things that stand about, every area in each of its
+  // worlds, the JSON that says what is where in them, and a recorded track an
+  // area and one for the guardian. A game of the hook has two sheets more, and
+  // one world.
+  adventure2Art: 'adventure2-art.json',
+  adventure2HeroWalk: 'adventure2-hero-walk.webp',
+  adventure2HeroAct: 'adventure2-hero-act.webp',
+  adventure2HeroHook: 'adventure2-hero-hook.webp',
+  adventure2Foe1: 'adventure2-foe-1.webp',
+  adventure2Foe2: 'adventure2-foe-2.webp',
+  adventure2Guardian: 'adventure2-guardian.webp',
+  adventure2GuardianCharge: 'adventure2-guardian-charge.webp',
+  adventure2Props: 'adventure2-props.webp',
+  // Its waiting room's own rooms, painted in this game's look (each world).
+  adventure2RoomWorld1: 'adventure2-room-world-1.webp',
+  adventure2RoomWorld2: 'adventure2-room-world-2.webp',
+  adventure2MusicLevel1: 'adventure2-music-level-1.wav',
+  adventure2MusicLevel2: 'adventure2-music-level-2.wav',
+  adventure2MusicLevel3: 'adventure2-music-level-3.wav',
+  adventure2MusicBoss: 'adventure2-music-boss.wav',
+  ...ADVENTURE2_GROUND_FILES,
   // Legacy, read-only compatibility: an experimental pipeline emitted these
   // files for a small number of saved games. New generations no longer create
   // them and the runtime intentionally ignores them in favor of curated packs,
@@ -1075,6 +1120,65 @@ export function racing2AssetLabel(role: string): string | null {
     Props: 'scenery',
     Bits: 'dust and spray',
     Pad: 'boost pad',
+  };
+  return labels[name] ?? null;
+}
+/** A stored adventure2 game's art description (`Adventure2ArtManifest`). */
+export const ADVENTURE2_ART_ROLE = 'adventure2Art' as const;
+/** The figures of an adventure2 game, a sheet of frames each. */
+export const ADVENTURE2_FIGURE_ROLES = {
+  heroWalk: 'adventure2HeroWalk',
+  heroAct: 'adventure2HeroAct',
+  foe1: 'adventure2Foe1',
+  foe2: 'adventure2Foe2',
+  guardian: 'adventure2Guardian',
+  /** In a game of the hook only: throwing it, and flying after it. */
+  heroHook: 'adventure2HeroHook',
+  charge: 'adventure2GuardianCharge',
+} as const satisfies Record<string, GeneratedGameAssetRole>;
+export type Adventure2Figure = keyof typeof ADVENTURE2_FIGURE_ROLES;
+/** What stands about in the rooms, cut from one picture. The last two only in a
+ * game of the hook, where `pool` is the hatch a dead end leads back by, `stone`
+ * a crate and `tool` the hook. */
+export const ADVENTURE2_PROPS = [
+  'pool',
+  'stone',
+  'tool',
+  'shard',
+  'shield',
+  'post',
+  'ring',
+] as const;
+export type Adventure2Prop = (typeof ADVENTURE2_PROPS)[number];
+/** The painting of area `area` (from 0) in one of its two worlds. */
+export function adventure2GroundRole(area: number, world: 0 | 1): GeneratedGameAssetRole {
+  return `adventure2GroundArea${ADVENTURE2_AREA_NUMBERS[area]!}World${ADVENTURE2_WORLD_NUMBERS[world]}`;
+}
+/** The waiting room of an adventure2 game, painted in that game's look, in each
+ * world there is. The game itself does not use them. */
+export const ADVENTURE2_ROOM_ROLES = [
+  'adventure2RoomWorld1',
+  'adventure2RoomWorld2',
+] as const satisfies readonly GeneratedGameAssetRole[];
+/** What a build screen calls one of an adventure2 game's files, or null for a
+ * file any game may have. Files stored together are named by their first. */
+export function adventure2AssetLabel(role: string): string | null {
+  const name = role.startsWith('adventure2') ? role.slice('adventure2'.length) : '';
+  const ground = /^GroundArea(\d)World(\d)$/.exec(name);
+  if (ground) return `area ${ground[1]}${ground[2] === '1' ? '' : ' in the other world'}`;
+  const music = /^Music(?:Level(\d)|Boss)$/.exec(name);
+  if (music) return `music of ${music[1] ? `area ${music[1]}` : 'the guardian'}`;
+  const labels: Record<string, string> = {
+    HeroWalk: 'hero on the move',
+    HeroAct: 'hero in a fight',
+    Foe1: 'first band of foes',
+    Foe2: 'second band of foes',
+    HeroHook: 'hero throwing the hook',
+    Guardian: 'guardian',
+    GuardianCharge: 'guardian charging',
+    Props: 'gear of the dungeon',
+    RoomWorld1: 'test dungeon',
+    RoomWorld2: 'test dungeon in the other world',
     Art: 'list of pictures',
   };
   return labels[name] ?? null;
@@ -1086,6 +1190,23 @@ export const RACING2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
   ...Object.values(RACING2_SKY_ROLES),
   ...Object.values(RACING2_MUSIC_ROLES),
 ];
+/** A stored adventure2 game's recorded music, when it has any: a track an area
+ * and one for the guardian. */
+export const ADVENTURE2_MUSIC_ROLES = {
+  level1: 'adventure2MusicLevel1',
+  level2: 'adventure2MusicLevel2',
+  level3: 'adventure2MusicLevel3',
+  boss: 'adventure2MusicBoss',
+} as const satisfies Record<Shooter2MusicTrack, GeneratedGameAssetRole>;
+/** Roles only an adventure2 game may hold. */
+export const ADVENTURE2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
+  ADVENTURE2_ART_ROLE,
+  ...Object.values(ADVENTURE2_FIGURE_ROLES),
+  'adventure2Props',
+  ...ADVENTURE2_ROOM_ROLES,
+  ...Object.values(ADVENTURE2_MUSIC_ROLES),
+  ...(Object.keys(ADVENTURE2_GROUND_FILES) as Adventure2GroundRole[]),
+];
 /** The roles kept to one V2 game type, by that type: listed for, and stored
  * in, no other game. */
 export const ARCHETYPE_ONLY_ROLES: Readonly<
@@ -1096,6 +1217,7 @@ export const ARCHETYPE_ONLY_ROLES: Readonly<
   hshooter2: HSHOOTER2_ONLY_ROLES,
   fighter2: FIGHTER2_ONLY_ROLES,
   racing2: RACING2_ONLY_ROLES,
+  adventure2: ADVENTURE2_ONLY_ROLES,
 };
 /** Whether a game of `archetype` may hold `role`. */
 export function archetypeMayHoldRole(archetype: string, role: string): boolean {

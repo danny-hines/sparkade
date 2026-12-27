@@ -256,6 +256,7 @@ export function PublicGamePlayer({
         const hshooter2 = (spec.archetype as string) === 'hshooter2';
         const fighter2 = (spec.archetype as string) === 'fighter2';
         const racing2 = (spec.archetype as string) === 'racing2';
+        const adventure2 = (spec.archetype as string) === 'adventure2';
         const assetUrl = (filename: RuntimeGameAssetFilename) => assets[filename] ?? '';
         const [
           { archetypes },
@@ -290,9 +291,13 @@ export function PublicGamePlayer({
                   ? import('@sparkade/web/stored-racing2').then(({ storedRacing2Archetype }) =>
                       storedRacing2Archetype(id, assetUrl),
                     )
-                  : null,
+                  : adventure2
+                    ? import('@sparkade/web/stored-adventure2').then(
+                        ({ storedAdventure2Archetype }) => storedAdventure2Archetype(id, assetUrl),
+                      )
+                    : null,
           // Tracks that are missing or fail to load play from the spec's notes.
-          platformer2 || shooter2 || hshooter2 || fighter2 || racing2
+          platformer2 || shooter2 || hshooter2 || fighter2 || racing2 || adventure2
             ? import('@sparkade/web/recorded-music').then(({ loadRecordedMusic }) =>
                 loadRecordedMusic(id, assetAvailability(assets), assetUrl),
               )

@@ -71,6 +71,11 @@ const FIGHTER2_KEYS =
   'Painted fight · arrows walk, jump, crouch · S high punch · Z low punch · A high kick · X low kick · Q or W block';
 const RACING2_KEYS =
   'Racer V2 · left and right steer · hold Z to go · X boost (a runner holds it to sprint) · S brake · Q drift (a runner jumps)';
+const ADVENTURE2_KEYS = {
+  worlds:
+    'Two-worlds adventure · arrows walk · Z swings · X crosses over once you can · A sets the room right · right Shift shows the map',
+  hook: 'Hook adventure · arrows walk · Z swings · X throws the hook once you have it · A sets the room right · right Shift shows the map',
+};
 
 /** `&track=flat`: the first level becomes an empty floor with one two-tile
  * step, so a run cycle, a jump and an attack can be judged with nothing in
@@ -347,6 +352,19 @@ export function PlaytestScreen(): ComponentChildren {
           recordedMusic = await loadRecordedMusic(gameId, detail.assets);
           offerStarts(['1', '2', '3']);
           setArtNote(RACING2_KEYS);
+        }
+        if (spec.archetype === 'adventure2' && gameId && detail) {
+          const { loadRecordedMusic } = await import('../recorded-music');
+          shooterV2 = await (
+            await import('../stored-adventure2')
+          ).storedAdventure2Archetype(
+            gameId,
+            undefined,
+            level === 'boss' ? spec.quest.areas.length : startAt,
+          );
+          recordedMusic = await loadRecordedMusic(gameId, detail.assets);
+          offerStarts();
+          setArtNote(ADVENTURE2_KEYS[spec.quest.idea]);
         }
         if (flight) {
           if (spec.archetype !== 'shooter')

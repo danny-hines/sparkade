@@ -13,6 +13,7 @@ import { api } from './api';
 import { PilotBroker, playsItself } from './demo-pilot';
 import { loadLikenessAssets } from './likeness-assets';
 import { loadRecordedMusic, type RecordedMusic } from './recorded-music';
+import { storedAdventure2Archetype } from './stored-adventure2';
 import { storedFighter2Archetype } from './stored-fighter2';
 import { storedHShooter2Archetype } from './stored-hshooter2';
 import { storedPlatformer2Archetype } from './stored-platformer2';
@@ -53,7 +54,9 @@ export async function loadSelfPlay(
           ? storedHShooter2Archetype(gameId)
           : spec.archetype === 'fighter2'
             ? storedFighter2Archetype(gameId)
-            : archetypes[spec.archetype],
+            : spec.archetype === 'adventure2'
+              ? storedAdventure2Archetype(gameId)
+              : archetypes[spec.archetype],
   ]);
   return { spec, archetype, likeness, ...(recordedMusic ? { recordedMusic } : {}) };
 }

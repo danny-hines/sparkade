@@ -17,6 +17,8 @@ const nextConfig: NextConfig = {
       '../../packages/generation/fighter-mannequins/**/*',
       // The templates a racing2 game is painted over (about 4 MB).
       '../../packages/generation/racing-guides/**/*',
+      // The filmed mannequins an adventure2 game's figures are painted over (2 MB).
+      '../../packages/generation/adventure-mannequins/**/*',
     ],
     '/api/generation/v1/*': ['../../node_modules/@ffmpeg-installer/**/*'],
   },

@@ -26,6 +26,7 @@ function renderedBuffer(ctx: AudioContext, params: SfxParams): AudioBuffer {
 
 export class SfxSynth {
   private buffers = new Map<string, AudioBuffer>();
+  private own: Readonly<Record<string, SfxParams>> = {};
 
   constructor(
     private audio: AudioSys,
@@ -49,8 +50,18 @@ export class SfxSynth {
     }
   }
 
+  /** Takes on a game type's own sounds, by names no shared one has, and renders
+   * them between frames. */
+  async add(sounds: Readonly<Record<string, SfxParams>>): Promise<void> {
+    this.own = { ...this.own, ...sounds };
+    for (const event of Object.keys(sounds)) {
+      if (!this.buffers.has(event)) this.load(event);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+  }
+
   private load(event: string): AudioBuffer | null {
-    const params = this.overrides[event as SfxEvent] ?? DEFAULT_SFX[event];
+    const params = this.overrides[event as SfxEvent] ?? DEFAULT_SFX[event] ?? this.own[event];
     if (!params) return null;
     const buf = renderedBuffer(this.audio.context(), params);
     this.buffers.set(event, buf);

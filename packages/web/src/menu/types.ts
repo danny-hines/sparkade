@@ -23,7 +23,7 @@ export const GAME_KINDS: readonly GameKind[] = [
   { id: 'fighter', sign: 'FIGHTER', label: 'Fighter', room: 'gym' },
   { id: 'shooter', sign: 'V-SHOOTER', label: 'Vertical Shooter', room: 'hangar' },
   { id: 'hshooter', sign: 'H-SHOOTER', label: 'Side-Scroll Shooter', room: 'side-hangar' },
-  { id: 'adventure', sign: 'ADVENTURE', label: 'Adventure' },
+  { id: 'adventure', sign: 'ADVENTURE', label: 'Adventure', room: 'test-dungeon' },
   { id: 'racing', sign: 'RACER', label: 'Racing', room: 'test-track' },
 ];
 

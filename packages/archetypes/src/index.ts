@@ -12,6 +12,7 @@ import { shooter2 } from './shooter2/index';
 import { hshooter2 } from './hshooter2/index';
 import { fighter2 } from './fighter2/index';
 import { racing2 } from './racing2/index';
+import { adventure2 } from './adventure2/index';
 
 export const archetypes: Record<ArchetypeId, Archetype> = {
   platformer,
@@ -24,7 +25,7 @@ export const archetypes: Record<ArchetypeId, Archetype> = {
 
 /** Everything the engine can run: the archetypes above plus ones nothing
  * offers (DEV_ARCHETYPE_IDS), booted by the dev playtest page and by stored
- * platformer2, shooter2, hshooter2, fighter2 and racing2 games (play screen, library
+ * platformer2, shooter2, hshooter2, fighter2, racing2 and adventure2 games (play screen, library
  * demo). Kept apart from `archetypes`, which the server, the pipeline and the menus read. */
 export const runtimeArchetypes: Record<RuntimeArchetypeId, Archetype> = {
   ...archetypes,
@@ -33,6 +34,7 @@ export const runtimeArchetypes: Record<RuntimeArchetypeId, Archetype> = {
   hshooter2,
   fighter2,
   racing2,
+  adventure2,
 };
 
 /** The game types this build can install and play, as a kiosk tells the cloud
@@ -98,6 +100,17 @@ export {
   toHShooter2Spec,
   type HShooter2Art,
 } from './hshooter2/index';
+export {
+  adventure2,
+  adventure2Archetype,
+  asAdventureSpec,
+  checkRoom,
+  hasToolIn,
+  dungeonSeconds,
+  makeDungeon,
+  toAdventure2Spec,
+  type Adventure2Art,
+} from './adventure2/index';
 export {
   CAVE_H,
   CAVE_STYLES,
@@ -253,3 +266,13 @@ export {
 export { FACES as TRACK_BOARDS } from './test-track/boards';
 export { lookCut, racerCut, type Cut, type LookName } from './test-track/looks';
 export { STOPS, TrackState, type Stop, type Work } from './test-track/state';
+export {
+  createTestDungeon,
+  type PaintedRooms,
+  type TestDungeon,
+  type TestDungeonOptions,
+} from './test-dungeon/dungeon';
+export type { TestDungeonArt } from './test-dungeon/art';
+export { TEST_DUNGEON_ROWS, testDungeonKey, testDungeonRooms } from './test-dungeon/rooms';
+export { DungeonState, type Piece as DungeonPiece } from './test-dungeon/state';
+export { CARD_PICTURE } from './test-dungeon/status';

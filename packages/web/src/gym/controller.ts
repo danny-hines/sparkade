@@ -22,9 +22,10 @@ import {
   type GenerationFeedEvent,
 } from '@sparkade/shared';
 import { roomActions } from '../loading-room/feed';
-import { loadRoomPicture, type RoomPicture } from '../loading-room/pictures';
+import { inTurn, loadRoomPicture, type RoomPicture } from '../loading-room/pictures';
+import { cropped, freshFile, middleOf, sheetCanvas } from '../loading-room/sheets';
 import type { RoomFeed } from '../loading-room/stage';
-import { inTurn, paintedFighter, sheetCanvas } from './art';
+import { paintedFighter } from './art';
 
 /** A file that did not load is tried again this often, this many times. */
 const RETRY_MS = 3000;
@@ -268,68 +269,31 @@ export function createGymFeed(options: {
 
 // ------------------------------------------------------------- in a browser
 
-/** A sheet is painted again under the same name: never an older copy. */
-async function fresh(url: string): Promise<Blob> {
-  const response = await fetch(url, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.blob();
-}
-
-/** Part of a picture, at another size. The browser does it as it decodes, off
- * the main thread. */
-async function crop(
-  blob: Blob | ImageBitmap,
-  box: { x: number; y: number; w: number; h: number },
-  size: { w: number; h: number },
-): Promise<HTMLCanvasElement> {
-  const small = await createImageBitmap(blob, box.x, box.y, box.w, box.h, {
-    resizeWidth: size.w,
-    resizeHeight: size.h,
-    resizeQuality: 'medium',
-  });
-  const canvas = document.createElement('canvas');
-  canvas.width = size.w;
-  canvas.height = size.h;
-  canvas.getContext('2d')!.drawImage(small, 0, 0);
-  small.close();
-  return canvas;
-}
-
-/** The middle of a picture, as wide as a shape needs of its whole height. */
-const middle = (
-  { width, height }: { width: number; height: number },
-  shape: { w: number; h: number },
-) => {
-  const w = Math.min(width, Math.round((height * shape.w) / shape.h));
-  return { x: Math.round((width - w) / 2), y: 0, w, h: height };
-};
-
 const browserFiles: GymFiles = {
   async sheet(url, wanted, list) {
-    const blob = await fresh(url);
+    const blob = await freshFile(url);
     const about = sheetList(new Uint8Array(await blob.arrayBuffer())) ?? list;
     if (!about) return { fighter: null, face: null };
     return inTurn(async () => {
       const { x, y, size } = about.face;
       if (!wanted) {
         const box = { x, y, w: size, h: size };
-        return { fighter: null, face: await crop(blob, box, box) };
+        return { fighter: null, face: await cropped(blob, box, box) };
       }
       const sheet = await createImageBitmap(blob);
       const canvas = await sheetCanvas(sheet);
-      sheet.close();
       const fighter = paintedFighter(canvas, about);
       return { fighter, face: canvas };
     });
   },
   async arena(url, first) {
-    const blob = await fresh(url);
+    const blob = await freshFile(url);
     return inTurn(async () => {
       const whole = await createImageBitmap(blob);
       try {
         return {
-          card: await crop(whole, middle(whole, SLOT_ARENA), SLOT_ARENA),
-          gate: first ? await crop(whole, middle(whole, GYM_GATE), GYM_GATE) : null,
+          card: await cropped(whole, middleOf(whole, SLOT_ARENA), SLOT_ARENA),
+          gate: first ? await cropped(whole, middleOf(whole, GYM_GATE), GYM_GATE) : null,
         };
       } finally {
         whole.close();
@@ -337,7 +301,7 @@ const browserFiles: GymFiles = {
     });
   },
   async list(url) {
-    const list = JSON.parse(await (await fresh(url)).text()) as Fighter2ArtManifest;
+    const list = JSON.parse(await (await freshFile(url)).text()) as Fighter2ArtManifest;
     if (list.version !== 1) throw new Error('its list is of a later version');
     return list;
   },

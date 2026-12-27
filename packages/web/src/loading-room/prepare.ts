@@ -10,6 +10,7 @@ const ROOMS = {
   'side-hangar': () => import('../hangar/side-view'),
   gym: () => import('../gym/view'),
   'test-track': () => import('../test-track/view'),
+  'test-dungeon': () => import('../test-dungeon/view'),
 } as const satisfies Record<RoomKind, () => Promise<unknown>>;
 const used = new Set<RoomKind>();
 

@@ -1547,6 +1547,9 @@ export interface GameListItem {
   /** Omitted until this cabinet has reserved a public copy. */
   publication?: PublicGamePublication;
   failure?: { code: string; message: string };
+  /** What the player asked for, in their own words (`playerIdea`). Absent when
+   * they left it to the model, for a built-in game and from an older server. */
+  idea?: string;
 }
 
 export interface ScoreRow {

@@ -31,10 +31,10 @@
 // id everywhere. With it ON, local generation accepts `requestedArchetype=
 // platformer2`; a kiosk's request to cloud generation for that id is still
 // refused.
-// `platformer2` never joins ARCHETYPE_IDS, so the kiosk wizard, "surprise me"
+// `platformer2` never joins ARCHETYPE_IDS, so the kiosk's menu, "surprise me"
 // and the website never offer it.
 // With `replacePlatformer` ON as well, a local request for `platformer` (the
-// wizard's Platformer card, "surprise me" landing on it) is made as a
+// menu's Platformer type, "surprise me" landing on it) is made as a
 // platformer2 game; nothing a client sends or shows changes. It does nothing
 // while generation is off, and nothing for a kiosk in cloud generation mode.
 // The website reads the same two switches from its own environment: with

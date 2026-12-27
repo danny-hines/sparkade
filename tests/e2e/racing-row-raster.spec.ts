@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { opening } from './helpers';
 
 // The racer's generated-surface rows are painted through a software row
 // compositor (one blit) instead of ~3000 per-row canvas calls. Open the same
@@ -30,11 +31,9 @@ async function raceFrame(page: Page, canvasPath: boolean): Promise<{ w: number; 
     await route.fulfill({ response, json: games.filter((game) => game.archetype === 'racing') });
   });
   await page.goto('/');
-  await expect.poll(async () => { await advance(page, 250); return page.locator('.press-start').isVisible(); }).toBe(true);
-  await press(page, 'Enter');
-  await expect.poll(async () => { await advance(page, 250); return page.locator('.home-item.game').count(); }).toBe(1);
+  await expect.poll(async () => { await advance(page, 250); return opening(page).isVisible(); }).toBe(true);
+  await expect.poll(async () => { await advance(page, 250); return page.locator('.menu-tile').count(); }).toBe(1);
   await press(page, 'ArrowDown');
-  await press(page, 'KeyX');
   await press(page, 'KeyX');
   const canvas = page.locator('.play-screen canvas');
   await expect.poll(async () => { await advance(page, 250); return canvas.isVisible(); }).toBe(true);

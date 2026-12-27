@@ -148,8 +148,8 @@ accuracy and latency on the hardware; see the production roadmap.
   ```
 
 - The touch panel provides all twelve logical arcade buttons and works in the
-  library, wizard, gameplay, and pause screens. The shell is still designed for
-  directional navigation: tapping arbitrary library rows is not implemented.
+  menu, gameplay, and pause screens. On the menu the red button, the games and
+  their kinds can also be tapped; the rest is designed for directional navigation.
 - Keyboard-mode encoders retain Sparkade's keyboard mapping. ADB-injected Android
   key events can have an empty `KeyboardEvent.code`; they are not a substitute
   for testing a physical keyboard or controller.

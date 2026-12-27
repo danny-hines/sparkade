@@ -6,7 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
-import { hold, tap, toMenu, trackErrors } from './helpers';
+import { chosenTile, hold, tap, toGame, toLibrary, trackErrors } from './helpers';
 
 const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
@@ -30,18 +30,10 @@ test('a stored platformer2 game boots on the real play screen', async ({ page })
     if (response.url().includes(`/api/games/${gameId}/assets/platformer2-hero`))
       heroRequests.push(`${response.status()} ${response.url().split('/').at(-1)}`);
   });
-  await toMenu(page);
-
-  // Select the game in the library by its title.
-  const focused = page.locator('.home-item.game.focused');
-  for (let i = 0; i < 40; i++) {
-    await tap(page, 'ArrowDown');
-    if (((await focused.textContent().catch(() => '')) ?? '').includes('Mannequin Trial')) break;
-  }
-  await expect(focused).toContainText('Mannequin Trial');
-  await expect(focused.locator('.badge.type')).toHaveText('Platformer');
-  await tap(page, 'KeyX'); // into the detail panel
-  await tap(page, 'KeyX'); // Play (the first action)
+  await toLibrary(page);
+  await toGame(page, 'Mannequin Trial');
+  await expect(page.locator('.menu-keys em')).toContainText('PLATFORMER');
+  await tap(page, 'KeyX');
 
   const canvas = page.locator('.play-screen canvas');
   await expect(canvas).toBeVisible();
@@ -71,5 +63,5 @@ test('a stored platformer2 game boots on the real play screen', async ({ page })
 
   // Back to the library, as from any game.
   await hold(page, 'Enter', 2400);
-  await expect(page.locator('.home-list')).toBeVisible({ timeout: 10_000 });
+  await expect(chosenTile(page)).toBeVisible({ timeout: 10_000 });
 });

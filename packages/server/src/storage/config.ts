@@ -95,7 +95,7 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   an incomplete roster fails the job and remains retryable.
 - likeness.describeInStory: when true, the design stage may see the player's photo to reference
   appearance in the story (observable features only). Ships OFF. The default hero-generation flow
-  still sends an accepted photo to Meta's APIs, as disclosed in the wizard.
+  still sends an accepted photo to Meta's APIs, as disclosed where the photo is taken.
 - presets: the six idea cards shown in the New Game wizard.
 - audio: shell + engine volumes (also editable in Settings).
 - input: saved control mappings (managed by the remap wizard; keys are KeyboardEvent codes or b<n>/a<n>+/-).

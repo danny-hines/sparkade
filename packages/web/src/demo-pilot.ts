@@ -1,14 +1,15 @@
-// Synthetic input for the library's self-playing demos. A PilotBroker stands in
-// for the hardware InputBroker the GameHost expects: it ignores the keyboard/pad
-// and instead emits a scripted InputSnapshot each poll, so a game plays itself
-// while you browse. The scripts are deliberately "blind" (time-based, no world
-// knowledge) — good enough because the demo loops and restarts on death:
+// Synthetic input for games that play themselves: the attract mode, and the
+// library's previews. A PilotBroker stands in for the hardware InputBroker the
+// GameHost expects: it ignores the keyboard/pad, and asks the game's own bot
+// what it holds down (GameInstance.pilot). A game without one is played by a
+// script that is "blind" (time-based, no world knowledge) — good enough
+// because the demo loops and restarts on death:
 //  - shmups actively weave + autofire (enemies supply the action);
 //  - the fighter ignores this entirely and runs both sides on its own AI
 //    (engine.attract), so its pilot is neutral;
 //  - platformer/adventure stay low-risk (idle/short shuffles) so the real world,
 //    backdrop and weather read as a living diorama rather than a bot faceplanting.
-import { InputBroker, type InputSnapshot } from '@sparkade/engine';
+import { InputBroker, type GameHost, type InputSnapshot } from '@sparkade/engine';
 import {
   LOGICAL_BUTTONS,
   type ShooterPlayStyle,
@@ -78,6 +79,10 @@ export class PilotBroker extends InputBroker {
   private readonly prev: Record<LogicalButton, boolean>;
   private readonly snap: InputSnapshot;
   private readonly strategy: Strategy;
+  /** The game it plays, once there is one. */
+  host: Pick<GameHost, 'pilot'> | null = null;
+  /** The bot has said that it gets no further here. */
+  stuck = false;
 
   constructor(archetype: ArchetypeId, shooterStyle?: ShooterPlayStyle) {
     super();
@@ -104,7 +109,9 @@ export class PilotBroker extends InputBroker {
   // GameHost polls once per update; we ignore hardware and script the snapshot.
   override poll(): InputSnapshot {
     this.t += STEP;
-    const held = this.strategy(this.t);
+    const asked = this.host?.pilot();
+    if (asked === null) this.stuck = true;
+    const held = asked === undefined ? this.strategy(this.t) : (asked ?? {});
     for (const b of LOGICAL_BUTTONS) {
       const now = !!held[b];
       const was = this.prev[b];

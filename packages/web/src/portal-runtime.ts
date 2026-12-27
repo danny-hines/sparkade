@@ -8,6 +8,7 @@ import {
   archetypeRoleProblem,
   knownGameAssets,
   platformer2TerrainPaintsHazards,
+  playerIdea,
   type CloudEarlyGame,
   type CloudGameBundle,
   type CloudGenerationInput,
@@ -534,10 +535,12 @@ export class PortalRuntime {
     );
   }
   private item(entry: StoredGame): GameListItem {
-    const game = entry.snapshot.game;
+    const { game, job } = entry.snapshot;
     const playable = entry.installed || !!entry.opened;
+    const idea = playerIdea({ prompt: job.promptText, creationBrief: job.creationBrief });
     return {
       ...game,
+      ...(idea ? { idea } : {}),
       status: playable
         ? 'ready'
         : entry.installError

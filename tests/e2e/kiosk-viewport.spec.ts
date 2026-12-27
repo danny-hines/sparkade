@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { trackErrors } from './helpers';
+import { chosenTile, opening, trackErrors } from './helpers';
 
 test('adaptive kiosk fits landscape and portrait without changing the game aspect ratio', async ({
   page,
 }) => {
   const errors = trackErrors(page);
   await page.goto('/?kiosk=adaptive&touch=0');
-  await expect(page.locator('.press-start')).toBeVisible();
+  await expect(opening(page)).toBeVisible();
   for (const viewport of [
     { width: 1920, height: 1080 }, // Connected Portal+, full display.
     { width: 1280, height: 800 },
@@ -40,20 +40,15 @@ test('touch controls navigate to a game and a canceled direction stops repeating
   const errors = trackErrors(page);
   await page.setViewportSize({ width: 1280, height: 736 });
   await page.goto('/?kiosk=adaptive&touch=1');
-  await expect(page.locator('.press-start')).toBeVisible();
+  await expect(opening(page)).toBeVisible();
   const key = (button: string) => page.locator(`.kiosk-controls [data-control="${button}"]`);
-  await key('START').click();
-  await expect(page.locator('.home-item.new.focused')).toBeVisible();
+  await expect(page.locator('.menu-down')).toBeVisible();
   await key('DOWN').dispatchEvent('pointerdown', { pointerId: 9, pointerType: 'touch' });
-  await expect(page.locator('.home-item.game.focused')).toBeVisible();
+  await expect(chosenTile(page)).toBeVisible();
   await key('DOWN').dispatchEvent('pointercancel', { pointerId: 9, pointerType: 'touch' });
-  const selected = await page.locator('.home-item.game.focused').innerText();
+  // Still held, it would have gone on to the kinds of game.
   await page.waitForTimeout(650); // Longer than the menu's repeat delay.
-  await expect(page.locator('.home-item.game.focused')).toHaveText(selected, {
-    useInnerText: true,
-  });
-  await key('A').click();
-  await expect(page.locator('.home-action.focused')).toBeVisible();
+  await expect(chosenTile(page)).toBeVisible();
   await key('A').click();
   await expect(page.locator('.play-screen canvas')).toBeVisible();
   // Narrow/portrait gameplay has separate mobile CSS; it must still use the fitted stage.
@@ -72,7 +67,7 @@ test('touch controls navigate to a game and a canceled direction stops repeating
 
 test('Pi layout stays at 1024 by 600 without adaptive mode', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.press-start')).toBeVisible();
+  await expect(opening(page)).toBeVisible();
   const box = (await page.locator('.screen').boundingBox())!;
   expect(box.width).toBe(1024);
   expect(box.height).toBe(600);

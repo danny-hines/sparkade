@@ -15,9 +15,9 @@ import { api, type SettingsPayload } from './api';
 import { shellInput } from './shell-input';
 import { releaseWaitingRooms } from './loading-room/prepare';
 import { reportPortalScreen } from './portal-runtime';
-import { AttractScreen } from './screens/attract';
-import { HomeScreen } from './screens/home';
-import { WizardScreen } from './screens/wizard';
+import type { RoomKind } from './loading-room/feed';
+import { forgetRoomStills } from './menu/art';
+import { MenuScreen } from './menu/screen';
 import { GenerationScreen } from './screens/generation';
 import { PlayScreen } from './screens/play';
 import { SettingsScreen } from './screens/settings';
@@ -38,10 +38,18 @@ export type Screen =
   | { name: 'attract' }
   | { name: 'home'; id?: string }
   | { name: 'wizard' }
-  | { name: 'generation'; jobId: string; gameId: string; publicGame?: PublicGameLink }
+  | {
+      name: 'generation';
+      jobId: string;
+      gameId: string;
+      publicGame?: PublicGameLink;
+      /** The player just came out of the menu's machine, into this waiting
+       * room or onto the list: the machine's picture stays until it is there. */
+      arrival?: RoomKind | 'list';
+    }
   | { name: 'play'; id: string }
   | { name: 'share'; id: string; title: string; link: PublicGameLink }
-  | { name: 'settings'; tab?: string }
+  | { name: 'settings'; tab?: string; returnTo?: Screen }
   | { name: 'remap'; firstBoot: boolean; returnTo: Screen };
 
 /** Shell menus that return to the attract screen when idle. */
@@ -76,11 +84,12 @@ function KioskApp(): ComponentChildren {
   const [holdMs, setHoldMs] = useState<number | null>(null);
   const screenRef = useRef(screen);
   screenRef.current = screen;
-  const lastInput = useRef(Date.now());
   const firstBootChecked = useRef(false);
 
   const go = useCallback((next: Screen) => {
-    shellInput.swallow();
+    // The opening screen is the menu already: a button held from there on still
+    // counts as held, for the controls' setup.
+    if (screenRef.current.name !== 'attract' || next.name !== 'home') shellInput.swallow();
     setScreenRaw(next);
   }, []);
 
@@ -178,12 +187,9 @@ function KioskApp(): ComponentChildren {
 
   // Idle → attract (menus only; never during generation or gameplay).
   useEffect(() => {
-    shellInput.onAnyInput = () => {
-      lastInput.current = Date.now();
-    };
     const t = setInterval(() => {
       if (
-        Date.now() - lastInput.current > ATTRACT_IDLE_MS &&
+        Date.now() - shellInput.lastInputAt > ATTRACT_IDLE_MS &&
         MENU_SCREENS.has(screenRef.current.name)
       ) {
         setScreenRaw({ name: 'attract' });
@@ -227,7 +233,9 @@ function KioskApp(): ComponentChildren {
   // The wizard readies the loading room for the building screen; no other
   // screen needs its art.
   useEffect(() => {
-    if (screen.name !== 'wizard' && screen.name !== 'generation') releaseWaitingRooms();
+    if (screen.name === 'wizard' || screen.name === 'generation') return;
+    releaseWaitingRooms();
+    forgetRoomStills();
   }, [screen.name]);
 
   // Gameplay + the wizard own raw input; suspend the hold trigger there.
@@ -246,13 +254,18 @@ function KioskApp(): ComponentChildren {
   let body: ComponentChildren;
   switch (screen.name) {
     case 'attract':
-      body = <AttractScreen go={go} displayCopy={displayCopy} />;
-      break;
     case 'home':
-      body = <HomeScreen go={go} initialId={screen.id} title={displayCopy.title} />;
-      break;
     case 'wizard':
-      body = <WizardScreen go={go} settings={settings} />;
+      body = (
+        <MenuScreen
+          key="menu"
+          go={go}
+          screen={screen.name}
+          gameId={screen.name === 'home' ? screen.id : undefined}
+          displayCopy={displayCopy}
+          settings={settings}
+        />
+      );
       break;
     case 'generation':
       body = (
@@ -261,6 +274,7 @@ function KioskApp(): ComponentChildren {
           jobId={screen.jobId}
           gameId={screen.gameId}
           publicGame={screen.publicGame}
+          arrival={screen.arrival}
           settings={settings}
           onSettingsChanged={reloadSettings}
         />
@@ -279,6 +293,7 @@ function KioskApp(): ComponentChildren {
         <SettingsScreen
           go={go}
           tab={screen.tab}
+          returnTo={screen.returnTo}
           settings={settings}
           onSettingsChanged={reloadSettings}
         />

@@ -1,22 +1,16 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { shellInput } from '../src/shell-input';
 
 describe('shell input native activity', () => {
-  afterEach(() => {
-    shellInput.onAnyInput = null;
-  });
+  beforeEach(() => vi.useFakeTimers({ now: 1_000_000 }));
+  afterEach(() => vi.useRealTimers());
 
-  it('reports native interactions (typing/clicks) as user activity', () => {
-    let reports = 0;
-    shellInput.onAnyInput = () => {
-      reports += 1;
-    };
+  it('counts native interactions (typing/clicks) as someone being there', () => {
     shellInput.pokeActivity();
+    expect(shellInput.lastInputAt).toBe(1_000_000);
+    vi.advanceTimersByTime(5000);
+    expect(shellInput.lastInputAt).toBe(1_000_000);
     shellInput.pokeActivity();
-    expect(reports).toBe(2);
-  });
-
-  it('tolerates no activity listener', () => {
-    expect(() => shellInput.pokeActivity()).not.toThrow();
+    expect(shellInput.lastInputAt).toBe(1_005_000);
   });
 });

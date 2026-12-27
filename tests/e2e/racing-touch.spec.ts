@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { tap, trackErrors } from './helpers';
+import { chosenTile, opening, tap, trackErrors } from './helpers';
 
 test.use({ hasTouch: true });
 
@@ -17,12 +17,10 @@ for (const mode of [
     });
     await page.goto(`/${mode.query}`);
     expect(await page.evaluate(() => navigator.maxTouchPoints)).toBeGreaterThan(0);
-    await expect(page.locator('.press-start')).toBeVisible();
-    await tap(page, 'Enter');
-    await expect(page.locator('.home-item.game')).toHaveCount(1);
+    await expect(opening(page)).toBeVisible();
+    await expect(page.locator('.menu-tile')).toHaveCount(1);
     await tap(page, 'ArrowDown');
-    await tap(page, 'KeyX');
-    await expect(page.locator('.home-action.focused')).toHaveText('Play');
+    await expect(chosenTile(page)).toBeVisible();
     await tap(page, 'KeyX');
     const canvas = page.locator('.play-screen canvas');
     await expect(canvas).toBeVisible();

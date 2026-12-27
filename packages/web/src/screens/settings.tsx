@@ -52,6 +52,8 @@ function describeProbe(p: MediaProbe): string {
 export function SettingsScreen(props: {
   go: (s: Screen) => void;
   tab?: string;
+  /** Where B goes: the menu, unless something was left half done. */
+  returnTo?: Screen;
   settings: SettingsPayload | null;
   onSettingsChanged: () => void;
 }): ComponentChildren {
@@ -512,7 +514,7 @@ export function SettingsScreen(props: {
           shellInput.blip('select');
         } else if (btn === 'B') {
           shellInput.blip('back');
-          props.go({ name: 'home' });
+          props.go(props.returnTo ?? { name: 'home' });
         }
         return;
       }

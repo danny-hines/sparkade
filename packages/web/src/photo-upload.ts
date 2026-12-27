@@ -1,4 +1,4 @@
-// Uploaded-photo processing for the New Game wizard. Mirrors the camera
+// Uploaded-photo processing for a new game. Mirrors the camera
 // capture path (square center-crop, capped at MAX_PHOTO_DIM, JPEG blob) so an
 // uploaded file flows into the existing photoBlob/photoUrl preview/use/retake
 // flow unchanged. Pure helpers stay DOM-free for Node tests; only

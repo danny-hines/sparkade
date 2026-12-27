@@ -14,6 +14,10 @@ export class AudioSys {
   /** Jingles play here: music volume, but NOT ducked (they sit on top). */
   jingleBus!: GainNode;
 
+  /** `silent`: nothing sounds and nothing is made ready to, for a game that
+   * plays itself with no one listening. */
+  constructor(readonly silent = false) {}
+
   private volumes = { musicVol: 0.7, sfxVol: 0.8, uiVol: 0.4 };
   private activeVoices = 0;
 

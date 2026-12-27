@@ -62,7 +62,7 @@ export function drawSurpriseArchetype(
 
 let memoryState: SurpriseBagState | null = null;
 
-/** Persist the bag across wizard visits; memory fallback covers blocked storage. */
+/** Persist the bag across visits to the menu; memory fallback covers blocked storage. */
 export function pickSurpriseArchetype(random: () => number = Math.random): ArchetypeId {
   let previous: unknown = memoryState;
   try {

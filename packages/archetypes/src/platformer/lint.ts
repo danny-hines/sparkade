@@ -318,6 +318,40 @@ export function analyzePlatformerTraversal(
   return { reachable, escapableToExit, trapCells };
 }
 
+/** The way to the exit from every standing cell that has one: how far it still
+ * is, in tiles, and the cell to make for next. A bot follows it. */
+export function platformerWayOut(
+  level: PlatformerLevel,
+  playerHeightTiles: 1 | 2 = 2,
+  options: PlatformerReachabilityOptions = {},
+): Map<string, { far: number; next: { x: number; y: number } }> {
+  const { reverseEdges } = reachableTraversalGraph(level, playerHeightTiles, options);
+  const way = new Map([
+    [`${level.exit.x},${level.exit.y}`, { far: 0, next: { x: level.exit.x, y: level.exit.y } }],
+  ]);
+  const open = new Set(way.keys());
+  while (open.size) {
+    let here = '';
+    let least = Infinity;
+    for (const cell of open) {
+      const { far } = way.get(cell)!;
+      if (far < least) [here, least] = [cell, far];
+    }
+    open.delete(here);
+    const [x, y] = here.split(',').map(Number) as [number, number];
+    for (const from of reverseEdges.get(here) ?? []) {
+      const [fx, fy] = from.split(',').map(Number) as [number, number];
+      const step = Math.hypot(x - fx, y - fy);
+      // A walk is sure; a jump is not, and a long one less.
+      const far = least + (step <= 1 ? step : step + 1 + Math.max(0, Math.abs(x - fx) - 3));
+      if (far >= (way.get(from)?.far ?? Infinity)) continue;
+      way.set(from, { far, next: { x, y } });
+      open.add(from);
+    }
+  }
+  return way;
+}
+
 export function reachableCells(
   level: PlatformerLevel,
   playerHeightTiles: 1 | 2 = 2,

@@ -1,38 +1,62 @@
 // End-to-end suite at 1024×600 against demo mode (mock provider, fast delays).
 // Keyboard-only, like the cabinet with a keyboard-mode encoder.
 import { expect, test, type Page } from '@playwright/test';
-import { DEV_SHELL, hold, tap, toMenu, trackErrors } from './helpers';
+import {
+  DEV_SHELL,
+  MADE_UP_DEVICES,
+  chosenTile,
+  chosenTitle,
+  hold,
+  opening,
+  placeInRow,
+  tap,
+  toLibrary,
+  toMenu,
+  toSettings,
+  toTicket,
+  trackErrors,
+} from './helpers';
 import { checkPlatformerCombat } from '../helpers/platformer-combat.js';
 
 test.describe.configure({ mode: 'serial' });
+test.use({ launchOptions: MADE_UP_DEVICES });
 
-test('boots to attract; key screens produce no uncaught console errors', async ({ page }) => {
+test('boots to the machine; key screens produce no uncaught console errors', async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto('/');
-  await expect(page.locator('.attract .logo')).toContainText('SPARK');
-  await expect(page.locator('.press-start')).toBeVisible();
+  await expect(page.locator('.menu-title')).toHaveText('SPARKADE');
+  await expect(opening(page)).toBeVisible();
+  await expect(page.locator('.menu-down')).toContainText('PLAY ONE OF THE 6');
 
-  // home: New Game + the six golden games + Settings, all in one list
-  await tap(page, 'Enter');
-  await expect(page.locator('.home-item.new')).toBeVisible();
-  await expect(page.locator('.home-item.game')).toHaveCount(6);
-  await expect(page.locator('.badge.golden')).toHaveCount(6);
+  // the six golden games, one press down
+  await tap(page, 'ArrowDown');
+  await expect(chosenTile(page)).toBeVisible();
+  await expect(page.locator('.menu-tile')).toHaveCount(6);
+  await expect(placeInRow(page)).toHaveText('1 OF 6');
+  await tap(page, 'KeyA');
+  await expect(page.locator('.menu-more-kind')).toContainText('BUILT IN');
+  await expect(page.locator('.menu-action')).toHaveText(['PLAY', 'HIGH SCORES']);
+  await tap(page, 'KeyZ');
 
-  // settings is the last list item; Up wraps to it
-  await tap(page, 'ArrowUp');
+  // the settings are at the end of the kinds of game
+  await tap(page, 'ArrowDown');
+  await tap(page, 'ArrowLeft');
   await tap(page, 'KeyX');
   await expect(page.locator('.settings-tabs')).toBeVisible();
-  await tap(page, 'KeyZ'); // settings → home
+  await tap(page, 'KeyZ'); // back to where the player was
+  await expect(page.locator('.menu-filters .focused')).toHaveText('SETTINGS');
+  await tap(page, 'ArrowUp');
+  await expect(chosenTile(page)).toBeVisible();
+  await tap(page, 'ArrowUp');
+  await expect(opening(page)).toBeVisible();
 
   expect(errors).toEqual([]);
 });
 
 test('Settings rail scrolls with controller navigation at cabinet height', async ({ page }) => {
-  await toMenu(page);
+  await toSettings(page);
 
-  // Settings is last in the launcher; the forced-Pi fixture has all seven tabs.
-  await tap(page, 'ArrowUp');
-  await tap(page, 'KeyX');
+  // The forced-Pi fixture has all seven tabs.
   const rail = page.locator('.settings-tabs');
   await expect(rail.locator('.settings-tab')).toHaveCount(7);
   const cloud = rail.locator('.settings-tab', { hasText: 'Cloud' });
@@ -73,10 +97,7 @@ test('Settings reports a detached software-update failure', async ({ page }) => 
       }),
     }),
   );
-  await toMenu(page);
-
-  await tap(page, 'ArrowUp');
-  await tap(page, 'KeyX');
+  await toSettings(page);
   await expect(page.locator('.settings-tab')).toHaveCount(7);
   await tap(page, 'ArrowDown', 5);
 
@@ -85,12 +106,9 @@ test('Settings reports a detached software-update failure', async ({ page }) => 
 
 test('WiFi flow can always cancel, retry a wrong password, and connect', async ({ page }) => {
   const errors = trackErrors(page);
-  await toMenu(page);
+  await toSettings(page);
 
-  // Settings is last in the launcher. WiFi is the fourth settings tab.
-  await tap(page, 'ArrowUp');
-  await tap(page, 'KeyX');
-  await expect(page.locator('.settings-tabs')).toBeVisible();
+  // WiFi is the fourth settings tab.
   await tap(page, 'ArrowDown', 3);
   await tap(page, 'KeyX');
   await expect(page.locator('.wifi-row')).toHaveCount(6); // five mock networks + Rescan
@@ -146,43 +164,33 @@ test('WiFi flow can always cancel, retry a wrong password, and connect', async (
   await tap(page, 'KeyX');
   await expect(page.getByText('Connected to MOCK-CoffeeShop')).toBeVisible();
 
-  // Returning home reflects the actual active SSID instead of an always-green
-  // generic WiFi badge.
+  // Coming back finds the network that is really in use.
   await tap(page, 'KeyZ');
   await tap(page, 'KeyZ');
-  await expect(page.locator('.status-chips')).toContainText('MOCK-CoffeeShop');
+  await expect(page.locator('.menu-filters .focused')).toHaveText('SETTINGS');
+  await tap(page, 'KeyX');
+  await expect(page.locator('.settings-tabs')).toBeVisible();
+  await tap(page, 'ArrowDown', 3);
+  await tap(page, 'KeyX');
+  await tap(page, 'ArrowDown', 2);
+  await tap(page, 'KeyX');
+  await expect(page.getByText('Already connected to MOCK-CoffeeShop')).toBeVisible();
 
   expect(errors).toEqual([]);
 });
 
-test('keyboard-only: create via guided details → honest progress → ready → play boots and responds', async ({
+test('keyboard-only: create at the machine → honest progress → ready → play boots and responds', async ({
   page,
 }) => {
   test.setTimeout(240_000);
   const errors = trackErrors(page);
-  await toMenu(page);
+  await toTicket(page, 1);
+  await expect(page.locator('.menu-line.type')).toContainText('PLATFORMER');
+  await expect(page.locator('.menu-foot')).toContainText('estimate');
 
-  // New Game is the first (selected) list item
+  // Start it: the robot leaps into the machine, and the building screen opens.
   await tap(page, 'KeyX');
-  await expect(page.locator('.screen-title', { hasText: 'NEW GAME' })).toBeVisible();
-
-  // Step 1: Skip photo
-  await tap(page, 'ArrowDown'); // Take photo → Skip
-  await expect(page.getByRole('button', { name: 'Skip', exact: true })).toHaveClass(/focused/);
-  await tap(page, 'KeyX');
-
-  // Step 2: choose a game type, then return to the compact details form.
-  await expect(page.getByText('TELL MUSE WHAT MATTERS')).toBeVisible();
-  await tap(page, 'ArrowDown'); // Type
-  await tap(page, 'KeyX');
-  await expect(page.locator('.archetype-card').first()).toBeVisible();
-  await tap(page, 'KeyX'); // Platformer
-  await expect(page.locator('.game-details-stage')).toContainText('Platformer');
-  await expect(page.getByText(/estimate|Checking cost/)).toBeVisible();
-
-  // Generate
-  await tap(page, 'ArrowDown', 2); // Create Game
-  await tap(page, 'KeyX');
+  await expect(page.locator('.menu-words.step-start')).toBeAttached();
 
   // Honest stage checklist + cost ticker
   await expect(page.locator('.screen-title', { hasText: 'MUSE IS BUILDING' })).toBeVisible({
@@ -209,18 +217,19 @@ test('keyboard-only: create via guided details → honest progress → ready →
   );
   expect(frameB).not.toBe(frameA);
 
-  // guaranteed shell escape: hold START ~2.3s → back to the home launcher
+  // guaranteed shell escape: hold START ~2.3s → back to the library, at this game
   await hold(page, 'Enter', 2400);
-  await expect(page.locator('.home-list')).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator('.badge.ready, .badge.golden').first()).toBeVisible();
+  await expect(chosenTile(page)).toBeVisible({ timeout: 10_000 });
+  await expect(placeInRow(page)).toHaveText('1 OF 7');
+  await expect(page.locator('.menu-keys')).toContainText('PLAY');
 
   expect(errors).toEqual([]);
 });
 
 test('score entry persists across a full page reload', async ({ page }) => {
-  await toMenu(page);
-  await tap(page, 'ArrowDown'); // select the first game → its detail loads
-  await expect(page.locator('.score-table')).toBeVisible();
+  await toLibrary(page);
+  await tap(page, 'KeyA'); // more about the newest game
+  await expect(page.locator('.menu-more-scores')).toContainText('NO SCORES YET');
   const gameId = await page.evaluate(async () => {
     const games = (await (await fetch('/api/games')).json()) as { id: string }[];
     return games[0]!.id;
@@ -233,37 +242,24 @@ test('score entry persists across a full page reload', async ({ page }) => {
       body: JSON.stringify({ initials: 'DAN', score: 4321 }),
     });
   }, gameId);
-  await page.reload();
-  await expect(page.locator('.press-start')).toBeVisible();
-  await tap(page, 'Enter');
-  await expect(page.locator('.home-item.new')).toBeVisible(); // home mounted
-  await tap(page, 'ArrowDown'); // first game → detail
-  await expect(page.locator('.score-table')).toContainText('DAN');
-  await expect(page.locator('.score-table')).toContainText('4321');
+  await toLibrary(page);
+  await expect(page.locator('.menu-keys')).toContainText('BEST 4,321 DAN');
+  await tap(page, 'KeyA');
+  await expect(page.locator('.menu-more-scores')).toContainText('DAN');
+  await expect(page.locator('.menu-more-scores')).toContainText('4,321');
 });
 
 test('generation progress survives a page reload (durable jobs)', async ({ page }) => {
   test.setTimeout(240_000);
-  await toMenu(page);
-  // start another preset generation
-  await tap(page, 'KeyX'); // New Game
-  await tap(page, 'ArrowDown'); // Take photo → Skip
-  await tap(page, 'KeyX'); // skip photo
-  await tap(page, 'ArrowDown'); // Type
-  await tap(page, 'KeyX'); // archetype carousel
-  await tap(page, 'ArrowRight');
-  await tap(page, 'KeyX'); // second archetype
-  await expect(page.locator('.game-details-stage')).toContainText('Vertical Shooter');
-  await tap(page, 'ArrowDown', 2); // Create Game
-  await tap(page, 'KeyX'); // generate
+  // start another game
+  await toTicket(page, 3);
+  await expect(page.locator('.menu-line.type')).toContainText('V-SHOOTER');
+  await tap(page, 'KeyX');
   await expect(page.locator('.screen-title', { hasText: 'MUSE IS BUILDING' })).toBeVisible();
 
   // reload mid-generation: the shell restores real job state from the server
-  await page.reload();
-  await expect(page.locator('.press-start')).toBeVisible();
-  await tap(page, 'Enter');
-  await expect(page.locator('.home-item.new')).toBeVisible(); // home mounted
-  // the library (home list) must reflect the job truthfully once it finishes
+  await toLibrary(page);
+  // the library must reflect the job truthfully once it finishes
   await expect
     .poll(
       async () =>
@@ -277,21 +273,22 @@ test('generation progress survives a page reload (durable jobs)', async ({ page 
 });
 
 test('delete flow: Cancel is the default; hold-A deletes', async ({ page }) => {
-  await toMenu(page);
-  const countBefore = await page.locator('.home-item.game').count();
+  await toLibrary(page); // the newest generated game
+  const countBefore = Number((await placeInRow(page).textContent())!.split(' ').at(-1));
   expect(countBefore).toBeGreaterThanOrEqual(7);
-  await tap(page, 'ArrowDown'); // first game (newest generated)
-  await tap(page, 'KeyX'); // focus into the detail panel (Play | High Scores | Cloud | Delete)
+  const title = await chosenTitle(page).textContent();
+  await tap(page, 'KeyA'); // Play | High Scores | Put it online | Delete
 
-  // open delete modal: move to Delete, A
-  await tap(page, 'ArrowRight', 3); // → Delete action
+  // open delete modal: up from the first is the last
+  await tap(page, 'ArrowUp');
+  await expect(page.locator('.menu-action.focused')).toHaveText('DELETE');
   await tap(page, 'KeyX');
   await expect(page.locator('.modal')).toContainText('Delete');
 
   // default is Cancel: pressing A closes without deleting
   await tap(page, 'KeyX');
   await expect(page.locator('.modal')).toHaveCount(0);
-  await expect(page.locator('.home-item.game')).toHaveCount(countBefore);
+  await expect(page.locator('.menu-action.focused')).toHaveText('DELETE');
 
   // now really delete: reopen, focus Delete, hold A for 3s+
   await tap(page, 'KeyX'); // A on the Delete action → modal
@@ -303,7 +300,10 @@ test('delete flow: Cancel is the default; hold-A deletes', async ({ page }) => {
   // full hold deletes
   await hold(page, 'KeyX', 3600);
   await expect(page.locator('.modal')).toHaveCount(0, { timeout: 10_000 });
-  await expect(page.locator('.home-item.game')).toHaveCount(countBefore - 1, { timeout: 10_000 });
+  // the game beside it takes its place
+  await expect(placeInRow(page)).toHaveText(`1 OF ${countBefore - 1}`, { timeout: 10_000 });
+  await expect(chosenTitle(page)).not.toHaveText(title!);
+  await expect(chosenTile(page)).toBeVisible();
 });
 
 test('remap wizard completes and saves; defaults restored afterwards', async ({ page }) => {
@@ -344,7 +344,7 @@ test('remap wizard completes and saves; defaults restored afterwards', async ({ 
   await page.keyboard.up('KeyI');
   // START (newly mapped to Enter) saves
   await hold(page, 'Enter', 300);
-  await expect(page.locator('.home-item.new')).toBeVisible({ timeout: 10_000 });
+  await expect(opening(page)).toBeVisible({ timeout: 10_000 });
 
   // the new map is live: KeyI now navigates up. Verify via saved settings, then restore defaults.
   const saved = await page.evaluate(
@@ -443,9 +443,8 @@ test('generates and plays an armed climber with the complete action sprite set',
     if (response.url().includes(`/api/games/${gameId}/assets/platformer-player-`) && response.ok())
       loaded.add(response.url());
   });
-  await toMenu(page);
-  await tap(page, 'ArrowDown');
-  await tap(page, 'KeyX', 2);
+  await toLibrary(page);
+  await tap(page, 'KeyX');
   const canvas = page.locator('.play-screen canvas');
   await expect(canvas).toBeVisible();
   await expect.poll(() => loaded.size).toBe(16);

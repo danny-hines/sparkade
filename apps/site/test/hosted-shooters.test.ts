@@ -1,5 +1,5 @@
-// A Shooter job made as a shooter2 game on this deployment, and an H-Shooter
-// job as an hshooter2 game: for the website by one switch, for a kiosk that says
+// A Shooter job made as a shooter2 game on this deployment, an H-Shooter job as
+// an hshooter2 game and a Fighter job as a fighter2 game: for the website by one switch, for a kiosk that says
 // it can play one by another, and the bundle that comes out passes both kiosks'
 // own install checks. Mock provider throughout: no network, nothing paid, no
 // database.
@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  FIGHTER2_ART_ROLE,
+  FIGHTER2_MUSIC_ROLES,
   HSHOOTER2_ART_ROLE,
   HSHOOTER2_MUSIC_ROLES,
   SHOOTER2_ART_ROLE,
@@ -34,10 +36,10 @@ afterEach(() => {
 });
 
 const KEYS = { META_API_KEY: 'test-key', FAL_KEY: 'test-key' };
-/** What a kiosk build that can play both sends with every job. */
+/** What a kiosk build that can play them all sends with every job. */
 const NEW_KIOSK = [...playableArchetypeIds];
 
-/** The two of them, which work alike. */
+/** All of them, which work alike. */
 const TYPES = [
   {
     type: 'shooter2',
@@ -72,6 +74,24 @@ const TYPES = [
     art: HSHOOTER2_ART_ROLE,
     music: Object.values(HSHOOTER2_MUSIC_ROLES) as string[],
     told: ['Ship is ready', 'Cave of level 1 is ready', 'View of level 1 is ready'],
+  },
+  {
+    type: 'fighter2',
+    of: 'fighter',
+    other: 'shooter',
+    kiosks: { ...KEYS, SPARKADE_FIGHTER2_GENERATION: '1', SPARKADE_FIGHTER2_KIOSKS: '1' },
+    website: {
+      ...KEYS,
+      SPARKADE_FIGHTER2_GENERATION: '1',
+      SPARKADE_FIGHTER2_REPLACE_FIGHTER: '1',
+    },
+    prefix: 'SPARKADE_FIGHTER2_',
+    replaces: 'replaceFighter',
+    // No waiting room of its own yet: the build list.
+    room: null,
+    art: FIGHTER2_ART_ROLE,
+    music: Object.values(FIGHTER2_MUSIC_ROLES) as string[],
+    told: ['Your fighter is ready', 'Rival 2 is ready', 'Arena of bout 1 is ready'],
   },
 ] as const;
 
@@ -110,7 +130,7 @@ describe.each(TYPES)(
       expect(websitePainted(of, website)?.archetype).toBe(type);
       expect(websitePainted(of, kiosks)).toBeNull();
       expect(websitePainted(of, {})).toBeNull();
-      expect(websitePainted('fighter', website)).toBeNull();
+      expect(websitePainted('racing', website)).toBeNull();
       expect(websitePainted(undefined, website)).toBeNull();
     });
 
@@ -166,7 +186,7 @@ describe.each(TYPES)('a job for a $of here', (painted) => {
       expect(job.state.job?.creationBrief?.archetype).toBe(of);
       expect(job.state.config?.[type]).toMatchObject({ generation: true, music: 'generated' });
       expect(job.state.config?.platformer2).toBeUndefined();
-      // The building screen opens its hangar at once.
+      // The building screen opens its waiting room at once, if it has one.
       expect(roomKind(job.state.events)).toBe(room);
     }
   });
@@ -212,7 +232,7 @@ describe.each(TYPES)('a job for a $of here', (painted) => {
         checkpoint.state.events[0]!.attempt,
       ).map((item) => item.message);
       for (const words of painted.told) expect(shown).toContain(words);
-      expect(shown.filter((message) => /shooter ?2/i.test(message))).toEqual([]);
+      expect(shown.filter((message) => /(shooter|fighter) ?2/i.test(message))).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

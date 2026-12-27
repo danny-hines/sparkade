@@ -79,10 +79,10 @@ export function playableFromQuery(value: string | null): string[] | undefined {
 /** A kiosk game's job as it is first saved: its state (with the config and
  * prices every pass of it will use) and its files (the photo). No provider
  * work and no database. A Platformer job from a kiosk that can play
- * platformer2 asks for `platformer2` while that switch is on, and a Shooter
- * or H-Shooter job for `shooter2` or `hshooter2` the same way
- * (hosted-shooters.ts); the creation brief, which is what the design model
- * reads, still says platformer, shooter or hshooter. */
+ * platformer2 asks for `platformer2` while that switch is on, and a Shooter,
+ * H-Shooter or Fighter job for `shooter2`, `hshooter2` or `fighter2` the same
+ * way (hosted-shooters.ts); the creation brief, which is what the design model
+ * reads, still says platformer, shooter, hshooter or fighter. */
 export function newKioskJob(
   input: CloudGenerationInput,
   photo?: Buffer,

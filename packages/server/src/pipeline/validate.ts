@@ -80,12 +80,15 @@ export function validateAgainst(
 }
 
 /** The type a V2 game's spec is otherwise a spec of; null for any other type. */
-export const v2SpecBase = (archetype: string): 'platformer' | 'shooter' | 'hshooter' | null =>
+export const v2SpecBase = (
+  archetype: string,
+): 'platformer' | 'shooter' | 'hshooter' | 'fighter' | null =>
   archetype in V2_BASES ? V2_BASES[archetype as DevArchetypeId] : null;
 const V2_BASES = {
   platformer2: 'platformer',
   shooter2: 'shooter',
   hshooter2: 'hshooter',
+  fighter2: 'fighter',
 } as const satisfies Record<DevArchetypeId, ArchetypeId>;
 /** How the levels of a painted shooter are flown: a field only it has. */
 const FLIGHT_SCHEMAS: Partial<Record<RuntimeArchetypeId, Record<string, unknown>>> = {

@@ -152,6 +152,11 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   request one; env SPARKADE_HSHOOTER2_REPLACE_HSHOOTER), imageModel (about fifty pictures a game;
   env SPARKADE_HSHOOTER2_IMAGE_MODEL) and music (env SPARKADE_HSHOOTER2_MUSIC).
   See README "hshooter2 generation".
+- fighter2 (optional, absent by default): experimental painted fighter, with the same settings:
+  generation (env SPARKADE_FIGHTER2_GENERATION), replaceFighter (makes a Fighter request one;
+  env SPARKADE_FIGHTER2_REPLACE_FIGHTER), imageModel (some fifty pictures a game; env
+  SPARKADE_FIGHTER2_IMAGE_MODEL) and music (env SPARKADE_FIGHTER2_MUSIC).
+  See README "fighter2 generation".
 `;
 
 const HISTORICAL_DEFAULT_TEXT_MODELS = new Set(['muse-spark-1.1', ...RETIRED_DEFAULT_TEXT_MODELS]);

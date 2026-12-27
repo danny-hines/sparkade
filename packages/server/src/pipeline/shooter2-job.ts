@@ -26,7 +26,8 @@ import {
 
 export const SHOOTER2_GAME: PaintedGame<Shooter2World, Shooter2Paintings> = {
   archetype: SHOOTER2_ARCHETYPE,
-  scrolls: 'vertical',
+  musicFor: 'vertical',
+  hasShip: true,
   musicRoles: SHOOTER2_MUSIC_ROLES,
   artVersion: SHOOTER2_ART_VERSION,
   worldVersion: SHOOTER2_WORLD_VERSION,

@@ -8,7 +8,8 @@
 // unless `&game=` names another) with its hero drawn from a player-library
 // sheet: the built-in mannequin, or `&body=ninja-01&character=head-edit/short-hair`
 // (or just `&body=ninja-01`) read from the dev API's body library; `&style=`
-// still picks the play style. A stored platformer2 game (`&game=<id>`) plays its
+// still picks the play style. `&bout=<folder>` plays a painted fight trial from
+// a folder on this computer (src/fighter2-lab.ts). A stored platformer2 game (`&game=<id>`) plays its
 // own hero through the play screen's loader (src/platformer2-hero.ts), unless
 // `&body=` swaps in a library hero. DEV-gated in app.tsx (stripped from prod).
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -66,6 +67,8 @@ const SHOOTER2_KEYS =
   'Shooter V2 · arrows steer · tap left or right twice to roll · S fires · A changes weapon · X speed · Z bomb';
 const HSHOOTER2_KEYS =
   'H-Shooter V2 · arrows fly · S fires · hold A for a charged shot · X speed · Z bomb';
+const FIGHTER2_KEYS =
+  'Painted fight · arrows walk, jump, crouch · S high punch · Z low punch · A high kick · X low kick · Q or W block';
 
 /** `&track=flat`: the first level becomes an empty floor with one two-tile
  * step, so a run cycle, a jump and an attack can be judged with nothing in
@@ -183,6 +186,8 @@ export function PlaytestScreen(): ComponentChildren {
   const [artNote, setArtNote] = useState('');
   /** Places a trial can begin at, as links. */
   const [starts, setStarts] = useState<{ to: string; href: string }[]>([]);
+  // The mannequins of `&bout=`: the moves each was dealt, and the next deal.
+  const [dealt, setDealt] = useState<{ p: string; o: string; next: string } | null>(null);
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -214,6 +219,16 @@ export function PlaytestScreen(): ComponentChildren {
           throw new Error('Unknown shooter play style');
         if (style && !PLATFORMER_PLAY_STYLES.includes(style as PlatformerPlayStyle))
           throw new Error('Unknown platformer play style');
+        // A painted fight's trial folder brings its own game.
+        const bout = params.get('bout')
+          ? await (
+              await import('../fighter2-lab')
+            ).loadFightTrial(
+              params.get('bout')!,
+              Number(params.get('cast') ?? 1),
+              params.get('pick') ?? '',
+            )
+          : null;
         const gameId =
           params.get('game') ??
           (fighterStyle
@@ -228,7 +243,7 @@ export function PlaytestScreen(): ComponentChildren {
         const detail = gameId ? await api.getGame(gameId) : null;
         const arch = params.get('arch') ?? 'hshooter';
         if (gameId && !detail?.spec) throw new Error('This game is not ready to play yet.');
-        let spec = (detail?.spec ?? GOLDENS[arch]) as RuntimeGameSpec | undefined;
+        let spec = (bout?.spec ?? detail?.spec ?? GOLDENS[arch]) as RuntimeGameSpec | undefined;
         if (!spec) throw new Error(`Unknown playtest game or archetype: ${gameId ?? arch}`);
         if (fighterStyle) {
           if (spec.archetype !== 'fighter') throw new Error('Fighter comparison requires Fighter');
@@ -297,6 +312,15 @@ export function PlaytestScreen(): ComponentChildren {
           };
           setStarts(['1', '2', '3', 'boss'].map((to) => ({ to, href: at(to) })));
         };
+        if (spec.archetype === 'fighter2' && gameId && detail) {
+          const { loadRecordedMusic } = await import('../recorded-music');
+          shooterV2 = await (
+            await import('../stored-fighter2')
+          ).storedFighter2Archetype(gameId, undefined, startAt);
+          recordedMusic = await loadRecordedMusic(gameId, detail.assets);
+          offerStarts();
+          setArtNote(FIGHTER2_KEYS);
+        }
         if ((spec.archetype === 'shooter2' || spec.archetype === 'hshooter2') && gameId && detail) {
           // A stored painted shooter: its own art and music, as the play screen
           // loads them.
@@ -330,7 +354,21 @@ export function PlaytestScreen(): ComponentChildren {
           offerStarts();
           setArtNote(SHOOTER2_KEYS);
         }
-        const likeness = gameId && detail ? await loadLikenessAssets(gameId, detail.assets) : null;
+        if (bout) {
+          recordedMusic = bout.music;
+          setArtNote(FIGHTER2_KEYS);
+          if (bout.dealt) {
+            const next = new URLSearchParams(location.search);
+            next.set('cast', String(bout.dealt.number + 1));
+            next.delete('pick');
+            setDealt({ ...bout.dealt.names, next: `/?${next}` });
+          }
+        }
+        const likeness = bout
+          ? { head12: null, head16: null, portrait: bout.portrait }
+          : gameId && detail
+            ? await loadLikenessAssets(gameId, detail.assets)
+            : null;
         if (likeness) Object.assign(likeness, trialStory);
         const actionRun = params.get('actionRun');
         if (actionRun && spec.archetype === 'platformer' && likeness) {
@@ -378,7 +416,9 @@ export function PlaytestScreen(): ComponentChildren {
           canvas,
           spec,
           archetype:
-            shooterV2 ?? (hero ? platformer2Archetype(hero) : runtimeArchetypes[spec.archetype]),
+            bout?.archetype ??
+            shooterV2 ??
+            (hero ? platformer2Archetype(hero) : runtimeArchetypes[spec.archetype]),
           input,
           likeness,
           recordedMusic,
@@ -490,6 +530,19 @@ export function PlaytestScreen(): ComponentChildren {
             </a>
           ))}
         </nav>
+      )}
+      {dealt && (
+        <div style="color:#e8e4f4;font:13px/1.7 monospace;padding:8px 12px;text-align:center">
+          <div>
+            <b style="color:#7fe0e8">You</b> {dealt.p}
+          </div>
+          <div>
+            <b style="color:#ff9f86">Rival</b> {dealt.o}
+          </div>
+          <a style="color:#ffc77a" href={dealt.next}>
+            Deal new moves
+          </a>
+        </div>
       )}
       {artNote && <div style="color:#aab3d5;font:12px monospace;padding-bottom:6px">{artNote}</div>}
       {error ? (

@@ -18,6 +18,7 @@ import { api } from '../api';
 import { PilotBroker } from '../demo-pilot';
 import { loadLikenessAssets } from '../likeness-assets';
 import { storedPlatformer2Archetype } from '../stored-platformer2';
+import { storedFighter2Archetype } from '../stored-fighter2';
 import { storedHShooter2Archetype } from '../stored-hshooter2';
 import { storedShooter2Archetype } from '../stored-shooter2';
 import { loadRecordedMusic } from '../recorded-music';
@@ -74,7 +75,9 @@ export function LibraryDemo(props: {
                 ? await storedShooter2Archetype(props.gameId)
                 : spec.archetype === 'hshooter2'
                   ? await storedHShooter2Archetype(props.gameId)
-                  : archetypes[spec.archetype];
+                  : spec.archetype === 'fighter2'
+                    ? await storedFighter2Archetype(props.gameId)
+                    : archetypes[spec.archetype];
           if (disposed || !canvasRef.current) return;
           host = new GameHost({
             canvas: canvasRef.current,

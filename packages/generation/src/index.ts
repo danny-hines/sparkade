@@ -43,6 +43,13 @@ export function packagedBodyLibrary(): string | null {
   }
 }
 
+/** The fighting mannequins shipped with this package: every frame of every
+ * version of a fighter's moves, which a fighter2 game's fighters are painted
+ * over (packages/server/src/assets/fighter2-boards.ts reads them). */
+export function packagedFighterMannequins(): string {
+  return join(generationRoot(), 'fighter-mannequins');
+}
+
 export type TemplateName =
   | 'design'
   | 'levels-platformer'

@@ -1,8 +1,9 @@
-// The recorded music of the painted V2 shooters (`shooter2.music` and
-// `hshooter2.music`: generated): a theme for each level and one for the boss, asked of a music model from the game's world, each cut
+// The recorded music of the painted V2 games (`shooter2.music`,
+// `hshooter2.music` and `fighter2.music`: generated): a theme for each level and one for the boss, asked of a music model from the game's world, each cut
 // into a loop and stored with the game's assets. As in platformer2
 // (platformer2-music.ts), a track that cannot be made leaves that song playing
-// from the notes in the spec.
+// from the notes in the spec; a fight then borrows another bout's track
+// (packages/web/src/stored-fighter2.ts).
 import { createHash } from 'node:crypto';
 import type { Shooter2MusicTrack } from '@sparkade/shared';
 import { decodeWav, encodeWav16 } from '../assets/music-loop';
@@ -14,13 +15,21 @@ export const SHOOTER2_MUSIC_PROMPT_VERSION = 'shooter2-music-v1';
 /** The longest clip the model makes: a level is flown for a minute and a half. */
 const SECONDS = 47;
 
+/** What is played to it. */
+const GAMES = {
+  vertical: 'vertical-scrolling arcade shoot-em-up',
+  horizontal: 'horizontal-scrolling arcade shoot-em-up',
+  versus: 'one-on-one arcade fighting game',
+} as const;
+export type MusicFor = keyof typeof GAMES;
+
 function prompt(
   { mood, bpm, key }: Shooter2World['music']['boss'],
   boss: boolean,
-  scrolls: 'vertical' | 'horizontal',
+  game: MusicFor,
 ): string {
   return [
-    `Instrumental ${boss ? 'boss battle' : 'stage'} theme for a 16-bit era ${scrolls}-scrolling arcade shoot-em-up.`,
+    `Instrumental ${boss ? 'boss battle' : 'stage'} theme for a 16-bit era ${GAMES[game]}.`,
     `Mood: ${mood}.`,
     `${bpm} BPM. Key of ${key}.`,
     boss
@@ -37,18 +46,20 @@ export function shooter2MusicAsk(
   music: Shooter2World['music'],
   track: Shooter2MusicTrack,
   mock: boolean,
-  scrolls: 'vertical' | 'horizontal' = 'vertical',
+  game: MusicFor = 'vertical',
 ): MusicTrackAsk {
   const model = mock ? MOCK_MUSIC_MODEL : FAL_MUSIC_DEFAULT_MODEL;
   return {
     track,
-    prompt: prompt(music[track], track === 'boss', scrolls),
+    prompt: prompt(music[track], track === 'boss', game),
     model,
     promptSha256: createHash('sha256')
       .update(JSON.stringify([SHOOTER2_MUSIC_PROMPT_VERSION, model, track, music]))
       .digest('hex'),
     seconds: SECONDS,
     bpm: music[track].bpm,
+    // A bout is over after a loop or two: a loose one is hardly heard there.
+    ...(game === 'versus' ? { settle: 0.2 } : {}),
   };
 }
 

@@ -78,6 +78,8 @@ export function estimateGenerationCost(
     heroBodyChoice?: boolean;
     /** shooter2: the one text call that describes everything it paints. */
     worldDescription?: boolean;
+    /** fighter2: painted boards a text model looks at. */
+    paintingChecks?: number;
   } = {},
 ): number | null {
   const judges: ProviderUsage[] = [
@@ -139,6 +141,14 @@ export function estimateGenerationCost(
       ? [['entities', { input: 3600, output: 6000 }] as [EstimateStage, ProviderUsage]]
       : []),
     ...judges.map((u): [EstimateStage, ProviderUsage] => ['review', u]),
+    ...(options.paintingChecks
+      ? [
+          [
+            'review',
+            { input: 3200 * options.paintingChecks, output: 2000 * options.paintingChecks },
+          ] as [EstimateStage, ProviderUsage],
+        ]
+      : []),
   ];
   let total = 0;
   for (const [stage, u] of typical) {

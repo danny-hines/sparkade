@@ -36,7 +36,8 @@ const PLACES: Readonly<Record<Shooter2Place, HShooter2Place>> = {
 
 export const HSHOOTER2_GAME: PaintedGame<HShooter2World, HShooter2Paintings> = {
   archetype: HSHOOTER2_ARCHETYPE,
-  scrolls: 'horizontal',
+  musicFor: 'horizontal',
+  hasShip: true,
   musicRoles: HSHOOTER2_MUSIC_ROLES,
   artVersion: HSHOOTER2_ART_VERSION,
   worldVersion: HSHOOTER2_WORLD_VERSION,

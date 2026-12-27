@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { archetypes, hshooter2, shooter2 } from '@sparkade/archetypes';
+import { archetypes, fighter2, hshooter2, shooter2 } from '@sparkade/archetypes';
 import type {
   ArchetypeId,
   DesignDoc,
@@ -595,7 +595,9 @@ export function diagnosticsForSpec(spec: RuntimeGameSpec): LintError[] {
         ? shooter2.lint(spec)
         : spec.archetype === 'hshooter2'
           ? hshooter2.lint(spec)
-          : archetypes[checked.archetype].lint(checked)),
+          : spec.archetype === 'fighter2'
+            ? fighter2.lint(spec)
+            : archetypes[checked.archetype].lint(checked)),
     ]);
   } catch (error) {
     return [

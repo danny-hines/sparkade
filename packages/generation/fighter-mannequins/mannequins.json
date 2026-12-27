@@ -1,0 +1,3099 @@
+{
+ "pixels": 1.2,
+ "bodies": {
+  "lean": {
+   "shared": {
+    "crouch0": {
+     "x": 0,
+     "w": 280,
+     "h": 365,
+     "ground": [
+      106,
+      365
+     ],
+     "words": "half way down into a crouch, both fists in front of the face",
+     "from": [
+      "low-punch-1",
+      30
+     ]
+    },
+    "crouch1": {
+     "x": 282,
+     "w": 258,
+     "h": 317,
+     "ground": [
+      96,
+      317
+     ],
+     "words": "crouched low on one knee, both fists in front of the face",
+     "from": [
+      "low-punch-1",
+      42
+     ]
+    },
+    "airPunch": {
+     "x": 542,
+     "w": 401,
+     "h": 356,
+     "ground": [
+      88,
+      428
+     ],
+     "words": "in the air, knees tucked, the near arm punching straight out to the right",
+     "from": [
+      "air-punch-2",
+      45
+     ]
+    },
+    "airKick0": {
+     "x": 945,
+     "w": 246,
+     "h": 360,
+     "ground": [
+      58,
+      439
+     ],
+     "words": "in the air, the near knee lifted, about to kick",
+     "from": [
+      "air-kick-1",
+      36
+     ]
+    },
+    "airKick1": {
+     "x": 1193,
+     "w": 410,
+     "h": 356,
+     "ground": [
+      76,
+      439
+     ],
+     "words": "in the air, the near leg kicking straight out to the right, the far leg folded under",
+     "from": [
+      "air-kick-1",
+      42
+     ]
+    },
+    "fall0": {
+     "x": 1605,
+     "w": 313,
+     "h": 505,
+     "ground": [
+      146,
+      494
+     ],
+     "words": "knocked off balance, head and shoulders thrown back",
+     "from": [
+      "knockdown-1",
+      21
+     ]
+    },
+    "fall1": {
+     "x": 1920,
+     "w": 320,
+     "h": 479,
+     "ground": [
+      154,
+      464
+     ],
+     "words": "falling backward, arms flying up",
+     "from": [
+      "knockdown-1",
+      26
+     ]
+    },
+    "fall2": {
+     "x": 2242,
+     "w": 452,
+     "h": 518,
+     "ground": [
+      232,
+      542
+     ],
+     "words": "in the air, falling flat on the back, arms and legs loose",
+     "from": [
+      "knockdown-1",
+      34
+     ]
+    },
+    "fall3": {
+     "x": 2696,
+     "w": 624,
+     "h": 427,
+     "ground": [
+      278,
+      514
+     ],
+     "words": "landing on the back, legs still up",
+     "from": [
+      "knockdown-1",
+      42
+     ]
+    },
+    "fall4": {
+     "x": 3322,
+     "w": 686,
+     "h": 298,
+     "ground": [
+      311,
+      407
+     ],
+     "words": "lying on the back, knees bent a little",
+     "from": [
+      "knockdown-1",
+      49
+     ]
+    },
+    "fall5": {
+     "x": 4010,
+     "w": 744,
+     "h": 220,
+     "ground": [
+      352,
+      138
+     ],
+     "words": "lying flat on the back, still, eyes closed",
+     "from": [
+      "knockdown-1",
+      80
+     ]
+    }
+   },
+   "stance.boxer": {
+    "idle0": {
+     "x": 0,
+     "w": 299,
+     "h": 460,
+     "ground": [
+      144,
+      458
+     ],
+     "words": "standing in a boxer's guard, fists up in guard, standing tallest",
+     "from": [
+      "idle-1",
+      24
+     ]
+    },
+    "idle1": {
+     "x": 301,
+     "w": 293,
+     "h": 437,
+     "ground": [
+      143,
+      436
+     ],
+     "words": "the same guard, knees bent a little more",
+     "from": [
+      "idle-1",
+      28
+     ]
+    },
+    "idle2": {
+     "x": 596,
+     "w": 301,
+     "h": 406,
+     "ground": [
+      143,
+      406
+     ],
+     "words": "the same guard, knees bent most, body lowest",
+     "from": [
+      "idle-1",
+      33
+     ]
+    },
+    "walk0": {
+     "x": 899,
+     "w": 302,
+     "h": 458,
+     "ground": [
+      136,
+      474
+     ],
+     "words": "a small springy boxer's step to the right, fists up in guard",
+     "from": [
+      "walk-light-1",
+      29
+     ]
+    },
+    "walk1": {
+     "x": 1203,
+     "w": 209,
+     "h": 480,
+     "ground": [
+      44,
+      499
+     ],
+     "words": "a small springy boxer's step to the right, fists up in guard",
+     "from": [
+      "walk-light-1",
+      32
+     ]
+    },
+    "walk2": {
+     "x": 1414,
+     "w": 247,
+     "h": 469,
+     "ground": [
+      95,
+      488
+     ],
+     "words": "a small springy boxer's step to the right, fists up in guard",
+     "from": [
+      "walk-light-1",
+      35
+     ]
+    },
+    "walk3": {
+     "x": 1663,
+     "w": 296,
+     "h": 461,
+     "ground": [
+      144,
+      461
+     ],
+     "words": "a small springy boxer's step to the right, fists up in guard",
+     "from": [
+      "walk-light-1",
+      38
+     ]
+    },
+    "walk4": {
+     "x": 1961,
+     "w": 282,
+     "h": 473,
+     "ground": [
+      119,
+      470
+     ],
+     "words": "a small springy boxer's step to the right, fists up in guard",
+     "from": [
+      "walk-light-1",
+      41
+     ]
+    },
+    "walk5": {
+     "x": 2245,
+     "w": 202,
+     "h": 499,
+     "ground": [
+      44,
+      498
+     ],
+     "words": "a small springy boxer's step to the right, fists up in guard",
+     "from": [
+      "walk-light-1",
+      44
+     ]
+    },
+    "walk6": {
+     "x": 2449,
+     "w": 245,
+     "h": 491,
+     "ground": [
+      95,
+      488
+     ],
+     "words": "a small springy boxer's step to the right, fists up in guard",
+     "from": [
+      "walk-light-1",
+      47
+     ]
+    },
+    "walk7": {
+     "x": 2696,
+     "w": 296,
+     "h": 458,
+     "ground": [
+      143,
+      458
+     ],
+     "words": "a small springy boxer's step to the right, fists up in guard",
+     "from": [
+      "walk-light-1",
+      50
+     ]
+    },
+    "block0": {
+     "x": 2994,
+     "w": 305,
+     "h": 492,
+     "ground": [
+      145,
+      490
+     ],
+     "words": "standing and blocking like a boxer: both forearms upright in front of the face, both hands closed into tight fists, knuckles up, never open palms",
+     "from": [
+      "block-1",
+      30
+     ]
+    },
+    "block1": {
+     "x": 3301,
+     "w": 248,
+     "h": 341,
+     "ground": [
+      73,
+      342
+     ],
+     "words": "crouched low on one knee and blocking like a boxer: both forearms upright in front of the face, both hands closed into tight fists, knuckles up, never open palms",
+     "from": [
+      "block-1",
+      93
+     ]
+    }
+   },
+   "stance.kungfu": {
+    "idle0": {
+     "x": 0,
+     "w": 430,
+     "h": 476,
+     "ground": [
+      188,
+      482
+     ],
+     "words": "a deep kung fu stance, back straight, the near arm reaching out to the right with an open upright palm, the far palm open beside the ribs",
+     "from": [
+      "idle-kungfu-1",
+      20
+     ]
+    },
+    "idle1": {
+     "x": 432,
+     "w": 371,
+     "h": 491,
+     "ground": [
+      192,
+      497
+     ],
+     "words": "the same stance, the two open hands changing places in front of the chest, the near hand still ahead",
+     "from": [
+      "idle-kungfu-1",
+      38
+     ]
+    },
+    "idle2": {
+     "x": 805,
+     "w": 359,
+     "h": 496,
+     "ground": [
+      197,
+      502
+     ],
+     "words": "the same stance, both open palms side by side in front of the chest",
+     "from": [
+      "idle-kungfu-1",
+      48
+     ]
+    },
+    "idle3": {
+     "x": 1166,
+     "w": 337,
+     "h": 488,
+     "ground": [
+      198,
+      494
+     ],
+     "words": "the same stance, now the far open palm reaching out to the right, the near palm in front of the chest",
+     "from": [
+      "idle-kungfu-1",
+      60
+     ]
+    },
+    "walk0": {
+     "x": 1505,
+     "w": 433,
+     "h": 478,
+     "ground": [
+      187,
+      484
+     ],
+     "words": "a long gliding kung fu step to the right on bent knees, back straight, the near open palm held out to the right, the far palm open beside the ribs",
+     "from": [
+      "walk-low-1",
+      16
+     ]
+    },
+    "walk1": {
+     "x": 1940,
+     "w": 329,
+     "h": 480,
+     "ground": [
+      88,
+      492
+     ],
+     "words": "a long gliding kung fu step to the right on bent knees, back straight, the near open palm held out to the right, the far palm open beside the ribs",
+     "from": [
+      "walk-low-1",
+      25
+     ]
+    },
+    "walk2": {
+     "x": 2271,
+     "w": 262,
+     "h": 475,
+     "ground": [
+      35,
+      491
+     ],
+     "words": "a long gliding kung fu step to the right on bent knees, back straight, the near open palm held out to the right, the far palm open beside the ribs",
+     "from": [
+      "walk-low-1",
+      30
+     ]
+    },
+    "walk3": {
+     "x": 2535,
+     "w": 302,
+     "h": 467,
+     "ground": [
+      78,
+      484
+     ],
+     "words": "a long gliding kung fu step to the right on bent knees, back straight, the near open palm held out to the right, the far palm open beside the ribs",
+     "from": [
+      "walk-low-1",
+      38
+     ]
+    },
+    "walk4": {
+     "x": 2839,
+     "w": 373,
+     "h": 469,
+     "ground": [
+      138,
+      475
+     ],
+     "words": "a long gliding kung fu step to the right on bent knees, back straight, the near open palm held out to the right, the far palm open beside the ribs",
+     "from": [
+      "walk-low-1",
+      50
+     ]
+    },
+    "walk5": {
+     "x": 3214,
+     "w": 422,
+     "h": 484,
+     "ground": [
+      175,
+      488
+     ],
+     "words": "a long gliding kung fu step to the right on bent knees, back straight, the near open palm held out to the right, the far palm open beside the ribs",
+     "from": [
+      "walk-low-1",
+      62
+     ]
+    },
+    "walk6": {
+     "x": 3638,
+     "w": 311,
+     "h": 491,
+     "ground": [
+      77,
+      494
+     ],
+     "words": "a long gliding kung fu step to the right on bent knees, back straight, the near open palm held out to the right, the far palm open beside the ribs",
+     "from": [
+      "walk-low-1",
+      69
+     ]
+    },
+    "walk7": {
+     "x": 3951,
+     "w": 277,
+     "h": 487,
+     "ground": [
+      67,
+      492
+     ],
+     "words": "a long gliding kung fu step to the right on bent knees, back straight, the near open palm held out to the right, the far palm open beside the ribs",
+     "from": [
+      "walk-low-1",
+      78
+     ]
+    },
+    "block0": {
+     "x": 4230,
+     "w": 299,
+     "h": 494,
+     "ground": [
+      162,
+      502
+     ],
+     "words": "standing and blocking like a kung fu master: both forearms crossed into an X in front of the face, hands open and flat",
+     "from": [
+      "block-kungfu-1",
+      54
+     ]
+    },
+    "block1": {
+     "x": 4531,
+     "w": 241,
+     "h": 390,
+     "ground": [
+      78,
+      394
+     ],
+     "words": "crouched low and blocking: both forearms crossed into an X in front of the face, hands open and flat",
+     "from": [
+      "block-kungfu-1",
+      102
+     ]
+    }
+   },
+   "stance.dance": {
+    "idle0": {
+     "x": 0,
+     "w": 388,
+     "h": 457,
+     "ground": [
+      146,
+      457
+     ],
+     "words": "a capoeira dancer's low, wide, swaying stance, the near forearm across in front of the face, the far arm hanging back, swayed highest",
+     "from": [
+      "idle-dance-1",
+      78
+     ]
+    },
+    "idle1": {
+     "x": 390,
+     "w": 385,
+     "h": 432,
+     "ground": [
+      146,
+      432
+     ],
+     "words": "the same stance, swaying forward, the far arm swinging out behind",
+     "from": [
+      "idle-dance-1",
+      84
+     ]
+    },
+    "idle2": {
+     "x": 777,
+     "w": 391,
+     "h": 389,
+     "ground": [
+      146,
+      389
+     ],
+     "words": "the same stance, swayed lowest and farthest forward, the far arm stretched out behind",
+     "from": [
+      "idle-dance-1",
+      90
+     ]
+    },
+    "walk0": {
+     "x": 1170,
+     "w": 280,
+     "h": 439,
+     "ground": [
+      62,
+      439
+     ],
+     "words": "a long, loose dancing step to the right on bent knees, leaning forward, open hands swinging, one forearm in front of the face",
+     "from": [
+      "walk-dance-1",
+      30
+     ]
+    },
+    "walk1": {
+     "x": 1452,
+     "w": 332,
+     "h": 462,
+     "ground": [
+      84,
+      461
+     ],
+     "words": "a long, loose dancing step to the right on bent knees, leaning forward, open hands swinging, one forearm in front of the face",
+     "from": [
+      "walk-dance-1",
+      35
+     ]
+    },
+    "walk2": {
+     "x": 1786,
+     "w": 384,
+     "h": 436,
+     "ground": [
+      143,
+      433
+     ],
+     "words": "a long, loose dancing step to the right on bent knees, leaning forward, open hands swinging, one forearm in front of the face",
+     "from": [
+      "walk-dance-1",
+      40
+     ]
+    },
+    "walk3": {
+     "x": 2172,
+     "w": 421,
+     "h": 414,
+     "ground": [
+      172,
+      418
+     ],
+     "words": "a long, loose dancing step to the right on bent knees, leaning forward, open hands swinging, one forearm in front of the face",
+     "from": [
+      "walk-dance-1",
+      45
+     ]
+    },
+    "walk4": {
+     "x": 2595,
+     "w": 269,
+     "h": 434,
+     "ground": [
+      83,
+      445
+     ],
+     "words": "a long, loose dancing step to the right on bent knees, leaning forward, open hands swinging, one forearm in front of the face",
+     "from": [
+      "walk-dance-1",
+      50
+     ]
+    },
+    "walk5": {
+     "x": 2866,
+     "w": 308,
+     "h": 458,
+     "ground": [
+      76,
+      470
+     ],
+     "words": "a long, loose dancing step to the right on bent knees, leaning forward, open hands swinging, one forearm in front of the face",
+     "from": [
+      "walk-dance-1",
+      55
+     ]
+    },
+    "walk6": {
+     "x": 3176,
+     "w": 382,
+     "h": 440,
+     "ground": [
+      133,
+      436
+     ],
+     "words": "a long, loose dancing step to the right on bent knees, leaning forward, open hands swinging, one forearm in front of the face",
+     "from": [
+      "walk-dance-1",
+      60
+     ]
+    },
+    "walk7": {
+     "x": 3560,
+     "w": 436,
+     "h": 418,
+     "ground": [
+      157,
+      416
+     ],
+     "words": "a long, loose dancing step to the right on bent knees, leaning forward, open hands swinging, one forearm in front of the face",
+     "from": [
+      "walk-dance-1",
+      65
+     ]
+    },
+    "block0": {
+     "x": 3998,
+     "w": 406,
+     "h": 449,
+     "ground": [
+      181,
+      449
+     ],
+     "words": "leaning the whole upper body far back out of the way, the near bent forearm raised in front of the face, the far hand reaching down behind",
+     "from": [
+      "block-dance-1",
+      54
+     ]
+    },
+    "block1": {
+     "x": 4406,
+     "w": 378,
+     "h": 337,
+     "ground": [
+      166,
+      338
+     ],
+     "words": "crouched very low, leaning far back on the far hand on the floor behind, the near bent forearm raised in front of the face",
+     "from": [
+      "block-dance-1",
+      105
+     ]
+    }
+   },
+   "stance.brawl": {
+    "idle0": {
+     "x": 0,
+     "w": 242,
+     "h": 559,
+     "ground": [
+      103,
+      562
+     ],
+     "words": "standing tall and cocky, chest out, chin up, both fists hanging low beside the hips",
+     "from": [
+      "idle-brawl-1",
+      84
+     ]
+    },
+    "idle1": {
+     "x": 244,
+     "w": 238,
+     "h": 550,
+     "ground": [
+      102,
+      539
+     ],
+     "words": "the same proud stance, knees bent a little",
+     "from": [
+      "idle-brawl-1",
+      81
+     ]
+    },
+    "idle2": {
+     "x": 484,
+     "w": 247,
+     "h": 532,
+     "ground": [
+      104,
+      521
+     ],
+     "words": "the same proud stance, knees bent more, fists low",
+     "from": [
+      "idle-brawl-1",
+      78
+     ]
+    },
+    "walk0": {
+     "x": 733,
+     "w": 226,
+     "h": 551,
+     "ground": [
+      92,
+      554
+     ],
+     "words": "an easy, swaggering step to the right, chest out, chin up, both fists hanging low",
+     "from": [
+      "walk-brawl-1",
+      34
+     ]
+    },
+    "walk1": {
+     "x": 961,
+     "w": 325,
+     "h": 532,
+     "ground": [
+      139,
+      540
+     ],
+     "words": "an easy, swaggering step to the right, chest out, chin up, both fists hanging low",
+     "from": [
+      "walk-brawl-1",
+      38
+     ]
+    },
+    "walk2": {
+     "x": 1288,
+     "w": 247,
+     "h": 532,
+     "ground": [
+      126,
+      539
+     ],
+     "words": "an easy, swaggering step to the right, chest out, chin up, both fists hanging low",
+     "from": [
+      "walk-brawl-1",
+      42
+     ]
+    },
+    "walk3": {
+     "x": 1537,
+     "w": 170,
+     "h": 540,
+     "ground": [
+      71,
+      552
+     ],
+     "words": "an easy, swaggering step to the right, chest out, chin up, both fists hanging low",
+     "from": [
+      "walk-brawl-1",
+      45
+     ]
+    },
+    "walk4": {
+     "x": 1709,
+     "w": 215,
+     "h": 538,
+     "ground": [
+      85,
+      557
+     ],
+     "words": "an easy, swaggering step to the right, chest out, chin up, both fists hanging low",
+     "from": [
+      "walk-brawl-1",
+      49
+     ]
+    },
+    "walk5": {
+     "x": 1926,
+     "w": 250,
+     "h": 551,
+     "ground": [
+      97,
+      544
+     ],
+     "words": "an easy, swaggering step to the right, chest out, chin up, both fists hanging low",
+     "from": [
+      "walk-brawl-1",
+      53
+     ]
+    },
+    "walk6": {
+     "x": 2178,
+     "w": 221,
+     "h": 553,
+     "ground": [
+      88,
+      544
+     ],
+     "words": "an easy, swaggering step to the right, chest out, chin up, both fists hanging low",
+     "from": [
+      "walk-brawl-1",
+      57
+     ]
+    },
+    "walk7": {
+     "x": 2401,
+     "w": 182,
+     "h": 559,
+     "ground": [
+      80,
+      554
+     ],
+     "words": "an easy, swaggering step to the right, chest out, chin up, both fists hanging low",
+     "from": [
+      "walk-brawl-1",
+      60
+     ]
+    },
+    "block0": {
+     "x": 2585,
+     "w": 277,
+     "h": 550,
+     "ground": [
+      102,
+      539
+     ],
+     "words": "hunched and covering up: the near arm folded tight in front of the face, elbow out to the right, both hands closed into tight fists, knuckles up, never open palms",
+     "from": [
+      "block-brawl-3",
+      54
+     ]
+    },
+    "block1": {
+     "x": 2864,
+     "w": 274,
+     "h": 378,
+     "ground": [
+      101,
+      373
+     ],
+     "words": "crouched low and covering up: the near arm folded tight in front of the face, elbow out to the right, both hands closed into tight fists, knuckles up, never open palms",
+     "from": [
+      "block-brawl-3",
+      102
+     ]
+    }
+   },
+   "punchHigh.straight": {
+    "punch0": {
+     "x": 0,
+     "w": 331,
+     "h": 460,
+     "ground": [
+      145,
+      458
+     ],
+     "words": "the near fist drawn back at the chin, about to punch",
+     "from": [
+      "OLD",
+      37
+     ]
+    },
+    "punch1": {
+     "x": 333,
+     "w": 467,
+     "h": 445,
+     "ground": [
+      149,
+      442
+     ],
+     "words": "the near arm punching straight out to the right at head height",
+     "from": [
+      "OLD",
+      42
+     ]
+    },
+    "punch2": {
+     "x": 802,
+     "w": 349,
+     "h": 452,
+     "ground": [
+      132,
+      449
+     ],
+     "words": "drawing the near fist back",
+     "from": [
+      "OLD",
+      54
+     ]
+    }
+   },
+   "punchHigh.backfist": {
+    "punch0": {
+     "x": 0,
+     "w": 197,
+     "h": 463,
+     "ground": [
+      76,
+      475
+     ],
+     "words": "whirling around, the back turned to us",
+     "from": [
+      "punch-backfist-1",
+      30
+     ]
+    },
+    "punch1": {
+     "x": 199,
+     "w": 306,
+     "h": 455,
+     "ground": [
+      126,
+      463
+     ],
+     "words": "still turning, the chest coming around, the near arm folded",
+     "from": [
+      "punch-backfist-1",
+      40
+     ]
+    },
+    "punch2": {
+     "x": 507,
+     "w": 494,
+     "h": 439,
+     "ground": [
+      175,
+      442
+     ],
+     "words": "the near arm flung straight out to the right at head height, the back of the fist leading",
+     "from": [
+      "punch-backfist-1",
+      49
+     ]
+    },
+    "punch3": {
+     "x": 1003,
+     "w": 370,
+     "h": 456,
+     "ground": [
+      162,
+      458
+     ],
+     "words": "drawing the near arm in",
+     "from": [
+      "punch-backfist-1",
+      62
+     ]
+    }
+   },
+   "punchHigh.palm": {
+    "punch0": {
+     "x": 0,
+     "w": 349,
+     "h": 461,
+     "ground": [
+      144,
+      458
+     ],
+     "words": "the near hand drawn back to the ribs",
+     "from": [
+      "punch-palm-1",
+      23
+     ]
+    },
+    "punch1": {
+     "x": 351,
+     "w": 364,
+     "h": 456,
+     "ground": [
+      137,
+      454
+     ],
+     "words": "sliding forward, the near open hand coming up in front of the chest",
+     "from": [
+      "punch-palm-1",
+      31
+     ]
+    },
+    "punch2": {
+     "x": 717,
+     "w": 485,
+     "h": 448,
+     "ground": [
+      148,
+      445
+     ],
+     "words": "a deep lunge, the near arm stretched straight out to the right, the open palm upright, fingers up",
+     "from": [
+      "punch-palm-1",
+      42
+     ]
+    },
+    "punch3": {
+     "x": 1204,
+     "w": 370,
+     "h": 463,
+     "ground": [
+      143,
+      461
+     ],
+     "words": "drawing the near hand back",
+     "from": [
+      "punch-palm-1",
+      62
+     ]
+    }
+   },
+   "punchHigh.over": {
+    "punch0": {
+     "x": 0,
+     "w": 287,
+     "h": 538,
+     "ground": [
+      140,
+      535
+     ],
+     "words": "leaning back, the near fist wound up high behind the head",
+     "from": [
+      "punch-over-1",
+      32
+     ]
+    },
+    "punch1": {
+     "x": 289,
+     "w": 301,
+     "h": 449,
+     "ground": [
+      140,
+      449
+     ],
+     "words": "the near elbow coming over, the fist still behind the head",
+     "from": [
+      "punch-over-1",
+      41
+     ]
+    },
+    "punch2": {
+     "x": 592,
+     "w": 578,
+     "h": 420,
+     "ground": [
+      164,
+      422
+     ],
+     "words": "leaning far forward, the near arm swung straight out to the right at head height",
+     "from": [
+      "punch-over-1",
+      52
+     ]
+    },
+    "punch3": {
+     "x": 1172,
+     "w": 451,
+     "h": 439,
+     "ground": [
+      152,
+      439
+     ],
+     "words": "recovering, the near fist coming back",
+     "from": [
+      "punch-over-1",
+      71
+     ]
+    }
+   },
+   "kickHigh.heel": {
+    "kick0": {
+     "x": 0,
+     "w": 271,
+     "h": 503,
+     "ground": [
+      56,
+      503
+     ],
+     "words": "whirling around, about to kick",
+     "from": [
+      "kick-spin-1",
+      36
+     ]
+    },
+    "kick1": {
+     "x": 273,
+     "w": 244,
+     "h": 469,
+     "ground": [
+      44,
+      474
+     ],
+     "words": "the back turned to us, the near knee lifting",
+     "from": [
+      "kick-spin-1",
+      40
+     ]
+    },
+    "kick2": {
+     "x": 519,
+     "w": 331,
+     "h": 464,
+     "ground": [
+      43,
+      474
+     ],
+     "words": "the near leg swinging up",
+     "from": [
+      "kick-spin-1",
+      44
+     ]
+    },
+    "kick3": {
+     "x": 852,
+     "w": 505,
+     "h": 410,
+     "ground": [
+      54,
+      418
+     ],
+     "words": "the near leg stretched straight out to the right at chest height, heel leading",
+     "from": [
+      "kick-spin-1",
+      48
+     ]
+    },
+    "kick4": {
+     "x": 1359,
+     "w": 259,
+     "h": 436,
+     "ground": [
+      1,
+      437
+     ],
+     "words": "the near leg folding back",
+     "from": [
+      "kick-spin-1",
+      54
+     ]
+    }
+   },
+   "kickHigh.boot": {
+    "kick0": {
+     "x": 0,
+     "w": 270,
+     "h": 460,
+     "ground": [
+      106,
+      472
+     ],
+     "words": "the near leg coming forward",
+     "from": [
+      "kick-boot-2",
+      20
+     ]
+    },
+    "kick1": {
+     "x": 272,
+     "w": 181,
+     "h": 464,
+     "ground": [
+      -14,
+      480
+     ],
+     "words": "the near knee lifting to the chest",
+     "from": [
+      "kick-boot-2",
+      24
+     ]
+    },
+    "kick2": {
+     "x": 455,
+     "w": 276,
+     "h": 469,
+     "ground": [
+      -34,
+      486
+     ],
+     "words": "the near leg half stretched",
+     "from": [
+      "kick-boot-2",
+      28
+     ]
+    },
+    "kick3": {
+     "x": 733,
+     "w": 360,
+     "h": 468,
+     "ground": [
+      -46,
+      486
+     ],
+     "words": "a front kick, the near leg stretched straight out to the right at belt height, toes up",
+     "from": [
+      "kick-boot-2",
+      36
+     ]
+    },
+    "kick4": {
+     "x": 1095,
+     "w": 224,
+     "h": 467,
+     "ground": [
+      -28,
+      485
+     ],
+     "words": "the near leg folding back",
+     "from": [
+      "kick-boot-2",
+      49
+     ]
+    }
+   },
+   "kickHigh.axe": {
+    "kick0": {
+     "x": 0,
+     "w": 322,
+     "h": 505,
+     "ground": [
+      16,
+      518
+     ],
+     "words": "the near leg swinging up in front, knee a little bent",
+     "from": [
+      "kick-axe-1",
+      36
+     ]
+    },
+    "kick1": {
+     "x": 324,
+     "w": 287,
+     "h": 584,
+     "ground": [
+      35,
+      598
+     ],
+     "words": "the near leg straight up, the foot high above the head",
+     "from": [
+      "kick-axe-1",
+      45
+     ]
+    },
+    "kick2": {
+     "x": 613,
+     "w": 322,
+     "h": 505,
+     "ground": [
+      16,
+      518
+     ],
+     "words": "the raised near leg starting to come down",
+     "from": [
+      "kick-axe-1",
+      52
+     ]
+    },
+    "kick3": {
+     "x": 937,
+     "w": 400,
+     "h": 461,
+     "ground": [
+      0,
+      475
+     ],
+     "words": "the straight near leg chopped down to the right, stretched out at belt height, heel leading",
+     "from": [
+      "kick-axe-1",
+      60
+     ]
+    },
+    "kick4": {
+     "x": 1339,
+     "w": 150,
+     "h": 463,
+     "ground": [
+      -1,
+      478
+     ],
+     "words": "the near knee folding back",
+     "from": [
+      "kick-axe-1",
+      68
+     ]
+    }
+   },
+   "kickHigh.side": {
+    "kick0": {
+     "x": 0,
+     "w": 257,
+     "h": 490,
+     "ground": [
+      85,
+      490
+     ],
+     "words": "turning, the far knee lifting, both fists at the chest",
+     "from": [
+      "kick-side-1",
+      24
+     ]
+    },
+    "kick1": {
+     "x": 259,
+     "w": 282,
+     "h": 478,
+     "ground": [
+      107,
+      478
+     ],
+     "words": "the knee drawn up high to the chest, leaning back",
+     "from": [
+      "kick-side-1",
+      28
+     ]
+    },
+    "kick2": {
+     "x": 543,
+     "w": 502,
+     "h": 463,
+     "ground": [
+      167,
+      464
+     ],
+     "words": "a side kick, the whole body tipped back, the leg stretched up and out to the right at head height",
+     "from": [
+      "kick-side-1",
+      34
+     ]
+    },
+    "kick3": {
+     "x": 1047,
+     "w": 374,
+     "h": 446,
+     "ground": [
+      133,
+      446
+     ],
+     "words": "the kicking leg folding back",
+     "from": [
+      "kick-side-1",
+      66
+     ]
+    },
+    "kick4": {
+     "x": 1423,
+     "w": 226,
+     "h": 488,
+     "ground": [
+      73,
+      491
+     ],
+     "words": "setting the foot down",
+     "from": [
+      "kick-side-1",
+      76
+     ]
+    }
+   },
+   "punchLow.jab": {
+    "jab0": {
+     "x": 0,
+     "w": 253,
+     "h": 332,
+     "ground": [
+      96,
+      332
+     ],
+     "words": "crouched low on one knee, the near fist drawn back in front of the chin, no arm stretched yet",
+     "from": [
+      "low-punch-1",
+      66
+     ]
+    },
+    "jab1": {
+     "x": 255,
+     "w": 372,
+     "h": 338,
+     "ground": [
+      94,
+      338
+     ],
+     "words": "crouched low on one knee, the near arm punching straight out to the right",
+     "from": [
+      "low-punch-1",
+      69
+     ]
+    }
+   },
+   "punchLow.hook": {
+    "jab0": {
+     "x": 0,
+     "w": 324,
+     "h": 344,
+     "ground": [
+      179,
+      343
+     ],
+     "words": "crouched low, the near fist swung far back behind the hip",
+     "from": [
+      "low-punch-hook-1",
+      67
+     ]
+    },
+    "jab1": {
+     "x": 326,
+     "w": 294,
+     "h": 366,
+     "ground": [
+      90,
+      365
+     ],
+     "words": "crouched low, the near arm swinging around, half way",
+     "from": [
+      "low-punch-hook-1",
+      72
+     ]
+    },
+    "jab2": {
+     "x": 622,
+     "w": 400,
+     "h": 365,
+     "ground": [
+      88,
+      362
+     ],
+     "words": "crouched low, the near arm swung straight out to the right at chest height",
+     "from": [
+      "low-punch-hook-1",
+      79
+     ]
+    }
+   },
+   "punchLow.palms": {
+    "jab0": {
+     "x": 0,
+     "w": 241,
+     "h": 364,
+     "ground": [
+      101,
+      361
+     ],
+     "words": "crouched low, both open hands drawn in to the chest, palms facing right",
+     "from": [
+      "low-punch-palms-1",
+      66
+     ]
+    },
+    "jab1": {
+     "x": 243,
+     "w": 314,
+     "h": 367,
+     "ground": [
+      106,
+      365
+     ],
+     "words": "crouched low, both open palms pushing out to the right, elbows still bent",
+     "from": [
+      "low-punch-palms-1",
+      72
+     ]
+    },
+    "jab2": {
+     "x": 559,
+     "w": 367,
+     "h": 365,
+     "ground": [
+      109,
+      362
+     ],
+     "words": "crouched low, both arms stretched straight out to the right side by side, both open palms upright",
+     "from": [
+      "low-punch-palms-1",
+      82
+     ]
+    }
+   },
+   "kickLow.sweep": {
+    "sweep0": {
+     "x": 0,
+     "w": 299,
+     "h": 297,
+     "ground": [
+      179,
+      296
+     ],
+     "words": "crouched, one hand on the floor behind, the near knee up and its shin straight down, about to kick",
+     "from": [
+      "low-kick-1",
+      39
+     ]
+    },
+    "sweep1": {
+     "x": 301,
+     "w": 435,
+     "h": 290,
+     "ground": [
+      179,
+      292
+     ],
+     "words": "crouched, one hand on the floor behind, the near leg half stretched out low to the right",
+     "from": [
+      "low-kick-1",
+      42
+     ]
+    },
+    "sweep2": {
+     "x": 738,
+     "w": 539,
+     "h": 288,
+     "ground": [
+      180,
+      294
+     ],
+     "words": "crouched, one hand on the floor behind, the near leg stretched straight out low to the right, toes up",
+     "from": [
+      "low-kick-1",
+      51
+     ]
+    }
+   },
+   "kickLow.spin": {
+    "sweep0": {
+     "x": 0,
+     "w": 208,
+     "h": 469,
+     "ground": [
+      102,
+      474
+     ],
+     "words": "crouched and whirling around, the back turned to us",
+     "from": [
+      "low-kick-spin-2",
+      44
+     ]
+    },
+    "sweep1": {
+     "x": 210,
+     "w": 232,
+     "h": 460,
+     "ground": [
+      83,
+      457
+     ],
+     "words": "crouched, coming around out of the turn, fists up",
+     "from": [
+      "low-kick-spin-2",
+      53
+     ]
+    },
+    "sweep2": {
+     "x": 444,
+     "w": 413,
+     "h": 388,
+     "ground": [
+      104,
+      396
+     ],
+     "words": "crouched low, the near leg shooting out low to the right, not quite straight",
+     "from": [
+      "low-kick-spin-2",
+      60
+     ]
+    },
+    "sweep3": {
+     "x": 859,
+     "w": 504,
+     "h": 385,
+     "ground": [
+      102,
+      394
+     ],
+     "words": "crouched low on the far leg, the near leg stretched straight out low to the right, toes up, fists up",
+     "from": [
+      "low-kick-spin-2",
+      70
+     ]
+    }
+   },
+   "kickLow.slide": {
+    "sweep0": {
+     "x": 0,
+     "w": 270,
+     "h": 353,
+     "ground": [
+      123,
+      352
+     ],
+     "words": "dropping down onto the hip, the far hand reaching for the floor behind, the near knee up",
+     "from": [
+      "low-kick-slide-1",
+      28
+     ]
+    },
+    "sweep1": {
+     "x": 272,
+     "w": 474,
+     "h": 285,
+     "ground": [
+      166,
+      285
+     ],
+     "words": "sitting back on the far forearm, the near leg half stretched along the ground",
+     "from": [
+      "low-kick-slide-1",
+      32
+     ]
+    },
+    "sweep2": {
+     "x": 748,
+     "w": 508,
+     "h": 251,
+     "ground": [
+      165,
+      250
+     ],
+     "words": "sliding feet first, lying back on the far forearm, the near leg stretched straight out along the ground to the right, the near fist at the chin",
+     "from": [
+      "low-kick-slide-1",
+      44
+     ]
+    },
+    "sweep3": {
+     "x": 1258,
+     "w": 428,
+     "h": 306,
+     "ground": [
+      135,
+      305
+     ],
+     "words": "pushing up off the far hand, the near leg folding in",
+     "from": [
+      "low-kick-slide-1",
+      68
+     ]
+    }
+   },
+   "jump.tuck": {
+    "air0": {
+     "x": 0,
+     "w": 262,
+     "h": 524,
+     "ground": [
+      92,
+      523
+     ],
+     "words": "just off the ground in a jump, legs hanging long, fists up",
+     "from": [
+      "air-punch-2",
+      30
+     ]
+    },
+    "air1": {
+     "x": 264,
+     "w": 242,
+     "h": 407,
+     "ground": [
+      76,
+      439
+     ],
+     "words": "at the top of a jump, both knees tucked up, fists up",
+     "from": [
+      "air-punch-2",
+      36
+     ]
+    },
+    "air2": {
+     "x": 508,
+     "w": 262,
+     "h": 500,
+     "ground": [
+      92,
+      499
+     ],
+     "words": "coming down from a jump, legs hanging, fists up",
+     "from": [
+      "air-punch-2",
+      63
+     ]
+    }
+   },
+   "jump.flip": {
+    "air0": {
+     "x": 0,
+     "w": 190,
+     "h": 602,
+     "ground": [
+      73,
+      602
+     ],
+     "words": "leaping up, the body long and straight, both arms thrown up",
+     "from": [
+      "jump-flip-1",
+      28
+     ]
+    },
+    "air1": {
+     "x": 192,
+     "w": 348,
+     "h": 259,
+     "ground": [
+      139,
+      368
+     ],
+     "tumbles": true,
+     "words": "a backward somersault: tipped onto the back in the air, face up, knees coming in",
+     "from": [
+      "jump-flip-1",
+      32
+     ]
+    },
+    "air2": {
+     "x": 542,
+     "w": 260,
+     "h": 275,
+     "ground": [
+      119,
+      399
+     ],
+     "tumbles": true,
+     "words": "a backward somersault: upside down, curled up, feet above the head",
+     "from": [
+      "jump-flip-1",
+      36
+     ]
+    },
+    "air3": {
+     "x": 804,
+     "w": 277,
+     "h": 276,
+     "ground": [
+      139,
+      352
+     ],
+     "tumbles": true,
+     "words": "a backward somersault: head straight down, curled into a tight ball",
+     "from": [
+      "jump-flip-1",
+      40
+     ]
+    },
+    "air4": {
+     "x": 1083,
+     "w": 307,
+     "h": 242,
+     "ground": [
+      107,
+      337
+     ],
+     "tumbles": true,
+     "words": "a backward somersault: face down in the air, knees tucked under the belly",
+     "from": [
+      "jump-flip-1",
+      44
+     ]
+    },
+    "air5": {
+     "x": 1392,
+     "w": 262,
+     "h": 500,
+     "ground": [
+      92,
+      499
+     ],
+     "words": "coming down from a jump, legs hanging, fists up",
+     "from": [
+      "air-punch-2",
+      63
+     ]
+    }
+   },
+   "jump.crane": {
+    "air0": {
+     "x": 0,
+     "w": 439,
+     "h": 550,
+     "ground": [
+      213,
+      550
+     ],
+     "words": "leaping up, the near knee lifted, both arms spreading",
+     "from": [
+      "jump-crane-1",
+      32
+     ]
+    },
+    "air1": {
+     "x": 441,
+     "w": 464,
+     "h": 582,
+     "ground": [
+      219,
+      599
+     ],
+     "words": "high in the air like a crane, the near knee lifted high, the far leg long and straight below, both arms spread wide like wings",
+     "from": [
+      "jump-crane-1",
+      44
+     ]
+    },
+    "air2": {
+     "x": 907,
+     "w": 439,
+     "h": 551,
+     "ground": [
+      212,
+      551
+     ],
+     "words": "coming down, the near knee still lifted, arms lowering",
+     "from": [
+      "jump-crane-1",
+      58
+     ]
+    }
+   },
+   "win.fist": {
+    "win0": {
+     "x": 0,
+     "w": 248,
+     "h": 526,
+     "ground": [
+      116,
+      526
+     ],
+     "words": "standing up tall, lowering the guard",
+     "from": [
+      "win-1",
+      21
+     ]
+    },
+    "win1": {
+     "x": 250,
+     "w": 156,
+     "h": 539,
+     "ground": [
+      31,
+      536
+     ],
+     "words": "standing straight, feet together, the near fist rising past the face",
+     "from": [
+      "win-1",
+      27
+     ]
+    },
+    "win2": {
+     "x": 408,
+     "w": 176,
+     "h": 607,
+     "ground": [
+      44,
+      605
+     ],
+     "words": "standing straight, the near fist going up above the head, the far fist on the hip",
+     "from": [
+      "win-1",
+      30
+     ]
+    },
+    "win3": {
+     "x": 586,
+     "w": 200,
+     "h": 659,
+     "ground": [
+      80,
+      656
+     ],
+     "words": "standing straight and proud, the near arm stretched straight up, fist high above the head, the far fist on the hip; a big happy smile",
+     "from": [
+      "win-1",
+      36
+     ]
+    }
+   },
+   "win.bow": {
+    "win0": {
+     "x": 0,
+     "w": 250,
+     "h": 529,
+     "ground": [
+      97,
+      534
+     ],
+     "words": "standing up tall, lowering the guard",
+     "from": [
+      "win-bow-1",
+      21
+     ]
+    },
+    "win1": {
+     "x": 252,
+     "w": 156,
+     "h": 547,
+     "ground": [
+      10,
+      545
+     ],
+     "words": "standing straight, feet together, the fist against the open palm in front of the chest; a calm smile",
+     "from": [
+      "win-bow-1",
+      34
+     ]
+    },
+    "win2": {
+     "x": 410,
+     "w": 216,
+     "h": 518,
+     "ground": [
+      25,
+      515
+     ],
+     "words": "starting to bow, hands together",
+     "from": [
+      "win-bow-1",
+      48
+     ]
+    },
+    "win3": {
+     "x": 628,
+     "w": 263,
+     "h": 452,
+     "ground": [
+      42,
+      450
+     ],
+     "words": "bowing deeply from the waist to the right, hands together in front; a calm, respectful smile",
+     "from": [
+      "win-bow-1",
+      66
+     ]
+    }
+   },
+   "win.arms": {
+    "win0": {
+     "x": 0,
+     "w": 242,
+     "h": 499,
+     "ground": [
+      136,
+      500
+     ],
+     "words": "standing up, lowering the guard",
+     "from": [
+      "win-arms-1",
+      24
+     ]
+    },
+    "win1": {
+     "x": 244,
+     "w": 218,
+     "h": 502,
+     "ground": [
+      85,
+      512
+     ],
+     "words": "standing straight, the arms coming together",
+     "from": [
+      "win-arms-1",
+      34
+     ]
+    },
+    "win2": {
+     "x": 464,
+     "w": 168,
+     "h": 521,
+     "ground": [
+      60,
+      515
+     ],
+     "words": "folding the arms across the chest",
+     "from": [
+      "win-arms-1",
+      45
+     ]
+    },
+    "win3": {
+     "x": 634,
+     "w": 174,
+     "h": 510,
+     "ground": [
+      68,
+      504
+     ],
+     "words": "standing tall, leaning back a little, both arms folded firmly across the chest, chin up; a cool, proud grin",
+     "from": [
+      "win-arms-1",
+      66
+     ]
+    }
+   },
+   "win.cheer": {
+    "win0": {
+     "x": 0,
+     "w": 276,
+     "h": 492,
+     "ground": [
+      102,
+      492
+     ],
+     "words": "springing up, arms swinging up",
+     "from": [
+      "win-cheer-1",
+      20
+     ]
+    },
+    "win1": {
+     "x": 278,
+     "w": 305,
+     "h": 623,
+     "ground": [
+      101,
+      689
+     ],
+     "words": "jumping for joy, both arms thrown up",
+     "from": [
+      "win-cheer-1",
+      24
+     ]
+    },
+    "win2": {
+     "x": 585,
+     "w": 270,
+     "h": 637,
+     "ground": [
+      106,
+      661
+     ],
+     "words": "coming down from a jump for joy, legs wide, both arms up in a V",
+     "from": [
+      "win-cheer-1",
+      32
+     ]
+    },
+    "win3": {
+     "x": 857,
+     "w": 325,
+     "h": 596,
+     "ground": [
+      138,
+      584
+     ],
+     "words": "standing with feet wide apart, both arms stretched up in a wide V, both hands in fists; laughing with joy",
+     "from": [
+      "win-cheer-1",
+      52
+     ]
+    }
+   }
+  },
+  "heavy": {
+   "shared": {
+    "crouch0": {
+     "x": 0,
+     "w": 328,
+     "h": 466,
+     "ground": [
+      142,
+      464
+     ],
+     "words": "half way down into a crouch, both fists in front of the face",
+     "from": [
+      "heavy-low-punch-1",
+      27
+     ]
+    },
+    "crouch1": {
+     "x": 330,
+     "w": 301,
+     "h": 415,
+     "ground": [
+      131,
+      414
+     ],
+     "words": "crouched low, both fists in front of the face",
+     "from": [
+      "heavy-low-punch-1",
+      42
+     ]
+    },
+    "airPunch": {
+     "x": 633,
+     "w": 487,
+     "h": 462,
+     "ground": [
+      179,
+      493
+     ],
+     "words": "in the air, the near arm punching straight out to the right",
+     "from": [
+      "heavy-air-punch-1",
+      39
+     ]
+    },
+    "airKick0": {
+     "x": 1122,
+     "w": 330,
+     "h": 406,
+     "ground": [
+      68,
+      494
+     ],
+     "words": "in the air, the near knee lifted and half stretched, about to kick",
+     "from": [
+      "heavy-air-kick-1",
+      42
+     ]
+    },
+    "airKick1": {
+     "x": 1454,
+     "w": 485,
+     "h": 392,
+     "ground": [
+      109,
+      494
+     ],
+     "words": "in the air, the near leg kicking straight out to the right, the far leg folded under",
+     "from": [
+      "heavy-air-kick-1",
+      48
+     ]
+    },
+    "fall0": {
+     "x": 1941,
+     "w": 349,
+     "h": 524,
+     "ground": [
+      140,
+      522
+     ],
+     "words": "knocked off balance, head and shoulders thrown back",
+     "from": [
+      "heavy-knockdown-2",
+      20
+     ]
+    },
+    "fall1": {
+     "x": 2292,
+     "w": 371,
+     "h": 521,
+     "ground": [
+      178,
+      510
+     ],
+     "words": "falling backward, arms flying up",
+     "from": [
+      "heavy-knockdown-2",
+      26
+     ]
+    },
+    "fall2": {
+     "x": 2665,
+     "w": 478,
+     "h": 520,
+     "ground": [
+      209,
+      509
+     ],
+     "words": "tipping over backward, arms and legs loose",
+     "from": [
+      "heavy-knockdown-2",
+      38
+     ]
+    },
+    "fall3": {
+     "x": 3145,
+     "w": 553,
+     "h": 433,
+     "ground": [
+      263,
+      424
+     ],
+     "words": "landing on the back, legs still up",
+     "from": [
+      "heavy-knockdown-2",
+      50
+     ]
+    },
+    "fall4": {
+     "x": 3700,
+     "w": 535,
+     "h": 317,
+     "ground": [
+      290,
+      310
+     ],
+     "words": "lying on the back, bouncing",
+     "from": [
+      "heavy-knockdown-2",
+      58
+     ]
+    },
+    "fall5": {
+     "x": 4237,
+     "w": 613,
+     "h": 242,
+     "ground": [
+      290,
+      157
+     ],
+     "words": "lying flat on the back, still, eyes closed",
+     "from": [
+      "heavy-knockdown-2",
+      80
+     ]
+    }
+   },
+   "stance.wrestler": {
+    "idle0": {
+     "x": 0,
+     "w": 366,
+     "h": 493,
+     "ground": [
+      166,
+      491
+     ],
+     "words": "standing in a heavy guard, fists up in guard, leaning back",
+     "from": [
+      "heavy-idle-1",
+      24
+     ]
+    },
+    "idle1": {
+     "x": 368,
+     "w": 388,
+     "h": 505,
+     "ground": [
+      164,
+      503
+     ],
+     "words": "the same guard, body upright",
+     "from": [
+      "heavy-idle-1",
+      29
+     ]
+    },
+    "idle2": {
+     "x": 758,
+     "w": 400,
+     "h": 490,
+     "ground": [
+      162,
+      488
+     ],
+     "words": "the same guard, leaning forward a little",
+     "from": [
+      "heavy-idle-1",
+      33
+     ]
+    },
+    "walk0": {
+     "x": 1160,
+     "w": 366,
+     "h": 480,
+     "ground": [
+      156,
+      472
+     ],
+     "words": "a slow, wide, stomping step to the right, shoulders hunched, arms hanging low and wide",
+     "from": [
+      "walk-heavy-1",
+      42
+     ]
+    },
+    "walk1": {
+     "x": 1528,
+     "w": 266,
+     "h": 500,
+     "ground": [
+      108,
+      492
+     ],
+     "words": "a slow, wide, stomping step to the right, shoulders hunched, arms hanging low and wide",
+     "from": [
+      "walk-heavy-1",
+      48
+     ]
+    },
+    "walk2": {
+     "x": 1796,
+     "w": 229,
+     "h": 530,
+     "ground": [
+      88,
+      522
+     ],
+     "words": "a slow, wide, stomping step to the right, shoulders hunched, arms hanging low and wide",
+     "from": [
+      "walk-heavy-1",
+      55
+     ]
+    },
+    "walk3": {
+     "x": 2027,
+     "w": 349,
+     "h": 518,
+     "ground": [
+      134,
+      510
+     ],
+     "words": "a slow, wide, stomping step to the right, shoulders hunched, arms hanging low and wide",
+     "from": [
+      "walk-heavy-1",
+      61
+     ]
+    },
+    "walk4": {
+     "x": 2378,
+     "w": 383,
+     "h": 474,
+     "ground": [
+      180,
+      467
+     ],
+     "words": "a slow, wide, stomping step to the right, shoulders hunched, arms hanging low and wide",
+     "from": [
+      "walk-heavy-1",
+      67
+     ]
+    },
+    "walk5": {
+     "x": 2763,
+     "w": 283,
+     "h": 476,
+     "ground": [
+      120,
+      486
+     ],
+     "words": "a slow, wide, stomping step to the right, shoulders hunched, arms hanging low and wide",
+     "from": [
+      "walk-heavy-1",
+      73
+     ]
+    },
+    "walk6": {
+     "x": 3048,
+     "w": 288,
+     "h": 509,
+     "ground": [
+      117,
+      520
+     ],
+     "words": "a slow, wide, stomping step to the right, shoulders hunched, arms hanging low and wide",
+     "from": [
+      "walk-heavy-1",
+      80
+     ]
+    },
+    "walk7": {
+     "x": 3338,
+     "w": 386,
+     "h": 504,
+     "ground": [
+      154,
+      516
+     ],
+     "words": "a slow, wide, stomping step to the right, shoulders hunched, arms hanging low and wide",
+     "from": [
+      "walk-heavy-1",
+      86
+     ]
+    },
+    "block0": {
+     "x": 3726,
+     "w": 269,
+     "h": 583,
+     "ground": [
+      130,
+      581
+     ],
+     "words": "standing and blocking: both forearms upright and close together in front of the face, no fist reaching out",
+     "from": [
+      "heavy-block-1",
+      30
+     ]
+    },
+    "block1": {
+     "x": 3997,
+     "w": 301,
+     "h": 408,
+     "ground": [
+      112,
+      406
+     ],
+     "words": "crouched and blocking: both forearms upright in front of the face",
+     "from": [
+      "heavy-block-1",
+      84
+     ]
+    }
+   },
+   "stance.sumo": {
+    "idle0": {
+     "x": 0,
+     "w": 491,
+     "h": 467,
+     "ground": [
+      185,
+      464
+     ],
+     "words": "a sumo wrestler's deep, wide squat, both big open hands held out in front, palms facing right, body highest",
+     "from": [
+      "heavy-idle-sumo-1",
+      66
+     ]
+    },
+    "idle1": {
+     "x": 493,
+     "w": 486,
+     "h": 457,
+     "ground": [
+      185,
+      455
+     ],
+     "words": "the same squat, a little lower",
+     "from": [
+      "heavy-idle-sumo-1",
+      74
+     ]
+    },
+    "idle2": {
+     "x": 981,
+     "w": 491,
+     "h": 438,
+     "ground": [
+      185,
+      436
+     ],
+     "words": "the same squat, body lowest",
+     "from": [
+      "heavy-idle-sumo-1",
+      86
+     ]
+    },
+    "walk0": {
+     "x": 1474,
+     "w": 434,
+     "h": 476,
+     "ground": [
+      149,
+      469
+     ],
+     "words": "a flat, heavy sumo shuffle to the right in a deep squat, one big open palm pushing out to the right, the other drawn back",
+     "from": [
+      "heavy-walk-sumo-1",
+      20
+     ]
+    },
+    "walk1": {
+     "x": 1910,
+     "w": 379,
+     "h": 500,
+     "ground": [
+      131,
+      493
+     ],
+     "words": "a flat, heavy sumo shuffle to the right in a deep squat, one big open palm pushing out to the right, the other drawn back",
+     "from": [
+      "heavy-walk-sumo-1",
+      26
+     ]
+    },
+    "walk2": {
+     "x": 2291,
+     "w": 416,
+     "h": 533,
+     "ground": [
+      136,
+      529
+     ],
+     "words": "a flat, heavy sumo shuffle to the right in a deep squat, one big open palm pushing out to the right, the other drawn back",
+     "from": [
+      "heavy-walk-sumo-1",
+      32
+     ]
+    },
+    "walk3": {
+     "x": 2709,
+     "w": 492,
+     "h": 511,
+     "ground": [
+      154,
+      508
+     ],
+     "words": "a flat, heavy sumo shuffle to the right in a deep squat, one big open palm pushing out to the right, the other drawn back",
+     "from": [
+      "heavy-walk-sumo-1",
+      38
+     ]
+    },
+    "walk4": {
+     "x": 3203,
+     "w": 515,
+     "h": 466,
+     "ground": [
+      169,
+      462
+     ],
+     "words": "a flat, heavy sumo shuffle to the right in a deep squat, one big open palm pushing out to the right, the other drawn back",
+     "from": [
+      "heavy-walk-sumo-1",
+      44
+     ]
+    },
+    "walk5": {
+     "x": 3720,
+     "w": 493,
+     "h": 468,
+     "ground": [
+      186,
+      466
+     ],
+     "words": "a flat, heavy sumo shuffle to the right in a deep squat, one big open palm pushing out to the right, the other drawn back",
+     "from": [
+      "heavy-walk-sumo-1",
+      50
+     ]
+    },
+    "walk6": {
+     "x": 4215,
+     "w": 450,
+     "h": 510,
+     "ground": [
+      168,
+      520
+     ],
+     "words": "a flat, heavy sumo shuffle to the right in a deep squat, one big open palm pushing out to the right, the other drawn back",
+     "from": [
+      "heavy-walk-sumo-1",
+      56
+     ]
+    },
+    "walk7": {
+     "x": 4667,
+     "w": 433,
+     "h": 505,
+     "ground": [
+      136,
+      510
+     ],
+     "words": "a flat, heavy sumo shuffle to the right in a deep squat, one big open palm pushing out to the right, the other drawn back",
+     "from": [
+      "heavy-walk-sumo-1",
+      62
+     ]
+    },
+    "block0": {
+     "x": 5102,
+     "w": 271,
+     "h": 541,
+     "ground": [
+      -7,
+      527
+     ],
+     "words": "standing and blocking: both thick forearms crossed into an X in front of the face, fists closed",
+     "from": [
+      "heavy-block-sumo-1",
+      54
+     ]
+    },
+    "block1": {
+     "x": 5375,
+     "w": 300,
+     "h": 396,
+     "ground": [
+      29,
+      382
+     ],
+     "words": "squatting very low and blocking: both thick forearms crossed into an X in front of the face, fists closed",
+     "from": [
+      "heavy-block-sumo-1",
+      102
+     ]
+    }
+   },
+   "punchHigh.swing": {
+    "punch0": {
+     "x": 0,
+     "w": 394,
+     "h": 486,
+     "ground": [
+      175,
+      485
+     ],
+     "words": "twisted back, the near arm wound up far behind",
+     "from": [
+      "heavy-punch-2",
+      29
+     ]
+    },
+    "punch1": {
+     "x": 396,
+     "w": 352,
+     "h": 490,
+     "ground": [
+      166,
+      488
+     ],
+     "words": "the near fist swinging around",
+     "from": [
+      "heavy-punch-2",
+      34
+     ]
+    },
+    "punch2": {
+     "x": 750,
+     "w": 576,
+     "h": 480,
+     "ground": [
+      178,
+      476
+     ],
+     "words": "the near arm driven straight out to the right at head height, the whole weight behind it",
+     "from": [
+      "heavy-punch-2",
+      40
+     ]
+    }
+   },
+   "punchHigh.smash": {
+    "punch0": {
+     "x": 0,
+     "w": 334,
+     "h": 558,
+     "ground": [
+      160,
+      556
+     ],
+     "words": "both hands clasped together, heaving them up",
+     "from": [
+      "heavy-punch-smash-1",
+      22
+     ]
+    },
+    "punch1": {
+     "x": 336,
+     "w": 362,
+     "h": 638,
+     "ground": [
+      197,
+      636
+     ],
+     "words": "leaning back, both clasped hands high above and behind the head",
+     "from": [
+      "heavy-punch-smash-1",
+      31
+     ]
+    },
+    "punch2": {
+     "x": 700,
+     "w": 515,
+     "h": 439,
+     "ground": [
+      163,
+      438
+     ],
+     "words": "bent forward, both arms hammered straight out to the right at chest height, hands clasped",
+     "from": [
+      "heavy-punch-smash-1",
+      50
+     ]
+    },
+    "punch3": {
+     "x": 1217,
+     "w": 440,
+     "h": 473,
+     "ground": [
+      160,
+      472
+     ],
+     "words": "recovering, both fists coming back",
+     "from": [
+      "heavy-punch-smash-1",
+      64
+     ]
+    }
+   },
+   "kickHigh.boot": {
+    "kick0": {
+     "x": 0,
+     "w": 222,
+     "h": 539,
+     "ground": [
+      78,
+      550
+     ],
+     "words": "the near leg coming forward",
+     "from": [
+      "heavy-kick-2",
+      22
+     ]
+    },
+    "kick1": {
+     "x": 224,
+     "w": 317,
+     "h": 538,
+     "ground": [
+      72,
+      548
+     ],
+     "words": "the near knee lifting to the belly",
+     "from": [
+      "heavy-kick-2",
+      28
+     ]
+    },
+    "kick2": {
+     "x": 543,
+     "w": 377,
+     "h": 529,
+     "ground": [
+      72,
+      539
+     ],
+     "words": "the near leg half stretched, leaning back",
+     "from": [
+      "heavy-kick-2",
+      32
+     ]
+    },
+    "kick3": {
+     "x": 922,
+     "w": 504,
+     "h": 494,
+     "ground": [
+      90,
+      503
+     ],
+     "words": "the near leg stamped straight out to the right at chest height, toes up",
+     "from": [
+      "heavy-kick-2",
+      38
+     ]
+    },
+    "kick4": {
+     "x": 1428,
+     "w": 394,
+     "h": 526,
+     "ground": [
+      73,
+      534
+     ],
+     "words": "dropping the near foot",
+     "from": [
+      "heavy-kick-2",
+      56
+     ]
+    }
+   },
+   "kickHigh.charge": {
+    "kick0": {
+     "x": 0,
+     "w": 425,
+     "h": 436,
+     "ground": [
+      214,
+      433
+     ],
+     "words": "sinking low, chin tucked, leaning forward",
+     "from": [
+      "heavy-kick-charge-1",
+      24
+     ]
+    },
+    "kick1": {
+     "x": 427,
+     "w": 360,
+     "h": 442,
+     "ground": [
+      89,
+      443
+     ],
+     "words": "gathered up, the near arm folded across the chest",
+     "from": [
+      "heavy-kick-charge-1",
+      30
+     ]
+    },
+    "kick2": {
+     "x": 789,
+     "w": 535,
+     "h": 408,
+     "ground": [
+      186,
+      401
+     ],
+     "words": "ramming to the right like a bull, the near shoulder leading, the body long and low, the far leg stretched out behind",
+     "from": [
+      "heavy-kick-charge-1",
+      48
+     ]
+    },
+    "kick3": {
+     "x": 1326,
+     "w": 365,
+     "h": 442,
+     "ground": [
+      91,
+      443
+     ],
+     "words": "pulling back up out of the ram",
+     "from": [
+      "heavy-kick-charge-1",
+      70
+     ]
+    }
+   },
+   "punchLow.jab": {
+    "jab0": {
+     "x": 0,
+     "w": 301,
+     "h": 420,
+     "ground": [
+      131,
+      419
+     ],
+     "words": "crouched low, the near fist in front of the chin, no arm stretched yet",
+     "from": [
+      "heavy-low-punch-1",
+      66
+     ]
+    },
+    "jab1": {
+     "x": 303,
+     "w": 450,
+     "h": 412,
+     "ground": [
+      128,
+      410
+     ],
+     "words": "crouched low, the near arm punching straight out to the right",
+     "from": [
+      "heavy-low-punch-1",
+      72
+     ]
+    }
+   },
+   "kickLow.sweep": {
+    "sweep0": {
+     "x": 0,
+     "w": 420,
+     "h": 421,
+     "ground": [
+      211,
+      422
+     ],
+     "words": "crouched, the far hand on the floor behind, the near knee up and its shin straight down, about to kick",
+     "from": [
+      "heavy-low-kick-1",
+      39
+     ]
+    },
+    "sweep1": {
+     "x": 422,
+     "w": 535,
+     "h": 412,
+     "ground": [
+      218,
+      413
+     ],
+     "words": "crouched, the far hand on the floor behind, the near leg half stretched out low to the right",
+     "from": [
+      "heavy-low-kick-1",
+      42
+     ]
+    },
+    "sweep2": {
+     "x": 959,
+     "w": 606,
+     "h": 394,
+     "ground": [
+      226,
+      396
+     ],
+     "words": "leaning far back on the far hand, the near leg stretched straight out low to the right",
+     "from": [
+      "heavy-low-kick-1",
+      54
+     ]
+    }
+   },
+   "jump.hop": {
+    "air0": {
+     "x": 0,
+     "w": 372,
+     "h": 547,
+     "ground": [
+      152,
+      546
+     ],
+     "words": "just off the ground in a jump, legs hanging long, fists up",
+     "from": [
+      "heavy-air-kick-1",
+      33
+     ]
+    },
+    "air1": {
+     "x": 374,
+     "w": 290,
+     "h": 482,
+     "ground": [
+      46,
+      520
+     ],
+     "words": "at the top of a jump, knees tucked up, fists up",
+     "from": [
+      "heavy-air-kick-1",
+      39
+     ]
+    },
+    "air2": {
+     "x": 666,
+     "w": 362,
+     "h": 560,
+     "ground": [
+      142,
+      559
+     ],
+     "words": "coming down from a jump, legs hanging, fists up",
+     "from": [
+      "heavy-air-kick-1",
+      63
+     ]
+    }
+   },
+   "win.fist": {
+    "win0": {
+     "x": 0,
+     "w": 238,
+     "h": 554,
+     "ground": [
+      94,
+      553
+     ],
+     "words": "standing up tall, lowering the guard, belly out",
+     "from": [
+      "heavy-win-1",
+      24
+     ]
+    },
+    "win1": {
+     "x": 240,
+     "w": 211,
+     "h": 570,
+     "ground": [
+      61,
+      568
+     ],
+     "words": "standing straight, the near fist rising in front of the chest",
+     "from": [
+      "heavy-win-1",
+      33
+     ]
+    },
+    "win2": {
+     "x": 453,
+     "w": 234,
+     "h": 643,
+     "ground": [
+      95,
+      641
+     ],
+     "words": "standing straight, the near fist going up beside the head, the far fist on the hip",
+     "from": [
+      "heavy-win-1",
+      39
+     ]
+    },
+    "win3": {
+     "x": 689,
+     "w": 222,
+     "h": 704,
+     "ground": [
+      106,
+      702
+     ],
+     "words": "standing straight and proud, the near arm stretched straight up, fist high above the head, the far fist on the hip; a wide triumphant grin",
+     "from": [
+      "heavy-win-1",
+      51
+     ]
+    }
+   },
+   "win.flex": {
+    "win0": {
+     "x": 0,
+     "w": 341,
+     "h": 500,
+     "ground": [
+      125,
+      492
+     ],
+     "words": "standing up, arms coming together",
+     "from": [
+      "heavy-win-flex-1",
+      16
+     ]
+    },
+    "win1": {
+     "x": 343,
+     "w": 318,
+     "h": 589,
+     "ground": [
+      113,
+      582
+     ],
+     "words": "lifting both arms",
+     "from": [
+      "heavy-win-flex-1",
+      24
+     ]
+    },
+    "win2": {
+     "x": 663,
+     "w": 294,
+     "h": 634,
+     "ground": [
+      118,
+      625
+     ],
+     "words": "both arms rising beside the head",
+     "from": [
+      "heavy-win-flex-1",
+      31
+     ]
+    },
+    "win3": {
+     "x": 959,
+     "w": 354,
+     "h": 577,
+     "ground": [
+      178,
+      570
+     ],
+     "words": "standing wide and proud, belly out, both arms raised with bent elbows, showing off big arm muscles; a wide triumphant grin",
+     "from": [
+      "heavy-win-flex-1",
+      58
+     ]
+    }
+   }
+  }
+ }
+}

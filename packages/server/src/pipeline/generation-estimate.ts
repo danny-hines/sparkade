@@ -31,6 +31,8 @@ import {
   platformer2TextConfig,
   platformer2TextModel,
 } from './platformer2-settings';
+import { FIGHTER2_CHECKS, FIGHTER2_PAINTINGS } from './fighter2-paint';
+import { fighter2ImageModel, fighter2Music } from './fighter2-settings';
 import { HSHOOTER2_PAINTINGS } from './hshooter2-paint';
 import { hshooter2ImageModel, hshooter2Music } from './hshooter2-settings';
 import { SHOOTER2_PAINTINGS } from './shooter2-paint';
@@ -162,11 +164,13 @@ export function platformer2GenerationEstimate(
   };
 }
 
-/** What a painted V2 shooter costs beside its text passes: its painter, how
- * many paintings, and whether music is recorded. */
+/** What a painted V2 game costs beside its text passes: its painter, how many
+ * paintings, how many of them a text model checks, and whether music is
+ * recorded. */
 interface PaintedCosts {
   painter: ImageEditModel;
   paintings: number;
+  checks?: number;
   music: boolean;
 }
 
@@ -206,12 +210,31 @@ export const hshooter2GenerationEstimate = (
     env,
   );
 
-/** The estimate for a painted V2 shooter: a shooter's text passes and the one
+export const fighter2GenerationEstimate = (
+  c: SparkadeConfig,
+  hasPhoto: boolean,
+  busy: boolean,
+  env: Record<string, string | undefined> = process.env,
+) =>
+  paintedGenerationEstimate(
+    {
+      painter: fighter2ImageModel(c, env),
+      paintings: FIGHTER2_PAINTINGS,
+      checks: FIGHTER2_CHECKS,
+      music: fighter2Music(c, env) === 'generated',
+    },
+    c,
+    hasPhoto,
+    busy,
+    env,
+  );
+
+/** The estimate for a painted V2 game: its text passes and the one
  * that describes its world, its cover (and portraits, with a photo) by the
  * server's own image model, every painting by its own painter, and its music.
  * Same shape as `generationEstimate`. */
 function paintedGenerationEstimate(
-  { painter, paintings: count, music }: PaintedCosts,
+  { painter, paintings: count, checks, music }: PaintedCosts,
   c: SparkadeConfig,
   hasPhoto: boolean,
   busy: boolean,
@@ -230,7 +253,7 @@ function paintedGenerationEstimate(
       review: stageModel('review'),
     },
     c.pricing,
-    { worldDescription: true },
+    { worldDescription: true, ...(checks ? { paintingChecks: checks } : {}) },
   );
   const paintings = mock ? 0 : imageEditExpectedCost(painter);
   const musicUsd =

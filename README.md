@@ -548,6 +548,37 @@ Its building screen is the same hangar with the ship lying on its side (`view: '
 `makes: "hshooter2"`. `npx tsx scripts/hangar-art.mts pack-side` packs that view's art from the
 hangar's own paintings and asks for none.
 
+## fighter2 generation (experimental, off by default)
+
+`fighter2` is the fighter with painted people. The rules, timing and controls are the fighter's own
+(`packages/archetypes/src/fighter/game.ts`); `packages/archetypes/src/fighter2/` is only how it
+looks. It is never in `ARCHETYPE_IDS`, and its settings work as shooter2's do
+(`packages/server/src/pipeline/fighter2-settings.ts`).
+
+| Setting (`config.json`) | Environment | Default | What it does |
+| ----------------------- | ----------- | ------- | ------------ |
+| `fighter2.generation` | `SPARKADE_FIGHTER2_GENERATION` | `false` | Lets `POST /api/games` accept `requestedArchetype: "fighter2"`. Counts as off while the painter's key is missing. |
+| `fighter2.replaceFighter` | `SPARKADE_FIGHTER2_REPLACE_FIGHTER` | `false` | With `generation` on too, a request for `fighter` (local, or at the website) is made as one. |
+| none | `SPARKADE_FIGHTER2_KIOSKS` | off | In the site's environment, with `generation` on too: a Fighter job from a kiosk that says it can play `fighter2` is made as one. |
+| `fighter2.imageModel` | `SPARKADE_FIGHTER2_IMAGE_MODEL` | `meta:muse-image-2.0` | The painter, written `<provider>:<model id>`. |
+| `fighter2.music` | `SPARKADE_FIGHTER2_MUSIC` | `generated` | As `shooter2.music`. |
+
+It is designed as a fighter, then one more text step names the rivals, dresses everyone and picks
+the game's look (`fighter2-world.ts`, `fighter2-looks.ts`; only the looks marked `offered` are ever
+picked). Each fighter is dealt a stance and a version of every move from the mannequin clips in
+`packages/generation/fighter-mannequins` (`fighter2/versions.ts`). Versions change the look of a
+move, never its timing or reach. Two rules hold there: the player never gets the heavy body, nor the
+capoeira guard, which hides the face.
+
+The painter paints each fighter over boards of mannequin poses. Code cuts the figures out and
+compares each with its pose, a text model looks for mistakes an outline cannot show (two left
+arms, a figure seen from behind), and a board that fails is painted again. The best try is used, and
+the job fails if a fighter has no usable picture of a needed pose. A missing arena, story card or
+cover has a plainer stand-in. About sixty-three paintings and fifty looks at them a game, an estimated
+$0.90 with recorded music (the first real one cost $1.03, two of its tracks being made twice). A bout
+without a recording of its own plays another bout's. `packages/web/src/stored-fighter2.ts` loads it; there is no plainer form
+of the game to play when its art cannot be loaded. Its building screen is the build list.
+
 ## Adding another archetype
 
 1. `packages/shared/src/schemas/<id>.schema.json` — full game schema (copy the shared `$defs`

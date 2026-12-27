@@ -1,5 +1,6 @@
 // Sparkade shared constants — the numbers and names that form contracts between
 // engine, archetypes, generation prompts, server validators and the shell.
+import type { Fighter2Place, Fighter2Slot } from './fighter2';
 import type { PriceRow } from './types';
 
 /** Version of the hand-written engine substrate. Recorded in every game's meta.json. */
@@ -362,11 +363,11 @@ export type ArchetypeId = (typeof ARCHETYPE_IDS)[number];
  * bundle and names the type to the cloud with each job; builds before it
  * refuse the bundle. The cloud makes a kiosk's Platformer job as platformer2
  * only for a job that names the type, and only while its kiosk switch is on
- * (apps/site/lib/kiosk-platformer2.ts). shooter2, the V2 vertical shooter, and
- * hshooter2, the V2 horizontal one, are kept out and switched on the same way,
- * each by settings of its own (README, "shooter2 generation" and "hshooter2
- * generation"). */
-export const DEV_ARCHETYPE_IDS = ['platformer2', 'shooter2', 'hshooter2'] as const;
+ * (apps/site/lib/kiosk-platformer2.ts). shooter2, the V2 vertical shooter,
+ * hshooter2, the V2 horizontal one, and fighter2, the V2 fighter, are kept out
+ * and switched on the same way, each by settings of its own (README, "shooter2
+ * generation", "hshooter2 generation" and "fighter2 generation"). */
+export const DEV_ARCHETYPE_IDS = ['platformer2', 'shooter2', 'hshooter2', 'fighter2'] as const;
 export type DevArchetypeId = (typeof DEV_ARCHETYPE_IDS)[number];
 /** Every archetype id the engine registry holds. */
 export type RuntimeArchetypeId = ArchetypeId | DevArchetypeId;
@@ -377,6 +378,7 @@ const DESIGNED_AS: Readonly<Record<DevArchetypeId, ArchetypeId>> = {
   platformer2: 'platformer',
   shooter2: 'shooter',
   hshooter2: 'hshooter',
+  fighter2: 'fighter',
 };
 export function designArchetypeFor(id: RuntimeArchetypeId): ArchetypeId;
 export function designArchetypeFor(id: RuntimeArchetypeId | undefined): ArchetypeId | undefined;
@@ -402,6 +404,12 @@ export function isShooterFamily(archetype: string): archetype is 'shooter' | 'sh
  * controls and HUD. */
 export function isHShooterFamily(archetype: string): archetype is 'hshooter' | 'hshooter2' {
   return archetype === 'hshooter' || archetype === 'hshooter2';
+}
+
+/** Today's fighter and its painted variant (fighter2) share rules, controls
+ * and spec. */
+export function isFighterFamily(archetype: string): archetype is 'fighter' | 'fighter2' {
+  return archetype === 'fighter' || archetype === 'fighter2';
 }
 
 /** Minimum estimated interactive play time (seconds) — the five-minute rule. */
@@ -738,6 +746,23 @@ export const GENERATED_GAME_ASSET_FILES = {
   hshooter2MusicLevel3: 'hshooter2-music-level-3.wav',
   hshooter2MusicBoss: 'hshooter2-music-boss.wav',
   ...HSHOOTER2_PLACE_FILES,
+  // fighter2 only (FIGHTER2_ONLY_ROLES): a sheet of painted frames a fighter,
+  // a wide arena an opponent, the JSON that says what is where in them and how
+  // each fighter moves, and a recorded track a bout.
+  fighter2Art: 'fighter2-art.json',
+  fighter2Player: 'fighter2-player.webp',
+  fighter2Opponent1: 'fighter2-opponent-1.webp',
+  fighter2Opponent2: 'fighter2-opponent-2.webp',
+  fighter2Opponent3: 'fighter2-opponent-3.webp',
+  fighter2Boss: 'fighter2-boss.webp',
+  fighter2ArenaLevel1: 'fighter2-arena-level-1.webp',
+  fighter2ArenaLevel2: 'fighter2-arena-level-2.webp',
+  fighter2ArenaLevel3: 'fighter2-arena-level-3.webp',
+  fighter2ArenaBoss: 'fighter2-arena-boss.webp',
+  fighter2MusicLevel1: 'fighter2-music-level-1.wav',
+  fighter2MusicLevel2: 'fighter2-music-level-2.wav',
+  fighter2MusicLevel3: 'fighter2-music-level-3.wav',
+  fighter2MusicBoss: 'fighter2-music-boss.wav',
   // Legacy, read-only compatibility: an experimental pipeline emitted these
   // files for a small number of saved games. New generations no longer create
   // them and the runtime intentionally ignores them in favor of curated packs,
@@ -914,6 +939,55 @@ export const HSHOOTER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
   ...HSHOOTER2_PLACES.flatMap(hshooter2WallRoles),
   ...HSHOOTER2_PLACES.flatMap(hshooter2BackdropRoles),
 ];
+/** A stored fighter2 game's art description (`Fighter2ArtManifest`). */
+export const FIGHTER2_ART_ROLE = 'fighter2Art' as const;
+/** Each fighter's sheet of painted frames. */
+export const FIGHTER2_SHEET_ROLES = {
+  player: 'fighter2Player',
+  opponent1: 'fighter2Opponent1',
+  opponent2: 'fighter2Opponent2',
+  opponent3: 'fighter2Opponent3',
+  boss: 'fighter2Boss',
+} as const satisfies Record<Fighter2Slot, GeneratedGameAssetRole>;
+/** The arena each opponent waits in. */
+export const FIGHTER2_ARENA_ROLES = {
+  level1: 'fighter2ArenaLevel1',
+  level2: 'fighter2ArenaLevel2',
+  level3: 'fighter2ArenaLevel3',
+  boss: 'fighter2ArenaBoss',
+} as const satisfies Record<Fighter2Place, GeneratedGameAssetRole>;
+/** A stored fighter2 game's recorded music, when it has any. */
+export const FIGHTER2_MUSIC_ROLES = {
+  level1: 'fighter2MusicLevel1',
+  level2: 'fighter2MusicLevel2',
+  level3: 'fighter2MusicLevel3',
+  boss: 'fighter2MusicBoss',
+} as const satisfies Record<Shooter2MusicTrack, GeneratedGameAssetRole>;
+/** What a build screen calls one of a fighter2 game's files, or null for a
+ * file any game may have. */
+export function fighter2AssetLabel(role: string): string | null {
+  const name = role.startsWith('fighter2') ? role.slice('fighter2'.length) : '';
+  const place = /^(Arena|Music)(?:Level(\d)|Boss)/.exec(name);
+  if (place) {
+    const [, what, bout] = place;
+    return `${what!.toLowerCase()} of ${bout ? `bout ${bout}` : 'the last bout'}`;
+  }
+  const rival = /^Opponent(\d)$/.exec(name);
+  if (rival) return `rival ${rival[1]}`;
+  const labels: Record<string, string> = {
+    Player: 'your fighter',
+    Boss: 'champion',
+    Art: 'list of pictures',
+  };
+  return labels[name] ?? null;
+}
+/** Roles only a fighter2 game may hold. */
+export const FIGHTER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
+  FIGHTER2_ART_ROLE,
+  ...Object.values(FIGHTER2_SHEET_ROLES),
+  ...Object.values(FIGHTER2_ARENA_ROLES),
+  ...Object.values(FIGHTER2_MUSIC_ROLES),
+];
 /** The roles kept to one V2 game type, by that type: listed for, and stored
  * in, no other game. */
 export const ARCHETYPE_ONLY_ROLES: Readonly<
@@ -922,6 +996,7 @@ export const ARCHETYPE_ONLY_ROLES: Readonly<
   platformer2: PLATFORMER2_ONLY_ROLES,
   shooter2: SHOOTER2_ONLY_ROLES,
   hshooter2: HSHOOTER2_ONLY_ROLES,
+  fighter2: FIGHTER2_ONLY_ROLES,
 };
 /** Whether a game of `archetype` may hold `role`. */
 export function archetypeMayHoldRole(archetype: string, role: string): boolean {

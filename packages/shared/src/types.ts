@@ -905,7 +905,8 @@ export interface HShooter2ArtManifest {
 }
 
 /** What the engine can run: every stored game, plus dev-only archetypes. */
-export type RuntimeGameSpec = GameSpec | Platformer2Spec | Shooter2Spec | HShooter2Spec;
+export type RuntimeGameSpec =
+  GameSpec | Platformer2Spec | Shooter2Spec | HShooter2Spec | import('./fighter2').Fighter2Spec;
 
 // ---------------------------------------------------------------------------
 // Design doc (output of the design pass; design.schema.json)
@@ -1740,6 +1741,21 @@ export interface SparkadeConfig {
     /** With `generation` on, make a local request for `hshooter` as an
      * hshooter2 game. Default false. */
     replaceHshooter?: boolean;
+    /** The image model that paints it, as `<provider>:<model id>`; it must take
+     * reference pictures. Default `meta:muse-image-2.0`. */
+    imageModel?: string | null;
+    /** `generated` (the default) asks a music model for a recorded track a
+     * level and one for the boss; `composed` plays the spec's note data only. */
+    music?: 'composed' | 'generated';
+  };
+  /** Server-only fighter2 generation settings; absent means all defaults.
+   * Read ONLY through packages/server/src/pipeline/fighter2-settings.ts. */
+  fighter2?: {
+    /** Accept `requestedArchetype=fighter2` (local generation only). Default false. */
+    generation?: boolean;
+    /** With `generation` on, make a local request for `fighter` as a
+     * fighter2 game. Default false. */
+    replaceFighter?: boolean;
     /** The image model that paints it, as `<provider>:<model id>`; it must take
      * reference pictures. Default `meta:muse-image-2.0`. */
     imageModel?: string | null;

@@ -90,7 +90,7 @@ describe('published generated asset routes', () => {
     expect(assets.storyDefeat).toBe(false);
     expect(assets.generatedPortraitDefeat).toBe(false);
     const fighterAssetNames = Object.keys(GENERATED_GAME_ASSET_FILES).filter((name) =>
-      name.startsWith('fighter'),
+      /^fighter(?!2)/.test(name),
     );
     expect(fighterAssetNames).toHaveLength(6);
     expect(fighterAssetNames.every((name) => !assets[name])).toBe(true);

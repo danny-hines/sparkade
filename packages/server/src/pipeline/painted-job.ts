@@ -37,7 +37,12 @@ export interface PaintedWorld {
   music: Record<Shooter2MusicTrack, { mood: string; bpm: number; key: string }>;
 }
 
-type Store = (roles: readonly GeneratedGameAssetRole[], files: readonly Buffer[]) => Promise<void>;
+/** `early`: a first version, which the finished one replaces. */
+type Store = (
+  roles: readonly GeneratedGameAssetRole[],
+  files: readonly Buffer[],
+  how?: { early?: boolean },
+) => Promise<void>;
 
 /** One of the painted game types. */
 export interface PaintedGame<World extends PaintedWorld, Paintings extends Painted> {
@@ -58,8 +63,13 @@ export interface PaintedGame<World extends PaintedWorld, Paintings extends Paint
   /** The mock provider's answer to one of its paintings, by the call's role. */
   mockPainting(role: string, image?: Buffer): Promise<Buffer | null>;
   /** Stores each part as it is done, so the build screen can show it; the file
-   * the game reads them by comes last. */
-  store(paintings: Paintings, store: Store): Promise<void>;
+   * the game reads them by comes last. `has`: whether there is a file for that
+   * role already, from a try or a cloud job's pass before this one. */
+  store(
+    paintings: Paintings,
+    store: Store,
+    has: (role: GeneratedGameAssetRole) => boolean,
+  ): Promise<void>;
 }
 
 /** What the rest of the job needs of a game's paintings. */
@@ -167,16 +177,18 @@ export function startPainted<World extends PaintedWorld, Paintings extends Paint
   const cache = new ArtifactCache(job.cacheDir);
   const world = describeWorld(job, game, cache);
   const paintings = world.then((made) => game.paint(paintKit(job, game, cache, made)));
-  const store: Store = (roles, files) =>
+  const store: Store = (roles, files, how) =>
     job.workspace.storePainted(
       game.archetype,
       files.map((bytes, n) => ({ role: roles[n]!, bytes })),
       { model: job.mock ? MOCK_PAINTER : job.painter.model, promptVersion: game.artVersion },
+      how,
     );
+  const has = (role: GeneratedGameAssetRole) => !!generatedAssetForRole(job.workspace.dir, role);
   const work = {
     world,
     ship: game.hasShip ? paintings.then(async ({ ship }) => (await ship!).picture) : null,
-    painted: paintings.then((made) => game.store(made, store)),
+    painted: paintings.then((made) => game.store(made, store, has)),
     music: job.music ? world.then((made) => recordMusic(job, game, made)) : Promise.resolve(),
   };
   for (const part of Object.values(work)) (part as Promise<unknown> | null)?.catch(() => {});

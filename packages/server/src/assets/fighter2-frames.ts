@@ -273,6 +273,8 @@ export async function packFighter(
   boards: readonly { board: FighterBoard; over: Buffer; frames: readonly PaintedFrame[] }[],
   /** The square head and shoulders for the bars (`faceFrom`). */
   face: Buffer,
+  /** Frames left out, and the one shown in place of each. */
+  instead: Readonly<Record<string, string>> = {},
 ): Promise<FighterSheet> {
   const fits = boardFits(boards.map(({ frames }) => frames));
   const all = (
@@ -288,6 +290,7 @@ export async function packFighter(
     )
   ).flat();
   const cut = all
+    .filter(({ id }) => !instead[id])
     .map((one) => ({ ...one, dw: Math.round(one.w * DRAW), dh: Math.round(one.h * DRAW) }))
     .sort((a, b) => b.dh - a.dh || (a.id < b.id ? -1 : 1));
   const layers: OverlayOptions[] = [];
@@ -320,6 +323,7 @@ export async function packFighter(
       tip: { x: fx + dw, y: fy + foremost(small, dw, dh) },
     };
   }
+  for (const [id, other] of Object.entries(instead)) frames[id] = frames[other]!;
   const head = room(FACE, FACE);
   layers.push({ input: await sharp(face).resize(FACE, FACE).png().toBuffer(), ...head });
   const height = y + row + 1;

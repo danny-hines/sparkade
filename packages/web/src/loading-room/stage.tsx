@@ -2,7 +2,8 @@
 // feeds it the job's own events, and hands over to the play screen when the
 // player goes into the game. The building screen decides when it is there and
 // keeps its list. The rooms themselves are ./view.tsx (the workshop, for a
-// painted platformer) and ../hangar/view.tsx (for a painted vertical shooter).
+// painted platformer), ../hangar/view.tsx (for a painted shooter) and
+// ../gym/view.tsx (for a painted fighter).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { GameHost, type ArchetypeRuntime, type LikenessAssets } from '@sparkade/engine';

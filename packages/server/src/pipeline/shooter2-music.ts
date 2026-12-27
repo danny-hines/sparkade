@@ -12,33 +12,55 @@ import { MOCK_MUSIC_MODEL, type MusicTrackAsk } from './platformer2-music';
 import type { Shooter2World } from './shooter2-world';
 
 export const SHOOTER2_MUSIC_PROMPT_VERSION = 'shooter2-music-v1';
+/** A fight's tracks are asked for in words of their own (`fightPrompt`). */
+export const FIGHT_MUSIC_PROMPT_VERSION = 'fight-music-v2';
 /** The longest clip the model makes: a level is flown for a minute and a half. */
 const SECONDS = 47;
 
 /** What is played to it. */
-const GAMES = {
+const FLIGHTS = {
   vertical: 'vertical-scrolling arcade shoot-em-up',
   horizontal: 'horizontal-scrolling arcade shoot-em-up',
-  versus: 'one-on-one arcade fighting game',
 } as const;
-export type MusicFor = keyof typeof GAMES;
+export type MusicFor = keyof typeof FLIGHTS | 'versus';
+
+const LOOPS =
+  'Steady rhythm from the first beat to the last, no intro, no ending, no fade out, so it can loop.';
+const PLAYED = 'No vocals, no speech, no sound effects.';
 
 function prompt(
   { mood, bpm, key }: Shooter2World['music']['boss'],
   boss: boolean,
   game: MusicFor,
 ): string {
+  if (game === 'versus') return fightPrompt({ mood, bpm, key }, boss);
   return [
-    `Instrumental ${boss ? 'boss battle' : 'stage'} theme for a 16-bit era ${GAMES[game]}.`,
+    `Instrumental ${boss ? 'boss battle' : 'stage'} theme for a 16-bit era ${FLIGHTS[game]}.`,
     `Mood: ${mood}.`,
     `${bpm} BPM. Key of ${key}.`,
     boss
       ? 'Arcade sound: urgent sampled synth leads, driving slap bass, hard rock drums, orchestral hits.'
       : 'Arcade sound: soaring sampled synth leads, driving slap bass, tight fast drums, a catchy heroic melody.',
-    'Steady rhythm from the first beat to the last, no intro, no ending, no fade out, so it can loop.',
-    'No vocals, no speech, no sound effects.',
+    LOOPS,
+    PLAYED,
   ].join(' ');
 }
+
+/** Two people hit each other to it: drums and bass come first, and what the
+ * place adds comes on top. A heroic lead melody, right for a flight, makes a
+ * fight sound like a fair. */
+const fightPrompt = ({ mood, bpm, key }: Shooter2World['music']['boss'], boss: boolean): string =>
+  [
+    `Instrumental battle music for a martial arts fighting game${boss ? ', the final fight against the champion' : ''}.`,
+    'Aggressive, tense, dangerous, relentless.',
+    `${mood}.`,
+    `${bpm} BPM. Key of ${key}.`,
+    boss
+      ? 'Pounding war drums over a hard rock beat, a growling distorted bass riff, menacing low brass stabs, urgent staccato strings.'
+      : 'Hard-hitting drums with a cracking snare, a heavy driving distorted bass riff, dark staccato stabs, short menacing riffs over the groove.',
+    LOOPS,
+    PLAYED,
+  ].join(' ');
 
 /** What one track is made from. The tracks are levelled to one another before
  * they are stored, so a stored one stands for all four briefs. */
@@ -54,7 +76,14 @@ export function shooter2MusicAsk(
     prompt: prompt(music[track], track === 'boss', game),
     model,
     promptSha256: createHash('sha256')
-      .update(JSON.stringify([SHOOTER2_MUSIC_PROMPT_VERSION, model, track, music]))
+      .update(
+        JSON.stringify([
+          game === 'versus' ? FIGHT_MUSIC_PROMPT_VERSION : SHOOTER2_MUSIC_PROMPT_VERSION,
+          model,
+          track,
+          music,
+        ]),
+      )
       .digest('hex'),
     seconds: SECONDS,
     bpm: music[track].bpm,

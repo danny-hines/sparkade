@@ -22,3 +22,4 @@ export * from './run-inbetweens';
 export * from './asset-manifest';
 export * from './shooter2';
 export * from './fighter2';
+export * from './fighter2-sheet';

@@ -22,7 +22,7 @@ import {
   mergeGenerationEvents,
 } from '../generation-feed';
 import { Icon } from '../icons';
-import { roomKind, roomUndecided } from '../loading-room/feed';
+import { roomKind, roomUndecided, type RoomKind } from '../loading-room/feed';
 import { importRoom } from '../loading-room/prepare';
 import type { RoomViewProps } from '../loading-room/stage';
 import { shellInput } from '../shell-input';
@@ -32,6 +32,13 @@ type RoomView = (props: RoomViewProps) => ComponentChildren;
 
 /** The list is shown after this long even if the job's history never came. */
 const DECIDE_MS = 3000;
+/** What each waiting room is called, on the way back to it. */
+const ROOM_NAMES: Record<RoomKind, string> = {
+  workshop: 'Lab',
+  hangar: 'Hangar',
+  'side-hangar': 'Hangar',
+  gym: 'Gym',
+};
 
 const STAGE_LABELS: Record<JobStage, string> = {
   queued: 'Queued',
@@ -638,9 +645,7 @@ export function GenerationScreen(props: {
   // No cards while it is hidden: a Pi 3 takes a tenth of a second to redraw
   // them all, at every event, while the player walks the room.
   const cards = listHidden ? [] : shownEvents;
-  const backToRoom: [string, string][] = roomOn
-    ? [['SELECT', kind === 'workshop' ? 'Lab' : 'Hangar']]
-    : [];
+  const backToRoom: [string, string][] = roomOn && kind ? [['SELECT', ROOM_NAMES[kind]]] : [];
   const list = (
     <div class="screen generation-feed-screen" style={listHidden ? 'display:none' : undefined}>
       <div class="screen-title generation-feed-header">

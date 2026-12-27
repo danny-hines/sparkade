@@ -87,8 +87,7 @@ const TYPES = [
     },
     prefix: 'SPARKADE_FIGHTER2_',
     replaces: 'replaceFighter',
-    // No waiting room of its own yet: the build list.
-    room: null,
+    room: 'gym',
     art: FIGHTER2_ART_ROLE,
     music: Object.values(FIGHTER2_MUSIC_ROLES) as string[],
     told: ['Your fighter is ready', 'Rival 2 is ready', 'Arena of bout 1 is ready'],

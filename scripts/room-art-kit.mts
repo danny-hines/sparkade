@@ -1,5 +1,5 @@
 // What the scripts that paint a room's own art share (loading-room-art.mts,
-// hangar-art.mts): one Muse Image 2.0 call at a time, recorded in the V2 spend
+// hangar-art.mts, gym-art.mts): one Muse Image 2.0 call at a time, recorded in the V2 spend
 // ledger, and cutting a painting out of its flat magenta ground. Run by hand
 // when a room's art changes, never by a kiosk or a job.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -125,10 +125,15 @@ export interface RoomArtJob {
   limitUsd?: number;
 }
 
+/** A Muse Image 2.0 picture, whatever its size. */
+const PRICE = 0.01;
+
 export function roomArtKit(job: RoomArtJob) {
   const outDir = join(root, 'data/experiments', job.folder);
   mkdirSync(outDir, { recursive: true });
 
+  /** Calls that are on their way: they are paid for, but not in the ledger yet. */
+  let underWay = 0;
   function checkLimit(next: number): void {
     if (job.limitUsd === undefined) return;
     const spent = readFileSync(ledger, 'utf8')
@@ -137,7 +142,7 @@ export function roomArtKit(job: RoomArtJob) {
       .map((line) => JSON.parse(line) as { budget?: string; costUsd: number })
       .filter(({ budget }) => budget === job.budget)
       .reduce((sum, { costUsd }) => sum + costUsd, 0);
-    if (spent + next > job.limitUsd)
+    if (spent + underWay + next > job.limitUsd + 1e-9)
       throw new Error(`${job.budget}: $${spent.toFixed(2)} of $${job.limitUsd} is spent`);
   }
 
@@ -158,7 +163,16 @@ export function roomArtKit(job: RoomArtJob) {
     height: number;
     pictures?: Buffer[];
   }): Promise<Buffer> {
-    checkLimit(0.01);
+    checkLimit(PRICE);
+    underWay += PRICE;
+    try {
+      return await ask(input);
+    } finally {
+      underWay -= PRICE;
+    }
+  }
+
+  async function ask(input: Parameters<typeof paint>[0]): Promise<Buffer> {
     const key = metaApiKeyFor('META_API_KEY', 'meta-image');
     const fields = {
       model: 'muse-image-2.0',
@@ -193,7 +207,7 @@ export function roomArtKit(job: RoomArtJob) {
       });
     const encoded = body.data?.[0]?.b64_json;
     if (!encoded) throw new Error(`${input.name}: no picture came back`);
-    spend(input.name, 0.01);
+    spend(input.name, PRICE);
     return Buffer.from(encoded, 'base64');
   }
 

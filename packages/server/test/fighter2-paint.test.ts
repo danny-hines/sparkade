@@ -10,8 +10,10 @@ import {
   fighter2WorldPrompt,
   mixesOf,
   settledWorld,
+  voiceFor,
   worldFromDesign,
 } from '../src/pipeline/fighter2-world';
+import { shooter2MusicAsk } from '../src/pipeline/shooter2-music';
 import { FIGHTER2_LOOKS, FIGHTER2_LOOK_NAMES, looksFor } from '../src/pipeline/fighter2-looks';
 import { best, mockFighter2Painting, paintFighter2 } from '../src/pipeline/fighter2-paint';
 import {
@@ -64,6 +66,60 @@ describe('the world of a V2 fighter', () => {
     expect(new Set(rivals.map(({ name }) => name)).size).toBe(4);
     expect(mixesOf(world).player.body).toBe('lean');
     expect(mixesOf(world).boss.body).toBe('heavy');
+  });
+
+  it('is fought to in a minor key and never to a merry tune', () => {
+    const music = {
+      level1: {
+        mood: 'Light festive pentatonic bounce with a cheerful flute over hand drums',
+        bpm: 100,
+        key: 'D major',
+      },
+      level2: { mood: 'Playful, happy', bpm: 130, key: 'Bb major' },
+      level3: { mood: 'grim war drums and low strings', bpm: 145, key: 'f# Minor' },
+      boss: { mood: 'pounding drums, distorted bass', bpm: 155, key: 'the darkest one' },
+    };
+    const world = settledWorld({ music }, design);
+    expect(world.music.level1).toEqual({
+      mood: 'pentatonic with a over hand drums',
+      bpm: 120,
+      key: 'D minor',
+    });
+    expect(world.music.level2.mood).toMatch(/drums/);
+    expect(world.music.level2.key).toBe('Bb minor');
+    expect(world.music.level3).toEqual({ ...music.level3, key: 'F# minor' });
+    expect(world.music.boss.key).toBe('D minor');
+    for (const track of Object.values(worldFromDesign(design).music))
+      expect(track.key).toBe('A minor');
+    const fight = shooter2MusicAsk(world.music, 'level1', false, 'versus');
+    expect(fight.prompt).toMatch(/battle music for a martial arts fighting game.*D minor.*loop/);
+    expect(fight.prompt).not.toMatch(/heroic|soaring|catchy/);
+    // What the shooters are asked for has not changed, nor what they stored.
+    const flight = shooter2MusicAsk(world.music, 'level1', false, 'horizontal');
+    expect(flight.prompt).toContain('horizontal-scrolling arcade shoot-em-up');
+    expect(flight.promptSha256).not.toBe(fight.promptSha256);
+  });
+
+  it('gives everyone a voice that fits who they are', () => {
+    expect(voiceFor('a wiry woman of about sixty with grey hair')).toBe('womanLow');
+    expect(voiceFor('a young woman with a quick smile')).toBe('woman');
+    expect(voiceFor('a lean man of about twenty-five')).toBe('man');
+    expect(voiceFor('a tall man in his late fifties')).toBe('manRough');
+    expect(voiceFor('a huge broad man', true)).toBe('giant');
+    expect(voiceFor('a battered boxing robot with one red eye', true)).toBe('robot');
+    const world = settledWorld(
+      {
+        player: { voice: 'womanLow' },
+        rivals: {
+          opponent1: { who: 'a brass automaton with a round head and lamps for eyes', voice: 'x' },
+          boss: { voice: 'giant' },
+        },
+      },
+      design,
+    );
+    expect(world.player.voice).toBe('womanLow');
+    expect(world.rivals.opponent1.voice).toBe('robot');
+    expect(world.rivals.boss.voice).toBe('giant');
   });
 
   it('never gives the player a heavy body, however the game was written', () => {

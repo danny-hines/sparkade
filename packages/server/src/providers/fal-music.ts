@@ -76,12 +76,14 @@ export async function generateFalMusic(request: FalMusicRequest): Promise<Buffer
       body: payload,
       signal,
     });
+    body = await response.json().catch(() => null);
+    // An account that ran out of money is refused like a wrong key: fal says
+    // which it was.
     if (response.status === 401 || response.status === 403)
       throw new FalMusicError(
-        `fal refused ${FAL_MUSIC_API_KEY_ENV} (HTTP ${response.status})`,
+        `fal refused ${FAL_MUSIC_API_KEY_ENV} (HTTP ${response.status}): ${JSON.stringify(body).slice(0, 200)}`,
         true,
       );
-    body = await response.json().catch(() => null);
     if (!response.ok)
       throw new FalMusicError(
         `fal music call failed (HTTP ${response.status}): ${JSON.stringify(body).slice(0, 200)}`,

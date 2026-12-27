@@ -4,7 +4,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIGHTER2_PLACES, FIGHTER2_SLOTS } from '@sparkade/shared';
 import { runtimeArchetypes } from '@sparkade/archetypes';
+import { loadFightSounds } from '../src/fight-sounds/load';
 import { storedFighter2Archetype } from '../src/stored-fighter2';
+
+vi.mock('../src/fight-sounds/load', () => ({ loadFightSounds: vi.fn(async () => null) }));
 
 const fighter = { frames: {}, moves: {}, face: { x: 1, y: 2, size: 96 }, mix: {} };
 const arena = { width: 2048, height: 640, floorTop: 520, feet: 592 };
@@ -63,6 +66,23 @@ describe('a stored fighter2 game', () => {
         'fighter2-arena-boss.webp',
       ].sort(),
     );
+  });
+
+  it('asks for its fighters’ voices, and plays without any that has none', async () => {
+    const voiced = {
+      ...ABOUT,
+      fighters: {
+        ...ABOUT.fighters,
+        player: { ...fighter, voice: 'womanLow' },
+        boss: { ...fighter, voice: 'giant' },
+      },
+    };
+    about = { status: 200, body: JSON.stringify(voiced) };
+    await load();
+    expect(loadFightSounds).toHaveBeenLastCalledWith(['womanLow', 'giant']);
+    about = { status: 200, body: JSON.stringify(ABOUT) };
+    expect((await load()).id).toBe('fighter2');
+    expect(loadFightSounds).toHaveBeenLastCalledWith([]);
   });
 
   it('is not played without them', async () => {

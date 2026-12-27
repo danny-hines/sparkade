@@ -80,20 +80,27 @@ type Entry = { id: string; strip: string; frame: Mannequin };
 
 /** Every frame of a fighter's moves, on as few boards as they fit. Moves stay
  * together, and the winner's pose never shares a board with one that turns
- * away: the painter then draws the winner from behind too. */
-export function boardsFor(mix: MoveMix): FighterBoard[] {
+ * away: the painter then draws the winner from behind too. `needs`: only these
+ * frames, for one who never does the rest (scripts/gym-art.mts). */
+export function boardsFor(
+  mix: MoveMix,
+  needs: (id: string) => boolean = () => true,
+): FighterBoard[] {
   const { body } = mix;
   const frames = mannequins().bodies[body];
   const of = (strip: string, wanted: (id: string) => boolean = () => true): Entry[] => {
     const found = frames[strip];
     if (!found) throw new Error(`No ${body} mannequin for ${strip}`);
     return Object.entries(found).flatMap(([id, frame]) =>
-      wanted(id) ? [{ id, strip, frame }] : [],
+      wanted(id) && needs(id) ? [{ id, strip, frame }] : [],
     );
   };
   const strips = Object.fromEntries(MOVE_SLOTS.map((slot) => [slot, `${slot}.${mix[slot]}`]));
   const shared = (name: RegExp) => of('shared', (id) => name.test(id));
   const jump = of(strips['jump']!);
+  // Reeling from a blow is a pose like any other; lying down is not.
+  const falls = shared(/^fall/);
+  const lies = falls.some(({ id }) => id === 'fall5');
   const flips = jump.some(({ frame }) => frame.tumbles);
   const groups = [
     [...of(strips['stance']!, (id) => !id.startsWith('walk')), ...shared(/^crouch/)],
@@ -105,11 +112,12 @@ export function boardsFor(mix: MoveMix): FighterBoard[] {
     of(strips['punchLow']!),
     shared(/^airKick/),
     shared(/^airPunch/),
+    ...(lies ? [] : [falls]),
   ];
   const turns = (list: readonly Entry[]) => list.some(({ frame }) => TURNED.test(frame.words));
   const wins = (list: readonly Entry[]) => list.some(({ id }) => id.startsWith('win'));
   const boards: Entry[][] = [];
-  for (const group of [...groups].sort((a, b) => b.length - a.length)) {
+  for (const group of groups.filter(({ length }) => length).sort((a, b) => b.length - a.length)) {
     const free = boards.find(
       (board) =>
         board.length + group.length <= PER_BOARD &&
@@ -127,7 +135,7 @@ export function boardsFor(mix: MoveMix): FighterBoard[] {
     ),
     ...boards.map((board, n) => laidOut(`moves${n + 1}`, body, board)),
     ...(flips ? [laidOut('flip', body, jump)] : []),
-    laidOut('fall', body, shared(/^fall/)),
+    ...(lies ? [laidOut('fall', body, falls)] : []),
   ];
 }
 

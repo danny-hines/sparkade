@@ -39,14 +39,36 @@ export const FIGHTER2_GAME: PaintedGame<Fighter2World, Fighter2Paintings> = {
   worldFromDesign,
   paint: paintFighter2,
   mockPainting: mockFighter2Painting,
-  store: async ({ fighters, arenas }, store) => {
+  store: async ({ fighters, playerFirst, arenas }, store, has) => {
     const stored = storedAsMade(store);
+    const { player } = FIGHTER2_SHEET_ROLES;
+    // The player meets their fighter as soon as there is one to show. Never
+    // over a finished one: a cloud job's later passes come by here again.
+    let finished = false;
+    void fighters.player.then(
+      () => (finished = true),
+      () => {},
+    );
+    const showFirst = async () => {
+      if (has(player)) return;
+      const first = await playerFirst();
+      if (first && !finished) await store([player], [first.webp], { early: true });
+    };
+    // Before the finished one is stored, and before a pass that cannot finish
+    // it ends. What went wrong here goes wrong there too, or does not matter.
+    const early = showFirst().catch((error: unknown) => {
+      if (finished) console.warn('the first version of the player could not be shown:', error);
+    });
+    const made = {
+      ...fighters,
+      player: settleAll([fighters.player, early] as const).then(([sheet]) => sheet),
+    };
     const byName = <K extends string, T>(names: readonly K[], made: readonly T[]) =>
       Object.fromEntries(names.map((name, n) => [name, made[n]!])) as Record<K, T>;
     const [sheets, places] = await settleAll([
       settleAll(
         FIGHTER2_SLOTS.map((slot) =>
-          stored(fighters[slot], [FIGHTER2_SHEET_ROLES[slot]], ({ webp }) => [webp]),
+          stored(made[slot], [FIGHTER2_SHEET_ROLES[slot]], ({ webp }) => [webp]),
         ),
       ),
       settleAll(

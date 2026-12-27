@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LOGICAL_BUTTONS, type FighterSpec } from '@sparkade/shared';
 import { Rng, STEP, type EngineContext, type InputSnapshot } from '@sparkade/engine';
 import { createFighterGame, FLOOR_Y, type Actor, type Move } from '../src/fighter/game';
@@ -192,6 +192,26 @@ describe('a fight with a look', () => {
     expect(look.hits.at(-1)!.ko).toBe(true);
     expect(calls).not.toContain('shake');
     expect(calls).not.toContain('particles');
+  });
+
+  it('leaves the synthesizer alone when the look has recordings, and only then', () => {
+    const plain = boot(new Notes());
+    const recorded = Object.assign(new Notes(), {
+      recorded: true,
+      opening: vi.fn(),
+      ending: vi.fn(),
+    });
+    const own = boot(recorded);
+    for (const { game } of [plain, own])
+      for (let i = 0; i < 60 * 40; i++) game.update(STEP, input());
+    expect(plain.calls).toContain('sfx');
+    expect(plain.calls).toContain('jingle');
+    expect(own.calls).not.toContain('sfx');
+    expect(own.calls).not.toContain('jingle');
+    expect(recorded.opening).toHaveBeenCalled();
+    expect(plain.game.soundEnding!('won')).toBe(false);
+    expect(own.game.soundEnding!('lost')).toBe(true);
+    expect(recorded.ending).toHaveBeenCalledWith(false);
   });
 
   it('asks for the recorded music of its bout, and stays with the song without one', () => {

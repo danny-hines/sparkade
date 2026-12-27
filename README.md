@@ -577,7 +577,23 @@ the job fails if a fighter has no usable picture of a needed pose. A missing are
 cover has a plainer stand-in. About sixty-three paintings and fifty looks at them a game, an estimated
 $0.90 with recorded music (the first real one cost $1.03, two of its tracks being made twice). A bout
 without a recording of its own plays another bout's. `packages/web/src/stored-fighter2.ts` loads it; there is no plainer form
-of the game to play when its art cannot be loaded. Its building screen is the build list.
+of the game to play when its art cannot be loaded.
+
+Its waiting room is the gym (`packages/archetypes/src/gym/`, `packages/web/src/gym/`): the player spars
+as a robot against weak robots, by the fight's own rules, until their fighter is painted and takes the
+robot's place. A monitor shows the tournament's card filling up, and a gate opens on the first arena
+when the game can be played. `/?dev=loading-room&game=<id>` on a dev server plays it with a finished
+game's events. The player's sheet is stored twice under one name: first as the first tries at its
+boards left it, faulty frames replaced by their neighbours, then finished. Every sheet carries its list
+of frames in the WebP file (`packages/shared/src/fighter2-sheet.ts`), so neither meets the list of the
+other. `npx tsx scripts/gym-art.mts` paints the gym's own art, which ships with the shell.
+
+A painted fight and the gym sound with recordings instead of the synthesizer: blows, and six voices
+(`FIGHTER_VOICES`), of which the world step gives each fighter one, kept in the game's art list. They
+ship with the shell (`packages/web/src/fight-sounds`, about 1 MB) and cost a game nothing;
+`packages/archetypes/src/fighter2/sounds.ts` plays them. A game without voices has silent fighters, and
+a shell that cannot load the blows falls back to the synthesizer. `npx tsx scripts/fight-sounds.mts`
+cuts them again from the original ElevenLabs takes, which are not in the repository.
 
 ## Adding another archetype
 

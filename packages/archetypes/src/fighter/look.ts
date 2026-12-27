@@ -58,6 +58,12 @@ export interface FighterLook {
   readonly roundEndS: number;
   /** The bout to begin with, for trying a later one. */
   readonly startAt?: number;
+  /** It sounds the fight itself, with recordings: the rules leave the
+   * synthesizer alone. */
+  readonly recorded?: boolean;
+  /** For a recorded look: a bout is announced, and the whole game is over. */
+  opening?(): void;
+  ending?(won: boolean): void;
   /** The recorded music of a bout, for a game that has any. */
   track?(bout: number): RecordedTrackName;
   /** A new round begins. */

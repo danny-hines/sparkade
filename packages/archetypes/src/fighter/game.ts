@@ -39,6 +39,7 @@ import {
   type FighterCharacter,
   type FighterPose,
   type FighterSpec,
+  type SfxEvent,
 } from '@sparkade/shared';
 import { estimateFighterDurationS } from './lint';
 import {
@@ -413,8 +414,10 @@ export function createFighterGame(
   return new FighterGame(engine, spec, look);
 }
 
-class FighterGame implements GameInstance {
-  private pulses: Pulse[] = [];
+/** The rules of a fight. The gym spars by them, with no rounds and no ladder
+ * (gym/sparring.ts), so what that needs is `protected`. */
+export class FighterGame implements GameInstance {
+  protected pulses: Pulse[] = [];
   private nextPulseId = 1;
   private pulseImpacts: {
     x: number;
@@ -426,34 +429,34 @@ class FighterGame implements GameInstance {
   hud: HudState = { score: 0, lives: 2, health: 0, maxHealth: 0, keys: 0, bombs: 0 };
   result: GameResult | null = null;
 
-  private phase: 'cards' | 'fight' = 'cards';
-  private roundPhase: 'ready' | 'fight' | 'over' = 'ready';
+  protected phase: 'cards' | 'fight' = 'cards';
+  protected roundPhase: 'ready' | 'fight' | 'over' = 'ready';
   private bout = 0; // 0..levels.length-1 = ladder rungs, levels.length = boss
   private roundNum = 1;
   private pWins = 0;
   private oWins = 0;
-  private timer = ROUND_TIME;
-  private phaseT = 0;
-  private banner = '';
+  protected timer = ROUND_TIME;
+  protected phaseT = 0;
+  protected banner = '';
   private diff!: DifficultyScale;
 
-  private p!: Actor;
-  private o!: Actor;
+  protected p!: Actor;
+  protected o!: Actor;
   private generatedFighterAtlases: readonly CanvasImageSource[];
   private generatedFighterArena: CanvasImageSource | null;
   private preparedFighterPoses: readonly PreparedFighterPoses[];
   private preparedFighterArenas: readonly [HTMLCanvasElement, HTMLCanvasElement] | null;
   private backdrop: Backdrop | null;
   private bgVariant: BackdropVariant;
-  private stageMin: number;
-  private stageMax: number;
+  protected stageMin: number;
+  protected stageMax: number;
   /** Set only with a look, which draws its own bars instead of the shared ones. */
   renderHud?: () => void;
 
   constructor(
-    private engine: EngineContext,
-    private spec: FighterSpec,
-    private look: FighterLook | null = null,
+    protected engine: EngineContext,
+    protected spec: FighterSpec,
+    protected look: FighterLook | null = null,
   ) {
     this.stageMin = look?.stage.min ?? STAGE_MIN;
     this.stageMax = look?.stage.max ?? STAGE_MAX;
@@ -477,7 +480,7 @@ class FighterGame implements GameInstance {
 
   // ------------------------------------------------------------------- setup
 
-  private makeActor(
+  protected makeActor(
     c: FighterCharacter,
     ai: boolean,
     aggression: number,
@@ -616,6 +619,17 @@ class FighterGame implements GameInstance {
     this.engine.music.stopSong();
   }
 
+  /** From the synthesizer, unless the look has recordings of its own. */
+  private sound(event: SfxEvent): void {
+    if (!this.look?.recorded) this.engine.sfx.play(event);
+  }
+
+  soundEnding(outcome: GameResult['outcome']): boolean {
+    if (!this.look?.recorded) return false;
+    this.look.ending?.(outcome === 'won');
+    return true;
+  }
+
   private enterBout(ix: number): void {
     this.bout = ix;
     this.pWins = 0;
@@ -625,7 +639,8 @@ class FighterGame implements GameInstance {
     const line = boss ? this.spec.story.bossIntro : (this.spec.story.levelIntros[ix] ?? '...');
     const name = boss ? this.spec.boss.name : this.spec.levels[ix]!.name;
     this.phase = 'cards';
-    this.engine.music.playJingle('levelIntro');
+    if (this.look?.recorded) this.look.opening?.();
+    else this.engine.music.playJingle('levelIntro');
     this.engine.cards.show(
       [
         {
@@ -741,7 +756,7 @@ class FighterGame implements GameInstance {
     this.look?.step(dt, this.scene());
   }
 
-  private simulate(dt: number, input: InputSnapshot): void {
+  protected simulate(dt: number, input: InputSnapshot): void {
     this.phaseT += dt;
     this.o.aggression = this.opponentAggression();
 
@@ -783,7 +798,7 @@ class FighterGame implements GameInstance {
     if (this.p.hp <= 0 || this.o.hp <= 0 || this.timer <= 0) this.endRound();
   }
 
-  private faceOff(): void {
+  protected faceOff(): void {
     if (this.p.state !== 'ko' && this.o.state !== 'ko') {
       const dir = this.o.x >= this.p.x ? 1 : -1;
       if (this.p.state === 'idle' || this.p.state === 'walk') this.p.facing = dir;
@@ -805,7 +820,7 @@ class FighterGame implements GameInstance {
     return null;
   }
 
-  private control(a: Actor, dt: number, input: InputSnapshot): void {
+  protected control(a: Actor, dt: number, input: InputSnapshot): void {
     if (a.state === 'ko') return;
     if (a.bufferT > 0) {
       a.bufferT = Math.max(0, a.bufferT - dt);
@@ -905,7 +920,7 @@ class FighterGame implements GameInstance {
     // An attack intent authorizes exactly one move. The old cached intent was
     // reused every recovery frame while aiT was frozen, producing long locks.
     if (a.ai) a.aiIntent = 'wait';
-    this.engine.sfx.play('shoot');
+    this.sound('shoot');
   }
 
   // --------------------------------------------------------------------- AI
@@ -962,7 +977,7 @@ class FighterGame implements GameInstance {
     return true;
   }
 
-  private aiControl(a: Actor, foe: Actor, dt: number): void {
+  protected aiControl(a: Actor, foe: Actor, dt: number): void {
     if (a.state === 'ko') return;
     if (a.aiRecoveryT > 0) a.aiRecoveryT = Math.max(0, a.aiRecoveryT - dt);
     if (a.aiDefenseT > 0) {
@@ -1118,17 +1133,7 @@ class FighterGame implements GameInstance {
         break;
       case 'attack':
         if (inRange) {
-          const roll = this.engine.rng.range(0, 1);
-          this.startMove(
-            a,
-            a.profile === 'rushdown' || roll < 0.35
-              ? 'punchLow'
-              : roll < 0.6
-                ? 'punchHigh'
-                : roll < 0.82
-                  ? 'kickLow'
-                  : 'kickHigh',
-          );
+          this.startMove(a, this.aiMove(a, this.engine.rng.range(0, 1)));
         } else {
           a.state = 'walk';
           a.vx = dir * WALK * a.speedScale;
@@ -1158,6 +1163,12 @@ class FighterGame implements GameInstance {
     }
   }
 
+  /** The blow the computer strikes. `roll`: 0 to 1, at random. */
+  protected aiMove(a: Actor, roll: number): MoveId {
+    if (a.profile === 'rushdown' || roll < 0.35) return 'punchLow';
+    return roll < 0.6 ? 'punchHigh' : roll < 0.82 ? 'kickLow' : 'kickHigh';
+  }
+
   // ------------------------------------------------------------- simulation
 
   private tickStun(a: Actor, dt: number): void {
@@ -1168,7 +1179,7 @@ class FighterGame implements GameInstance {
     if (a.flashT > 0) a.flashT -= dt;
   }
 
-  private stepActor(a: Actor, dt: number): void {
+  protected stepActor(a: Actor, dt: number): void {
     if (a.state === 'walk' && Math.abs(a.vx) > 0.5) a.walkT += dt;
     else a.walkT = 0;
     if (a.state === 'ko') {
@@ -1222,7 +1233,7 @@ class FighterGame implements GameInstance {
     }
   }
 
-  private bodyPush(): void {
+  protected bodyPush(): void {
     // keep the two bodies from overlapping
     const d = this.o.x - this.p.x;
     const min = BODY_HALF * (this.p.scale + this.o.scale);
@@ -1236,7 +1247,7 @@ class FighterGame implements GameInstance {
 
   /** A look's stage is wider than the screen: whoever backs off past what the
    * screen can show stops at its edge. */
-  private keepInView(): void {
+  protected keepInView(): void {
     if (!this.look) return;
     const d = this.o.x - this.p.x;
     const over = Math.abs(d) - this.look.stage.maxGap;
@@ -1250,7 +1261,7 @@ class FighterGame implements GameInstance {
 
   // ------------------------------------------------------------------ hits
 
-  private resolveHits(att: Actor, def: Actor): void {
+  protected resolveHits(att: Actor, def: Actor): void {
     if (att.state !== 'attack' || !att.move || att.hitDone) return;
     if (att.move === 'pulse' || def.escapeT > 0) return;
     const m = this.moveFor(att, att.move);
@@ -1277,7 +1288,7 @@ class FighterGame implements GameInstance {
     return m;
   }
 
-  private tickKit(a: Actor, dt: number): void {
+  protected tickKit(a: Actor, dt: number): void {
     for (const key of [
       'chainT',
       'escapeT',
@@ -1337,7 +1348,7 @@ class FighterGame implements GameInstance {
         att.vx = -att.facing * 30;
         att.aiRecoveryT = Math.max(att.aiRecoveryT, 0.5);
       }
-      this.engine.sfx.play('powerup');
+      this.sound('powerup');
       this.look?.parry(def === this.p ? 'p' : 'o');
       return;
     }
@@ -1389,7 +1400,7 @@ class FighterGame implements GameInstance {
           def.vx = direction * 150;
         }
       }
-      this.engine.sfx.play('hit');
+      this.sound('hit');
       if (!this.look) this.engine.shake(FEEL.screenShakeMs, 3);
       this.engine.hitStop(FEEL.hitStopMs);
       if (att === this.p) this.hud.score += 20;
@@ -1478,11 +1489,11 @@ class FighterGame implements GameInstance {
       this.pWins++;
       this.banner = 'K.O.!';
       this.hud.score += 300;
-      this.engine.sfx.play('win');
+      this.sound('win');
     } else {
       this.oWins++;
       this.banner = this.timer <= 0 ? 'TIME' : 'K.O.!';
-      this.engine.sfx.play('lose');
+      this.sound('lose');
     }
     this.engine.music.stopSong();
   }

@@ -213,11 +213,7 @@ import {
 } from '../providers/index';
 import { MetaImageAdapter, META_IMAGE_DEFAULT_API_KEY_ENV } from '../providers/meta-image';
 import { hedged } from '../providers/hedge';
-import {
-  bodyReferenceFrame,
-  libraryHeroArt,
-  type LibraryHeroArt,
-} from '../assets/platformer2-art';
+import { bodyReferenceFrame, libraryHeroArt, type LibraryHeroArt } from '../assets/platformer2-art';
 import {
   buildKeyArtPrompt,
   buildKeyArtPolicyFallbackPrompt,
@@ -545,7 +541,10 @@ import {
 } from '../assets/racing-foundation';
 import { processGeneratedRacingPanorama } from '../assets/racing-scenery';
 import { generateRacingSceneryPack } from '../assets/racing-scenery-pack';
-import { generateRacingJetskiMaterialsPack, processGeneratedRacingMaterials } from '../assets/racing-materials';
+import {
+  generateRacingJetskiMaterialsPack,
+  processGeneratedRacingMaterials,
+} from '../assets/racing-materials';
 import {
   RACING_PACK_REQUIRED_ROLES,
   reviewPendingRacingStrips,
@@ -1377,7 +1376,9 @@ export async function runRacingPlayerStripRepair(
     reviewed.map((entry) => ({
       png: entry.candidate.gameplay,
       rejection: entry.verdict.guidance,
-      ...(entry.verdict.banksUsable === undefined ? {} : { banksUsable: entry.verdict.banksUsable }),
+      ...(entry.verdict.banksUsable === undefined
+        ? {}
+        : { banksUsable: entry.verdict.banksUsable }),
     })),
   );
   const picked = reviewed[choice.index];
@@ -2089,7 +2090,12 @@ export class GenerationRunner {
           }
           const transient = e instanceof ProviderHttpError && e.transient;
           const parseIssue = e instanceof Error && /JSON|parse/i.test(e.message);
-          if (opts.optional && !parseIssue && !(e instanceof ProviderHttpError) && !(e instanceof ProviderNetworkError))
+          if (
+            opts.optional &&
+            !parseIssue &&
+            !(e instanceof ProviderHttpError) &&
+            !(e instanceof ProviderNetworkError)
+          )
             throw e;
           this.db.insertUsage({
             jobId,
@@ -2103,7 +2109,11 @@ export class GenerationRunner {
             failed: true,
             repair: opts.repair ?? false,
           });
-          if (!opts.optional && (transient || parseIssue) && attempt < GENERATION.maxTransientRetriesPerCall) {
+          if (
+            !opts.optional &&
+            (transient || parseIssue) &&
+            attempt < GENERATION.maxTransientRetriesPerCall
+          ) {
             attempt++;
             if (parseIssue) {
               activePrompt = {
@@ -2124,7 +2134,11 @@ export class GenerationRunner {
           }
           const timedOut = e instanceof ProviderHttpError && e.status === 408;
           throw new PipelineError(
-            timedOut ? 'call-timeout' : transient || e instanceof ProviderNetworkError ? 'provider-unavailable' : 'provider-error',
+            timedOut
+              ? 'call-timeout'
+              : transient || e instanceof ProviderNetworkError
+                ? 'provider-unavailable'
+                : 'provider-error',
             e instanceof Error ? e.message : String(e),
             opts.stage,
           );
@@ -2153,7 +2167,11 @@ export class GenerationRunner {
     // Mock mode only: SPARKADE_MOCK_IMAGE_DUMP=<dir> writes each image call's
     // prompt and reference there, to check what the art was asked for.
     let mockImageCalls = 0;
-    const dumpMockImageCall = (opts: { role: string; prompt: string; reference?: Buffer }): string => {
+    const dumpMockImageCall = (opts: {
+      role: string;
+      prompt: string;
+      reference?: Buffer;
+    }): string => {
       const dir = process.env.SPARKADE_MOCK_IMAGE_DUMP;
       if (dir && mockImages) {
         const name = `${String(++mockImageCalls).padStart(3, '0')}-${opts.role}`;
@@ -2210,48 +2228,50 @@ export class GenerationRunner {
           const reference = opts.reference;
           sentTwice = false;
           const localImageCall = () =>
-            this.withImageCallSlot(abort.signal, async () =>
-              adapter
-                ? this.secondRequestIfLate(
-                    abort.signal,
-                    (signal) =>
-                      reference
-                        ? adapter.edit(
-                            {
-                              prompt: opts.prompt,
-                              image: reference,
-                              imageMimeType: 'image/png',
-                              imageFilename: 'reference.png',
-                              outputFormat: 'png',
-                              size: opts.size ?? imageConfig.size,
-                              user: gameId,
-                            },
-                            { signal },
-                          )
-                        : adapter.generate(
-                            {
-                              prompt: opts.prompt,
-                              outputFormat: 'png',
-                              size: opts.size ?? imageConfig.size,
-                              user: gameId,
-                            },
-                            { signal },
-                          ),
-                    () => {
-                      sentTwice = true;
-                      if (!opts.quiet)
-                        emit(
-                          'building-assets',
-                          `Still waiting on ${opts.label.toLowerCase()}; asking a second time…`,
-                        );
-                    },
-                  )
-                : Promise.resolve({
-                    image: await mockImageDelay(opts.role).then(() =>
-                      mockGeneratedImage(dumpMockImageCall(opts)),
-                    ),
-                    imageCount: 1,
-                  }),
+            this.withImageCallSlot(
+              abort.signal,
+              async () =>
+                adapter
+                  ? this.secondRequestIfLate(
+                      abort.signal,
+                      (signal) =>
+                        reference
+                          ? adapter.edit(
+                              {
+                                prompt: opts.prompt,
+                                image: reference,
+                                imageMimeType: 'image/png',
+                                imageFilename: 'reference.png',
+                                outputFormat: 'png',
+                                size: opts.size ?? imageConfig.size,
+                                user: gameId,
+                              },
+                              { signal },
+                            )
+                          : adapter.generate(
+                              {
+                                prompt: opts.prompt,
+                                outputFormat: 'png',
+                                size: opts.size ?? imageConfig.size,
+                                user: gameId,
+                              },
+                              { signal },
+                            ),
+                      () => {
+                        sentTwice = true;
+                        if (!opts.quiet)
+                          emit(
+                            'building-assets',
+                            `Still waiting on ${opts.label.toLowerCase()}; asking a second time…`,
+                          );
+                      },
+                    )
+                  : Promise.resolve({
+                      image: await mockImageDelay(opts.role).then(() =>
+                        mockGeneratedImage(dumpMockImageCall(opts)),
+                      ),
+                      imageCount: 1,
+                    }),
               this.openedJobs.has(jobId) ? 'later' : opts.lane === 'hero' ? 'hero' : 'shared',
             );
           const result = this.durable
@@ -2319,9 +2339,18 @@ export class GenerationRunner {
               error.message,
             );
           const transient = error instanceof ProviderHttpError && error.transient;
-          if (opts.optional && !malformed && !(error instanceof ProviderHttpError) && !(error instanceof ProviderNetworkError))
+          if (
+            opts.optional &&
+            !malformed &&
+            !(error instanceof ProviderHttpError) &&
+            !(error instanceof ProviderNetworkError)
+          )
             throw error;
-          if (!opts.optional && (transient || malformed) && attempt < GENERATION.maxTransientRetriesPerCall) {
+          if (
+            !opts.optional &&
+            (transient || malformed) &&
+            attempt < GENERATION.maxTransientRetriesPerCall
+          ) {
             attempt++;
             const rateLimited = error instanceof ProviderHttpError && error.status === 429;
             const retryAfter =
@@ -2335,12 +2364,13 @@ export class GenerationRunner {
                 `Muse Image rate limited ${opts.role}; retrying in ${Math.ceil(backoff)}ms (${attempt}/${GENERATION.maxTransientRetriesPerCall})`,
               );
             }
-            if (!opts.quiet) emit(
-              'building-assets',
-              rateLimited
-                ? `Muse Image rate limited ${opts.label.toLowerCase()}; retrying (${attempt}/${GENERATION.maxTransientRetriesPerCall})…`
-                : `Retrying ${opts.label.toLowerCase()} (${attempt}/${GENERATION.maxTransientRetriesPerCall})…`,
-            );
+            if (!opts.quiet)
+              emit(
+                'building-assets',
+                rateLimited
+                  ? `Muse Image rate limited ${opts.label.toLowerCase()}; retrying (${attempt}/${GENERATION.maxTransientRetriesPerCall})…`
+                  : `Retrying ${opts.label.toLowerCase()} (${attempt}/${GENERATION.maxTransientRetriesPerCall})…`,
+              );
             await sleep(backoff, abort.signal).catch(() => {
               throw new PipelineError(
                 'timeout',
@@ -2775,7 +2805,8 @@ export class GenerationRunner {
       // at the end of the first pass that has all of level 1, and makes its
       // art as it always did: no first tries only, no stand-ins.
       const opensEarly = libraryHero && !this.durable && platformer2OpensEarly(config, settingsEnv);
-      const opensInCloud = libraryHero && !!this.durable && platformer2OpensEarly(config, settingsEnv);
+      const opensInCloud =
+        libraryHero && !!this.durable && platformer2OpensEarly(config, settingsEnv);
       // The game's asset workspace (staging). A platformer2 job opens it here,
       // before the spec passes, so its early key art can be stored in it;
       // every other job opens it at the asset stage, as before (a job that
@@ -2791,7 +2822,7 @@ export class GenerationRunner {
           : new Promise((resolve) => roleWaiters.push({ role, resolve }));
       let onLateAsset: (() => void) | null = null;
       const openAssetWorkspace = () =>
-        new GameAssetWorkspace(ensureDir(join(staging, 'assets')), imageModel, (asset) => {
+        new GameAssetWorkspace(ensureDir(join(staging, 'assets')), imageModel, (asset, how) => {
           storedRoles.add(asset.role);
           for (const waiter of roleWaiters) if (waiter.role === asset.role) waiter.resolve();
           onLateAsset?.();
@@ -2800,7 +2831,8 @@ export class GenerationRunner {
             hshooter2AssetLabel(asset.role) ??
             fighter2AssetLabel(asset.role) ??
             asset.role.replace(/([A-Z])/g, ' $1').toLowerCase();
-          feed('asset', `Finished ${label}`, 'building-assets', {
+          const message = how?.early ? `First look at ${label}` : `Finished ${label}`;
+          feed('asset', message, 'building-assets', {
             role: asset.role,
             filename: asset.filename,
             width: asset.width,
@@ -2872,7 +2904,12 @@ export class GenerationRunner {
               callLlm(
                 'entities',
                 { ...prompt, maxTokens: 16_000, timeoutMs: 240_000 },
-                { stage: 'writing-spec', label: 'Describing the world…', usageStage: 'world', quiet: true },
+                {
+                  stage: 'writing-spec',
+                  label: 'Describing the world…',
+                  usageStage: 'world',
+                  quiet: true,
+                },
               ),
             slot: (call) => this.withImageCallSlot(abort.signal, call),
             waitForNetwork: async () => {
@@ -2894,7 +2931,11 @@ export class GenerationRunner {
             rethrow: (error) => {
               throwIfSuspended(error);
               if (abort.signal.aborted)
-                throw new PipelineError('timeout', 'generation hit the time limit', 'building-assets');
+                throw new PipelineError(
+                  'timeout',
+                  'generation hit the time limit',
+                  'building-assets',
+                );
               if (error instanceof ProviderAuthError)
                 throw new PipelineError('auth', error.message, 'building-assets');
               if (error instanceof GeneratedAssetStorageError) throw error;
@@ -3039,8 +3080,7 @@ export class GenerationRunner {
        * one; its first tries come from the job's cache, its retries are made. */
       type HeroPass = 'whole' | 'first' | 'repair';
       let makeHero:
-        | ((head: HeadReference | null, pass?: HeroPass) => Promise<Platformer2Hero>)
-        | null = null;
+        ((head: HeadReference | null, pass?: HeroPass) => Promise<Platformer2Hero>) | null = null;
       /** The reference each hero was made from, for its second pass. */
       const heroHeads = new WeakMap<Platformer2Hero, HeadReference | null>();
       let heroFromPhotoTask: Promise<Platformer2Hero> | null = null;
@@ -3057,7 +3097,10 @@ export class GenerationRunner {
           library = platformer2BodyLibrary(config, settingsEnv);
           pipelineId = platformer2HeadPipeline(config, settingsEnv);
         } catch (error) {
-          console.warn('platformer2 setting ignored:', error instanceof Error ? error.message : error);
+          console.warn(
+            'platformer2 setting ignored:',
+            error instanceof Error ? error.message : error,
+          );
         }
         const failEnv = process.env.SPARKADE_MOCK_HERO_FAIL;
         const mockFail: MockHeroFail | null =
@@ -3070,7 +3113,10 @@ export class GenerationRunner {
         try {
           heroImage = platformer2HeroImageModel(config, settingsEnv);
         } catch (error) {
-          console.warn('platformer2 setting ignored:', error instanceof Error ? error.message : error);
+          console.warn(
+            'platformer2 setting ignored:',
+            error instanceof Error ? error.message : error,
+          );
         }
         // A cloud job's edits by that model are its host's step; a host
         // without one, like a local server without the key, uses its own.
@@ -3098,7 +3144,10 @@ export class GenerationRunner {
         try {
           heroStyle = platformer2HeroStyle(config, settingsEnv, heroImage?.id ?? null);
         } catch (error) {
-          console.warn('platformer2 setting ignored:', error instanceof Error ? error.message : error);
+          console.warn(
+            'platformer2 setting ignored:',
+            error instanceof Error ? error.message : error,
+          );
         }
         const heroOptions = {
           library,
@@ -3122,7 +3171,9 @@ export class GenerationRunner {
         // A cloud job's answered calls are its host's saved steps instead;
         // there this folder keeps only each finished hero (see makeHero), so
         // later passes neither read those answers again nor rebuild it.
-        const heroCacheFiles = new ArtifactCache(join(this.files.checkpointsDir, jobId, 'platformer2-hero'));
+        const heroCacheFiles = new ArtifactCache(
+          join(this.files.checkpointsDir, jobId, 'platformer2-hero'),
+        );
         const heroCache: Pick<ArtifactCache, 'read' | 'write'> = this.durable
           ? { read: () => undefined, write: () => {} }
           : heroCacheFiles;
@@ -3187,7 +3238,10 @@ export class GenerationRunner {
         /** One hero image edit by `platformer2.heroImageModel`, in the hero's
          * place in the image queue, retried as the server's own image calls
          * are, with a usage row for every call. */
-        const heroModelEdit = async (model: ImageEditModel, request: Parameters<ImageEditFn>[0]) => {
+        const heroModelEdit = async (
+          model: ImageEditModel,
+          request: Parameters<ImageEditFn>[0],
+        ) => {
           try {
             return await editImageWithRetries(
               model,
@@ -3219,7 +3273,11 @@ export class GenerationRunner {
             );
           } catch (error) {
             if (abort.signal.aborted)
-              throw new PipelineError('timeout', 'generation hit the time limit', 'building-assets');
+              throw new PipelineError(
+                'timeout',
+                'generation hit the time limit',
+                'building-assets',
+              );
             if (error instanceof ProviderAuthError)
               throw new PipelineError('auth', error.message, 'building-assets');
             throw error;
@@ -3237,7 +3295,10 @@ export class GenerationRunner {
             lane: 'hero',
           });
         /** The same edit as the cloud host's step. */
-        const durableModelEdit = async (model: ImageEditModel, request: Parameters<ImageEditFn>[0]) => {
+        const durableModelEdit = async (
+          model: ImageEditModel,
+          request: Parameters<ImageEditFn>[0],
+        ) => {
           const answer = await durableEdit!({
             role: request.label,
             model: model.id,
@@ -3261,112 +3322,111 @@ export class GenerationRunner {
         // job's edits by a hero image model: those are its host's steps, as
         // they are with a real provider (a forced mock failure stays here).
         const mockEditsHere = !!mockCalls && !(durableEdit && heroImage && !mockFail);
-        const edit: ImageEditFn = (request) => heroCall(async () => {
-          const key = heroKey('edit', request.label, request.image, request.prompt);
-          const saved = heroCache.read<Uint8Array>(key);
-          if (saved) return Buffer.from(saved);
-          let png: Buffer;
-          if (mockCalls && mockEditsHere) {
-            png = await mockCalls.edit(request);
-            // A cloud pass that is replayed must not count the call again.
-            if (!this.durable) heroUsage(`image:${request.label}`, heroImageModelName, 'mock', 0);
-          } else if (heroImage && !heroImageGaveUp) {
-            try {
-              png = durableEdit
-                ? await durableModelEdit(heroImage, request)
-                : await heroModelEdit(heroImage, request);
-            } catch (error) {
-              throwIfSuspended(error);
-              if (abort.signal.aborted) throw error;
-              // The chosen model could not answer (its retries are spent, or
-              // the call was refused): the server's own image model draws
-              // this edit and every later one, so the player still gets a hero.
-              if (!heroImageGaveUp)
-                feed(
-                  'progress',
-                  `Hero image model ${heroImage.id} failed (${error instanceof Error ? error.message.slice(0, 160) : String(error)}), so the server's image model draws the hero`,
-                  'building-assets',
-                );
-              heroImageGaveUp = true;
+        const edit: ImageEditFn = (request) =>
+          heroCall(async () => {
+            const key = heroKey('edit', request.label, request.image, request.prompt);
+            const saved = heroCache.read<Uint8Array>(key);
+            if (saved) return Buffer.from(saved);
+            let png: Buffer;
+            if (mockCalls && mockEditsHere) {
+              png = await mockCalls.edit(request);
+              // A cloud pass that is replayed must not count the call again.
+              if (!this.durable) heroUsage(`image:${request.label}`, heroImageModelName, 'mock', 0);
+            } else if (heroImage && !heroImageGaveUp) {
+              try {
+                png = durableEdit
+                  ? await durableModelEdit(heroImage, request)
+                  : await heroModelEdit(heroImage, request);
+              } catch (error) {
+                throwIfSuspended(error);
+                if (abort.signal.aborted) throw error;
+                // The chosen model could not answer (its retries are spent, or
+                // the call was refused): the server's own image model draws
+                // this edit and every later one, so the player still gets a hero.
+                if (!heroImageGaveUp)
+                  feed(
+                    'progress',
+                    `Hero image model ${heroImage.id} failed (${error instanceof Error ? error.message.slice(0, 160) : String(error)}), so the server's image model draws the hero`,
+                    'building-assets',
+                  );
+                heroImageGaveUp = true;
+                png = await serverModelEdit(request);
+              }
+            } else {
               png = await serverModelEdit(request);
             }
-          } else {
-            png = await serverModelEdit(request);
-          }
-          heroCache.write(key, png);
-          return png;
-        });
+            heroCache.write(key, png);
+            return png;
+          });
         let heroSam: MetaSamAdapter | null = null;
-        const segment: FaceSegmentFn = (request) => heroCall(async () => {
-          const key = heroKey('face', request.label, request.image);
-          const saved = heroCache.read<FaceMask[]>(key);
-          if (saved) return saved;
-          const stage = `segment:${request.label}`;
-          let masks: FaceMask[];
-          if (mockCalls) {
-            masks = [...((await mockCalls.segment(request)) ?? [])];
-            if (!this.durable) heroUsage(stage, META_SAM_MODEL, 'mock', 0);
-          } else if (this.durable) {
-            // The cloud host's segmentation step, as the run rig's frames use.
-            if (!this.durable.segment) throw new Error('segmentation is unavailable here');
-            const answer = await this.durable.segment({
-              role: request.label,
-              concept: request.concept,
-              image: request.image,
-            });
-            masks = faceMasksFromSam(answer.masks);
-            heroUsage(
-              stage,
-              META_SAM_MODEL,
-              'meta-sam',
-              META_SAM_PRICE_PER_IMAGE_USD,
-              false,
-              (answer as { durableRequestId?: string }).durableRequestId,
-            );
-          } else {
-            heroSam ??= new MetaSamAdapter({
-              baseUrl: imageConfig.baseUrl,
-              apiKeyEnv: imageConfig.apiKeyEnv,
-              timeoutMs: imageConfig.timeoutMs,
-            });
-            const sam = heroSam;
-            try {
-              const answer = await this.withImageCallSlot(
-                abort.signal,
-                () => sam.segmentImage(request.image, request.concept, { signal: abort.signal }),
-                this.openedJobs.has(jobId) ? 'later' : 'hero',
-              );
+        const segment: FaceSegmentFn = (request) =>
+          heroCall(async () => {
+            const key = heroKey('face', request.label, request.image);
+            const saved = heroCache.read<FaceMask[]>(key);
+            if (saved) return saved;
+            const stage = `segment:${request.label}`;
+            let masks: FaceMask[];
+            if (mockCalls) {
+              masks = [...((await mockCalls.segment(request)) ?? [])];
+              if (!this.durable) heroUsage(stage, META_SAM_MODEL, 'mock', 0);
+            } else if (this.durable) {
+              // The cloud host's segmentation step, as the run rig's frames use.
+              if (!this.durable.segment) throw new Error('segmentation is unavailable here');
+              const answer = await this.durable.segment({
+                role: request.label,
+                concept: request.concept,
+                image: request.image,
+              });
               masks = faceMasksFromSam(answer.masks);
-            } catch (error) {
-              heroUsage(stage, META_SAM_MODEL, 'meta-sam', 0, true);
-              throw error;
+              heroUsage(
+                stage,
+                META_SAM_MODEL,
+                'meta-sam',
+                META_SAM_PRICE_PER_IMAGE_USD,
+                false,
+                (answer as { durableRequestId?: string }).durableRequestId,
+              );
+            } else {
+              heroSam ??= new MetaSamAdapter({
+                baseUrl: imageConfig.baseUrl,
+                apiKeyEnv: imageConfig.apiKeyEnv,
+                timeoutMs: imageConfig.timeoutMs,
+              });
+              const sam = heroSam;
+              try {
+                const answer = await this.withImageCallSlot(
+                  abort.signal,
+                  () => sam.segmentImage(request.image, request.concept, { signal: abort.signal }),
+                  this.openedJobs.has(jobId) ? 'later' : 'hero',
+                );
+                masks = faceMasksFromSam(answer.masks);
+              } catch (error) {
+                heroUsage(stage, META_SAM_MODEL, 'meta-sam', 0, true);
+                throw error;
+              }
+              heroUsage(stage, META_SAM_MODEL, 'meta-sam', META_SAM_PRICE_PER_IMAGE_USD);
             }
-            heroUsage(stage, META_SAM_MODEL, 'meta-sam', META_SAM_PRICE_PER_IMAGE_USD);
-          }
-          heroCache.write(key, masks);
-          return masks;
-        });
-        const ask = (prompt: string): Promise<string> => heroCall(async () => {
-          const key = heroKey('ask', HERO_BODY_STAGE, prompt);
-          const saved = heroCache.read<string>(key);
-          if (saved !== undefined) return saved;
-          const answer = JSON.stringify(
-            await callLlm(
-              'review',
-              heroBodyAskRequest(prompt),
-              {
+            heroCache.write(key, masks);
+            return masks;
+          });
+        const ask = (prompt: string): Promise<string> =>
+          heroCall(async () => {
+            const key = heroKey('ask', HERO_BODY_STAGE, prompt);
+            const saved = heroCache.read<string>(key);
+            if (saved !== undefined) return saved;
+            const answer = JSON.stringify(
+              await callLlm('review', heroBodyAskRequest(prompt), {
                 label: 'Choosing the hero’s body',
                 stage: 'designing',
                 usageStage: HERO_BODY_STAGE,
                 reasoningEffort: 'low',
                 optional: true,
                 quiet: true,
-              },
-            ),
-          );
-          heroCache.write(key, answer);
-          return answer;
-        });
+              }),
+            );
+            heroCache.write(key, answer);
+            return answer;
+          });
         const labelPrefix = characterPipeline(pipelineId).labelPrefix;
         const usage = () => heroUsageTotals(this.db.usageForGame(gameId), labelPrefix);
         // The hero's own work begins here (the body choice), whatever the head waits for.
@@ -3378,15 +3438,20 @@ export class GenerationRunner {
         ).then((pick) => {
           // Chosen without the answer it asked for: not this job's choice.
           if (heroCallWaiting) throw new PipelineSuspended();
-          feed('decision', `Hero body: ${pick.entry ? pick.entry.name : 'the built-in mannequin'}`, undefined, {
-            hero: 'body',
-            bodyId: pick.entry?.id ?? null,
-            method: pick.choice.method,
-            fit: pick.choice.fit,
-            reason: pick.choice.reason,
-            asked: pick.ask.asked,
-            askReason: pick.ask.reason,
-          });
+          feed(
+            'decision',
+            `Hero body: ${pick.entry ? pick.entry.name : 'the built-in mannequin'}`,
+            undefined,
+            {
+              hero: 'body',
+              bodyId: pick.entry?.id ?? null,
+              method: pick.choice.method,
+              fit: pick.choice.fit,
+              reason: pick.choice.reason,
+              asked: pick.ask.asked,
+              askReason: pick.ask.reason,
+            },
+          );
           return pick;
         });
         const pickTask = heroPickTask;
@@ -3491,7 +3556,10 @@ export class GenerationRunner {
       // head; composed locally, no paid call. The body frame is made once
       // (a job's photo, and so the frame's size, never changes).
       let bodyFrameTask: Promise<Buffer> | null = null;
-      const libraryHeroArtFor = (pick: HeroBodyPick, heroConcept: string): Promise<LibraryHeroArt> =>
+      const libraryHeroArtFor = (
+        pick: HeroBodyPick,
+        heroConcept: string,
+      ): Promise<LibraryHeroArt> =>
         libraryHeroArt({
           entry: pick.entry,
           artDescription: pick.artDescription,
@@ -3549,7 +3617,11 @@ export class GenerationRunner {
             !photo && make
               ? image.then(
                   (keyArt) =>
-                    make({ image: keyArt, kind: 'picture', description: pictureDescription(canonical) }),
+                    make({
+                      image: keyArt,
+                      kind: 'picture',
+                      description: pictureDescription(canonical),
+                    }),
                   (error: unknown) => {
                     // A cloud pass still waiting for the key art: not a failed one.
                     throwIfSuspended(error);
@@ -4565,7 +4637,10 @@ export class GenerationRunner {
         privateRole: (role: Role, variant: number) => PrivateGeneratedAssetRole;
         prompt: (role: Role, variant: number, correction: string) => string;
         process: (raw: Buffer, role: Role, id: string) => Promise<Candidate>;
-      }): Promise<{ candidates: Candidate[]; failures: { id: string; role: Role; reason: string }[] }> => {
+      }): Promise<{
+        candidates: Candidate[];
+        failures: { id: string; role: Role; reason: string }[];
+      }> => {
         const attempts = await settleAll(
           opts.missing.flatMap((role) => {
             const correction =
@@ -4574,37 +4649,47 @@ export class GenerationRunner {
                   opts.failures.filter((failure) => failure.role === role).map((f) => f.reason),
                 ),
               ].join('; ') || 'Return one complete isolated subject with clean green separation';
-            return Array.from({ length: opts.perRole }, async (_, variant): Promise<
-              | { ok: true; candidate: Candidate }
-              | { ok: false; failure: { id: string; role: Role; reason: string } }
-            > => {
-              const id = `${role}-r${variant + 1}`;
-              const privateRole = opts.privateRole(role, variant);
-              const prompt = opts.prompt(role, variant, correction);
-              const sha = imagePromptHash(prompt, opts.reference);
-              let raw = assetWorkspace.loadPrivate(privateRole, opts.promptVersion, sha);
-              if (!raw) {
-                raw = await callImage({
-                  role: `${opts.kind}-replacement-${role}-${variant + 1}`,
-                  label: `${opts.label} ${role} replacement ${variant + 1}`,
-                  prompt,
-                  reference: opts.reference,
-                  size: '1024x1024',
-                });
-                await assetWorkspace.storePrivate(privateRole, raw, opts.promptVersion, sha);
-              }
-              try {
-                return { ok: true, candidate: await opts.process(raw, role, id) };
-              } catch (error) {
-                throwIfSuspended(error);
-                validationFailure(`${opts.kind}-replacement-${role}-${variant + 1}`);
-                await assetWorkspace.discardPrivate(privateRole);
-                return {
-                  ok: false,
-                  failure: { id, role, reason: error instanceof Error ? error.message : String(error) },
-                };
-              }
-            });
+            return Array.from(
+              { length: opts.perRole },
+              async (
+                _,
+                variant,
+              ): Promise<
+                | { ok: true; candidate: Candidate }
+                | { ok: false; failure: { id: string; role: Role; reason: string } }
+              > => {
+                const id = `${role}-r${variant + 1}`;
+                const privateRole = opts.privateRole(role, variant);
+                const prompt = opts.prompt(role, variant, correction);
+                const sha = imagePromptHash(prompt, opts.reference);
+                let raw = assetWorkspace.loadPrivate(privateRole, opts.promptVersion, sha);
+                if (!raw) {
+                  raw = await callImage({
+                    role: `${opts.kind}-replacement-${role}-${variant + 1}`,
+                    label: `${opts.label} ${role} replacement ${variant + 1}`,
+                    prompt,
+                    reference: opts.reference,
+                    size: '1024x1024',
+                  });
+                  await assetWorkspace.storePrivate(privateRole, raw, opts.promptVersion, sha);
+                }
+                try {
+                  return { ok: true, candidate: await opts.process(raw, role, id) };
+                } catch (error) {
+                  throwIfSuspended(error);
+                  validationFailure(`${opts.kind}-replacement-${role}-${variant + 1}`);
+                  await assetWorkspace.discardPrivate(privateRole);
+                  return {
+                    ok: false,
+                    failure: {
+                      id,
+                      role,
+                      reason: error instanceof Error ? error.message : String(error),
+                    },
+                  };
+                }
+              },
+            );
           }),
         );
         return {
@@ -4625,7 +4710,9 @@ export class GenerationRunner {
       const libraryKeyArtKind = libraryArt?.reference?.kind;
       /** The key art's reference for a game with no craft or racer to show. */
       const keyArtReference = libraryArt?.reference?.image ?? photoReference;
-      const assetArtifacts = new ArtifactCache(join(this.files.checkpointsDir, jobId, 'asset-processing'));
+      const assetArtifacts = new ArtifactCache(
+        join(this.files.checkpointsDir, jobId, 'asset-processing'),
+      );
       const playerCraftIdentity =
         spec.archetype === 'shooter' || spec.archetype === 'hshooter'
           ? spec.playerCraft
@@ -4639,204 +4726,206 @@ export class GenerationRunner {
       const playerCraftTask: Promise<PlayerCraftAssets | null> = paintedWork?.ship
         ? paintedWork.ship.then((ship) => ({ gameplay: ship, presentationReference: ship }))
         : playerCraftIdentity
-        ? (async () => {
-            const horizontal = spec.archetype === 'hshooter';
-            const orientation: PlayerCraftOrientation = horizontal ? 'side-view' : 'top-down';
-            const role: GeneratedGameAssetRole = horizontal
-              ? 'hshooterPlayerCraft'
-              : 'shooterPlayerCraft';
-            const privateRole: PrivateGeneratedAssetRole = horizontal
-              ? 'hshooterCraftReference'
-              : 'shooterCraftReference';
-            const craftPromptVersion = horizontal
-              ? HSHOOTER_CRAFT_PROMPT_VERSION
-              : SHOOTER_CRAFT_PROMPT_VERSION;
-            const pipelineFingerprint = JSON.stringify({
-              promptVersion: craftPromptVersion,
-              judgeVersion: PLAYER_CRAFT_JUDGE_PROMPT_VERSION,
-              orientation,
-              visualConcept: playerCraftIdentity.visualConcept,
-              colors: spec.palette,
-            });
-            const pipelineSha = imagePromptHash(pipelineFingerprint);
-            const cachedGameplay = assetWorkspace.load(
-              role,
-              PLAYER_CRAFT_JUDGE_PROMPT_VERSION,
-              pipelineSha,
-            );
-            const cachedPresentation = assetWorkspace.loadPrivate(
-              privateRole,
-              PLAYER_CRAFT_JUDGE_PROMPT_VERSION,
-              pipelineSha,
-            );
-            if (cachedGameplay && cachedPresentation) {
+          ? (async () => {
+              const horizontal = spec.archetype === 'hshooter';
+              const orientation: PlayerCraftOrientation = horizontal ? 'side-view' : 'top-down';
+              const role: GeneratedGameAssetRole = horizontal
+                ? 'hshooterPlayerCraft'
+                : 'shooterPlayerCraft';
+              const privateRole: PrivateGeneratedAssetRole = horizontal
+                ? 'hshooterCraftReference'
+                : 'shooterCraftReference';
+              const craftPromptVersion = horizontal
+                ? HSHOOTER_CRAFT_PROMPT_VERSION
+                : SHOOTER_CRAFT_PROMPT_VERSION;
+              const pipelineFingerprint = JSON.stringify({
+                promptVersion: craftPromptVersion,
+                judgeVersion: PLAYER_CRAFT_JUDGE_PROMPT_VERSION,
+                orientation,
+                visualConcept: playerCraftIdentity.visualConcept,
+                colors: spec.palette,
+              });
+              const pipelineSha = imagePromptHash(pipelineFingerprint);
+              const cachedGameplay = assetWorkspace.load(
+                role,
+                PLAYER_CRAFT_JUDGE_PROMPT_VERSION,
+                pipelineSha,
+              );
+              const cachedPresentation = assetWorkspace.loadPrivate(
+                privateRole,
+                PLAYER_CRAFT_JUDGE_PROMPT_VERSION,
+                pipelineSha,
+              );
+              if (cachedGameplay && cachedPresentation) {
+                if (horizontal)
+                  hshooterPlayerCraftArtStatus = { mode: 'generated', attempted: true };
+                else shooterPlayerCraftArtStatus = { mode: 'generated', attempted: true };
+                return { gameplay: cachedGameplay, presentationReference: cachedPresentation };
+              }
+
+              interface CraftCandidate {
+                id: string;
+                gameplay: Buffer;
+                presentation: Buffer;
+              }
+              const generateCandidateUncached = async (
+                id: string,
+                retryGuidance = '',
+              ): Promise<CraftCandidate | null> => {
+                const promptOptions = {
+                  gameTitle: spec.meta.title,
+                  tagline: spec.meta.tagline,
+                  visualConcept: playerCraftIdentity.visualConcept,
+                  colors: spec.palette.join(', '),
+                  candidateId: id,
+                  ...(retryGuidance ? { retryGuidance } : {}),
+                };
+                let raw: Buffer;
+                try {
+                  raw = await callImage({
+                    role: `${horizontal ? 'hshooter' : 'shooter'}-player-craft-${id}`,
+                    label: `${horizontal ? 'H-scroll' : 'vertical'} player craft candidate ${id}`,
+                    prompt: horizontal
+                      ? buildHShooterCraftPrompt(promptOptions)
+                      : buildShooterCraftPrompt(promptOptions),
+                    size: horizontal ? '1536x1024' : '1024x1536',
+                  });
+                } catch (error) {
+                  throwIfSuspended(error);
+                  if (!isOptionalGeneratedArtProviderFailure(error)) throw error;
+                  validationFailure(`${horizontal ? 'hshooter' : 'shooter'}-player-craft-${id}`);
+                  emit(
+                    'building-assets',
+                    `Player craft candidate ${id} was unavailable; continuing…`,
+                  );
+                  return null;
+                }
+                try {
+                  const [gameplay, presentation] = await settleAll([
+                    horizontal
+                      ? processGeneratedHShooterCraft(raw).then((result) => result.png)
+                      : processGeneratedShooterCraft(raw).then((result) => result.png),
+                    horizontal
+                      ? processGeneratedHShooterCraftReference(raw)
+                      : processGeneratedShooterCraftReference(raw),
+                  ]);
+                  return { id, gameplay, presentation };
+                } catch (_error) {
+                  throwIfSuspended(_error);
+                  validationFailure(`${horizontal ? 'hshooter' : 'shooter'}-player-craft-${id}`);
+                  emit('building-assets', `Player craft candidate ${id} was unusable; continuing…`);
+                  return null;
+                }
+              };
+
+              const generateCandidate = (...args: Parameters<typeof generateCandidateUncached>) =>
+                assetArtifacts.getOrCompute(
+                  JSON.stringify(['craft-candidate-v1', job.attempt, pipelineSha, spec.meta, args]),
+                  () => generateCandidateUncached(...args),
+                );
+              emit('building-assets', 'Painting three player craft candidates…');
+              let candidates = (
+                await settleAll(['A', 'B', 'C'].map((id) => generateCandidate(id)))
+              ).filter((candidate): candidate is CraftCandidate => candidate !== null);
+              if (candidates.length === 0) {
+                emit('building-assets', 'Repainting the player craft candidate pool…');
+                candidates = (
+                  await settleAll(
+                    ['D', 'E', 'F'].map((id) =>
+                      generateCandidate(
+                        id,
+                        `Return one uncropped craft in strict ${orientation}; emphasize a clean readable silhouette`,
+                      ),
+                    ),
+                  )
+                ).filter((candidate): candidate is CraftCandidate => candidate !== null);
+              }
+              if (candidates.length === 0) {
+                throw new PipelineError(
+                  'image-invalid',
+                  `No mechanically valid generated ${orientation} player craft was available`,
+                  'building-assets',
+                );
+              }
+              const descriptors: PlayerCraftCandidateDescriptor[] = candidates.map(({ id }) => ({
+                id,
+              }));
+              const board = await buildPlayerCraftJudgeBoard({
+                candidates: candidates.map(({ id, gameplay: processed }) => ({ id, processed })),
+                orientation,
+              });
+              const mockDecision = {
+                candidateReviews: descriptors.map(({ id }) => ({
+                  id,
+                  concept: 5,
+                  orientation: 5,
+                  silhouette: 5,
+                  readability: 5,
+                  technical: 5,
+                  fatalIssues: [],
+                  summary: 'Mock production-ready craft.',
+                })),
+                selection: {
+                  accepted: true,
+                  candidateId: descriptors[0]!.id,
+                  rationale: 'Mock selection.',
+                  retryGuidance: '',
+                },
+              };
+              const rawDecision = mockImages
+                ? mockDecision
+                : await callLlm(
+                    'review',
+                    {
+                      ...buildPlayerCraftJudgePrompt(descriptors, {
+                        orientation,
+                        visualConcept: playerCraftIdentity.visualConcept,
+                      }),
+                      jsonSchema: buildPlayerCraftJudgeSchema(descriptors),
+                      maxTokens: 2400,
+                      timeoutMs: 120_000,
+                    },
+                    {
+                      stage: 'building-assets',
+                      label: 'Muse selected the player craft',
+                      image: board,
+                      reasoningEffort: 'low',
+                    },
+                  );
+              const decision = normalizePlayerCraftJudgeDecision(rawDecision, descriptors);
+              const selectedId = decision.selection.accepted
+                ? decision.selection.candidateId
+                : bestPlayerCraftCandidateId(decision);
+              const selected = candidates.find(({ id }) => id === selectedId)!;
+              emit(
+                'building-assets',
+                decision.selection.accepted
+                  ? `Muse selected player craft ${selectedId}`
+                  : `Muse selected ${selectedId} as the best available player craft`,
+              );
+              await assetWorkspace.storePrivate(
+                privateRole,
+                selected.presentation,
+                PLAYER_CRAFT_JUDGE_PROMPT_VERSION,
+                pipelineSha,
+              );
+              await assetWorkspace.store(
+                role,
+                selected.gameplay,
+                PLAYER_CRAFT_JUDGE_PROMPT_VERSION,
+                pipelineSha,
+              );
               if (horizontal) hshooterPlayerCraftArtStatus = { mode: 'generated', attempted: true };
               else shooterPlayerCraftArtStatus = { mode: 'generated', attempted: true };
-              return { gameplay: cachedGameplay, presentationReference: cachedPresentation };
-            }
-
-            interface CraftCandidate {
-              id: string;
-              gameplay: Buffer;
-              presentation: Buffer;
-            }
-            const generateCandidateUncached = async (
-              id: string,
-              retryGuidance = '',
-            ): Promise<CraftCandidate | null> => {
-              const promptOptions = {
-                gameTitle: spec.meta.title,
-                tagline: spec.meta.tagline,
-                visualConcept: playerCraftIdentity.visualConcept,
-                colors: spec.palette.join(', '),
-                candidateId: id,
-                ...(retryGuidance ? { retryGuidance } : {}),
-              };
-              let raw: Buffer;
-              try {
-                raw = await callImage({
-                  role: `${horizontal ? 'hshooter' : 'shooter'}-player-craft-${id}`,
-                  label: `${horizontal ? 'H-scroll' : 'vertical'} player craft candidate ${id}`,
-                  prompt: horizontal
-                    ? buildHShooterCraftPrompt(promptOptions)
-                    : buildShooterCraftPrompt(promptOptions),
-                  size: horizontal ? '1536x1024' : '1024x1536',
-                });
-              } catch (error) {
-                throwIfSuspended(error);
-                if (!isOptionalGeneratedArtProviderFailure(error)) throw error;
-                validationFailure(`${horizontal ? 'hshooter' : 'shooter'}-player-craft-${id}`);
-                emit(
-                  'building-assets',
-                  `Player craft candidate ${id} was unavailable; continuing…`,
-                );
-                return null;
-              }
-              try {
-                const [gameplay, presentation] = await settleAll([
-                  horizontal
-                    ? processGeneratedHShooterCraft(raw).then((result) => result.png)
-                    : processGeneratedShooterCraft(raw).then((result) => result.png),
-                  horizontal
-                    ? processGeneratedHShooterCraftReference(raw)
-                    : processGeneratedShooterCraftReference(raw),
-                ]);
-                return { id, gameplay, presentation };
-              } catch (_error) {
-                throwIfSuspended(_error);
-                validationFailure(`${horizontal ? 'hshooter' : 'shooter'}-player-craft-${id}`);
-                emit('building-assets', `Player craft candidate ${id} was unusable; continuing…`);
-                return null;
-              }
-            };
-
-            const generateCandidate = (...args: Parameters<typeof generateCandidateUncached>) =>
-              assetArtifacts.getOrCompute(
-                JSON.stringify(['craft-candidate-v1', job.attempt, pipelineSha, spec.meta, args]),
-                () => generateCandidateUncached(...args),
-              );
-            emit('building-assets', 'Painting three player craft candidates…');
-            let candidates = (
-              await settleAll(['A', 'B', 'C'].map((id) => generateCandidate(id)))
-            ).filter((candidate): candidate is CraftCandidate => candidate !== null);
-            if (candidates.length === 0) {
-              emit('building-assets', 'Repainting the player craft candidate pool…');
-              candidates = (
-                await settleAll(
-                  ['D', 'E', 'F'].map((id) =>
-                    generateCandidate(
-                      id,
-                      `Return one uncropped craft in strict ${orientation}; emphasize a clean readable silhouette`,
-                    ),
-                  ),
-                )
-              ).filter((candidate): candidate is CraftCandidate => candidate !== null);
-            }
-            if (candidates.length === 0) {
-              throw new PipelineError(
-                'image-invalid',
-                `No mechanically valid generated ${orientation} player craft was available`,
-                'building-assets',
-              );
-            }
-            const descriptors: PlayerCraftCandidateDescriptor[] = candidates.map(({ id }) => ({
-              id,
-            }));
-            const board = await buildPlayerCraftJudgeBoard({
-              candidates: candidates.map(({ id, gameplay: processed }) => ({ id, processed })),
-              orientation,
-            });
-            const mockDecision = {
-              candidateReviews: descriptors.map(({ id }) => ({
-                id,
-                concept: 5,
-                orientation: 5,
-                silhouette: 5,
-                readability: 5,
-                technical: 5,
-                fatalIssues: [],
-                summary: 'Mock production-ready craft.',
-              })),
-              selection: {
-                accepted: true,
-                candidateId: descriptors[0]!.id,
-                rationale: 'Mock selection.',
-                retryGuidance: '',
-              },
-            };
-            const rawDecision = mockImages
-              ? mockDecision
-              : await callLlm(
-                  'review',
-                  {
-                    ...buildPlayerCraftJudgePrompt(descriptors, {
-                      orientation,
-                      visualConcept: playerCraftIdentity.visualConcept,
-                    }),
-                    jsonSchema: buildPlayerCraftJudgeSchema(descriptors),
-                    maxTokens: 2400,
-                    timeoutMs: 120_000,
-                  },
-                  {
-                    stage: 'building-assets',
-                    label: 'Muse selected the player craft',
-                    image: board,
-                    reasoningEffort: 'low',
-                  },
-                );
-            const decision = normalizePlayerCraftJudgeDecision(rawDecision, descriptors);
-            const selectedId = decision.selection.accepted
-              ? decision.selection.candidateId
-              : bestPlayerCraftCandidateId(decision);
-            const selected = candidates.find(({ id }) => id === selectedId)!;
-            emit(
-              'building-assets',
-              decision.selection.accepted
-                ? `Muse selected player craft ${selectedId}`
-                : `Muse selected ${selectedId} as the best available player craft`,
-            );
-            await assetWorkspace.storePrivate(
-              privateRole,
-              selected.presentation,
-              PLAYER_CRAFT_JUDGE_PROMPT_VERSION,
-              pipelineSha,
-            );
-            await assetWorkspace.store(
-              role,
-              selected.gameplay,
-              PLAYER_CRAFT_JUDGE_PROMPT_VERSION,
-              pipelineSha,
-            );
-            if (horizontal) hshooterPlayerCraftArtStatus = { mode: 'generated', attempted: true };
-            else shooterPlayerCraftArtStatus = { mode: 'generated', attempted: true };
-            return { gameplay: selected.gameplay, presentationReference: selected.presentation };
-          })()
-        : Promise.resolve(null);
+              return { gameplay: selected.gameplay, presentationReference: selected.presentation };
+            })()
+          : Promise.resolve(null);
       // Visible racers establish one costumed character in key art first.
       // Vehicle-only cups still establish the craft before presentation art.
       const racingSpec = spec.archetype === 'racing' ? spec : null;
       const racingIdentity = racingSpec?.identity;
-      const visibleRacingPlayer = !!racingIdentity && racingArtSubject(racingIdentity).rider !== 'none';
+      const visibleRacingPlayer =
+        !!racingIdentity && racingArtSubject(racingIdentity).rider !== 'none';
       const racingPlayerPhoto = visibleRacingPlayer ? photoReference : undefined;
       const paintKeyArt = (reference: Buffer | undefined, craftBrief?: { visualConcept: string }) =>
         cachedGeneratedAsset({
@@ -4858,9 +4947,9 @@ export class GenerationRunner {
       const racingCharacterArtTask = visibleRacingPlayer
         ? paintKeyArt(photoReference)
         : Promise.resolve(null);
-      const racingPlayerReferenceTask = racingCharacterArtTask.then((keyArt) => keyArt
-        ? buildCharacterArtReference(keyArt, racingPlayerPhoto)
-        : undefined);
+      const racingPlayerReferenceTask = racingCharacterArtTask.then((keyArt) =>
+        keyArt ? buildCharacterArtReference(keyArt, racingPlayerPhoto) : undefined,
+      );
       const racingAssetFailure = (error: unknown): never => {
         throwIfSuspended(error);
         if (error instanceof PipelineError || error instanceof GeneratedAssetStorageError)
@@ -4906,9 +4995,16 @@ export class GenerationRunner {
           ...references.map(({ slot, png }) => ({ id: slot.id, png, referenceOnly: true })),
         ]);
         if (mockImages) {
-          return { accepted: true, rejectedIds: [], retryGuidance: '', correctionKinds: {}, slotGuidance: {} };
+          return {
+            accepted: true,
+            rejectedIds: [],
+            retryGuidance: '',
+            correctionKinds: {},
+            slotGuidance: {},
+          };
         }
-        const reviewIdentity = visibleRacingPlayer && reviewSlots.some((slot) => slot.id === 'player');
+        const reviewIdentity =
+          visibleRacingPlayer && reviewSlots.some((slot) => slot.id === 'player');
         const prompt = buildRacingRosterJudgePrompt(
           reviewSlots,
           references.map(({ slot }) => slot),
@@ -4960,7 +5056,8 @@ export class GenerationRunner {
             assembleRacingFoundationStrip((await processGeneratedRacingFoundation(raw)).png),
           privateCompanion: {
             role: 'racingCraftReference',
-            normalize: (raw) => processGeneratedRacingFoundation(raw).then((foundation) => foundation.reference),
+            normalize: (raw) =>
+              processGeneratedRacingFoundation(raw).then((foundation) => foundation.reference),
           },
         });
         return { gameplay: result.image, presentationReference: result.companion };
@@ -4980,13 +5077,25 @@ export class GenerationRunner {
           concept: slot.vehicleConcept,
         });
         let board = await buildRacingRosterJudgeBoard([
-          ...await settleAll(strips.map(async (png, k) => ({ id: reviewSlots[k]!.id, png: await extractRacingNeutralCell(png) }))),
-          ...await settleAll(references.map(async ({ slot, png }) => ({ id: slot.id, png: await extractRacingNeutralCell(png), referenceOnly: true }))),
+          ...(await settleAll(
+            strips.map(async (png, k) => ({
+              id: reviewSlots[k]!.id,
+              png: await extractRacingNeutralCell(png),
+            })),
+          )),
+          ...(await settleAll(
+            references.map(async ({ slot, png }) => ({
+              id: slot.id,
+              png: await extractRacingNeutralCell(png),
+              referenceOnly: true,
+            })),
+          )),
         ]);
         if (mockImages) {
           return { accepted: true, rejectedIds: [], retryGuidance: '', slotGuidance: {} };
         }
-        const reviewIdentity = visibleRacingPlayer && reviewSlots.some((slot) => slot.id === 'player');
+        const reviewIdentity =
+          visibleRacingPlayer && reviewSlots.some((slot) => slot.id === 'player');
         const prompt = buildRacingFoundationJudgePrompt(
           reviewSlots.map(toFoundationSlot),
           references.map(({ slot }) => toFoundationSlot(slot)),
@@ -5024,7 +5133,11 @@ export class GenerationRunner {
       ): Promise<RacingLeastBadChoice> => {
         const banks = !useFoundation;
         if (mockImages) {
-          return { index: candidates.length - 1, rearOnly: banks, rationale: 'Mock least-bad pick.' };
+          return {
+            index: candidates.length - 1,
+            rearOnly: banks,
+            rationale: 'Mock least-bad pick.',
+          };
         }
         let board = await buildRacingLeastBadBoard(
           await settleAll(
@@ -5077,7 +5190,9 @@ export class GenerationRunner {
             const entry = buildRacingPackPlan(racingSpec, !!racingPlayerPhoto).playerStrip;
             const acceptedVersion = `${entry.promptVersion}-approved-v1`;
             const acceptedHash = imagePromptHash(entry.prompt, await racingPlayerReferenceTask);
-            const acceptedImage = assetWorkspace.load(entry.role, acceptedVersion, acceptedHash) ?? assetWorkspace.loadPrivate(RACING_BASE_ROLES[0], acceptedVersion, acceptedHash);
+            const acceptedImage =
+              assetWorkspace.load(entry.role, acceptedVersion, acceptedHash) ??
+              assetWorkspace.loadPrivate(RACING_BASE_ROLES[0], acceptedVersion, acceptedHash);
             const acceptedReference = assetWorkspace.loadPrivate(
               'racingCraftReference',
               acceptedVersion,
@@ -5099,7 +5214,12 @@ export class GenerationRunner {
                 ...(leastBad ? { leastBad } : {}),
               };
             }
-            emit('building-assets', useFoundation ? 'Painting the player foundation…' : 'Painting the player vehicle strip…');
+            emit(
+              'building-assets',
+              useFoundation
+                ? 'Painting the player foundation…'
+                : 'Painting the player vehicle strip…',
+            );
             const playerSlots = racingRosterSlots(racingSpec).slice(0, 1);
             // Foundation cups: one approved neutral rear, bank-free gate,
             // at most one identity repaint — bank correction never runs,
@@ -5107,7 +5227,10 @@ export class GenerationRunner {
             // ships Muse's least-bad reviewed foundation.
             const strip: RacingPlayerStripSelection = useFoundation
               ? await (async () => {
-                  const rejection = (verdict: { retryGuidance: string; slotGuidance: Record<string, string> }) =>
+                  const rejection = (verdict: {
+                    retryGuidance: string;
+                    slotGuidance: Record<string, string>;
+                  }) =>
                     verdict.slotGuidance['player'] ||
                     verdict.retryGuidance ||
                     'Correct the rejected player rear identity to match its concept and rear camera.';
@@ -5120,7 +5243,9 @@ export class GenerationRunner {
                   const reviewed = [{ foundation, rejection: rejection(verdict) }];
                   if (!verdict.accepted) {
                     emit('building-assets', 'Repainting the player foundation…');
-                    foundation = await generatePlayerFoundation(rejection(verdict)).catch(racingAssetFailure);
+                    foundation = await generatePlayerFoundation(rejection(verdict)).catch(
+                      racingAssetFailure,
+                    );
                     verdict = await reviewRacingFoundation(
                       [foundation.gameplay],
                       playerSlots,
@@ -5131,7 +5256,10 @@ export class GenerationRunner {
                   if (verdict.accepted) return foundation;
                   const choice = await chooseRacingLeastBad(
                     playerSlots[0]!,
-                    reviewed.map((entry) => ({ png: entry.foundation.gameplay, rejection: entry.rejection })),
+                    reviewed.map((entry) => ({
+                      png: entry.foundation.gameplay,
+                      rejection: entry.rejection,
+                    })),
                     'Muse compares the player takes',
                   );
                   return {
@@ -5139,74 +5267,78 @@ export class GenerationRunner {
                     leastBad: { ...choice, candidates: reviewed.length },
                   };
                 })()
-              // Bounded category-aware repair BEFORE the reference freezes:
-              // the CURRENT verdict picks a full repaint (vehicle) or the
-              // neutral-preserving two-image bank repair (banking), at most
-              // one of each, then at most one cell-order swap after a bank
-              // correction. Every candidate faces the same complete review.
-              : await runRacingPlayerStripRepair({
-              generateInitial: () => generatePlayerStrip(),
-              review: async (gameplay, phase) =>
-                reviewRacingStrips(
-                  [gameplay],
-                  playerSlots,
-                  phase === 'initial'
-                    ? 'Muse reviews the player vehicle'
-                    : phase === 'verify'
-                      ? 'Muse verifies the player bank order'
-                      : 'Muse re-reviews the player vehicle',
-                ).then((reviewed) => ({
-                  accepted: reviewed.accepted,
-                  kind: reviewed.correctionKinds['player'] ?? 'vehicle',
-                  guidance:
-                    reviewed.slotGuidance['player'] ||
-                    reviewed.retryGuidance ||
-                    'Correct the rejected player vehicle to match its concept and rear camera.',
-                  ...(reviewed.bankCamerasValid
-                    ? { banksUsable: reviewed.bankCamerasValid['player'] === true }
-                    : {}),
-                })),
-              repaint: (guidance) => generatePlayerStrip(guidance).catch(racingAssetFailure),
-              repairBanks: async (current, guidance) => {
-                // Banking keeps the accepted neutral cell and its HR
-                // presentation reference; only the two banks are remade
-                // while key/story art can still render from the reference.
-                const playerIdentity = racingSpec.identity!;
-                const correctedPlayer = await correctRacingBankPoses({
-                  strip: current.gameplay,
-                  vehicleName: playerSlots[0]!.name,
-                  artDirection: playerIdentity.artDirection,
-                  colors: racingSpec.palette.join(', '),
-                  retryGuidance: guidance,
-                  discipline: racingPackDiscipline(racingSpec),
-                  traversal: playerIdentity.traversal,
-                  rolePrefix: 'racing-craft-player',
-                  generate: (prompt, pose, posedReference) =>
-                    callImage({
-                      role: `racing-craft-player-bank-${pose}`,
-                      label: `Player bank ${pose === 'bankLeft' ? 'left' : 'right'} correction`,
-                      prompt,
-                      reference: posedReference ?? current.presentationReference,
-                      size: '1024x1024',
-                    }),
-                  checkActive: throwIfSuspended,
-                  validationFailure,
-                }).catch(racingAssetFailure);
-                return {
-                  gameplay: correctedPlayer,
-                  presentationReference: current.presentationReference,
-                };
-              },
-              swapBankCells: (gameplay) => swapRacingBankCells(gameplay),
-              onRepair: (kind) => {
-                if (kind === 'banking')
-                  emit('building-assets', 'Correcting the player banking poses…');
-                else if (kind === 'vehicle')
-                  emit('building-assets', 'Repainting the player vehicle strip…');
-              },
-              chooseLeastBad: (candidates) =>
-                chooseRacingLeastBad(playerSlots[0]!, candidates, 'Muse compares the player vehicle takes'),
-            });
+              : // Bounded category-aware repair BEFORE the reference freezes:
+                // the CURRENT verdict picks a full repaint (vehicle) or the
+                // neutral-preserving two-image bank repair (banking), at most
+                // one of each, then at most one cell-order swap after a bank
+                // correction. Every candidate faces the same complete review.
+                await runRacingPlayerStripRepair({
+                  generateInitial: () => generatePlayerStrip(),
+                  review: async (gameplay, phase) =>
+                    reviewRacingStrips(
+                      [gameplay],
+                      playerSlots,
+                      phase === 'initial'
+                        ? 'Muse reviews the player vehicle'
+                        : phase === 'verify'
+                          ? 'Muse verifies the player bank order'
+                          : 'Muse re-reviews the player vehicle',
+                    ).then((reviewed) => ({
+                      accepted: reviewed.accepted,
+                      kind: reviewed.correctionKinds['player'] ?? 'vehicle',
+                      guidance:
+                        reviewed.slotGuidance['player'] ||
+                        reviewed.retryGuidance ||
+                        'Correct the rejected player vehicle to match its concept and rear camera.',
+                      ...(reviewed.bankCamerasValid
+                        ? { banksUsable: reviewed.bankCamerasValid['player'] === true }
+                        : {}),
+                    })),
+                  repaint: (guidance) => generatePlayerStrip(guidance).catch(racingAssetFailure),
+                  repairBanks: async (current, guidance) => {
+                    // Banking keeps the accepted neutral cell and its HR
+                    // presentation reference; only the two banks are remade
+                    // while key/story art can still render from the reference.
+                    const playerIdentity = racingSpec.identity!;
+                    const correctedPlayer = await correctRacingBankPoses({
+                      strip: current.gameplay,
+                      vehicleName: playerSlots[0]!.name,
+                      artDirection: playerIdentity.artDirection,
+                      colors: racingSpec.palette.join(', '),
+                      retryGuidance: guidance,
+                      discipline: racingPackDiscipline(racingSpec),
+                      traversal: playerIdentity.traversal,
+                      rolePrefix: 'racing-craft-player',
+                      generate: (prompt, pose, posedReference) =>
+                        callImage({
+                          role: `racing-craft-player-bank-${pose}`,
+                          label: `Player bank ${pose === 'bankLeft' ? 'left' : 'right'} correction`,
+                          prompt,
+                          reference: posedReference ?? current.presentationReference,
+                          size: '1024x1024',
+                        }),
+                      checkActive: throwIfSuspended,
+                      validationFailure,
+                    }).catch(racingAssetFailure);
+                    return {
+                      gameplay: correctedPlayer,
+                      presentationReference: current.presentationReference,
+                    };
+                  },
+                  swapBankCells: (gameplay) => swapRacingBankCells(gameplay),
+                  onRepair: (kind) => {
+                    if (kind === 'banking')
+                      emit('building-assets', 'Correcting the player banking poses…');
+                    else if (kind === 'vehicle')
+                      emit('building-assets', 'Repainting the player vehicle strip…');
+                  },
+                  chooseLeastBad: (candidates) =>
+                    chooseRacingLeastBad(
+                      playerSlots[0]!,
+                      candidates,
+                      'Muse compares the player vehicle takes',
+                    ),
+                });
             const leastBad: RacingLeastBadRecord | undefined = strip.leastBad && {
               racer: playerSlots[0]!.id,
               candidate: strip.leastBad.index,
@@ -5219,15 +5351,23 @@ export class GenerationRunner {
             // engine steering lean; boards, locomotion and restores keep the
             // strip-shaped scaffold. The choice is saved before its approval
             // so a restored player still reports it in meta.
-            const neutral = leastBad?.rearOnly ? await extractRacingNeutralCell(strip.gameplay) : null;
+            const neutral = leastBad?.rearOnly
+              ? await extractRacingNeutralCell(strip.gameplay)
+              : null;
             await assetWorkspace.storePrivate(
               'racingCraftReference',
               strip.presentationReference,
               acceptedVersion,
               acceptedHash,
             );
-            if (leastBad) assetArtifacts.write(racingLeastBadCacheKey(entry.role, acceptedHash), leastBad);
-            await assetWorkspace.store(entry.role, neutral ?? strip.gameplay, acceptedVersion, acceptedHash);
+            if (leastBad)
+              assetArtifacts.write(racingLeastBadCacheKey(entry.role, acceptedHash), leastBad);
+            await assetWorkspace.store(
+              entry.role,
+              neutral ?? strip.gameplay,
+              acceptedVersion,
+              acceptedHash,
+            );
             return {
               gameplay: neutral ? await assembleRacingFoundationStrip(neutral) : strip.gameplay,
               presentationReference: strip.presentationReference,
@@ -5243,7 +5383,13 @@ export class GenerationRunner {
               (early) => {
                 const kept =
                   early.prompt ===
-                    buildKeyArtPrompt(spec, !!photo, artHeroConcept, undefined, libraryKeyArtKind) &&
+                    buildKeyArtPrompt(
+                      spec,
+                      !!photo,
+                      artHeroConcept,
+                      undefined,
+                      libraryKeyArtKind,
+                    ) &&
                   early.fallbackPrompt ===
                     buildKeyArtPolicyFallbackPrompt(
                       spec,
@@ -5284,27 +5430,27 @@ export class GenerationRunner {
           : fighter2Work
             ? // Painted from the player's and the boss's model sheets.
               fighter2Work.cover().then((cover) => cover ?? paintKeyArt(keyArtReference))
-          : settleAll([playerCraftTask, racingPlayerStripTask]).then(
-        async ([craftAssets, racingCraft]) => {
-          const craftBrief = craftAssets
-            ? playerCraftIdentity
-            : racingCraft && racingIdentity
-              ? { visualConcept: racingIdentity.playerCraftConcept }
-              : undefined;
-          const reference = craftAssets
-            ? await buildHShooterIdentityReference(
-                photoReference,
-                craftAssets.presentationReference,
-              )
-            : racingCraft
-              ? await buildRacingIdentityReference(
-                  photoReference,
-                  racingCraft.presentationReference,
-                )
-              : keyArtReference;
-          return paintKeyArt(reference, craftBrief);
-        },
-      );
+            : settleAll([playerCraftTask, racingPlayerStripTask]).then(
+                async ([craftAssets, racingCraft]) => {
+                  const craftBrief = craftAssets
+                    ? playerCraftIdentity
+                    : racingCraft && racingIdentity
+                      ? { visualConcept: racingIdentity.playerCraftConcept }
+                      : undefined;
+                  const reference = craftAssets
+                    ? await buildHShooterIdentityReference(
+                        photoReference,
+                        craftAssets.presentationReference,
+                      )
+                    : racingCraft
+                      ? await buildRacingIdentityReference(
+                          photoReference,
+                          racingCraft.presentationReference,
+                        )
+                      : keyArtReference;
+                  return paintKeyArt(reference, craftBrief);
+                },
+              );
 
       // One visual identity feeds gameplay foundations and both portrait expressions.
       // Racing establishes this before its gameplay work; other genres share keyArtTask.
@@ -5322,9 +5468,10 @@ export class GenerationRunner {
         resolveAdventurePortraitReference = resolve;
         rejectAdventurePortraitReference = reject;
       });
-      const portraitReferenceLayout = spec.archetype === 'adventure'
-        ? 'adventure-hero-board' as const
-        : 'game-hero-board' as const;
+      const portraitReferenceLayout =
+        spec.archetype === 'adventure'
+          ? ('adventure-hero-board' as const)
+          : ('game-hero-board' as const);
       // Share one likeness/style board between expressions. This reuses key art
       // already required by the scenes; it introduces no new model call.
       const portraitReferenceTask = photo
@@ -6149,7 +6296,10 @@ export class GenerationRunner {
                           : (poseCandidates.find((c) => c.pose === pose)?.id ?? ''),
                     ]),
                   ) as Record<GeneratedAdventurePlayerPose, string>;
-                  emit('building-assets', "Muse kept the closest Adventure poses at the hero's scale");
+                  emit(
+                    'building-assets',
+                    "Muse kept the closest Adventure poses at the hero's scale",
+                  );
                 }
                 const chosenIds = selectedIds!;
                 const idleHeight = leastBadScale
@@ -6170,7 +6320,10 @@ export class GenerationRunner {
                       return [
                         pose,
                         leastBadScale && pose !== 'downIdle'
-                          ? { ...selected, png: await rescaleAdventurePoseToHeight(selected.png, idleHeight) }
+                          ? {
+                              ...selected,
+                              png: await rescaleAdventurePoseToHeight(selected.png, idleHeight),
+                            }
                           : selected,
                       ] as const;
                     }),
@@ -6227,10 +6380,7 @@ export class GenerationRunner {
           .then(resolveAdventurePortraitReference, rejectAdventurePortraitReference);
       }
 
-      const paintStory = (
-        role: StoryArtRole,
-        assetRole: GeneratedGameAssetRole,
-      ): Promise<Buffer> =>
+      const paintStory = (role: StoryArtRole, assetRole: GeneratedGameAssetRole): Promise<Buffer> =>
         settleAll([keyArtTask, playerCraftTask, racingPlayerStripTask, adventureIdentityTask]).then(
           async ([keyArt, craftAssets, racingCraft, adventurePlayer]) => {
             const craftBrief = craftAssets
@@ -6281,8 +6431,11 @@ export class GenerationRunner {
         assetRole: GeneratedGameAssetRole,
       ): Promise<Buffer> => {
         return (
-          (await card(role, assetRole, role === 'boss' || fighter2Work ? null : await keyArtTask)) ??
-          paintStory(role, assetRole)
+          (await card(
+            role,
+            assetRole,
+            role === 'boss' || fighter2Work ? null : await keyArtTask,
+          )) ?? paintStory(role, assetRole)
         );
       };
       const storyAssetTask = (role: StoryArtRole, assetRole: GeneratedGameAssetRole) =>
@@ -6342,11 +6495,17 @@ export class GenerationRunner {
               if (approved || savedBase) return (approved ?? savedBase)!;
               if (bankFallbacks.has(entry.role)) {
                 const base =
-                  assetWorkspace.load(entry.role, entry.promptVersion, imagePromptHash(entry.prompt)) ??
                   assetWorkspace.load(
                     entry.role,
                     entry.promptVersion,
-                    imagePromptHash(`${entry.prompt} RETRY CORRECTION: obey every composition, format, and no-text constraint exactly.`),
+                    imagePromptHash(entry.prompt),
+                  ) ??
+                  assetWorkspace.load(
+                    entry.role,
+                    entry.promptVersion,
+                    imagePromptHash(
+                      `${entry.prompt} RETRY CORRECTION: obey every composition, format, and no-text constraint exactly.`,
+                    ),
                   );
                 if (!base) {
                   throw new PipelineError(
@@ -6548,7 +6707,9 @@ export class GenerationRunner {
               // Every distinct rejected candidate with the gate's own wording,
               // for the least-bad pick once the repair budget is spent.
               const rivalCandidates = new Map<string, RacingLeastBadCandidate[]>();
-              const recordRejected = (reviewed: Awaited<ReturnType<typeof reviewPending>>): void => {
+              const recordRejected = (
+                reviewed: Awaited<ReturnType<typeof reviewPending>>,
+              ): void => {
                 for (const id of pendingRivalIds(reviewed)) {
                   const k = slots.findIndex((slot) => slot.id === id);
                   if (k <= 0) continue;
@@ -6715,8 +6876,14 @@ export class GenerationRunner {
                             } catch (error) {
                               throwIfSuspended(error);
                               if (abort.signal.aborted) throw error;
-                              if (error instanceof PipelineError && error.code === 'image-content-policy') {
-                                await bankFallbackStore.recordRefusal(bankKey(entry), error.message);
+                              if (
+                                error instanceof PipelineError &&
+                                error.code === 'image-content-policy'
+                              ) {
+                                await bankFallbackStore.recordRefusal(
+                                  bankKey(entry),
+                                  error.message,
+                                );
                               }
                               throw error;
                             }
@@ -6726,7 +6893,10 @@ export class GenerationRunner {
                         }).catch(async (error) => {
                           throwIfSuspended(error);
                           if (abort.signal.aborted) throw error;
-                          if (error instanceof PipelineError && error.code === 'image-content-policy') {
+                          if (
+                            error instanceof PipelineError &&
+                            error.code === 'image-content-policy'
+                          ) {
                             await keepApprovedNeutral(k);
                             return null;
                           }
@@ -6788,9 +6958,15 @@ export class GenerationRunner {
                     const entry = plan.rivalStrips[k - 1]!;
                     const slot = slots[k]!;
                     const candidates = rivalCandidates.get(id) ?? [
-                      { png: buffers[k]!, rejection: decision.slotGuidance[id] || decision.retryGuidance },
+                      {
+                        png: buffers[k]!,
+                        rejection: decision.slotGuidance[id] || decision.retryGuidance,
+                      },
                     ];
-                    const cacheKey = racingLeastBadCacheKey(entry.role, imagePromptHash(entry.prompt));
+                    const cacheKey = racingLeastBadCacheKey(
+                      entry.role,
+                      imagePromptHash(entry.prompt),
+                    );
                     if (bankFallbacks.has(entry.role)) {
                       // A refused banking edit leaves only its retained rear.
                       const record: RacingLeastBadRecord = {
@@ -6798,7 +6974,8 @@ export class GenerationRunner {
                         candidate: candidates.length - 1,
                         candidates: candidates.length,
                         rearOnly: true,
-                        rationale: 'Only the retained rear remains after the provider declined its banking correction.',
+                        rationale:
+                          'Only the retained rear remains after the provider declined its banking correction.',
                       };
                       assetArtifacts.write(cacheKey, record);
                       await keepApprovedNeutral(k);
@@ -6851,7 +7028,9 @@ export class GenerationRunner {
                 await assetWorkspace.store(
                   entry.role,
                   fallback?.neutral ?? buffers[index + 1]!,
-                  fallback?.neutral ? RACING_BANK_FALLBACK_VERSION : `${entry.promptVersion}-approved-v1`,
+                  fallback?.neutral
+                    ? RACING_BANK_FALLBACK_VERSION
+                    : `${entry.promptVersion}-approved-v1`,
                   fallback?.neutral ? bankKey(entry) : imagePromptHash(entry.prompt),
                 );
               }
@@ -6876,7 +7055,10 @@ export class GenerationRunner {
                     RACING_BASE_ROLES[i]!,
                     buffers[i]!,
                     `${entry.promptVersion}-approved-v1`,
-                    imagePromptHash(entry.prompt, i === 0 ? await racingPlayerReferenceTask : undefined),
+                    imagePromptHash(
+                      entry.prompt,
+                      i === 0 ? await racingPlayerReferenceTask : undefined,
+                    ),
                   );
                 }
                 // Motion publishes as a 192x192 atlas. The on-foot player
@@ -6914,9 +7096,12 @@ export class GenerationRunner {
                     );
                     if (!terminal)
                       emit('building-assets', `Animating ${slots[i]!.name}: ${motion} cycle…`);
-                    const reference = i === 0
-                      ? playerStrip.presentationReference
-                      : await buildRacingBankEditReference(await extractRacingNeutralCell(buffers[i]!));
+                    const reference =
+                      i === 0
+                        ? playerStrip.presentationReference
+                        : await buildRacingBankEditReference(
+                            await extractRacingNeutralCell(buffers[i]!),
+                          );
                     const result = await generateOptionalRacingMotion({
                       base: buffers[i]!,
                       prompt,
@@ -6945,27 +7130,40 @@ export class GenerationRunner {
                         );
                         return candidate;
                       },
-                      ...(i === 0 && motion === 'stride' && racingIdentity.traversal?.rider === 'onFoot'
-                        ? { generateFrames: async () => {
-                            emit('building-assets', 'Recovering the player run cycle with six individual poses…');
-                            // Cache each completed edit during durable resumes. A rejected
-                            // set can be repainted on an explicit new job attempt.
-                            return settleAll(Array.from({ length: 6 }, (_, frame) => {
-                              const framePrompt = buildRacingStrideFramePrompt(concept, racingIdentity.artDirection, frame);
-                              const frameKey = `racing-stride:${job.attempt}:${imagePromptHash(framePrompt, reference)}`;
-                              return assetArtifacts.getOrCompute(frameKey, async () => {
-                                const result = await callImage({
-                                  role: `racing-motion-${i}-frame-${frame}`,
-                                  optional: true,
-                                  label: `${slots[i]!.name} run pose ${frame + 1}/6`,
-                                  prompt: framePrompt,
-                                  reference,
-                                  size: '1024x1024',
-                                });
-                                return result;
-                              });
-                            }));
-                          } }
+                      ...(i === 0 &&
+                      motion === 'stride' &&
+                      racingIdentity.traversal?.rider === 'onFoot'
+                        ? {
+                            generateFrames: async () => {
+                              emit(
+                                'building-assets',
+                                'Recovering the player run cycle with six individual poses…',
+                              );
+                              // Cache each completed edit during durable resumes. A rejected
+                              // set can be repainted on an explicit new job attempt.
+                              return settleAll(
+                                Array.from({ length: 6 }, (_, frame) => {
+                                  const framePrompt = buildRacingStrideFramePrompt(
+                                    concept,
+                                    racingIdentity.artDirection,
+                                    frame,
+                                  );
+                                  const frameKey = `racing-stride:${job.attempt}:${imagePromptHash(framePrompt, reference)}`;
+                                  return assetArtifacts.getOrCompute(frameKey, async () => {
+                                    const result = await callImage({
+                                      role: `racing-motion-${i}-frame-${frame}`,
+                                      optional: true,
+                                      label: `${slots[i]!.name} run pose ${frame + 1}/6`,
+                                      prompt: framePrompt,
+                                      reference,
+                                      size: '1024x1024',
+                                    });
+                                    return result;
+                                  });
+                                }),
+                              );
+                            },
+                          }
                         : {}),
                       review: async (candidate) =>
                         mockImages
@@ -7000,7 +7198,11 @@ export class GenerationRunner {
                       await assetWorkspace.store(entry.role, result.atlas, version, hash);
                       return { racer: slots[i]!.id, status: 'animated' };
                     } else {
-                      if (i === 0 && motion === 'stride' && racingIdentity.traversal?.rider === 'onFoot') {
+                      if (
+                        i === 0 &&
+                        motion === 'stride' &&
+                        racingIdentity.traversal?.rider === 'onFoot'
+                      ) {
                         // Running is the player's core motion, not decoration. Never
                         // publish a frozen runner as a successfully animated game.
                         throw new PipelineError(
@@ -7056,7 +7258,13 @@ export class GenerationRunner {
             const rivalBanking = plan.rivalStrips.flatMap((entry, index) => {
               const fallback = bankFallbacks.get(entry.role);
               return fallback?.neutral
-                ? [{ racer: slots[index + 1]!.id, status: 'neutral' as const, reason: fallback.reason }]
+                ? [
+                    {
+                      racer: slots[index + 1]!.id,
+                      status: 'neutral' as const,
+                      reason: fallback.reason,
+                    },
+                  ]
                 : [];
             });
             racingArtStatus = {
@@ -7915,8 +8123,7 @@ export class GenerationRunner {
                   })),
                   selections: GENERATED_ADVENTURE_OBJECTS.map((role) => ({
                     role,
-                    candidateId:
-                      descriptors.find((candidate) => candidate.role === role)?.id ?? '',
+                    candidateId: descriptors.find((candidate) => candidate.role === role)?.id ?? '',
                     confidence: 1,
                     rationale: 'Mock selection.',
                   })),
@@ -8620,7 +8827,9 @@ export class GenerationRunner {
                   }),
                 );
                 candidates.push(
-                  ...replacements.filter((candidate): candidate is HShooterEnemyCandidate => candidate !== null),
+                  ...replacements.filter(
+                    (candidate): candidate is HShooterEnemyCandidate => candidate !== null,
+                  ),
                 );
 
                 // A role's repairs are spent: rather than fail the game, its
@@ -8632,7 +8841,10 @@ export class GenerationRunner {
                 );
                 candidates.push(...nearMisses.filter((miss) => leastBadRoles.includes(miss.role)));
                 if (leastBadRoles.length)
-                  emit('building-assets', `Muse is picking the closest ${leastBadRoles.join(', ')} design…`);
+                  emit(
+                    'building-assets',
+                    `Muse is picking the closest ${leastBadRoles.join(', ')} design…`,
+                  );
                 const unresolved = GENERATED_HSHOOTER_ENEMIES.filter(
                   (role) => !candidates.some((candidate) => candidate.role === role),
                 );
@@ -9107,7 +9319,9 @@ export class GenerationRunner {
                   }),
                 );
                 candidates.push(
-                  ...replacements.filter((candidate): candidate is ShooterEnemyCandidate => candidate !== null),
+                  ...replacements.filter(
+                    (candidate): candidate is ShooterEnemyCandidate => candidate !== null,
+                  ),
                 );
 
                 // A role's repairs are spent: rather than fail the game, its
@@ -9119,7 +9333,10 @@ export class GenerationRunner {
                 );
                 candidates.push(...nearMisses.filter((miss) => leastBadRoles.includes(miss.role)));
                 if (leastBadRoles.length)
-                  emit('building-assets', `Muse is picking the closest ${leastBadRoles.join(', ')} design…`);
+                  emit(
+                    'building-assets',
+                    `Muse is picking the closest ${leastBadRoles.join(', ')} design…`,
+                  );
                 const unresolved = GENERATED_SHOOTER_ENEMIES.filter(
                   (role) => !candidates.some((candidate) => candidate.role === role),
                 );
@@ -9309,7 +9526,10 @@ export class GenerationRunner {
                           throwIfSuspended(initialError);
                           const recovery = await recoverGeneratedPlatformerGreenPanel(raw);
                           if (!recovery.recovered) throw initialError;
-                          processed = await processGeneratedPlatformerBoss(recovery.image, spriteStyle);
+                          processed = await processGeneratedPlatformerBoss(
+                            recovery.image,
+                            spriteStyle,
+                          );
                         }
                         return { id, png: processed.png };
                       } catch {
@@ -9465,7 +9685,10 @@ export class GenerationRunner {
                   imagePromptHash(
                     JSON.stringify({
                       promptVersions: {
-                        candidate: styledPromptVersion(PLATFORMER_ENEMY_PROMPT_VERSION, spriteStyle),
+                        candidate: styledPromptVersion(
+                          PLATFORMER_ENEMY_PROMPT_VERSION,
+                          spriteStyle,
+                        ),
                         judge: PLATFORMER_ENEMY_JUDGE_PROMPT_VERSION,
                       },
                       gameTitle: spec.meta.title,
@@ -9545,12 +9768,20 @@ export class GenerationRunner {
                         try {
                           let processed;
                           try {
-                            processed = await processGeneratedPlatformerEnemy(raw, role, spriteStyle);
+                            processed = await processGeneratedPlatformerEnemy(
+                              raw,
+                              role,
+                              spriteStyle,
+                            );
                           } catch (initialError) {
                             throwIfSuspended(initialError);
                             const recovery = await recoverGeneratedPlatformerGreenPanel(raw);
                             if (!recovery.recovered) throw initialError;
-                            processed = await processGeneratedPlatformerEnemy(recovery.image, role, spriteStyle);
+                            processed = await processGeneratedPlatformerEnemy(
+                              recovery.image,
+                              role,
+                              spriteStyle,
+                            );
                           }
                           return {
                             id,
@@ -9795,7 +10026,10 @@ export class GenerationRunner {
                   role,
                   imagePromptHash(
                     JSON.stringify({
-                      promptVersion: styledPromptVersion(PLATFORMER_PROP_PROMPT_VERSION, spriteStyle),
+                      promptVersion: styledPromptVersion(
+                        PLATFORMER_PROP_PROMPT_VERSION,
+                        spriteStyle,
+                      ),
                       gameTitle: spec.meta.title,
                       tagline: spec.meta.tagline,
                       premise,
@@ -9855,7 +10089,11 @@ export class GenerationRunner {
                     reference: keyArt,
                     size: `${layout.width}x${layout.height}`,
                   });
-                  const cells = await processGeneratedPlatformerPropBoard(raw, propRoles, spriteStyle);
+                  const cells = await processGeneratedPlatformerPropBoard(
+                    raw,
+                    propRoles,
+                    spriteStyle,
+                  );
                   await settleAll(
                     cells.map(async (cell) => {
                       if (!cell.png || generated.has(cell.role)) return;
@@ -9911,7 +10149,11 @@ export class GenerationRunner {
                       throwIfSuspended(initialError);
                       const recovery = await recoverGeneratedPlatformerGreenPanel(raw);
                       if (!recovery.recovered) throw initialError;
-                      processed = await processGeneratedPlatformerProp(recovery.image, role, spriteStyle);
+                      processed = await processGeneratedPlatformerProp(
+                        recovery.image,
+                        role,
+                        spriteStyle,
+                      );
                     }
                     await assetWorkspace.store(
                       PLATFORMER_PROP_ASSET_ROLES[role],
@@ -11635,11 +11877,16 @@ export class GenerationRunner {
                     if (whole.record.outcome !== 'generated' || !whole.record.retries.made) return;
                     await assetWorkspace.storePlatformer2Hero(PLATFORMER2_ARCHETYPE, whole);
                     platformer2HeroRecord = whole.record;
-                    feed('asset', 'Wrote the hero sheet again after its second pass', 'building-assets', {
-                      hero: 'rewritten',
-                      outcome: whole.record.outcome,
-                      bodyId: whole.record.body.id,
-                    });
+                    feed(
+                      'asset',
+                      'Wrote the hero sheet again after its second pass',
+                      'building-assets',
+                      {
+                        hero: 'rewritten',
+                        outcome: whole.record.outcome,
+                        bodyId: whole.record.body.id,
+                      },
+                    );
                   } catch (error) {
                     if (!abort.signal.aborted)
                       console.warn('the hero’s second pass was not kept:', error);
@@ -11741,7 +11988,11 @@ export class GenerationRunner {
               'validating',
             );
           if (libraryHero && !platformer2HeroRecord)
-            throw new PipelineError('internal', 'The platformer2 hero was not stored', 'building-assets');
+            throw new PipelineError(
+              'internal',
+              'The platformer2 hero was not stored',
+              'building-assets',
+            );
         }
         writeFileSync(join(staging, 'game.json'), JSON.stringify(storedSpec, null, 1));
         writeFileSync(
@@ -11878,9 +12129,9 @@ export class GenerationRunner {
       let stopSyncing = false;
       const lateWork: Array<{ roles: readonly string[]; settled: boolean }> = [];
       const pendingRoles = (): string[] =>
-        [
-          ...new Set(lateWork.filter((work) => !work.settled).flatMap((work) => work.roles)),
-        ].filter((role) => !storedRoles.has(role));
+        [...new Set(lateWork.filter((work) => !work.settled).flatMap((work) => work.roles))].filter(
+          (role) => !storedRoles.has(role),
+        );
       const scheduleSync = (): void => {
         if (!opened || stopSyncing || syncQueued) return;
         syncQueued = true;
@@ -12263,9 +12514,9 @@ export class GenerationRunner {
             ? new PipelineError('validation-failed', e.message, 'writing-spec')
             : e instanceof UnusablePaintingError
               ? new PipelineError('image-invalid', e.message, 'building-assets')
-            : e instanceof GeneratedAssetStorageError
-              ? new PipelineError('storage', e.message, 'building-assets')
-              : new PipelineError('internal', e instanceof Error ? e.message : String(e));
+              : e instanceof GeneratedAssetStorageError
+                ? new PipelineError('storage', e.message, 'building-assets')
+                : new PipelineError('internal', e instanceof Error ? e.message : String(e));
       const friendly = {
         code: err.code,
         message: err.message.slice(0, 500),
@@ -12509,8 +12760,8 @@ export class GenerationRunner {
         repair?: boolean;
         reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high';
         checkpoint?: RawStageName;
-    /** Optional enhancements skip provider retry/network waits. */
-    optional?: boolean;
+        /** Optional enhancements skip provider retry/network waits. */
+        optional?: boolean;
         label: string;
         stage: JobStage;
       },

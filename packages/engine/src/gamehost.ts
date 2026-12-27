@@ -437,8 +437,10 @@ export class GameHost {
             break;
           }
           this.music.stopSong();
-          this.music.playJingle(result.outcome === 'won' ? 'victory' : 'gameover');
-          this.sfx.play(result.outcome === 'won' ? 'win' : 'lose');
+          if (!this.instance.soundEnding?.(result.outcome)) {
+            this.music.playJingle(result.outcome === 'won' ? 'victory' : 'gameover');
+            this.sfx.play(result.outcome === 'won' ? 'win' : 'lose');
+          }
           this.tally = new ScoreTally(
             result.score,
             result.timeBonusSeconds,

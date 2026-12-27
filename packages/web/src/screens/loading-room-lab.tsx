@@ -1,7 +1,8 @@
 // Dev-only waiting rooms (http://localhost:5173/?dev=loading-room&game=<id>):
 // plays the room while a finished V2 game's own build events arrive again at
 // their real pace, then goes into that game. A platformer2 game has the
-// workshop, a shooter2 or hshooter2 game the hangar. No generation, no paid calls.
+// workshop, a shooter2 or hshooter2 game the hangar, a fighter2 game the gym. No
+// generation, no paid calls.
 // `&speed=4` runs the build faster, `&from=60` starts that many seconds in,
 // `&mute=1` is silent, `&go=1` starts without waiting for a key or click.
 // DEV-gated in app.tsx (stripped from production).
@@ -25,12 +26,14 @@ const ROOMS: Partial<Record<string, RoomKind>> = {
   platformer2: 'workshop',
   shooter2: 'hangar',
   hshooter2: 'side-hangar',
+  fighter2: 'gym',
 };
 const KEYS: Record<RoomKind, string> = {
   workshop:
     'Arrows move · X or Z jumps · hold A to run · down drops through a shelf · Enter pauses',
   hangar: 'Arrows fly · hold S to fire · tap left or right twice to roll · X launches',
   'side-hangar': 'Arrows fly · hold S to fire · X launches',
+  gym: 'Arrows walk, jump, crouch · S high punch · Z low punch · A high kick · X low kick · Q or W block · right through the gate',
 };
 
 type LabWindow = Window & { sparkadeRoom?: { room: unknown; host: GameHost } };
@@ -98,7 +101,7 @@ export function LoadingRoomLabScreen(): ComponentChildren {
       const which = spec ? ROOMS[spec.archetype] : undefined;
       if (!spec || !which || !detail.job)
         throw new Error(
-          'A waiting room replays a finished platformer2, shooter2 or hshooter2 game.',
+          'A waiting room replays a finished platformer2, shooter2, hshooter2 or fighter2 game.',
         );
       setKind(which);
       const { events } = await api.getGenerationFeed(detail.job.id);
@@ -134,11 +137,14 @@ export function LoadingRoomLabScreen(): ComponentChildren {
       (window as LabWindow).sparkadeRoom = { room: room.room, host };
       feed = room.feed;
       const { state } = room.room as { state: { t: number } };
+      let came = false;
       // The room's own clock, so a pause or a hidden page holds the build too.
       timer = setInterval(() => {
         const seconds = from + state.t * speed;
         const due = replay.due(seconds);
-        feed?.accept(due);
+        // What is there when the player comes in late is not news.
+        feed?.accept(due, { past: from > 0 && !came });
+        came = true;
         if (due.some((event) => event.kind === 'complete')) {
           feed?.gameReady();
           void loadGame().catch(fail);

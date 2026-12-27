@@ -15,6 +15,7 @@ import {
   FIGHTER2_SHEET_ROLES,
   FIGHTER2_SLOTS,
   GENERATED_GAME_ASSET_FILES,
+  sheetList,
   type Fighter2ArtManifest,
   type Fighter2Spec,
 } from '@sparkade/shared';
@@ -107,9 +108,10 @@ describe('a fighter2 job on a local server (mock)', () => {
     for (const slot of FIGHTER2_SLOTS) {
       const { frames, moves, face } = art.fighters[slot];
       expect(missingFrames(moves, frames), slot).toEqual([]);
-      const { width, height } = await sharp(
-        join(dir, GENERATED_GAME_ASSET_FILES[FIGHTER2_SHEET_ROLES[slot]]),
-      ).metadata();
+      const sheet = readFileSync(join(dir, GENERATED_GAME_ASSET_FILES[FIGHTER2_SHEET_ROLES[slot]]));
+      // Each says itself what is where in it, for the gym.
+      expect(sheetList(sheet), slot).toEqual(art.fighters[slot]);
+      const { width, height } = await sharp(sheet).metadata();
       expect(Math.max(width!, height!)).toBeLessThanOrEqual(2048);
       for (const box of [
         ...Object.values(frames).map(({ sx, sy, w, h }) => [sx + w, sy + h]),

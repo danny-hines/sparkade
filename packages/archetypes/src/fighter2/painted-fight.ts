@@ -1,11 +1,17 @@
 // The painted fight: two painted fighters in a wide arena, drawn over the
 // fighter's own rules (fighter/game.ts). Everything here is in screen pixels
 // (1024 across), the size the sheets are cut at, so a frame is copied as it is.
-import { DISPLAY_SCALE, INTERNAL_HEIGHT, INTERNAL_WIDTH } from '@sparkade/shared';
+import {
+  DISPLAY_SCALE,
+  INTERNAL_HEIGHT,
+  INTERNAL_WIDTH,
+  type FighterVoice,
+} from '@sparkade/shared';
 import type { EngineContext, RecordedTrackName } from '@sparkade/engine';
 import { FLOOR_Y, type Actor } from '../fighter/game';
 import type { FighterHit, FighterLook, FighterScene, FighterSide } from '../fighter/look';
 import { FightEffects } from './effects';
+import { FightSounds, type SoundOptions, type FightCry, type FightSoundBank } from './sounds';
 import {
   FALL_LANDS_S,
   frameOf,
@@ -22,6 +28,8 @@ export interface PaintedFighter {
   moves: FighterMoves;
   /** A square head and shoulders, see-through around it, for the bars. */
   face: { image: CanvasImageSource; x: number; y: number; size: number } | null;
+  /** Whose grunts and shouts it has. A robot also rings when it is struck. */
+  voice?: FighterVoice;
 }
 
 export interface PaintedArena {
@@ -41,27 +49,29 @@ export interface PaintedFightArt {
   bouts: readonly { fighter: PaintedFighter; arena: PaintedArena }[];
   /** The bout to begin with, for trying a later one. */
   startAt?: number;
+  /** Recorded blows and voices; without them the synthesizer plays. */
+  sounds?: FightSoundBank;
 }
 
 const W = INTERNAL_WIDTH * DISPLAY_SCALE;
 const H = INTERNAL_HEIGHT * DISPLAY_SCALE;
 /** Screen pixels for one of the rules' units, along the floor and upward. The
  * painted fighters are about 280 pixels tall where the rules' are 80 units. */
-const ALONG = 3;
-const UP = 2.4;
+export const ALONG = 3;
+export const UP = 2.4;
 /** The painted fighters are also deeper than the rules' slim ones: they stand
  * this much farther apart than the rules have them, so two who are chest to
  * chest in the rules touch and do not stand in each other. */
-const SPREAD = 150;
+export const SPREAD = 150;
 /** The most a fighter steps into a blow that falls short of the body it hits,
  * and leans back from one that would go through it. */
 const LUNGE = 55;
 const LEAN = 80;
-const STAGE = { min: 26, max: 514, startGap: 150, maxGap: 220 } as const;
+export const STAGE = { min: 26, max: 514, startGap: 150, maxGap: 220 } as const;
 /** How far past a fighter in the corner the arena still shows. */
 const CORNER = 140;
 /** What is behind the floor goes by at this much of the fighters' pace. */
-const BACK_PACE = 0.72;
+export const BACK_PACE = 0.72;
 const GHOST_S = 0.055;
 const SIDES = ['p', 'o'] as const;
 const TRACKS = [
@@ -78,18 +88,18 @@ export class PaintedFight implements FighterLook {
   readonly stage = STAGE;
   readonly roundEndS = 3;
 
-  private effects = new FightEffects();
-  private motion!: Record<FighterSide, FighterMotion>;
-  private shown!: Record<FighterSide, { frame: string; before: string; age: number }>;
+  protected effects = new FightEffects();
+  protected motion!: Record<FighterSide, FighterMotion>;
+  protected shown!: Record<FighterSide, { frame: string; before: string; age: number }>;
   /** How far a fighter leans back from a blow longer than the gap, or steps
    * into a shorter one (below zero). */
   private fit!: Record<FighterSide, number>;
   private lastX: Record<FighterSide, number> | null = null;
-  private camera: number | null = null;
+  protected camera: number | null = null;
   private rise = 0;
   private shake = { t: 0, lasts: 1, size: 0 };
   private front: FighterSide = 'p';
-  private fell = false;
+  protected fell = false;
   private bar!: Record<FighterSide, { late: number; wait: number }>;
   private combo: Record<FighterSide, { hits: number; t: number }> = {
     p: { hits: 0, t: 9 },
@@ -98,16 +108,24 @@ export class PaintedFight implements FighterLook {
   private scratch = document.createElement('canvas');
   private shadow = softShadow();
   /** Pictures left in which a fighter who was just hit flashes. */
-  private lit: Record<FighterSide, number> = { p: 0, o: 0 };
+  protected lit: Record<FighterSide, number> = { p: 0, o: 0 };
   private last: FighterScene | null = null;
   private bout = 0;
+  protected sounds: FightSounds | null;
+  /** What was called out last, and whether the end of the round was. */
+  private called = { words: '', end: false };
 
   constructor(
-    private engine: EngineContext,
-    private art: PaintedFightArt,
+    protected engine: EngineContext,
+    protected art: PaintedFightArt,
   ) {
     this.scratch.width = this.scratch.height = 640;
+    this.sounds = art.sounds ? new FightSounds(engine, art.sounds) : null;
     this.reset();
+  }
+
+  get recorded(): boolean {
+    return !!this.sounds;
   }
 
   reset(): void {
@@ -125,6 +143,7 @@ export class PaintedFight implements FighterLook {
     this.bar = { p: { late: 1, wait: 0 }, o: { late: 1, wait: 0 } };
     this.combo.p.t = this.combo.o.t = 9;
     this.effects.clear();
+    this.called = { words: '', end: false };
   }
 
   get startAt(): number {
@@ -151,8 +170,23 @@ export class PaintedFight implements FighterLook {
 
   // -------------------------------------------------------------- where
 
+  /** What the camera keeps in the middle, in pixels along the arena. */
+  protected watched({ p, o }: FighterScene): number {
+    return ((p.x + o.x) / 2) * ALONG;
+  }
+
+  /** Whether that fighter is there to be seen. */
+  protected shows(_side: FighterSide): boolean {
+    return true;
+  }
+
+  /** The frame a fighter shows in place of the one its moves say. */
+  protected frameInstead(_side: FighterSide, name: string): string {
+    return name;
+  }
+
   /** Where a place in the rules' stage is along the arena. */
-  private along(x: number, scene: FighterScene): number {
+  protected along(x: number, scene: FighterScene): number {
     const middle = (scene.p.x + scene.o.x) / 2;
     const half = Math.abs(scene.o.x - scene.p.x) / 2;
     const off = x - middle;
@@ -161,13 +195,13 @@ export class PaintedFight implements FighterLook {
     return x * ALONG + Math.sign(off) * spread * share;
   }
 
-  private cameraFor(scene: FighterScene): number {
-    const middle = ((scene.p.x + scene.o.x) / 2) * ALONG;
+  protected cameraFor(scene: FighterScene): number {
+    const middle = this.watched(scene);
     const edge = SPREAD / 2 + CORNER - W / 2;
     return Math.max(STAGE.min * ALONG - edge, Math.min(STAGE.max * ALONG + edge, middle));
   }
 
-  private frame(side: FighterSide, name: string): FighterFrame {
+  protected frame(side: FighterSide, name: string): FighterFrame {
     const { frames } = this.fighter(side);
     return frames[name] ?? frames['idle0']!;
   }
@@ -186,8 +220,11 @@ export class PaintedFight implements FighterLook {
       const m = this.motion[side];
       const wasUp = m.airborne;
       stepMotion(m, a, moves, dt, (at[side] - before[side]) * a.facing, overT, won(scene, side));
-      if (wasUp && !m.airborne && a.state !== 'ko') this.effects.add('dust', at[side], 0, 0.8);
-      const name = frameOf(m, a, moves, scene.moveOf(a));
+      if (wasUp && !m.airborne && a.state !== 'ko') {
+        this.effects.add('dust', at[side], 0, 0.8);
+        this.sounds?.blow('land');
+      }
+      const name = this.frameInstead(side, frameOf(m, a, moves, scene.moveOf(a)));
       const shown = this.shown[side];
       shown.age += dt;
       if (name !== shown.frame) {
@@ -198,6 +235,7 @@ export class PaintedFight implements FighterLook {
       if (a.moveSerial !== m.serial) {
         m.serial = a.moveSerial;
         this.front = side;
+        this.strikes(side, scene);
       }
       const want = this.overreach(side, scene, at);
       this.fit[side] += (want - this.fit[side]) * Math.min(1, dt * (want === 0 ? 12 : 40));
@@ -208,12 +246,14 @@ export class PaintedFight implements FighterLook {
       this.combo[side].t += dt;
       if (a.state === 'ko' && !this.fell && m.kind === 'ko' && m.t > FALL_LANDS_S - 0.08) {
         this.fell = true;
-        this.engine.sfx.play('fall');
+        if (this.sounds) this.sounds.blow('fall');
+        else this.engine.sfx.play('fall');
         this.shakeBy(9, 0.3);
         for (const off of [-110, 0, 110]) this.effects.add('dust', at[side] + off, 0, 1.4);
       }
     }
     this.lastX = at;
+    this.calls(scene);
     this.effects.step(dt);
     this.shake.t += dt;
     const target = this.cameraFor(scene);
@@ -225,7 +265,7 @@ export class PaintedFight implements FighterLook {
   }
 
   /** How far this fighter's fist or foot goes past the front of the other. */
-  private overreach(side: FighterSide, scene: FighterScene, at: Record<FighterSide, number>) {
+  protected overreach(side: FighterSide, scene: FighterScene, at: Record<FighterSide, number>) {
     if (this.motion[side].kind !== 'attack' || this.motion[side].airborne) return 0;
     const f = this.frame(side, this.shown[side].frame);
     const foe = this.frame(side === 'p' ? 'o' : 'p', 'idle0');
@@ -245,9 +285,79 @@ export class PaintedFight implements FighterLook {
     return !!blow && blow.active.some(([name]) => name === this.shown[side].frame);
   }
 
-  private shakeBy(size: number, lasts: number): void {
+  protected shakeBy(size: number, lasts: number): void {
     if (this.shake.t < this.shake.lasts && this.shake.size > size) return;
     this.shake = { t: 0, lasts, size: size * this.engine.renderer.juice };
+  }
+
+  // -------------------------------------------------------------- sounds
+
+  protected cry(side: FighterSide, cry: FightCry, options: SoundOptions = {}): void {
+    const { voice } = this.fighter(side);
+    // Nobody fights their own echo.
+    const echo = side === 'o' && voice === this.fighter('p').voice;
+    this.sounds?.cry(side, voice, cry, { ...options, ...(echo ? { rate: 0.91 } : {}) });
+  }
+
+  /** How readily that side cries out. A robot lets its plates do the talking. */
+  private talks(side: FighterSide): number {
+    return this.fighter(side).voice === 'robot' ? 0.4 : side === 'o' ? 0.8 : 1;
+  }
+
+  /** A blow leaves: the air it cuts, just before it is out, and now and then
+   * the breath behind it. Someone who grunts at every punch is tiresome. */
+  private strikes(side: FighterSide, scene: FighterScene): void {
+    const a = scene[side];
+    const { sounds } = this;
+    if (!sounds || !a.move) return;
+    if (a.move === 'pulse') {
+      sounds.blow('throw');
+      this.cry(side, 'shout', { gain: 0.9 });
+      return;
+    }
+    const kick = a.move.includes('ick');
+    const after = Math.max(0, (scene.moveOf(a)?.startup ?? 0) - 0.05);
+    sounds.blow(kick ? 'swingHeavy' : 'swing', { after, gain: kick ? 0.8 : 1 });
+    if (a.chain >= 2 && Math.random() < 0.6) this.cry(side, 'shout', { gain: 0.8 });
+    else if (Math.random() < (kick ? 0.6 : 0.4) * this.talks(side)) this.cry(side, 'effort');
+  }
+
+  /** What the referee and the crowd's drums have to say. */
+  private calls(scene: FighterScene): void {
+    const { sounds } = this;
+    if (scene.banner === 'FIGHT!' && this.called.words !== 'FIGHT!') sounds?.blow('gong');
+    this.called.words = scene.banner;
+    if (scene.roundPhase !== 'over' || this.called.end) return;
+    this.called.end = true;
+    const winner = won(scene, 'p') ? 'p' : 'o';
+    sounds?.blow(winner === 'p' ? 'victory' : 'defeat', { after: 0.75, gain: 0.8 });
+    this.cry(winner, 'won', { after: 1.5 });
+  }
+
+  /** A bout is announced: the same gong, deeper and farther off. */
+  opening(): void {
+    this.sounds?.blow('gong', { rate: 0.72, gain: 0.7 });
+  }
+
+  ending(won: boolean): void {
+    this.sounds?.blow(won ? 'victory' : 'defeat');
+    if (won) this.cry('p', 'won', { after: 0.9 });
+  }
+
+  /** How a blow that was not blocked sounds on the one it hits. */
+  private lands(hit: FighterHit, other: FighterSide, heavy: boolean): void {
+    const { sounds } = this;
+    if (!sounds) return;
+    sounds.blow(hit.move === 'pulse' ? 'blast' : heavy ? 'hitHeavy' : 'hit');
+    if (this.fighter(other).voice === 'robot') sounds.blow('clang', { gain: heavy ? 1 : 0.7 });
+    if (hit.ko) this.beaten(other);
+    else if (Math.random() < (heavy ? 1 : 0.45) * this.talks(other)) this.cry(other, 'pain');
+  }
+
+  /** The blow that ends it. */
+  protected beaten(side: FighterSide): void {
+    this.sounds?.blow('ko');
+    this.cry(side, 'ko', { after: 0.08 });
   }
 
   hit(hit: FighterHit): void {
@@ -273,7 +383,8 @@ export class PaintedFight implements FighterLook {
     }
     if (hit.guarded) {
       this.effects.add('guard', x, y);
-      this.engine.sfx.play('guard');
+      if (this.sounds) this.sounds.blow('block');
+      else this.engine.sfx.play('guard');
       this.shakeBy(2, 0.1);
       return;
     }
@@ -283,7 +394,8 @@ export class PaintedFight implements FighterLook {
     this.effects.add(heavy ? 'heavySpark' : 'spark', x, y);
     this.shakeBy(hit.ko ? 14 : heavy ? 8 : 4, hit.ko ? 0.45 : 0.2);
     this.engine.hitStop(hit.ko ? 190 : heavy ? 105 : 70);
-    if (heavy) this.engine.sfx.play('heavyHit');
+    if (this.sounds) this.lands(hit, other, heavy);
+    else if (heavy) this.engine.sfx.play('heavyHit');
     this.bar[other].wait = 0.45;
     if (hit.chain >= 2) this.combo[side] = { hits: hit.chain, t: 0 };
   }
@@ -292,6 +404,7 @@ export class PaintedFight implements FighterLook {
     const scene = this.last;
     if (!scene) return;
     this.effects.add('parry', this.along(scene[side].x, scene) + scene[side].facing * 60, -190);
+    this.sounds?.blow('parry');
     this.engine.hitStop(120);
   }
 
@@ -315,15 +428,26 @@ export class PaintedFight implements FighterLook {
     if (scene.fighting) {
       // From here 0, 0 is the start of the arena, on the floor line.
       ctx.translate(Math.round(W / 2 - camera) + jolt.x, Math.round(H - 48 + this.rise) + jolt.y);
-      const order: readonly FighterSide[] = this.front === 'p' ? ['o', 'p'] : ['p', 'o'];
+      const order = (this.front === 'p' ? (['o', 'p'] as const) : (['p', 'o'] as const)).filter(
+        (side) => this.shows(side),
+      );
       for (const side of order) this.drawShadow(ctx, side, scene);
       this.effects.draw(ctx, 'ground');
       for (const side of order) this.drawFighter(ctx, side, scene);
       this.drawThrown(ctx, scene);
       this.effects.draw(ctx, 'front');
+      this.drawOver(ctx, scene);
     }
     ctx.restore();
   }
+
+  /** Something of its own on the back wall, behind the floor. `ctx` is in
+   * screen pixels; the arena's picture begins at `left`, `top`. */
+  protected drawOnWall(_ctx: CanvasRenderingContext2D, _left: number, _top: number): void {}
+
+  /** Something of its own in front of the fighters. 0, 0 is the start of the
+   * arena, on the floor line. */
+  protected drawOver(_ctx: CanvasRenderingContext2D, _scene: FighterScene): void {}
 
   /** How high above the floor a fighter throws: at the fist of its punch, and
    * always clear of a crouching head. */
@@ -368,6 +492,7 @@ export class PaintedFight implements FighterLook {
     ctx.fillStyle = INK;
     if (dy) ctx.fillRect(0, 0, W, H);
     ctx.drawImage(image, from, 0, W, floorTop, from + left, top, W, floorTop);
+    this.drawOnWall(ctx, left, top);
     ctx.save();
     ctx.translate(left, top + floorTop);
     ctx.transform(1, 0, (-off * (1 - BACK_PACE)) / (feet - floorTop), 1, 0, 0);
@@ -375,7 +500,7 @@ export class PaintedFight implements FighterLook {
     ctx.restore();
   }
 
-  private spot(side: FighterSide, scene: FighterScene): { x: number; y: number } {
+  protected spot(side: FighterSide, scene: FighterScene): { x: number; y: number } {
     const a = scene[side];
     const x = this.along(a.x, scene) - a.facing * this.fit[side];
     return {
@@ -406,7 +531,11 @@ export class PaintedFight implements FighterLook {
     ctx.globalAlpha = 1;
   }
 
-  private drawFighter(ctx: CanvasRenderingContext2D, side: FighterSide, scene: FighterScene): void {
+  protected drawFighter(
+    ctx: CanvasRenderingContext2D,
+    side: FighterSide,
+    scene: FighterScene,
+  ): void {
     const a = scene[side];
     const { x, y } = this.spot(side, scene);
     const shown = this.shown[side];
@@ -430,7 +559,7 @@ export class PaintedFight implements FighterLook {
     ctx.drawImage(this.fighter(side).sheet, f.sx, f.sy, f.w, f.h, f.x, f.y, f.w, f.h);
   }
 
-  private copyLit(ctx: CanvasRenderingContext2D, side: FighterSide, name: string, white: number) {
+  protected copyLit(ctx: CanvasRenderingContext2D, side: FighterSide, name: string, white: number) {
     const f = this.frame(side, name);
     const lit = this.scratch.getContext('2d')!;
     lit.globalCompositeOperation = 'source-over';
@@ -551,7 +680,7 @@ function won(scene: FighterScene, side: FighterSide): boolean {
   return scene.p.hp >= scene.o.hp === (side === 'p');
 }
 
-function outlined(
+export function outlined(
   r: EngineContext['renderer'],
   words: string,
   x: number,

@@ -181,7 +181,8 @@ export class GameAssetWorkspace {
   constructor(
     assetsDir: string,
     private readonly model: string,
-    private readonly onStored?: (asset: GeneratedGameAsset) => void,
+    /** `early`: a first version, which another takes the place of later. */
+    private readonly onStored?: (asset: GeneratedGameAsset, how?: { early?: boolean }) => void,
   ) {
     this.dir = ensureDir(assetsDir);
   }
@@ -622,6 +623,7 @@ export class GameAssetWorkspace {
     archetype: string,
     files: readonly { role: GeneratedGameAssetRole; bytes: Buffer }[],
     about: { model: string; promptVersion: string },
+    how?: { early?: boolean },
   ): Promise<void> {
     const problem = archetypeRoleProblem(
       archetype,
@@ -667,7 +669,7 @@ export class GameAssetWorkspace {
     )
       return;
     await this.commit(entries, `the painted art (${files[0]?.role})`);
-    if (entries[0]) this.onStored?.(entries[0].entry);
+    if (entries[0]) this.onStored?.(entries[0].entry, how);
   }
 }
 

@@ -8,7 +8,9 @@
 //
 // Each painted board is checked twice: its outlines against the mannequins',
 // and by a text model that looks at both. One with a fault is painted once
-// more, told what was wrong, and every frame is taken from the better try.
+// more, told what was wrong, and every frame is taken from the better try. The
+// player's fighter can be had before that, as the first tries left them: the
+// gym, where one waits for the game, shows them then.
 import sharp from 'sharp';
 import { movesOf, type MoveMix } from '@sparkade/archetypes';
 import {
@@ -18,6 +20,8 @@ import {
   type Fighter2ArtManifest,
   type Fighter2Place,
   type Fighter2Slot,
+  type FighterVoice,
+  withSheetList,
 } from '@sparkade/shared';
 import { BOARD_SIZE, boardPicture, boardsFor, type FighterBoard } from '../assets/fighter2-boards';
 import {
@@ -163,14 +167,39 @@ async function lookedAt(
   return found;
 }
 
-async function paintBoard(
+interface PaintedBoard {
+  board: FighterBoard;
+  over: Buffer;
+  frames: PaintedFrame[];
+}
+/** A board as its first try left it, faults and all. */
+type FirstLook = PaintedBoard & BoardTry;
+
+/** A board, and before that its first try. */
+function paintBoard(...about: BoardAsk): {
+  first: Promise<FirstLook>;
+  best: Promise<PaintedBoard>;
+} {
+  let show!: (look: FirstLook) => void;
+  const shown = new Promise<FirstLook>((resolve) => (show = resolve));
+  const best = started(paintTries(show, ...about));
+  // Fails with the board, unless there was something to show before that.
+  return { first: started(Promise.race([shown, best.then(() => shown)])), best };
+}
+
+type BoardAsk = [
   kit: Kit,
   slot: Fighter2Slot,
   board: FighterBoard,
   brief: FighterBrief,
   sheet: ModelSheet,
   photo?: Buffer,
-): Promise<{ board: FighterBoard; over: Buffer; frames: PaintedFrame[] }> {
+];
+
+async function paintTries(
+  show: (look: FirstLook) => void,
+  ...[kit, slot, board, brief, sheet, photo]: BoardAsk
+): Promise<PaintedBoard> {
   const label = `${CALLED[slot]}: ${board.name.replace(/\d$/, '')}`;
   // Not kept: it is drawn again sooner than a cloud job could carry it along.
   const over = await boardPicture(board);
@@ -205,16 +234,15 @@ async function paintBoard(
   const wrongIn = (made: BoardTry | null) =>
     (made?.faults ?? []).flatMap((fault, n) => (fault ? [`${placeOf(board, n)}: ${fault}.`] : []));
   const tries: BoardTry[] = [];
+  const add = (made: BoardTry | null) => {
+    if (!made) return;
+    if (!tries.length) show({ board, over, ...made });
+    tries.push(made);
+  };
   const first = await attempt('', []);
-  if (first) tries.push(first);
-  if (!first || wrongIn(first).length) {
-    const second = await attempt('-again', wrongIn(first));
-    if (second) tries.push(second);
-  }
-  if (!tries.length) {
-    const last = await attempt('-last', []);
-    if (last) tries.push(last);
-  }
+  add(first);
+  if (!first || wrongIn(first).length) add(await attempt('-again', wrongIn(first)));
+  if (!tries.length) add(await attempt('-last', []));
   if (!tries.length) throw new UnusablePaintingError(`${label} could not be painted`);
   return { board, over, frames: best(tries) };
 }
@@ -237,29 +265,98 @@ export function best(tries: readonly BoardTry[]): PaintedFrame[] {
 
 export interface PaintedFighterSheet extends FighterSheet {
   mix: MoveMix;
+  voice: FighterVoice;
 }
 
-async function paintFighter(
+/** What the game reads a fighter by. */
+const artOf = ({ frames, face, mix, voice }: Omit<PaintedFighterSheet, 'webp'>): Fighter2Art => ({
+  frames,
+  moves: movesOf(mix),
+  face,
+  voice,
+  mix: { ...mix },
+});
+
+/** The sheet with its list in it, once it has every frame its moves need. */
+function whole(
+  { world }: Kit,
+  slot: Fighter2Slot,
+  mix: MoveMix,
+  packed: FighterSheet,
+): PaintedFighterSheet {
+  const missing = missingFrames(movesOf(mix), packed.frames);
+  if (missing.length) throw new Error(`${slot} has no frame ${missing.join(', ')}`);
+  const { voice } = slot === 'player' ? world.player : world.rivals[slot];
+  const webp = withSheetList(packed.webp, artOf({ ...packed, mix, voice }));
+  return { ...packed, webp: Buffer.from(webp), mix, voice };
+}
+
+interface FighterWork {
+  sheet: Promise<PaintedFighterSheet>;
+  /** The fighter as the first try of each board left them; null when none is
+   * painted again, and the sheet itself is as soon there. Made when asked for. */
+  first(): Promise<PaintedFighterSheet | null>;
+}
+
+function paintFighter(
   kit: Kit,
   slot: Fighter2Slot,
   mix: MoveMix,
   sheet: Promise<ModelSheet>,
-  photo?: Buffer,
-): Promise<PaintedFighterSheet> {
+  photo: Promise<Buffer | undefined>,
+): FighterWork {
   const brief = briefOf(kit.world, slot);
-  const model = await sheet;
-  const boards = await settleAll(
-    boardsFor(mix).map((board) => paintBoard(kit, slot, board, brief, model, photo)),
+  const boards = started(
+    settleAll([sheet, photo] as const).then(([model, face]) =>
+      boardsFor(mix).map((board) => paintBoard(kit, slot, board, brief, model, face)),
+    ),
   );
-  const packed = await kept(
-    kit,
-    `${slot} sheet`,
-    boards.flatMap(({ frames }) => frames.map(({ picture }) => picture)),
-    () => packFighter(boards, model.face),
+  const make = async () => {
+    const made = await settleAll((await boards).map(({ best }) => best));
+    const { face } = await sheet;
+    const packed = await kept(
+      kit,
+      `${slot} sheet`,
+      made.flatMap(({ frames }) => frames.map(({ picture }) => picture)),
+      () => packFighter(made, face),
+    );
+    return whole(kit, slot, mix, packed);
+  };
+  return {
+    sheet: started(make()),
+    first: async () => {
+      const looks = await settleAll((await boards).map(({ first }) => first));
+      if (!looks.some(({ faults }) => faults.some(Boolean))) return null;
+      const { face } = await sheet;
+      return whole(kit, slot, mix, await packFighter(looks, face, insteadOf(mix, looks)));
+    },
+  };
+}
+
+/** Which frame is shown for each that has a fault: the nearest one of the same
+ * move that has none. The moment a blow lands stays as it is, for one that does
+ * not reach out looks worse than a wrong hand. */
+export function insteadOf(
+  mix: MoveMix,
+  looks: readonly { frames: readonly { id: string }[]; faults: readonly (string | null)[] }[],
+): Record<string, string> {
+  const landing = new Set(
+    Object.values(movesOf(mix).attacks).flatMap(({ active }) => active.map(([frame]) => frame)),
   );
-  const missing = missingFrames(movesOf(mix), packed.frames);
-  if (missing.length) throw new Error(`${slot} has no frame ${missing.join(', ')}`);
-  return { ...packed, mix };
+  const move = (id: string) => id.replace(/\d+$/, '');
+  const step = (id: string) => Number(/\d+$/.exec(id)?.[0] ?? 0);
+  const all = looks.flatMap(({ frames, faults }) =>
+    frames.map(({ id }, n) => ({ id, fault: faults[n] ?? null })),
+  );
+  return Object.fromEntries(
+    all.flatMap(({ id, fault }) => {
+      if (!fault || landing.has(id)) return [];
+      const [near] = all
+        .filter((other) => !other.fault && move(other.id) === move(id))
+        .sort((a, b) => Math.abs(step(a.id) - step(id)) - Math.abs(step(b.id) - step(id)));
+      return near ? [[id, near.id]] : [];
+    }),
+  );
 }
 
 const paintArena = (kit: Kit, place: Fighter2Place): Promise<ArenaPicture> =>
@@ -278,6 +375,8 @@ const paintArena = (kit: Kit, place: Fighter2Place): Promise<ArenaPicture> =>
 /** Everything a game is painted from, each as soon as it is ready. */
 export interface Fighter2Paintings {
   fighters: Record<Fighter2Slot, Promise<PaintedFighterSheet>>;
+  /** The player's fighter before their faulty boards are painted again. */
+  playerFirst: FighterWork['first'];
   arenas: Record<Fighter2Place, Promise<ArenaPicture>>;
   cover(): Promise<Buffer | null>;
   card(role: StoryArtRole): Promise<Buffer | null>;
@@ -317,10 +416,12 @@ export function paintFighter2(kit: Kit): Fighter2Paintings {
       cut,
     );
   };
+  const fighters = byName(FIGHTER2_SLOTS, (slot) =>
+    paintFighter(kit, slot, mixes[slot], sheets[slot], photoOf(slot)),
+  );
   return {
-    fighters: forSlots(async (slot) =>
-      paintFighter(kit, slot, mixes[slot], sheets[slot], await photoOf(slot)),
-    ),
+    fighters: byName(FIGHTER2_SLOTS, (slot) => fighters[slot].sheet),
+    playerFirst: fighters.player.first,
     arenas: byName(FIGHTER2_PLACES, (place) => started(paintArena(kit, place))),
     cover: () => scene('cover', 'The cover', coverPrompt(world), COVER, true, normalizeKeyArt),
     card: (role) =>
@@ -349,10 +450,7 @@ export function fighter2Manifest(
 ): Fighter2ArtManifest {
   return {
     version: 1,
-    fighters: byName(FIGHTER2_SLOTS, (slot): Fighter2Art => {
-      const { frames, face, mix } = fighters[slot];
-      return { frames, moves: movesOf(mix), face, mix: { ...mix } };
-    }),
+    fighters: byName(FIGHTER2_SLOTS, (slot) => artOf(fighters[slot])),
     arenas: byName(FIGHTER2_PLACES, (place) => {
       const { floorTop, feet } = arenas[place];
       return { ...ARENA_SIZE, floorTop, feet };

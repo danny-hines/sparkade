@@ -66,6 +66,10 @@ export {
   castMoves,
   fighter2,
   fighter2Archetype,
+  FIGHT_SOUND_MARK_S,
+  type FightBlow,
+  type FightCry,
+  type FightSoundBank,
   movesOf,
   MOVE_SLOTS,
   toFighter2Spec,
@@ -201,6 +205,12 @@ export {
   type SideHangarArt,
 } from './hangar/art';
 export { HangarState, type HangarNews, type HangarView } from './hangar/state';
+export { createGym, type Gym, type GymOptions } from './gym/room';
+export { letGo, type GymArt, type GymRobot, type ScrapPiece } from './gym/art';
+export { GATE as GYM_GATE } from './gym/layout';
+export { SLOT_ARENA } from './gym/monitor';
+export { ROBOTS as GYM_ROBOTS, type RobotName } from './gym/sparring';
+export { CARD_SLOTS, GymState, type CardSlot, type GymNews } from './gym/state';
 export { createLoadingRoom, type LoadingRoom, type LoadingRoomOptions } from './loading-room/room';
 export {
   ROOM_PROPS,

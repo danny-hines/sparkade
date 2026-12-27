@@ -50,12 +50,19 @@ export interface FighterMoves {
   win: { frames: readonly string[]; beatS: number };
 }
 
+/** Whose grunts and shouts a fighter has: six voices every fighter2 game shares
+ * (packages/web/src/fight-sounds). */
+export const FIGHTER_VOICES = ['woman', 'womanLow', 'man', 'manRough', 'giant', 'robot'] as const;
+export type FighterVoice = (typeof FIGHTER_VOICES)[number];
+
 /** One painted fighter, as its sheet's own list says. */
 export interface Fighter2Art {
   frames: Record<string, FighterFrame>;
   moves: FighterMoves;
   /** Where in the sheet the square head and shoulders for the bars are. */
   face: { x: number; y: number; size: number };
+  /** Its voice; a game made before there were voices has none. */
+  voice?: FighterVoice;
   /** The version of each move it was dealt, by id, and its body: what the
    * frames were made from. Not read by the game. */
   mix: Record<string, string>;

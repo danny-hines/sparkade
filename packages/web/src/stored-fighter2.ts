@@ -20,6 +20,7 @@ import {
   type GeneratedGameAssetRole,
 } from '@sparkade/shared';
 import { api, type AssetFileName } from './api';
+import { loadFightSounds } from './fight-sounds/load';
 
 type UrlFor = (filename: AssetFileName) => string;
 
@@ -45,21 +46,23 @@ async function loadArt(urlFor: UrlFor): Promise<PaintedFightArt> {
   if (about.version !== 1) throw new Error('its art is of a later version');
   const fighter = async (slot: Fighter2Slot): Promise<PaintedFighter> => {
     const sheet = await picture(FIGHTER2_SHEET_ROLES[slot]);
-    const { frames, moves, face } = about.fighters[slot];
-    return { sheet, frames, moves, face: { image: sheet, ...face } };
+    const { frames, moves, face, voice } = about.fighters[slot];
+    return { sheet, frames, moves, face: { image: sheet, ...face }, ...(voice ? { voice } : {}) };
   };
   const arena = async (place: Fighter2Place): Promise<PaintedArena> => ({
     image: await picture(FIGHTER2_ARENA_ROLES[place]),
     ...about.arenas[place],
   });
-  const [player, ...bouts] = await Promise.all([
+  const voices = Object.values(about.fighters).flatMap(({ voice }) => voice ?? []);
+  const [sounds, player, ...bouts] = await Promise.all([
+    loadFightSounds(voices),
     fighter('player'),
     ...BOUTS.map(async ([slot, place]) => {
       const [who, where] = await Promise.all([fighter(slot), arena(place)]);
       return { fighter: who, arena: where };
     }),
   ] as const);
-  return { player, bouts };
+  return { player, bouts, ...(sounds ? { sounds } : {}) };
 }
 
 /** The archetype for a stored fighter2 game, drawing its own art. Rejects when

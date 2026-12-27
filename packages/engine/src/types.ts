@@ -207,6 +207,9 @@ export interface GameInstance {
   readonly hud: HudState;
   /** Non-null once the run is over; host then takes over (tally → initials → leaderboard). */
   readonly result: GameResult | null;
+  /** Sounds the end of the run in the game's own way. False, or left out: the
+   * host plays the composed jingle and its own sound. */
+  soundEnding?(outcome: GameResult['outcome']): boolean;
   /** Integer world-only presentation transform; omitted leaves original framing. */
   readonly worldZoom?: WorldZoom;
   /** The weather where the game is now, for one whose levels differ; omitted

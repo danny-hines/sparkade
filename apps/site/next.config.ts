@@ -15,6 +15,8 @@ const nextConfig: NextConfig = {
       '../../packages/generation/body-library/**/*',
       // The mannequins a fighter2 game's fighters are painted over (about 4 MB).
       '../../packages/generation/fighter-mannequins/**/*',
+      // The templates a racing2 game is painted over (about 4 MB).
+      '../../packages/generation/racing-guides/**/*',
     ],
     '/api/generation/v1/*': ['../../node_modules/@ffmpeg-installer/**/*'],
   },

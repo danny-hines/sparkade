@@ -74,6 +74,10 @@ plays shooter2 does not play hshooter2 until it names it.
 For fighter2 it is `SPARKADE_FIGHTER2_KIOSKS` (with `SPARKADE_FIGHTER2_GENERATION`), read in the
 same place and by the same rule: no new file kind, but a kiosk build that names `fighter2`.
 
+For racing2 it is `SPARKADE_RACING2_KIOSKS` (with `SPARKADE_RACING2_GENERATION`), read in the same
+place and by the same rule: no new file kind, but a kiosk build that names `racing2`. It is the
+first type drawn in 3D (WebGL): check it on a real device of each kind before turning it on there.
+
 `SPARKADE_PLATFORMER2_OPEN_EARLY` in the site's environment (off by default) lets a kiosk play a
 platformer2 game once level 1 is made. The job then carries `early` in its snapshot, and the same
 bundle and asset addresses serve the unfinished game. No capability is declared for it: a kiosk

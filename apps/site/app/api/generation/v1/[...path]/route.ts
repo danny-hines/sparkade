@@ -17,6 +17,7 @@ import {
   platformer2GenerationEstimate,
   fighter2GenerationEstimate,
   hshooter2GenerationEstimate,
+  racing2GenerationEstimate,
   shooter2GenerationEstimate,
 } from '@sparkade/server/pipeline/generation-estimate';
 import { defaultConfig } from '@sparkade/server/storage/config';
@@ -124,6 +125,7 @@ async function handle(request: NextRequest, context: Context): Promise<Response>
           shooter2: shooter2GenerationEstimate,
           hshooter2: hshooter2GenerationEstimate,
           fighter2: fighter2GenerationEstimate,
+          racing2: racing2GenerationEstimate,
         }[painted.archetype];
         return NextResponse.json(estimate(defaultConfig(), photo, false));
       }

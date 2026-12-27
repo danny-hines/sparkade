@@ -255,6 +255,7 @@ export function WizardScreen(props: {
     if (requestedArchetype === 'shooter') prepareWaitingRoom('hangar');
     if (requestedArchetype === 'hshooter') prepareWaitingRoom('side-hangar');
     if (requestedArchetype === 'fighter') prepareWaitingRoom('gym');
+    if (requestedArchetype === 'racing') prepareWaitingRoom('test-track');
   }, [requestedArchetype]);
 
   const goToArchetype = () => {

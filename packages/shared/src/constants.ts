@@ -1,6 +1,7 @@
 // Sparkade shared constants — the numbers and names that form contracts between
 // engine, archetypes, generation prompts, server validators and the shell.
 import type { Fighter2Place, Fighter2Slot } from './fighter2';
+import type { Racing2Race } from './racing2';
 import type { PriceRow } from './types';
 
 /** Version of the hand-written engine substrate. Recorded in every game's meta.json. */
@@ -364,10 +365,17 @@ export type ArchetypeId = (typeof ARCHETYPE_IDS)[number];
  * refuse the bundle. The cloud makes a kiosk's Platformer job as platformer2
  * only for a job that names the type, and only while its kiosk switch is on
  * (apps/site/lib/kiosk-platformer2.ts). shooter2, the V2 vertical shooter,
- * hshooter2, the V2 horizontal one, and fighter2, the V2 fighter, are kept out
- * and switched on the same way, each by settings of its own (README, "shooter2
- * generation", "hshooter2 generation" and "fighter2 generation"). */
-export const DEV_ARCHETYPE_IDS = ['platformer2', 'shooter2', 'hshooter2', 'fighter2'] as const;
+ * hshooter2, the V2 horizontal one, fighter2, the V2 fighter, and racing2, the
+ * V2 racer, are kept out and switched on the same way, each by settings of its
+ * own (README, "shooter2 generation", "hshooter2 generation", "fighter2
+ * generation" and "racing2 generation"). */
+export const DEV_ARCHETYPE_IDS = [
+  'platformer2',
+  'shooter2',
+  'hshooter2',
+  'fighter2',
+  'racing2',
+] as const;
 export type DevArchetypeId = (typeof DEV_ARCHETYPE_IDS)[number];
 /** Every archetype id the engine registry holds. */
 export type RuntimeArchetypeId = ArchetypeId | DevArchetypeId;
@@ -379,6 +387,7 @@ const DESIGNED_AS: Readonly<Record<DevArchetypeId, ArchetypeId>> = {
   shooter2: 'shooter',
   hshooter2: 'hshooter',
   fighter2: 'fighter',
+  racing2: 'racing',
 };
 export function designArchetypeFor(id: RuntimeArchetypeId): ArchetypeId;
 export function designArchetypeFor(id: RuntimeArchetypeId | undefined): ArchetypeId | undefined;
@@ -410,6 +419,10 @@ export function isHShooterFamily(archetype: string): archetype is 'hshooter' | '
  * and spec. */
 export function isFighterFamily(archetype: string): archetype is 'fighter' | 'fighter2' {
   return archetype === 'fighter' || archetype === 'fighter2';
+}
+/** Today's racer and its 3D variant (racing2) share spec and cup rules. */
+export function isRacingFamily(archetype: string): archetype is 'racing' | 'racing2' {
+  return archetype === 'racing' || archetype === 'racing2';
 }
 
 /** Minimum estimated interactive play time (seconds) — the five-minute rule. */
@@ -763,6 +776,28 @@ export const GENERATED_GAME_ASSET_FILES = {
   fighter2MusicLevel2: 'fighter2-music-level-2.wav',
   fighter2MusicLevel3: 'fighter2-music-level-3.wav',
   fighter2MusicBoss: 'fighter2-music-boss.wav',
+  // racing2 only (RACING2_ONLY_ROLES): the racers from behind on one sheet,
+  // the pictures the 3D world is papered with, a far view a race, the JSON that
+  // says what is where in them and how it is raced, and a recorded track a race
+  // and one for the last lap of the cup.
+  racing2Art: 'racing2-art.json',
+  racing2Racers: 'racing2-racers.webp',
+  racing2Wheels: 'racing2-wheels.webp',
+  racing2Road: 'racing2-road.webp',
+  racing2Ground: 'racing2-ground.webp',
+  racing2Rock: 'racing2-rock.webp',
+  racing2Inner: 'racing2-inner.webp',
+  racing2Water: 'racing2-water.webp',
+  racing2Props: 'racing2-props.webp',
+  racing2Bits: 'racing2-bits.webp',
+  racing2Pad: 'racing2-pad.webp',
+  racing2SkyLevel1: 'racing2-sky-level-1.webp',
+  racing2SkyLevel2: 'racing2-sky-level-2.webp',
+  racing2SkyLevel3: 'racing2-sky-level-3.webp',
+  racing2MusicLevel1: 'racing2-music-level-1.wav',
+  racing2MusicLevel2: 'racing2-music-level-2.wav',
+  racing2MusicLevel3: 'racing2-music-level-3.wav',
+  racing2MusicBoss: 'racing2-music-boss.wav',
   // Legacy, read-only compatibility: an experimental pipeline emitted these
   // files for a small number of saved games. New generations no longer create
   // them and the runtime intentionally ignores them in favor of curated packs,
@@ -988,6 +1023,69 @@ export const FIGHTER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
   ...Object.values(FIGHTER2_ARENA_ROLES),
   ...Object.values(FIGHTER2_MUSIC_ROLES),
 ];
+/** A stored racing2 game's art description (`Racing2ArtManifest`). */
+export const RACING2_ART_ROLE = 'racing2Art' as const;
+/** What its 3D world is papered with, by what each picture covers: the racers
+ * and where their wheels are, if they have any that turn, the track, the land, what stands beside the track, the other kind of place on the lap,
+ * water, the things standing about, and the small pieces every race needs. */
+export const RACING2_PICTURE_ROLES = {
+  racers: 'racing2Racers',
+  wheels: 'racing2Wheels',
+  road: 'racing2Road',
+  ground: 'racing2Ground',
+  rock: 'racing2Rock',
+  inner: 'racing2Inner',
+  water: 'racing2Water',
+  props: 'racing2Props',
+  bits: 'racing2Bits',
+  pad: 'racing2Pad',
+} as const satisfies Record<string, GeneratedGameAssetRole>;
+export type Racing2Picture = keyof typeof RACING2_PICTURE_ROLES;
+/** The far view of each race. */
+export const RACING2_SKY_ROLES = {
+  level1: 'racing2SkyLevel1',
+  level2: 'racing2SkyLevel2',
+  level3: 'racing2SkyLevel3',
+} as const satisfies Record<Racing2Race, GeneratedGameAssetRole>;
+/** A stored racing2 game's recorded music, when it has any: a track a race, and
+ * the one the last lap of the last race is raced to. */
+export const RACING2_MUSIC_ROLES = {
+  level1: 'racing2MusicLevel1',
+  level2: 'racing2MusicLevel2',
+  level3: 'racing2MusicLevel3',
+  boss: 'racing2MusicBoss',
+} as const satisfies Record<Shooter2MusicTrack, GeneratedGameAssetRole>;
+/** What a build screen calls one of a racing2 game's files, or null for a file
+ * any game may have. */
+export function racing2AssetLabel(role: string): string | null {
+  const name = role.startsWith('racing2') ? role.slice('racing2'.length) : '';
+  const race = /^(Sky|Music)(?:Level(\d)|Boss)/.exec(name);
+  if (race) {
+    const [, what, n] = race;
+    return `${what === 'Sky' ? 'view' : 'music'} of ${n ? `race ${n}` : 'the last lap'}`;
+  }
+  const labels: Record<string, string> = {
+    Racers: 'starting grid',
+    Wheels: 'turning wheels',
+    Road: 'track',
+    Ground: 'ground',
+    Rock: 'trackside',
+    Inner: 'tunnel',
+    Water: 'water',
+    Props: 'scenery',
+    Bits: 'dust and spray',
+    Pad: 'boost pad',
+    Art: 'list of pictures',
+  };
+  return labels[name] ?? null;
+}
+/** Roles only a racing2 game may hold. */
+export const RACING2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
+  RACING2_ART_ROLE,
+  ...Object.values(RACING2_PICTURE_ROLES),
+  ...Object.values(RACING2_SKY_ROLES),
+  ...Object.values(RACING2_MUSIC_ROLES),
+];
 /** The roles kept to one V2 game type, by that type: listed for, and stored
  * in, no other game. */
 export const ARCHETYPE_ONLY_ROLES: Readonly<
@@ -997,6 +1095,7 @@ export const ARCHETYPE_ONLY_ROLES: Readonly<
   shooter2: SHOOTER2_ONLY_ROLES,
   hshooter2: HSHOOTER2_ONLY_ROLES,
   fighter2: FIGHTER2_ONLY_ROLES,
+  racing2: RACING2_ONLY_ROLES,
 };
 /** Whether a game of `archetype` may hold `role`. */
 export function archetypeMayHoldRole(archetype: string, role: string): boolean {

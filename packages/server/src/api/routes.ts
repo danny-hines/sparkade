@@ -34,6 +34,7 @@ import {
   platformer2GenerationEstimate,
   fighter2GenerationEstimate,
   hshooter2GenerationEstimate,
+  racing2GenerationEstimate,
   shooter2GenerationEstimate,
 } from '../pipeline/generation-estimate';
 import { PLATFORMER2_ARCHETYPE } from '../pipeline/platformer2-settings';
@@ -244,7 +245,7 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     }
     if (!promptText.trim()) return reply.code(400).send({ error: 'promptText is required' });
     if (!idempotencyKey) return reply.code(400).send({ error: 'idempotencyKey is required' });
-    // A V2 type (platformer2, shooter2, hshooter2, fighter2) is requestable only while its
+    // A V2 type (platformer2, shooter2, hshooter2, fighter2, racing2) is requestable only while its
     // switch is on; otherwise it is as unknown as any other id. With its `replace...`
     // setting on as well, a local request for the type it takes the place of is
     // made as one (cloud generation keeps that request as it is).
@@ -669,6 +670,7 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     if (madeAs === 'shooter2') return shooter2GenerationEstimate(c, hasPhoto, runner.isBusy());
     if (madeAs === 'hshooter2') return hshooter2GenerationEstimate(c, hasPhoto, runner.isBusy());
     if (madeAs === 'fighter2') return fighter2GenerationEstimate(c, hasPhoto, runner.isBusy());
+    if (madeAs === 'racing2') return racing2GenerationEstimate(c, hasPhoto, runner.isBusy());
     return generationEstimate(c, hasPhoto, archetype, runner.isBusy());
   });
 

@@ -50,6 +50,14 @@ export function packagedFighterMannequins(): string {
   return join(generationRoot(), 'fighter-mannequins');
 }
 
+/** The guides a racing2 game's pictures are painted over, shipped with this
+ * package: plain models of the racers from behind, and the parts of each kind
+ * of place (packages/server/src/assets/racing2-boards.ts and racing2-places.ts
+ * read them). */
+export function packagedRacingGuides(): string {
+  return join(generationRoot(), 'racing-guides');
+}
+
 export type TemplateName =
   | 'design'
   | 'levels-platformer'

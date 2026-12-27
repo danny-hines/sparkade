@@ -23,3 +23,4 @@ export * from './asset-manifest';
 export * from './shooter2';
 export * from './fighter2';
 export * from './fighter2-sheet';
+export * from './racing2';

@@ -1,8 +1,8 @@
 // Dev-only waiting rooms (http://localhost:5173/?dev=loading-room&game=<id>):
 // plays the room while a finished V2 game's own build events arrive again at
 // their real pace, then goes into that game. A platformer2 game has the
-// workshop, a shooter2 or hshooter2 game the hangar, a fighter2 game the gym. No
-// generation, no paid calls.
+// workshop, a shooter2 or hshooter2 game the hangar, a fighter2 game the gym, a
+// racing2 game the test track. No generation, no paid calls.
 // `&speed=4` runs the build faster, `&from=60` starts that many seconds in,
 // `&mute=1` is silent, `&go=1` starts without waiting for a key or click.
 // DEV-gated in app.tsx (stripped from production).
@@ -14,7 +14,15 @@ import {
   type ArchetypeRuntime,
   type LikenessAssets,
 } from '@sparkade/engine';
-import type { RuntimeGameSpec } from '@sparkade/shared';
+import {
+  GENERATED_GAME_ASSET_FILES,
+  RACING2_ART_ROLE,
+  type GenerationFeedEvent,
+  type Racing2ArtManifest,
+  type Racing2Plan,
+  type RacingSpec,
+  type RuntimeGameSpec,
+} from '@sparkade/shared';
 import { api, type AssetFileName } from '../api';
 import type { RoomKind } from '../loading-room/feed';
 import { importRoom } from '../loading-room/prepare';
@@ -27,6 +35,7 @@ const ROOMS: Partial<Record<string, RoomKind>> = {
   shooter2: 'hangar',
   hshooter2: 'side-hangar',
   fighter2: 'gym',
+  racing2: 'test-track',
 };
 const KEYS: Record<RoomKind, string> = {
   workshop:
@@ -34,7 +43,70 @@ const KEYS: Record<RoomKind, string> = {
   hangar: 'Arrows fly · hold S to fire · tap left or right twice to roll · X launches',
   'side-hangar': 'Arrows fly · hold S to fire · X launches',
   gym: 'Arrows walk, jump, crouch · S high punch · Z low punch · A high kick · X low kick · Q or W block · right through the gate',
+  'test-track': 'Arrows steer · hold Z to drive · X boosts · Q slides · S brakes',
 };
+
+/** A racing game built before its server sent what the test track is laid with:
+ * the same notes, at the moments that build knew them. */
+async function withRacingNotes(
+  events: readonly GenerationFeedEvent[],
+  spec: RuntimeGameSpec,
+  gameId: string,
+): Promise<readonly GenerationFeedEvent[]> {
+  if (events.some(({ payload }) => payload?.racing2)) return events;
+  const response = await fetch(
+    api.assetUrl(gameId, GENERATED_GAME_ASSET_FILES[RACING2_ART_ROLE] as AssetFileName),
+  );
+  const { ride, place, colors, races } = (await response.json()) as Racing2ArtManifest;
+  const { level1, level2, level3 } = races;
+  const note = (
+    id: number,
+    message: string,
+    payload: Record<string, unknown>,
+    after?: GenerationFeedEvent,
+    late = 0,
+  ): GenerationFeedEvent[] =>
+    after
+      ? [
+          {
+            ...after,
+            id,
+            kind: 'progress',
+            stage: 'writing-spec',
+            message,
+            payload,
+            at: new Date(Date.parse(after.at) + late * 1000).toISOString(),
+          },
+        ]
+      : [];
+  const role = (name: string) => events.find(({ payload }) => payload?.role === name);
+  const plan: Racing2Plan = {
+    ride,
+    place,
+    colors,
+    seeds: { level1: level1.seed, level2: level2.seed, level3: level3.seed },
+    standIns: place === 'land' ? { inner: 'rock' } : {},
+    recorded: !!role('racing2MusicLevel1'),
+  };
+  const { rivals } = (spec as RacingSpec).levels[0]!;
+  return [
+    ...events,
+    ...note(
+      -1,
+      'Racing against four rivals',
+      { rivals: rivals.map(({ name }) => name) },
+      events.find(({ payload }) => payload?.unitsDone === 1),
+    ),
+    ...note(
+      -2,
+      'Five racers and their world are chosen',
+      { racing2: plan },
+      role('racing2Bits'),
+      -1,
+    ),
+    ...note(-3, 'The light of race 1 is set', { racing2Sky: level1.sky }, role('racing2SkyLevel1')),
+  ];
+}
 
 type LabWindow = Window & { sparkadeRoom?: { room: unknown; host: GameHost } };
 
@@ -101,11 +173,13 @@ export function LoadingRoomLabScreen(): ComponentChildren {
       const which = spec ? ROOMS[spec.archetype] : undefined;
       if (!spec || !which || !detail.job)
         throw new Error(
-          'A waiting room replays a finished platformer2, shooter2, hshooter2 or fighter2 game.',
+          'A waiting room replays a finished platformer2, shooter2, hshooter2, fighter2 or racing2 game.',
         );
       setKind(which);
       const { events } = await api.getGenerationFeed(detail.job.id);
-      const replay = createFeedReplay(events);
+      const replay = createFeedReplay(
+        which === 'test-track' ? await withRacingNotes(events, spec, gameId) : events,
+      );
       let game: Promise<PlayableGame> | null = null;
       const loadGame = () => (game ??= loadPlayableGame(gameId));
 

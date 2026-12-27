@@ -11,6 +11,7 @@ import { loadRecordedMusic, type RecordedMusic } from './recorded-music';
 import { storedPlatformer2 } from './stored-platformer2';
 import { storedFighter2Archetype } from './stored-fighter2';
 import { storedHShooter2Archetype } from './stored-hshooter2';
+import { storedRacing2Archetype } from './stored-racing2';
 import { storedShooter2Archetype } from './stored-shooter2';
 
 type GameLateArt = ReturnType<typeof createLateArt<GameDetail['assets']>>;
@@ -71,7 +72,9 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
           ? await storedHShooter2Archetype(id)
           : spec.archetype === 'fighter2'
             ? await storedFighter2Archetype(id)
-            : archetypes[spec.archetype];
+            : spec.archetype === 'racing2'
+              ? await storedRacing2Archetype(id)
+              : archetypes[spec.archetype];
   return {
     spec,
     archetype,

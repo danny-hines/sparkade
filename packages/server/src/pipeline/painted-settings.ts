@@ -2,7 +2,7 @@
 // how. Each setting is read through ONE function here so every check (POST
 // /api/games, the runner, startup validation, the cloud host) agrees. The
 // tables of settings are in shooter2-settings.ts, hshooter2-settings.ts and
-// fighter2-settings.ts.
+// fighter2-settings.ts and racing2-settings.ts.
 //
 // They work as platformer2's do (platformer2-settings.ts): with generation off
 // the type is an unknown id everywhere; it never joins ARCHETYPE_IDS, so
@@ -23,7 +23,7 @@ import {
 import { nonEmpty, onOff } from './platformer2-settings';
 
 type Env = Record<string, string | undefined>;
-type Painted2 = 'shooter2' | 'hshooter2' | 'fighter2';
+type Painted2 = 'shooter2' | 'hshooter2' | 'fighter2' | 'racing2';
 
 export const DEFAULT_PAINTER = 'meta:muse-image-2.0';
 export const PAINTED_MUSIC_MODES = ['composed', 'generated'] as const;

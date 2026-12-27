@@ -157,6 +157,11 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   env SPARKADE_FIGHTER2_REPLACE_FIGHTER), imageModel (some fifty pictures a game; env
   SPARKADE_FIGHTER2_IMAGE_MODEL) and music (env SPARKADE_FIGHTER2_MUSIC).
   See README "fighter2 generation".
+- racing2 (optional, absent by default): experimental painted 3D racer, with the same settings:
+  generation (env SPARKADE_RACING2_GENERATION), replaceRacing (makes a Racing request one; env
+  SPARKADE_RACING2_REPLACE_RACING), imageModel (about twenty pictures a game; env
+  SPARKADE_RACING2_IMAGE_MODEL) and music (env SPARKADE_RACING2_MUSIC).
+  See README "racing2 generation".
 `;
 
 const HISTORICAL_DEFAULT_TEXT_MODELS = new Set(['muse-spark-1.1', ...RETIRED_DEFAULT_TEXT_MODELS]);

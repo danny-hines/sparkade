@@ -38,6 +38,7 @@ const ROOM_NAMES: Record<RoomKind, string> = {
   hangar: 'Hangar',
   'side-hangar': 'Hangar',
   gym: 'Gym',
+  'test-track': 'Track',
 };
 
 const STAGE_LABELS: Record<JobStage, string> = {

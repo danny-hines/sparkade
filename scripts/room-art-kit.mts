@@ -17,7 +17,8 @@ const all = (name: string) =>
   args.flatMap((value, at) => (value === `--${name}` && args[at + 1] ? [args[at + 1]!] : []));
 
 export const root = repoRoot();
-process.loadEnvFile(join(root, '.env'));
+// A worktree has none: the keys come with the command there (--env-file).
+if (existsSync(join(root, '.env'))) process.loadEnvFile(join(root, '.env'));
 const ledger = join(root, 'data/experiments/runs/platformer-v2-gen/spend.jsonl');
 
 export interface Cut {

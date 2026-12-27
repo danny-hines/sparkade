@@ -3,7 +3,8 @@
 // with that game's assets. The job (runner.ts) lends what a job has: a text
 // model, the ledger, the build screen, a place in the image queue, and, on a
 // cloud host, that host's paid steps. What is described and painted is the game
-// type's (`PaintedGame`: shooter2-job.ts, hshooter2-job.ts, fighter2-job.ts).
+// type's (`PaintedGame`: shooter2-job.ts, hshooter2-job.ts, fighter2-job.ts,
+// racing2-job.ts).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {

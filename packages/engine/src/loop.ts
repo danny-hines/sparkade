@@ -33,6 +33,9 @@ export class GameLoop {
       if (!this.running) return;
       let elapsed = (now - this.last) / 1000;
       this.last = now;
+      // Started amid heavy work, the clock is ahead of the frame's own time: the
+      // Pi 3 then stood still until the frames had caught up.
+      if (elapsed < 0) elapsed = 0;
       // Tab was hidden / long stall: don't try to catch up more than a few steps.
       if (elapsed > 0.25) elapsed = 0.25;
       this.acc += elapsed;

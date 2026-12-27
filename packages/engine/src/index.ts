@@ -8,6 +8,7 @@ export {
 } from './source-palette';
 export { Rng } from './rng';
 export { GameLoop, STEP } from './loop';
+export { WorldCanvas } from './world-canvas';
 export {
   InputBroker,
   MenuRepeater,

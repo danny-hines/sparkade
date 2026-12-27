@@ -35,6 +35,8 @@ import { FIGHTER2_CHECKS, FIGHTER2_PAINTINGS } from './fighter2-paint';
 import { fighter2ImageModel, fighter2Music } from './fighter2-settings';
 import { HSHOOTER2_PAINTINGS } from './hshooter2-paint';
 import { hshooter2ImageModel, hshooter2Music } from './hshooter2-settings';
+import { RACING2_PAINTINGS } from './racing2-paint';
+import { racing2ImageModel, racing2Music } from './racing2-settings';
 import { SHOOTER2_PAINTINGS } from './shooter2-paint';
 import { shooter2ImageModel, shooter2Music } from './shooter2-settings';
 
@@ -222,6 +224,24 @@ export const fighter2GenerationEstimate = (
       paintings: FIGHTER2_PAINTINGS,
       checks: FIGHTER2_CHECKS,
       music: fighter2Music(c, env) === 'generated',
+    },
+    c,
+    hasPhoto,
+    busy,
+    env,
+  );
+
+export const racing2GenerationEstimate = (
+  c: SparkadeConfig,
+  hasPhoto: boolean,
+  busy: boolean,
+  env: Record<string, string | undefined> = process.env,
+) =>
+  paintedGenerationEstimate(
+    {
+      painter: racing2ImageModel(c, env),
+      paintings: RACING2_PAINTINGS,
+      music: racing2Music(c, env) === 'generated',
     },
     c,
     hasPhoto,

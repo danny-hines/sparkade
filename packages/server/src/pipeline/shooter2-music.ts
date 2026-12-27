@@ -1,9 +1,9 @@
-// The recorded music of the painted V2 games (`shooter2.music`,
-// `hshooter2.music` and `fighter2.music`: generated): a theme for each level and one for the boss, asked of a music model from the game's world, each cut
-// into a loop and stored with the game's assets. As in platformer2
-// (platformer2-music.ts), a track that cannot be made leaves that song playing
-// from the notes in the spec; a fight then borrows another bout's track
-// (packages/web/src/stored-fighter2.ts).
+// The recorded music of the painted V2 games (the `music` setting of each:
+// generated): a theme for each level and one for the boss, asked of a music
+// model from the game's world, each cut into a loop and stored with the game's
+// assets. As in platformer2 (platformer2-music.ts), a track that cannot be made
+// leaves that song playing from the notes in the spec; a fight then borrows
+// another bout's track (packages/web/src/stored-fighter2.ts).
 import { createHash } from 'node:crypto';
 import type { Shooter2MusicTrack } from '@sparkade/shared';
 import { decodeWav, encodeWav16 } from '../assets/music-loop';
@@ -18,11 +18,12 @@ export const FIGHT_MUSIC_PROMPT_VERSION = 'fight-music-v2';
 const SECONDS = 47;
 
 /** What is played to it. */
-const FLIGHTS = {
+const GAMES = {
   vertical: 'vertical-scrolling arcade shoot-em-up',
   horizontal: 'horizontal-scrolling arcade shoot-em-up',
+  race: 'arcade racing game',
 } as const;
-export type MusicFor = keyof typeof FLIGHTS | 'versus';
+export type MusicFor = keyof typeof GAMES | 'versus';
 
 const LOOPS =
   'Steady rhythm from the first beat to the last, no intro, no ending, no fade out, so it can loop.';
@@ -35,7 +36,7 @@ function prompt(
 ): string {
   if (game === 'versus') return fightPrompt({ mood, bpm, key }, boss);
   return [
-    `Instrumental ${boss ? 'boss battle' : 'stage'} theme for a 16-bit era ${FLIGHTS[game]}.`,
+    `Instrumental ${game === 'race' ? (boss ? 'final lap' : 'race') : boss ? 'boss battle' : 'stage'} theme for a 16-bit era ${GAMES[game]}.`,
     `Mood: ${mood}.`,
     `${bpm} BPM. Key of ${key}.`,
     boss

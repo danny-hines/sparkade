@@ -1,6 +1,7 @@
 // A Shooter job made as a shooter2 game on this deployment, an H-Shooter job as
-// an hshooter2 game and a Fighter job as a fighter2 game: for the website by one switch, for a kiosk that says
-// it can play one by another, and the bundle that comes out passes both kiosks'
+// an hshooter2 game, a Fighter job as a fighter2 game and a Racing job as a
+// racing2 game: for the website by one switch, for a kiosk that says it can play
+// one by another, and the bundle that comes out passes both kiosks'
 // own install checks. Mock provider throughout: no network, nothing paid, no
 // database.
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -12,6 +13,8 @@ import {
   FIGHTER2_MUSIC_ROLES,
   HSHOOTER2_ART_ROLE,
   HSHOOTER2_MUSIC_ROLES,
+  RACING2_ART_ROLE,
+  RACING2_MUSIC_ROLES,
   SHOOTER2_ART_ROLE,
   SHOOTER2_MUSIC_ROLES,
   type CloudGameBundle,
@@ -91,6 +94,23 @@ const TYPES = [
     art: FIGHTER2_ART_ROLE,
     music: Object.values(FIGHTER2_MUSIC_ROLES) as string[],
     told: ['Your fighter is ready', 'Rival 2 is ready', 'Arena of bout 1 is ready'],
+  },
+  {
+    type: 'racing2',
+    of: 'racing',
+    other: 'shooter',
+    kiosks: { ...KEYS, SPARKADE_RACING2_GENERATION: '1', SPARKADE_RACING2_KIOSKS: '1' },
+    website: {
+      ...KEYS,
+      SPARKADE_RACING2_GENERATION: '1',
+      SPARKADE_RACING2_REPLACE_RACING: '1',
+    },
+    prefix: 'SPARKADE_RACING2_',
+    replaces: 'replaceRacing',
+    room: 'test-track',
+    art: RACING2_ART_ROLE,
+    music: Object.values(RACING2_MUSIC_ROLES) as string[],
+    told: ['Starting grid is ready', 'Track is ready', 'View of race 1 is ready'],
   },
 ] as const;
 
@@ -231,7 +251,7 @@ describe.each(TYPES)('a job for a $of here', (painted) => {
         checkpoint.state.events[0]!.attempt,
       ).map((item) => item.message);
       for (const words of painted.told) expect(shown).toContain(words);
-      expect(shown.filter((message) => /(shooter|fighter) ?2/i.test(message))).toEqual([]);
+      expect(shown.filter((message) => /(shooter|fighter|racing) ?2/i.test(message))).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -119,15 +119,23 @@ export class Renderer {
    *  names. `text()` rewrites "(A)"-style prompt tokens through this map. */
   buttonLabels: ButtonLabels = {};
 
-  constructor(visibleCanvas: HTMLCanvasElement) {
+  /** `seeThrough`: for a game that shows its world on a canvas of its own under
+   * this one (`GameInstance.worldCanvas`). It is drawn on directly, there is no
+   * second canvas to copy from, and so no screen shake. */
+  constructor(
+    visibleCanvas: HTMLCanvasElement,
+    private seeThrough = false,
+  ) {
     this.visible = visibleCanvas;
     this.visible.width = INTERNAL_WIDTH * DISPLAY_SCALE;
     this.visible.height = INTERNAL_HEIGHT * DISPLAY_SCALE;
-    this.visibleCtx = this.visible.getContext('2d', { alpha: false })!;
-    this.canvas = document.createElement('canvas');
-    this.canvas.width = INTERNAL_WIDTH * DISPLAY_SCALE;
-    this.canvas.height = INTERNAL_HEIGHT * DISPLAY_SCALE;
-    this.ctx = this.canvas.getContext('2d', { alpha: false })!;
+    this.visibleCtx = this.visible.getContext('2d', { alpha: seeThrough })!;
+    this.canvas = seeThrough ? visibleCanvas : document.createElement('canvas');
+    if (!seeThrough) {
+      this.canvas.width = INTERNAL_WIDTH * DISPLAY_SCALE;
+      this.canvas.height = INTERNAL_HEIGHT * DISPLAY_SCALE;
+    }
+    this.ctx = seeThrough ? this.visibleCtx : this.canvas.getContext('2d', { alpha: false })!;
     this.ctx.setTransform(DISPLAY_SCALE, 0, 0, DISPLAY_SCALE, 0, 0);
     this.ctx.imageSmoothingEnabled = false;
     this.visibleCtx.imageSmoothingEnabled = false;
@@ -141,8 +149,14 @@ export class Renderer {
     this.ctx.restore();
   }
 
+  /** Nothing drawn here: what lies under a see-through canvas shows. */
+  clearThrough(): void {
+    this.ctx.clearRect(0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);
+  }
+
   /** One blit per frame. Screen shake is applied here as an integer offset. */
   present(): void {
+    if (this.seeThrough) return;
     const now = performance.now();
     let ox = 0;
     let oy = 0;

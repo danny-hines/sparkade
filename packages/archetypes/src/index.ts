@@ -11,6 +11,7 @@ import { platformer2 } from './platformer2/index';
 import { shooter2 } from './shooter2/index';
 import { hshooter2 } from './hshooter2/index';
 import { fighter2 } from './fighter2/index';
+import { racing2 } from './racing2/index';
 
 export const archetypes: Record<ArchetypeId, Archetype> = {
   platformer,
@@ -23,7 +24,7 @@ export const archetypes: Record<ArchetypeId, Archetype> = {
 
 /** Everything the engine can run: the archetypes above plus ones nothing
  * offers (DEV_ARCHETYPE_IDS), booted by the dev playtest page and by stored
- * platformer2, shooter2, hshooter2 and fighter2 games (play screen, library
+ * platformer2, shooter2, hshooter2, fighter2 and racing2 games (play screen, library
  * demo). Kept apart from `archetypes`, which the server, the pipeline and the menus read. */
 export const runtimeArchetypes: Record<RuntimeArchetypeId, Archetype> = {
   ...archetypes,
@@ -31,6 +32,7 @@ export const runtimeArchetypes: Record<RuntimeArchetypeId, Archetype> = {
   shooter2,
   hshooter2,
   fighter2,
+  racing2,
 };
 
 /** The game types this build can install and play, as a kiosk tells the cloud
@@ -156,6 +158,19 @@ export { shooterStyleExample } from './shooter/examples';
 export { adventureStyleExample } from './adventure/examples';
 export { racing, lintRacing, estimateRacingDurationS } from './racing/index';
 export { createRacingGame, RACING_CONTROLS } from './racing/index';
+export {
+  racing2,
+  racing2Archetype,
+  racing2Controls,
+  toRacing2Spec,
+  type Racing2Art,
+} from './racing2/index';
+export { Race, type RaceOptions } from './racing2/race';
+export type { SceneArt, SkyArt } from './racing2/scene';
+export { HOVER_SHEET, STRIDES, type CraftSheet } from './racing2/sheet';
+export { COURSE_STYLES, courseFor, makeCourse } from './racing2/course';
+export { SETTINGS, SETTING_IDS, type SettingId } from './racing2/settings';
+export { WAYS, WAY_IDS, type WayId } from './racing2/ways';
 export type {
   RaceState,
   RacerInput,
@@ -225,3 +240,16 @@ export {
   type RoomPiece,
   type RoomPieceLook,
 } from './loading-room/state';
+export { createTestTrack, type TestTrack, type TestTrackOptions } from './test-track/room';
+export type { TestTrackArt } from './test-track/art';
+export {
+  buffersOf,
+  layRoomLand,
+  raceMap,
+  type LandAsk,
+  type MapAsk,
+  type RaceMap,
+} from './test-track/course';
+export { FACES as TRACK_BOARDS } from './test-track/boards';
+export { lookCut, racerCut, type Cut, type LookName } from './test-track/looks';
+export { STOPS, TrackState, type Stop, type Work } from './test-track/state';

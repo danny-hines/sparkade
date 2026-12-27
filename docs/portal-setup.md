@@ -12,7 +12,7 @@ Open **Terminal** on the Mac and paste:
 
 ```sh
 curl -fL --proto '=https' --proto-redir '=https' \
-  https://github.com/danny-hines/sparkade/releases/download/portal-v0.4.15/install-portal.sh \
+  https://github.com/danny-hines/sparkade/releases/download/portal-v0.5.0/install-portal.sh \
   -o /tmp/install-sparkade-portal.sh && bash /tmp/install-sparkade-portal.sh
 ```
 
@@ -218,6 +218,26 @@ Version **0.4.15** can also play run frames stored with a game: heroes whose arm
 legs turn as whole pieces, made by the cloud when the game is created. The built-in
 platformer includes them. New games may carry asset types a Portal doesn't know yet;
 from this version those are skipped instead of stopping the game from installing.
+Version **0.5.0** brings the new menu: a machine that makes your game while you watch,
+a library of large covers, and games that play themselves when nobody is there. It can
+play the painted (V2) platformers, shooters, fighters, and racers, and asks the cloud
+for them. It also runs beside the arcade menu on a Portal set up as a retro arcade
+machine; see the next section.
+
+## A Portal that also runs the arcade menu
+
+On a Portal that starts in the arcade menu (`dev.portalarcade`), the installer leaves
+the start screen as it is, and Sparkade is one of the menu's apps. The menu keeps
+hold of the USB encoder and passes the controls on. Sparkade asks for each button
+once, the first time it is opened with the controls connected, and keeps its own
+layout from then on.
+**Hold Start and Select for a second** to go back to the menu from Sparkade.
+
+To open Sparkade at power-on instead, rerun the installer with `--make-home`.
+
+On these Portals (Android 10), choose the Wi-Fi network in the Portal's own settings:
+Terminal cannot enter it. ADB turns itself off at every restart; turn it back on in
+**Settings → Debug** before you connect the Mac again.
 
 **Dedicated kiosk option:** setup asks whether to enable on-device app updates.
 This disables Meta's additional OS-wide app-install verifier, which otherwise

@@ -560,6 +560,12 @@ packages them for the built-in platformer. Bundle validation now drops asset ent
 for roles this build doesn't know instead of rejecting the game, so they are never
 downloaded. Cloud generation stores the frames only after every kiosk runs this
 release (`SPARKADE_PLATFORMER_RUN_RIG=1`); until then nothing writes them.
+Release v0.5.0 packages the new menu, the waiting rooms, and every V2 game type through
+`racing2`; the native layer installs WebP, JSON and WAV game files. The shell sends its
+playable types with every cloud job, so an updated Portal gets V2 games wherever the
+site's `SPARKADE_<TYPE>2_KIOSKS` switch is on, and an older one keeps getting the first
+versions. It takes its controls from the arcade menu (`dev.portalarcade`) where that is
+installed, and from the USB encoder itself elsewhere.
 
 The app only downloads from pinned GitHub release hosts, bounds download size/time,
 checks SHA-256 and the installed app's signing certificate, and rejects debug builds,

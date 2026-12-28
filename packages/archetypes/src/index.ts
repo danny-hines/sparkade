@@ -51,6 +51,7 @@ export const earlyArchetypeIds: readonly string[] = [
   'shooter2',
   'hshooter2',
   'racing2',
+  'adventure2',
 ];
 
 export type { Archetype } from './types';

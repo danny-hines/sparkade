@@ -623,6 +623,7 @@ export class Scene {
     for (const q of sim.burns) light(q.x, q.y, 24, 0.9);
     for (const q of sim.hearts) light(q.x, q.y, 22, 0.6);
     for (const q of sim.foes) light(q.x, q.y - 6, 24, q.state === 'wind' ? 0.9 : 0.5);
+    for (const q of sim.hunt?.gems ?? []) light(q.x, q.y - 4, 24, 0.8);
     if (sim.item) light(at(sim.item.x), at(sim.item.y), 36, 0.9);
     if (guardian) light(guardian.x, guardian.y - 6, 58, 0.9);
     for (const door of room.doors)
@@ -637,7 +638,6 @@ export class Scene {
   private floorThings(sim: Adventure2Sim, w: Adventure2World): void {
     const { x, colours } = this;
     const { room } = sim;
-    const open = sim.open();
     for (const id of sim.filled) this.filled((id % COLS) * T, Math.floor(id / COLS) * T, w);
     for (const q of room.plates) {
       const held = sim.stones.some((s) => s.x === q.x && s.y === q.y);
@@ -651,7 +651,7 @@ export class Scene {
     if (w === 0)
       for (const door of room.doors) {
         const tiles = doorTiles(door);
-        if (door.barred && !open) for (const q of tiles) this.bars(q.x * T, q.y * T);
+        if (sim.isShut(door)) for (const q of tiles) this.bars(q.x * T, q.y * T);
         else if (door.on) this.arrow(tiles, door.side);
       }
     for (const burn of sim.burns) {
@@ -663,8 +663,33 @@ export class Scene {
     }
     for (const heart of sim.hearts)
       if (heart.w === w) this.heart(heart.x, heart.y - 3 + Math.sin(this.t * 4) * 1.2, 1.1);
+    for (const gem of sim.hunt?.gems ?? []) {
+      // Those of the other world show faintly, as its foes do.
+      x.globalAlpha = gem.w === w ? 1 : 0.24;
+      this.gem(gem.x, gem.y);
+    }
+    x.globalAlpha = 1;
     if (sim.item && sim.itemShows()) this.item(sim, at(sim.item.x), at(sim.item.y));
     x.globalAlpha = 1;
+  }
+
+  private gem(a: number, b: number): void {
+    const { x } = this;
+    const y = b - 4 + Math.sin(this.t * 3.4 + a) * 1.6;
+    this.oval(a, b + 5, 5, 2.2, '#0004');
+    const cut = (colour: string, ...points: readonly (readonly [number, number])[]) => {
+      x.fillStyle = colour;
+      x.beginPath();
+      for (const [c, d] of points) x.lineTo(a + c, y + d);
+      x.closePath();
+      x.fill();
+    };
+    cut(INK, [-3.6, -6.4], [3.6, -6.4], [7, -2], [0, 7.4], [-7, -2]);
+    cut('#ffcf3f', [-3, -5.2], [3, -5.2], [5.5, -1.9], [0, 5.6], [-5.5, -1.9]);
+    cut('#fff3b8', [-3, -5.2], [3, -5.2], [1.8, -1.9], [-1.8, -1.9]);
+    cut('#e59a1c', [1.8, -1.9], [5.5, -1.9], [0, 5.6]);
+    const beat = Math.sin(this.t * 5 + a * 0.7 + b);
+    if (beat > 0.8) this.oval(a - 3, y - 4, (beat - 0.8) * 9, (beat - 0.8) * 9, '#ffffff');
   }
 
   private filled(px: number, py: number, w: Adventure2World): void {

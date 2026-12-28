@@ -96,7 +96,8 @@ the later races while the first is run. The site offers racing2 early to those a
 the order of the releases does not matter. It starts for a Pi with its update and for a Portal with
 its next APK. `SPARKADE_SHOOTER2_OPEN_EARLY` and `SPARKADE_HSHOOTER2_OPEN_EARLY` (off by default) are
 the same for the two shooters, once level 1 can be flown, for a build that names `shooter2` or
-`hshooter2` there. Any further type that opens early needs both: its place in `earlyArchetypeIds`
+`hshooter2` there, and so is `SPARKADE_ADVENTURE2_OPEN_EARLY` for adventure2, once area 1 can be
+played. Any further type that opens early needs both: its place in `earlyArchetypeIds`
 (`packages/archetypes/src/index.ts`) and the same check on the site.
 
 The Portal's native layer has its own allow-list of cloud requests (`CloudPolicy.cloudRequest`),

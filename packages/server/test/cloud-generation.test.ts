@@ -518,7 +518,7 @@ describe('cloud generation boundary', () => {
     expect(sent).toMatchObject({
       requestedArchetype: 'platformer',
       playableArchetypes: Object.keys(runtimeArchetypes),
-      opensEarly: ['platformer2', 'shooter2', 'hshooter2', 'racing2'],
+      opensEarly: ['platformer2', 'shooter2', 'hshooter2', 'racing2', 'adventure2'],
     });
     expect(Object.keys(runtimeArchetypes)).toContain('platformer2');
     // Listed as a platformer while it was made, stored as what the bundle holds.

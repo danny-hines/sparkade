@@ -51,7 +51,7 @@ import {
 import { straightGround, straightened } from '../src/assets/adventure2-straighten';
 import { cutProps, propsStandIn } from '../src/assets/adventure2-props';
 import { adventure2Parts, adventure2SpecOf } from '../src/pipeline/adventure2-job';
-import { paintMoves } from '../src/pipeline/adventure2-paint';
+import { paintFigure, paintMoves } from '../src/pipeline/adventure2-paint';
 import { diagnosticsForSpec } from '../src/pipeline/repair-analysis';
 import {
   ADVENTURE2_AREA_KEYS,
@@ -70,6 +70,7 @@ import {
   heroSheetPrompt,
   propsPrompt,
 } from '../src/pipeline/adventure2-prompts';
+import { shownMeanwhile } from '../src/pipeline/painting';
 import { plain } from '../src/pipeline/shooter2-world';
 
 const size = async (picture: Buffer) => {
@@ -437,6 +438,46 @@ describe('a painted figure', () => {
     for (let i = 3; i < mine!.data.length; i += 4)
       if (Math.abs(mine!.data[i]! - theirs!.data[i]!) > 60) off++;
     expect(off / (mine!.data.length / 4)).toBeLessThan(0.001);
+  });
+
+  it('is shown with the best there is of it while one board of it is painted again', async () => {
+    const moves = ['hero-act-down', 'hero-act-right', 'hero-act-up'] as const;
+    const [flawed, ...good] = await Promise.all([
+      spoilt('hero-act-down', 'axe', { unarmed: [5] }),
+      ...moves.map((name) => plain(name, 'axe')),
+    ]);
+    const shown: Buffer[] = [];
+    let seen!: () => void;
+    const once = new Promise<void>((resolve) => (seen = resolve));
+    const kit = (first: Buffer) =>
+      ({
+        world: { hero: 'a baker', weapon: { kind: 'axe', look: 'a bread peel' } },
+        version: 'v',
+        model: 'm',
+        cache: { getOrCompute: (_: string, make: () => Promise<unknown>) => make() },
+        paint: async ({ role }: { role: string }) => {
+          if (role === 'adventure2-hero-act-down') return first;
+          // The second try comes only once the first was shown.
+          if (role === 'adventure2-hero-act-down-try2') await once;
+          return good[moves.findIndex((name) => role.startsWith(`adventure2-${name}`))]!;
+        },
+        rethrow: () => {},
+        note: () => {},
+        inPasses: false,
+      }) as unknown as Parameters<typeof paintFigure>[0];
+    const who = { role: 'hero', label: 'The blows', look: 'a baker', armed: true };
+    const show = async ({ webp }: { webp: Buffer }) => {
+      shown.push(webp);
+      seen();
+    };
+    const made = await paintFigure(kit(flawed!), 'heroAct', who, Buffer.from('sheet'), show);
+    expect(shown).toHaveLength(1);
+    expect(await size(shown[0]!)).toEqual(await size(made!.webp));
+    expect(shown[0]!.equals(made!.webp)).toBe(false);
+    // One that is right at once is not shown before it is there.
+    const right = await paintFigure(kit(good[0]!), 'heroAct', who, Buffer.from('sheet'), show);
+    expect(right!.webp.equals(made!.webp)).toBe(true);
+    expect(shown).toHaveLength(1);
   });
 
   it('shows a frame nobody has as its neighbour, and is lost when many are missing', async () => {
@@ -824,5 +865,25 @@ describe('the world of a design', () => {
       world.areas[ADVENTURE2_AREA_KEYS[1]!].line,
       levelIntros[2],
     ]);
+  });
+});
+
+describe('what there is of a picture while a better one is painted', () => {
+  it('is shown at once, or in a cloud pass when the pass ends on it', async () => {
+    const order: string[] = [];
+    const show = async () => void order.push('shown');
+    const paint = async () => {
+      order.push('painted');
+      return 'better';
+    };
+    expect(await shownMeanwhile({ inPasses: false }, show, paint)).toBe('better');
+    expect(order.splice(0)).toEqual(['shown', 'painted']);
+    // The better one has been answered already: nothing is stored twice.
+    expect(await shownMeanwhile({ inPasses: true }, show, paint)).toBe('better');
+    expect(order.splice(0)).toEqual(['painted']);
+    const later = () => Promise.reject(new Error('not yet'));
+    await expect(shownMeanwhile({ inPasses: true }, show, later)).rejects.toThrow('not yet');
+    expect(order.splice(0)).toEqual(['shown']);
+    expect(await shownMeanwhile({ inPasses: false }, undefined, paint)).toBe('better');
   });
 });

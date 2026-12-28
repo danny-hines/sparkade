@@ -109,12 +109,14 @@ import {
   adventure2DesignNote,
   adventure2Game,
   adventure2Parts,
+  adventure2PictureRoles,
   adventure2SpecOf,
 } from './adventure2-job';
 import {
   adventure2IdeaFor,
   adventure2ImageModel,
   adventure2Music,
+  adventure2OpensEarly,
   makesAdventure2,
 } from './adventure2-settings';
 import type { Adventure2WorldLook } from './adventure2-world';
@@ -187,6 +189,8 @@ import {
   shooterStyleInWords,
   fighter2AssetLabel,
   adventure2AssetLabel,
+  ADVENTURE2_ART_ROLE,
+  ADVENTURE2_MUSIC_ROLES,
   hshooter2AssetLabel,
   hshooter2BackdropRoles,
   hshooter2WallRoles,
@@ -3051,14 +3055,17 @@ export class GenerationRunner {
                   ? 'adventure2'
                   : null;
       if (libraryHero || paintedAs) assetWorkspace = openAssetWorkspace();
-      // shooter2.openEarly, hshooter2.openEarly, racing2.openEarly: the same for
-      // these once their first level can be played.
+      // shooter2.openEarly, hshooter2.openEarly, racing2.openEarly and
+      // adventure2.openEarly: the same for these once their first level can be
+      // played.
       const paintedOpensEarly =
         paintedAs === 'shooter2'
           ? shooter2OpensEarly(config, settingsEnv)
           : paintedAs === 'hshooter2'
             ? hshooter2OpensEarly(config, settingsEnv)
-            : paintedAs === 'racing2' && racing2OpensEarly(config, settingsEnv);
+            : paintedAs === 'racing2'
+              ? racing2OpensEarly(config, settingsEnv)
+              : paintedAs === 'adventure2' && adventure2OpensEarly(config, settingsEnv);
 
       /** Rethrows what must end a painting's branch (see `PaintKit.rethrow`). */
       const rethrowWhatEnds = (error: unknown): void => {
@@ -3215,7 +3222,7 @@ export class GenerationRunner {
       }
       const adventure2Work: PaintedWork<Adventure2WorldLook> | null =
         paintedJob && paintedAs === 'adventure2'
-          ? startPainted(paintedJob, adventure2Game(adventure2Idea!))
+          ? startPainted(paintedJob, adventure2Game(adventure2Idea!, paintedOpensEarly))
           : null;
       const paintedWork =
         shooter2Work ?? hshooter2Work ?? fighter2Work ?? racing2Work ?? adventure2Work;
@@ -12530,11 +12537,11 @@ export class GenerationRunner {
       // failure after the open is the host's to settle (lib/generation/steps.ts
       // in apps/site): it tries again, then keeps the game as it was opened.
       //
-      // A racing2, shooter2 or hshooter2 game opens by the same steps, in fewer:
-      // in both places it opens once its first level can be played, which is
-      // when the file it reads its pictures by is written (`racing2Art` and so
-      // on), and has its song. Its cover, its story cards and the other levels
-      // come later.
+      // A racing2, shooter2, hshooter2 or adventure2 game opens by the same
+      // steps, in fewer: in both places it opens once its first level can be
+      // played, which is when the file it reads its pictures by is written
+      // (`racing2Art` and so on), and has its song. Its cover, its story cards
+      // and the other levels come later.
       const opensNow = opensEarly || (paintedOpensEarly && !this.durable);
       const opensInPasses = opensInCloud || (paintedOpensEarly && !!this.durable);
       const [firstLevel, laterLevels] = racing2Work
@@ -12566,7 +12573,14 @@ export class GenerationRunner {
                   pictures: Object.values(RACING2_SKY_ROLES),
                   music: RACING2_MUSIC_ROLES,
                 }
-              : null;
+              : adventure2Work
+                ? {
+                    work: adventure2Work,
+                    art: ADVENTURE2_ART_ROLE,
+                    pictures: adventure2PictureRoles(adventure2Idea!),
+                    music: ADVENTURE2_MUSIC_ROLES,
+                  }
+                : null;
       let opened: { playableAfterMs: number; notReadyAtOpen: string[] } | null =
         (opensInPasses && this.files.readMeta(gameId)?.earlyOpen) || null;
       const storyRoles = ['storyIntro', 'storyBoss', 'storyVictory', 'storyDefeat'];

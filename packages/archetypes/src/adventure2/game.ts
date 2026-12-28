@@ -25,6 +25,7 @@ import { Look, NO_ART, type Adventure2Art } from './look';
 import { Pilot } from './pilot';
 import { START_HEALTH, Adventure2Sim, other, type SimEvent, type SimInput } from './sim';
 import { BREATH_S, WAYS } from './tiles';
+import { TreasureHunt, layGems } from './treasure';
 import { BOTTOM, RoomView, TOP, twoLines } from './view';
 
 const SONGS = ['level1', 'level2', 'level3'] as const;
@@ -51,6 +52,12 @@ export class Adventure2Game implements GameInstance {
   private note: { text: string; t: number } | null = null;
   private toldLaw = false;
   private bossMet = false;
+  /** Gems to gather until the next area is there. */
+  private hunt: TreasureHunt | null = null;
+  /** A game that is played while the rest of it is painted
+   * (`adventure2.openEarly`) shares this record with whoever loads its pictures,
+   * and looks into it from room to room. */
+  private art: Adventure2Art;
 
   constructor(
     private engine: EngineContext,
@@ -59,6 +66,7 @@ export class Adventure2Game implements GameInstance {
     private estimateS: number,
     startAt = 0,
   ) {
+    this.art = art ?? NO_ART;
     const { quest, palette } = spec;
     const scale = difficultyScale(spec.difficulty).fire;
     const setup = {
@@ -82,7 +90,7 @@ export class Adventure2Game implements GameInstance {
     this.view = new RoomView(
       engine,
       this.sim,
-      new Look(art ?? NO_ART),
+      new Look(this.art),
       {
         hero: palette[5] ?? '#ff8a3d',
         foe: palette[8] ?? '#c8504a',
@@ -116,10 +124,16 @@ export class Adventure2Game implements GameInstance {
 
   /** From the start of the area. */
   restart(): void {
+    this.hunt = null;
     this.sim.restartArea();
     this.phase = 'play';
     this.view.death = null;
     this.settle();
+  }
+
+  /** The host does not count a hunt for gems as play. */
+  get waitingForArt(): boolean {
+    return this.hunt !== null;
   }
 
   dispose(): void {
@@ -148,11 +162,14 @@ export class Adventure2Game implements GameInstance {
     });
   }
 
-  /** Nothing left over from the room before. */
+  /** Nothing left over from the room before; and what was painted since is worn
+   * from here on. */
   private settle(): void {
     this.note = null;
     this.map = false;
-    this.view.settle();
+    const { view, sim } = this;
+    view.settle();
+    view.wear(view.look.upTo(this.art, sim.area));
   }
 
   private meetGuardian(): void {
@@ -235,11 +252,12 @@ export class Adventure2Game implements GameInstance {
       if (this.view.slideOn(dt)) this.meetGuardian();
       return;
     }
-    this.playT += dt;
+    if (!this.hunt) this.playT += dt;
     const { sim } = this;
     if (input.X.pressed && !sim.guardian && sim.hero.fallen <= 0) {
       sim.reset();
       this.settle();
+      this.layGems();
       this.view.fadeIn();
       this.engine.sfx.play('uiBack');
       return;
@@ -249,8 +267,9 @@ export class Adventure2Game implements GameInstance {
     const { events } = sim;
     sim.events = [];
     for (const event of events) this.happened(event);
+    if (this.hunt) this.gather(dt, this.hunt);
     this.tellHud();
-    if (sim.leftArea) this.leave();
+    if (sim.leftArea || this.hunt?.done) this.leave();
     else if (sim.over) this.fall();
     else if (sim.ix !== was) this.moveOn(was);
   }
@@ -273,10 +292,34 @@ export class Adventure2Game implements GameInstance {
   }
 
   private leave(): void {
+    if (!this.hunt) {
+      this.engine.sfx.play('win');
+      const next = this.sim.area + 1;
+      const coming = this.engine.lateArt?.prepareLevel(next);
+      if (coming) {
+        this.hunt = new TreasureHunt(next, coming);
+        this.sim.shutIn();
+        this.settle();
+        this.layGems();
+        return;
+      }
+    }
+    this.hunt = null;
     this.hud.score += this.spec.scoring.events.levelClear;
-    this.engine.sfx.play('win');
     this.sim.nextArea();
     this.arrive();
+  }
+
+  private layGems(): void {
+    const { hunt } = this.sim;
+    if (hunt?.shut) hunt.gems = layGems(this.sim, !!this.hook, () => this.engine.rng.next());
+  }
+
+  private gather(dt: number, hunt: TreasureHunt): void {
+    hunt.step(dt);
+    const held = this.sim.hunt!;
+    if (hunt.open && held.shut) this.sim.letOut();
+    else if (held.shut && !held.gems.length) this.layGems();
   }
 
   private moveOn(from: number): void {
@@ -330,6 +373,9 @@ export class Adventure2Game implements GameInstance {
         break;
       case 'heart':
         this.hud.score += events.pickup;
+        break;
+      case 'gem':
+        this.hunt!.count++;
         break;
       case 'win':
         engine.music.stopSong();
@@ -524,8 +570,13 @@ export class Adventure2Game implements GameInstance {
     // In the last fight only what it is doing matters.
     const note = sim.guardian ? null : this.note;
     const text = note?.text ?? this.hint();
-    const lines = text ? twoLines(text, HINT_WIDTH) : [this.area().name];
-    const colour = note || hud.boss ? theme.heading : text ? theme.text : theme.dim;
+    const lines =
+      this.hunt && !note
+        ? this.hunt.lines(this.spec.quest.areas[this.hunt.next]!.name)
+        : text
+          ? twoLines(text, HINT_WIDTH)
+          : [this.area().name];
+    const colour = note || hud.boss || this.hunt ? theme.heading : text ? theme.text : theme.dim;
     lines.forEach((line, n) => {
       r.text(line, W / 2, BOTTOM + (lines.length > 1 ? 3 + n * 10 : 8), colour, {
         align: 'center',

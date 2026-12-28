@@ -732,6 +732,7 @@ its settings work as shooter2's do (`packages/server/src/pipeline/adventure2-set
 | `adventure2.imageModel`       | `SPARKADE_ADVENTURE2_IMAGE_MODEL`       | `meta:muse-image-2.0` | The painter, written `<provider>:<model id>`.                                                                                                 |
 | `adventure2.music`            | `SPARKADE_ADVENTURE2_MUSIC`             | `generated`           | As `shooter2.music`.                                                                                                                          |
 | `adventure2.idea`             | `SPARKADE_ADVENTURE2_IDEA`              | `auto`                | `worlds`, `hook`, or `auto`: what the player's own words ask for (a grappling hook, a parallel world), else one or the other by the job's id. |
+| `adventure2.openEarly`        | `SPARKADE_ADVENTURE2_OPEN_EARLY`        | `false`               | Marks the game ready once area 1 can be played, and makes the rest while it is played.                                                        |
 
 It is designed as an adventure, then one more text step describes its world or two, its people and
 its three areas (`adventure2-world.ts`). No model draws a room: code makes them from the design's own
@@ -763,6 +764,20 @@ A recorded track that never comes back to its start is asked for once more, then
 half a minute and begun again (`fadedTrackFromWav`), so an area is not left without music.
 
 `packages/web/src/stored-adventure2.ts` loads it.
+
+With `openEarly` on, a game is playable once its hero, its objects, area 1's ground (both worlds of
+it) and the first song are stored; `adventure2Art` is then written, and again with everything that
+comes after that. A picture of the hero, of the foes or of the ground that has to be painted again is
+stored in its best version so far and replaced when the better one is there, so that no second try
+holds the start up. The foes, the other areas and songs, the guardian, the cover, the story cards
+and the portraits come while it is played (`packages/web/src/late-art.ts`), and are worn from the
+next room on; a foe whose picture is not there yet is drawn plainly. A player who is through with an
+area before the next one is painted is kept in its last room for that long: its doors are barred,
+nothing hurts, and there are gems to gather, some of them only by the game's own idea
+(`packages/archetypes/src/adventure2/treasure.ts`). They give no points. The bars lift when the next
+area is ready, or after two minutes, when it is drawn plainly until its painting comes. In the cloud
+only a kiosk that names `adventure2` in its job's `opensEarly` is offered one early; website games are
+always finished first.
 
 While one is made, the building screen is the test dungeon (`packages/archetypes/src/test-dungeon`, run
 by `packages/web/src/test-dungeon`): four rooms of the workshop that a robot walks by the game's own

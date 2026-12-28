@@ -21,10 +21,12 @@
 // A ground nobody could paint is drawn plainly in the area's own colours, a foe
 // or the guardian as its mannequin in plain clothes; without its hero a game is
 // not worth playing, so that one fails the job.
+//
+// A game that is played before all of it is painted (`FirstLook`) need not wait
+// for a picture to be painted again: it is given the best there is of it so far.
 import sharp from 'sharp';
 import { TEST_DUNGEON_ROWS, testDungeonKey, testDungeonRooms } from '@sparkade/archetypes';
 import {
-  ADVENTURE2_AREAS,
   type Adventure2ArtManifest,
   type Adventure2Figure,
   type Adventure2Idea,
@@ -96,8 +98,10 @@ import {
   oneTry,
   orPlain,
   painted,
+  shownMeanwhile,
   type PaintAsk,
   type PaintKit,
+  type ShowSoFar,
 } from './painting';
 import { settleAll } from './parallel';
 import { started } from './shooter2-paint';
@@ -132,6 +136,13 @@ export interface Adventure2Paintings extends Painted {
   grounds: readonly (readonly Promise<Ground>[])[];
 }
 
+/** A picture of area 1 as good as it is so far, while some of it is painted
+ * again: a figure, or the ground that is painted last there. */
+export type FirstLook =
+  { figure: Adventure2Figure; made: CutFigure } | { world: Adventure2World; made: Ground };
+/** Whom the player meets in area 1. */
+const MET_FIRST: readonly Adventure2Figure[] = ['heroWalk', 'heroAct', 'foe1', 'foe2'];
+
 /** Who a figure is, for its painter. */
 interface Who {
   /** Names its paintings, and what the build screen calls it. */
@@ -145,13 +156,15 @@ interface Who {
 /** The rows of a figure's sheet that one of its boards fills: painted up to
  * three times until every frame of one or another try is right, each then taken
  * from the try that has it best. They are all of the one character sheet, so
- * they go together. Null when the move is lost. */
+ * they go together. Null when the move is lost. `soFar` is told of what there is
+ * already when it has to be painted again. */
 export async function paintMoves(
   kit: Kit,
   figure: Adventure2Figure,
   name: MoveBoard,
   { role, label, look, armed }: Who,
   sheet: Buffer,
+  soFar?: (rows: () => Promise<Buffer>) => void,
 ): Promise<Buffer | null> {
   const { weapon } = kit.world;
   const template = await boardTemplate(name, weapon.kind);
@@ -184,6 +197,8 @@ export async function paintMoves(
       // The best of all tries so far, frame by frame, may be right already.
       if (!boardFault(bestOf(tries))) break;
       kit.note(`${label}: ${fault}${n < TRIES.needed ? '; painting it again' : ''}`);
+      const usable = n < TRIES.needed && bestFrames(tries);
+      if (usable) soFar?.(() => cutRows(figure, name, usable));
     }
     const best = bestFrames(tries);
     return best && cutRows(figure, name, best);
@@ -195,25 +210,62 @@ const bestOf = (tries: readonly { frames: readonly FrameKept[] }[]): FrameKept[]
   );
 
 /** All of a figure's moves, painted at once after its character sheet; null
- * when one of them is lost. */
-async function paintFigure(
+ * when one of them is lost. `show` is given it once every move is there in some
+ * version while one is painted again; in a cloud job's pass, when the pass ends
+ * on that. */
+export async function paintFigure(
   kit: Kit,
   figure: Adventure2Figure,
   who: Who,
   sheet: Buffer,
+  show?: ShowSoFar<CutFigure>,
 ): Promise<CutFigure | null> {
-  const rows = await settleAll(
-    FIGURE_SHEETS[figure].boards.map((name) =>
-      paintMoves(kit, figure, name as MoveBoard, who, sheet),
-    ),
-  );
+  const { boards } = FIGURE_SHEETS[figure];
+  const join = (rows: readonly Buffer[]) =>
+    kept(kit, `figure-${figure}`, rows, () => joinRows(figure, rows));
+  const best = new Map<string, () => Promise<Buffer>>();
+  let unfinished = boards.length;
+  let shown: Promise<void> | null = null;
+  const showBest = () => {
+    if (!show || shown || !unfinished || best.size < boards.length) return;
+    shown = (async () =>
+      show(await join(await settleAll(boards.map((name) => best.get(name)!())))))();
+    shown.catch(() => {});
+  };
+  const there = (name: string, rows: () => Promise<Buffer>) => {
+    best.set(name, rows);
+    if (!kit.inPasses) showBest();
+  };
+  let rows: (Buffer | null)[];
+  try {
+    rows = await settleAll(
+      boards.map(async (name) => {
+        const whole = await paintMoves(kit, figure, name as MoveBoard, who, sheet, (soFar) =>
+          there(name, soFar),
+        );
+        unfinished--;
+        if (whole) there(name, async () => whole);
+        return whole;
+      }),
+    );
+  } catch (error) {
+    if (kit.inPasses) showBest();
+    await shown;
+    throw error;
+  }
+  await shown;
   if (!rows.every((part) => part !== null)) return null;
-  return kept(kit, `figure-${figure}`, rows, () => joinRows(figure, rows));
+  return join(rows);
 }
 
 /** The guardian or a kind of foe: standing first, then its moves. `sheet` is
  * null when it could not be painted; the figure is then a plain one. */
-function paintCreature(kit: Kit, figure: 'foe1' | 'foe2' | 'guardian', who: Who) {
+function paintCreature(
+  kit: Kit,
+  figure: 'foe1' | 'foe2' | 'guardian',
+  who: Who,
+  show?: ShowSoFar<CutFigure>,
+) {
   const kind = figure === 'guardian' ? 'guardian' : 'foe';
   const name = `${kind}-sheet` as const;
   const { kind: weapon } = kit.world.weapon;
@@ -234,7 +286,7 @@ function paintCreature(kit: Kit, figure: 'foe1' | 'foe2' | 'guardian', who: Who)
   );
   const made = started(
     sheet.then(async (look) => {
-      const cut = look && (await paintFigure(kit, figure, who, look));
+      const cut = look && (await paintFigure(kit, figure, who, look, show));
       if (cut) return cut;
       kit.note(`${who.label}: drawn plainly instead`);
       return kept(kit, `plain-${figure}`, [], () => figureStandIn(figure, weapon));
@@ -244,13 +296,15 @@ function paintCreature(kit: Kit, figure: 'foe1' | 'foe2' | 'guardian', who: Who)
 }
 
 /** The truest of up to three paintings of a ground; the drawn one when none
- * can be played on. */
+ * can be played on. `show` is given the truer of the first two while the third
+ * is painted. */
 async function paintGround(
   kit: Kit,
   area: number,
   world: Adventure2World,
   plans: () => readonly GroundPlan[],
   detail: Buffer | null,
+  show?: ShowSoFar<Ground>,
 ): Promise<Ground> {
   const look = kit.world.areas[ADVENTURE2_AREA_KEYS[area]!];
   const face = look[world ? 'there' : 'here'];
@@ -294,7 +348,11 @@ async function paintGround(
       let best = truest(await settleAll([attempt(1), attempt(2)]));
       if (!best || best.cost > GOOD_GROUND) {
         kit.note(`${ask.label}: a wall stands in the wrong place; painting it again`);
-        best = truest([best, await attempt(3)]);
+        const soFar = best;
+        const third = await shownMeanwhile(kit, soFar && show ? () => show(soFar) : undefined, () =>
+          attempt(3),
+        );
+        best = truest([best, third]);
       }
       if (best) return { webp: best.webp, detail: best.detail };
       kit.note(`${ask.label}: drawn plainly instead`);
@@ -335,12 +393,15 @@ function paintWaitingRoom(kit: Kit, world: Adventure2World): Promise<Buffer | nu
   );
 }
 
-export function paintAdventure2(kit: Kit): Adventure2Paintings {
+/** `show`: for a game that is played before all of it is painted. */
+export function paintAdventure2(kit: Kit, show?: ShowSoFar<FirstLook>): Adventure2Paintings {
   const { world, photo } = kit;
   const player = photo
     ? started(kept(kit, 'photo', [photo], () => prepareImageReference(photo)))
     : null;
   const { idea, weapon } = world;
+  const showFigure = (figure: Adventure2Figure) =>
+    show && MET_FIRST.includes(figure) ? (made: CutFigure) => show({ figure, made }) : undefined;
   const sheet = started(
     (async () => {
       const face = player ? await player : null;
@@ -362,7 +423,7 @@ export function paintAdventure2(kit: Kit): Adventure2Paintings {
     started(
       sheet.then(async (look) => {
         const who = { role: 'hero', label, look: world.hero, armed: true };
-        const made = await paintFigure(kit, figure, who, look);
+        const made = await paintFigure(kit, figure, who, look, showFigure(figure));
         if (made) return made;
         if (figure !== 'heroHook') throw new UnusablePaintingError(`${label} could not be painted`);
         // It throws as it stands, then.
@@ -371,14 +432,19 @@ export function paintAdventure2(kit: Kit): Adventure2Paintings {
       }),
     );
   const foes = (figure: 'foe1' | 'foe2', side: 'here' | 'there') =>
-    paintCreature(kit, figure, {
-      role: figure,
-      label:
-        idea === 'hook'
-          ? `The foes that ${side === 'here' ? 'come close' : 'throw'}`
-          : `The foes of ${world.names[side]}`,
-      look: world.foes[side],
-    }).made;
+    paintCreature(
+      kit,
+      figure,
+      {
+        role: figure,
+        label:
+          idea === 'hook'
+            ? `The foes that ${side === 'here' ? 'come close' : 'throw'}`
+            : `The foes of ${world.names[side]}`,
+        look: world.foes[side],
+      },
+      showFigure(figure),
+    ).made;
   const boss = paintCreature(kit, 'guardian', {
     role: 'guardian',
     label: world.guardian.name,
@@ -419,10 +485,21 @@ export function paintAdventure2(kit: Kit): Adventure2Paintings {
     let made: readonly GroundPlan[] | undefined;
     const plans = () =>
       (made ??= sidesOf(idea).map((_, side) => groundPlan(rooms, side as Adventure2World, edges)));
-    const here = started(paintGround(kit, area, 0, plans, null));
+    const paint = (side: Adventure2World, detail: Buffer | null) =>
+      paintGround(
+        kit,
+        area,
+        side,
+        plans,
+        detail,
+        // The other world's painter waits for the first one's ground anyway.
+        show && !area && side === sidesOf(idea).length - 1
+          ? (made) => show({ world: side, made })
+          : undefined,
+      );
+    const here = started(paint(0, null));
     if (idea === 'hook') return [here];
-    const there = started(here.then(({ detail }) => paintGround(kit, area, 1, plans, detail)));
-    return [here, there];
+    return [here, started(here.then(({ detail }) => paint(1, detail)))];
   });
 
   // The hero and the guardian alone, large, for the pictures they are in.
@@ -503,11 +580,15 @@ export function paintAdventure2(kit: Kit): Adventure2Paintings {
   };
 }
 
-/** What the game reads its painted files by. */
+/** What the game reads its painted files by. `grounds`: for each area, whether
+ * each of its worlds is there; `coming`: the areas something is still painted
+ * for. */
 export const adventure2Manifest = (
-  { idea, glow }: Adventure2WorldLook,
+  { glow }: Adventure2WorldLook,
   figures: Partial<Record<Adventure2Figure, CutFigure>>,
   { props }: CutProps,
+  grounds: Adventure2ArtManifest['grounds'],
+  coming: readonly number[] = [],
 ): Adventure2ArtManifest => ({
   version: 1,
   glow: [glow.here, glow.there],
@@ -515,8 +596,8 @@ export const adventure2Manifest = (
     Object.entries(figures).map(([name, { sheet }]) => [name, sheet]),
   ) as Adventure2ArtManifest['figures'],
   props,
-  // A ground that could not be painted is a drawn picture, so there is always one.
-  grounds: Array.from({ length: ADVENTURE2_AREAS }, () => sidesOf(idea).map(() => true)),
+  grounds,
+  ...(coming.length ? { coming } : {}),
 });
 
 /** What the waiting room reads its own rooms by. */

@@ -19,6 +19,7 @@ import {
   resolvedAdventure2Settings,
   adventure2ForKiosks,
   adventure2GenerationEnabled,
+  adventure2OpensEarly,
   adventure2ReplacesAdventure,
 } from '../src/pipeline/adventure2-settings';
 import { madeAsV2 } from '../src/pipeline/v2-archetypes';
@@ -73,6 +74,7 @@ describe('adventure2 settings', () => {
       { SPARKADE_ADVENTURE2_GENERATION: 'maybe' },
       { SPARKADE_ADVENTURE2_KIOSKS: 'maybe' },
       { SPARKADE_ADVENTURE2_MUSIC: 'loud' },
+      { SPARKADE_ADVENTURE2_OPEN_EARLY: 'soon' },
       { SPARKADE_ADVENTURE2_IMAGE_MODEL: 'someone:else' },
       { SPARKADE_ADVENTURE2_IDEA: 'three-worlds' },
     ])
@@ -89,9 +91,16 @@ describe('adventure2 settings', () => {
       imageModel: 'meta:muse-image-2.0',
       music: 'generated',
       idea: 'auto',
+      openEarly: false,
     });
     // A job that was made keeps its idea, whatever is set later.
     expect(resolvedAdventure2Settings({ adventure2: { idea: 'hook' } }, {}).idea).toBe('hook');
+    expect(adventure2OpensEarly({ adventure2: { openEarly: true } }, {})).toBe(true);
+    const env = { SPARKADE_ADVENTURE2_OPEN_EARLY: '0' };
+    expect(adventure2OpensEarly({ adventure2: { openEarly: true } }, env)).toBe(false);
+    expect(resolvedAdventure2Settings({}, { SPARKADE_ADVENTURE2_OPEN_EARLY: '1' }).openEarly).toBe(
+      true,
+    );
   });
 
   it('makes the adventure the player asks for, or else either', () => {

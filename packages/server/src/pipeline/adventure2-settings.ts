@@ -9,6 +9,7 @@
 // | painter                | adventure2.imageModel       | SPARKADE_ADVENTURE2_IMAGE_MODEL       | meta:muse-image-2.0 |
 // | music                  | adventure2.music            | SPARKADE_ADVENTURE2_MUSIC             | generated           |
 // | idea                   | adventure2.idea             | SPARKADE_ADVENTURE2_IDEA              | auto                |
+// | open at level 1        | adventure2.openEarly        | SPARKADE_ADVENTURE2_OPEN_EARLY        | off                 |
 //
 // The idea is `worlds` (every room exists twice), `hook` (a thrown hook pulls the
 // hero across the drops) or `auto`: what the player's own words ask for, and
@@ -25,7 +26,7 @@ import { nonEmpty } from './platformer2-settings';
 
 export const ADVENTURE2_ARCHETYPE = 'adventure2' as const;
 
-const settings = paintedSettings(ADVENTURE2_ARCHETYPE, 'replaceAdventure');
+const settings = paintedSettings(ADVENTURE2_ARCHETYPE, 'replaceAdventure', { canOpenEarly: true });
 export const {
   generationEnabled: adventure2GenerationEnabled,
   imageModel: adventure2ImageModel,
@@ -33,6 +34,7 @@ export const {
   replaces: adventure2ReplacesAdventure,
   forKiosks: adventure2ForKiosks,
   music: adventure2Music,
+  opensEarly: adventure2OpensEarly,
 } = settings;
 
 type Config = Pick<SparkadeConfig, 'adventure2'>;

@@ -88,13 +88,12 @@ export class Look {
     Record<Adventure2Prop, { canvas: HTMLCanvasElement; w: number; h: number }>
   > = {};
   readonly grounds: Grounds;
+  /** What it was made of, whatever is added to that later. */
+  private art: Adventure2Art;
 
   /** `before`: a look this one takes over whatever they have in common from. */
-  constructor(
-    private art: Adventure2Art,
-    before?: Look,
-    grounds?: Grounds,
-  ) {
+  constructor(art: Adventure2Art, before?: Look, grounds?: Grounds) {
+    this.art = { ...art, figures: { ...art.figures }, props: { ...art.props } };
     this.glow = art.glow;
     this.grounds = grounds ?? before?.grounds ?? new Grounds(art.grounds);
     for (const [key, figure] of Object.entries(art.figures)) {
@@ -153,6 +152,19 @@ export class Look {
       this,
       grounds,
     );
+  }
+
+  /** This look with whatever is in `art` by now: a game that is played while it
+   * is painted has a record that fills up (`adventure2.openEarly`). `area`: the
+   * one the hero is in. What gives way must not be drawn with any more. */
+  upTo(art: Adventure2Art, area: number): Look {
+    this.grounds.take(art.grounds, area);
+    const same = <T extends object>(had: T, now: T) =>
+      Object.keys(now).every((key) => had[key as keyof T] === now[key as keyof T]);
+    if (same(this.art.figures, art.figures) && same(this.art.props, art.props)) return this;
+    const next = new Look(art, this);
+    this.leaveTo(next);
+    return next;
   }
 
   /** Gives back the memory of whatever `next`, made from this one, does without. */
@@ -233,7 +245,16 @@ export class Grounds {
   private spare: HTMLCanvasElement[] = [];
   private rooms = new Map<string, HTMLCanvasElement>();
 
-  constructor(private paintings: Adventure2Art['grounds']) {}
+  constructor(private paintings: Adventure2Art['grounds']) {
+    this.paintings = [...paintings];
+  }
+
+  /** There may be other paintings by now: the rooms of `area`, which the hero is
+   * in, are laid out again if its own are. */
+  take(paintings: Adventure2Art['grounds'], area: number): void {
+    if (this.paintings[area] !== paintings[area]) this.leaveArea();
+    this.paintings = [...paintings];
+  }
 
   /** Forgets the rooms of the area left behind. */
   leaveArea(): void {

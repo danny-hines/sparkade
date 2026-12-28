@@ -6,6 +6,7 @@
 import { adventureStyleExample, toAdventure2Spec } from '@sparkade/archetypes';
 import { loadGolden } from '@sparkade/generation';
 import {
+  ADVENTURE2_AREAS,
   ADVENTURE2_ART_ROLE,
   ADVENTURE2_FIGURE_ROLES,
   ADVENTURE2_MUSIC_ROLES,
@@ -16,16 +17,21 @@ import {
   type Adventure2Idea,
   type Adventure2PictureList,
   type Adventure2Spec,
+  type Adventure2World,
   type AdventureSpec,
   type DesignDoc,
+  type GeneratedGameAssetRole,
 } from '@sparkade/shared';
 import type { CutFigure } from '../assets/adventure2-figures';
+import type { CutProps } from '../assets/adventure2-props';
 import {
   adventure2Manifest,
   mockAdventure2Painting,
   paintAdventure2,
   waitingRoomList,
   type Adventure2Paintings,
+  type FirstLook,
+  type Ground,
 } from './adventure2-paint';
 import { ADVENTURE2_ART_VERSION } from './adventure2-prompts';
 import { ADVENTURE2_ARCHETYPE } from './adventure2-settings';
@@ -40,60 +46,125 @@ import {
   worldFromDesign,
   type Adventure2WorldLook,
 } from './adventure2-world';
-import { storedAsMade, type PaintedGame } from './painted-job';
-import { settleAll } from './parallel';
+import { handedOver, keptParts } from './early-parts';
+import type { PaintedGame } from './painted-job';
 
+/** The area (from 0) that waits for a figure which area 1 is opened without. The
+ * foes are in area 1 as well, and the hook is thrown there, but its first rooms
+ * have no foe, and a hero without a throw of its own throws as it stands. */
+const WAITED_FOR_IN: Partial<Record<Adventure2Figure, number>> = {
+  foe1: 1,
+  foe2: 1,
+  heroHook: 1,
+  guardian: 2,
+  charge: 2,
+};
+
+/** The pictures a game of that idea is played with. */
+export const adventure2PictureRoles = (idea: Adventure2Idea): GeneratedGameAssetRole[] => [
+  ...(Object.keys(ADVENTURE2_FIGURE_ROLES) as Adventure2Figure[])
+    .filter((name) => idea === 'hook' || (name !== 'heroHook' && name !== 'charge'))
+    .map((name) => ADVENTURE2_FIGURE_ROLES[name]),
+  'adventure2Props',
+  ...Array.from({ length: ADVENTURE2_AREAS }, (_, area) =>
+    sidesOf(idea).map((_, world) => adventure2GroundRole(area, world as Adventure2World)),
+  ).flat(),
+];
+
+/** `openEarly`: the game is played before all of it is painted
+ * (`adventure2.openEarly`): the file it is read by is there as soon as the hero,
+ * the objects and area 1's ground are, some of them perhaps in a first version. */
 export const adventure2Game = (
   idea: Adventure2Idea,
-): PaintedGame<Adventure2WorldLook, Adventure2Paintings> => ({
-  archetype: ADVENTURE2_ARCHETYPE,
-  musicFor: 'topDown',
-  hasShip: false,
-  musicRoles: ADVENTURE2_MUSIC_ROLES,
-  artVersion: ADVENTURE2_ART_VERSION,
-  worldVersion: ADVENTURE2_WORLD_VERSION,
-  worldSchema: adventure2WorldSchema(idea),
-  worldPrompt: (design, photo) => adventure2WorldPrompt(design, idea, photo),
-  settledWorld: (answer, design) => settledWorld(answer, design, idea),
-  worldFromDesign: (design) => worldFromDesign(design, idea),
-  paint: paintAdventure2,
-  mockPainting: mockAdventure2Painting,
-  store: async ({ world, figures, props, grounds, waiting }, store) => {
-    const stored = storedAsMade(store);
-    const listed = (webp: Buffer, list: Adventure2PictureList) =>
-      Buffer.from(withAdventure2List(webp, list));
-    const names = Object.keys(figures) as Adventure2Figure[];
-    const [cut, objects] = await settleAll([
-      settleAll(
-        names.map((name) =>
-          stored(figures[name]!, [ADVENTURE2_FIGURE_ROLES[name]], (made) =>
-            made ? [listed(made.webp, { sheet: made.sheet })] : [],
+  openEarly = false,
+): PaintedGame<Adventure2WorldLook, Adventure2Paintings> => {
+  const looks = handedOver<FirstLook>();
+  return {
+    archetype: ADVENTURE2_ARCHETYPE,
+    musicFor: 'topDown',
+    hasShip: false,
+    musicRoles: ADVENTURE2_MUSIC_ROLES,
+    artVersion: ADVENTURE2_ART_VERSION,
+    worldVersion: ADVENTURE2_WORLD_VERSION,
+    worldSchema: adventure2WorldSchema(idea),
+    worldPrompt: (design, photo) => adventure2WorldPrompt(design, idea, photo),
+    settledWorld: (answer, design) => settledWorld(answer, design, idea),
+    worldFromDesign: (design) => worldFromDesign(design, idea),
+    paint: (kit) => paintAdventure2(kit, openEarly ? looks.show : undefined),
+    mockPainting: mockAdventure2Painting,
+    store: async (paintings, store, _has, inPasses = false) => {
+      const { world } = paintings;
+      const names = Object.keys(paintings.figures) as Adventure2Figure[];
+      /** Those that are settled: null for one the game does without. */
+      const figures: Partial<Record<Adventure2Figure, CutFigure | null>> = {};
+      let props: CutProps | null = null;
+      const grounds = paintings.grounds.map((sides) => sides.map(() => false));
+      const { keep, all } = keptParts(
+        store,
+        ADVENTURE2_ART_ROLE,
+        () => {
+          const comes = (area: number) =>
+            grounds[area]!.includes(false) ||
+            names.some((name) => figures[name] === undefined && (WAITED_FOR_IN[name] ?? 0) <= area);
+          const coming = grounds.flatMap((_, area) => (comes(area) ? [area] : []));
+          if (!props || (openEarly ? coming.includes(0) : coming.length)) return null;
+          const painted = Object.fromEntries(
+            names.flatMap((name) => (figures[name] ? [[name, figures[name]]] : [])),
+          ) as Partial<Record<Adventure2Figure, CutFigure>>;
+          return adventure2Manifest(world, painted, props, grounds, coming);
+        },
+        inPasses,
+      );
+      const listed = (webp: Buffer, list: Adventure2PictureList) =>
+        Buffer.from(withAdventure2List(webp, list));
+      const keepFigure = (
+        name: Adventure2Figure,
+        made: CutFigure | null,
+        how?: { early: boolean },
+      ) =>
+        keep(
+          [ADVENTURE2_FIGURE_ROLES[name]],
+          made ? [listed(made.webp, { sheet: made.sheet })] : [],
+          () => (figures[name] = made),
+          how,
+        );
+      const keepGround = (
+        area: number,
+        side: Adventure2World,
+        { webp }: Ground,
+        how?: { early: boolean },
+      ) =>
+        keep([adventure2GroundRole(area, side)], [webp], () => (grounds[area]![side] = true), how);
+      looks.to((look) =>
+        'figure' in look
+          ? keepFigure(look.figure, look.made, { early: true })
+          : keepGround(0, look.world, look.made, { early: true }),
+      );
+      await all([
+        ...names.map((name) => paintings.figures[name]!.then((made) => keepFigure(name, made))),
+        paintings.props.then((made) =>
+          keep(['adventure2Props'], [listed(made.webp, { props: made.props })], () => {
+            props = made;
+          }),
+        ),
+        ...paintings.waiting.map((room, side) =>
+          room.then((webp) =>
+            keep(
+              [ADVENTURE2_ROOM_ROLES[side]!],
+              webp ? [listed(webp, waitingRoomList(world))] : [],
+              () => {},
+            ),
           ),
         ),
-      ),
-      stored(props, ['adventure2Props'], (made) => [listed(made.webp, { props: made.props })]),
-      settleAll(
-        waiting.map((room, side) =>
-          stored(room, [ADVENTURE2_ROOM_ROLES[side]!], (webp) =>
-            webp ? [listed(webp, waitingRoomList(world))] : [],
+        ...paintings.grounds.flatMap((sides, area) =>
+          sides.map((ground, side) =>
+            ground.then((made) => keepGround(area, side as Adventure2World, made)),
           ),
         ),
-      ),
-      settleAll(
-        grounds.flatMap((sides, area) =>
-          sides.map((ground, world) =>
-            stored(ground, [adventure2GroundRole(area, world as 0 | 1)], ({ webp }) => [webp]),
-          ),
-        ),
-      ),
-    ] as const);
-    const made = Object.fromEntries(
-      names.flatMap((name, n) => (cut[n] ? [[name, cut[n]]] : [])),
-    ) as Partial<Record<Adventure2Figure, CutFigure>>;
-    const manifest = adventure2Manifest(world, made, objects);
-    await store([ADVENTURE2_ART_ROLE], [Buffer.from(JSON.stringify(manifest))]);
-  },
-});
+      ]);
+    },
+  };
+};
 
 /** What the design step is told besides: it knows the older adventure, whose
  * rules a story must not promise here. */

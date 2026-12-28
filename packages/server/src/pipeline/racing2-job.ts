@@ -31,10 +31,14 @@ import {
   type Racing2World,
 } from './racing2-world';
 
-/** `lit`: told what the painted sky of a race is like, as soon as it is stored. */
+/** `lit`: told what the painted sky of a race is like, as soon as it is stored.
+ * `openEarly`: the game is raced before all of it is painted
+ * (`racing2.openEarly`), so the file it is read by is there as soon as race 1
+ * is, and is written again with the sky of each later race. */
 export const racing2Game = (
   design: Pick<DesignDoc, 'title'>,
   lit?: (race: Racing2Race, sky: Racing2Sky) => void,
+  openEarly = false,
 ): PaintedGame<Racing2World, Racing2Paintings> => ({
   archetype: RACING2_ARCHETYPE,
   musicFor: 'race',
@@ -48,23 +52,23 @@ export const racing2Game = (
   worldFromDesign,
   paint: paintRacing2,
   mockPainting: mockRacing2Painting,
-  store: async ({ world, racers, surfaces, props, skies }, store) => {
+  store: async ({ world, racers, surfaces, props, skies }, store, has) => {
     const stored = storedAsMade(store);
     const { bits, pad } = packagedPictures();
     const others = standIns(world.place);
-    const [{ sheet }, views] = await settleAll([
+    const there: Partial<Record<Racing2Race, Racing2Sky>> = {};
+    const views = RACING2_RACES.map((race) =>
+      stored(skies[race], [RACING2_SKY_ROLES[race]], ({ webp }) => [webp]).then(({ about }) => {
+        lit?.(race, about);
+        there[race] = about;
+      }),
+    );
+    // What every race is raced in.
+    const shared = settleAll([
       stored(
         racers,
         [RACING2_PICTURE_ROLES.racers, RACING2_PICTURE_ROLES.wheels],
         ({ webp, wheels }) => (wheels ? [webp, wheels] : [webp]),
-      ),
-      settleAll(
-        RACING2_RACES.map((race) =>
-          stored(skies[race], [RACING2_SKY_ROLES[race]], ({ webp }) => [webp]).then((view) => {
-            lit?.(race, view.about);
-            return view;
-          }),
-        ),
       ),
       ...surfaces.map(({ picture, made }) => {
         // Stored again under each name it stands in for.
@@ -80,11 +84,29 @@ export const racing2Game = (
       }),
       stored(props, [RACING2_PICTURE_ROLES.props], (webp) => [webp]),
       store([RACING2_PICTURE_ROLES.bits, RACING2_PICTURE_ROLES.pad], [bits, pad]),
-    ] as const);
-    const about = Object.fromEntries(
-      RACING2_RACES.map((race, n) => [race, views[n]!.about]),
-    ) as Record<Racing2Race, Racing2Sky>;
-    const manifest = racing2Manifest(world, sheet, about, seedsOf(design));
-    await store([RACING2_ART_ROLE], [Buffer.from(JSON.stringify(manifest))]);
+    ] as const).then(([{ sheet }]) => sheet);
+    /** Writes the file it is read by, with the skies there are. */
+    const list = async (): Promise<void> => {
+      const { level1, ...later } = there;
+      const manifest = racing2Manifest(
+        world,
+        await shared,
+        { level1: level1!, ...later },
+        seedsOf(design),
+      );
+      const early = !later.level2 || !later.level3;
+      await store([RACING2_ART_ROLE], [Buffer.from(JSON.stringify(manifest))], { early });
+    };
+    if (!openEarly) {
+      await settleAll([shared, ...views]);
+      return list();
+    }
+    // A cloud job's pass starts from what the one before it stored: those skies
+    // are waited for, so that the file never says less than it did.
+    const [, ...later] = views;
+    const known = views.filter((_, n) => !n || has(RACING2_SKY_ROLES[RACING2_RACES[n]!]));
+    let listed = settleAll([shared, ...known]).then(list);
+    const again = later.map((sky) => sky.then(() => (listed = listed.then(list))));
+    await settleAll([shared, ...views, listed, ...again]);
   },
 });

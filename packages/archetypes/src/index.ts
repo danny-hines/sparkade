@@ -42,6 +42,12 @@ export const runtimeArchetypes: Record<RuntimeArchetypeId, Archetype> = {
  * same registry the kiosks' bundle checks use, so the two cannot disagree. */
 export const playableArchetypeIds: readonly string[] = Object.keys(runtimeArchetypes);
 
+/** The game types this build can open once their first level is made, and keep
+ * up to date while they are played (`CloudGenerationInput.opensEarly`): their
+ * loader takes art that comes later, and the game has something to do for a
+ * player who gets to a level before it is there. */
+export const earlyArchetypeIds: readonly string[] = ['platformer2', 'racing2'];
+
 export type { Archetype } from './types';
 export { platformerStyleExample, towerExampleLevel } from './platformer/examples';
 export {

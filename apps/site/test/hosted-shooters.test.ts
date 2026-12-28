@@ -106,7 +106,7 @@ const TYPES = [
     of: 'racing',
     other: 'shooter',
     kiosks: { ...KEYS, SPARKADE_RACING2_GENERATION: '1', SPARKADE_RACING2_KIOSKS: '1' },
-    more: {},
+    more: { openEarly: false },
     website: {
       ...KEYS,
       SPARKADE_RACING2_GENERATION: '1',
@@ -200,6 +200,50 @@ describe.each(TYPES)(
     });
   },
 );
+
+describe('a racing game that can be played from race 1 on', () => {
+  const on = {
+    ...KEYS,
+    SPARKADE_RACING2_GENERATION: '1',
+    SPARKADE_RACING2_KIOSKS: '1',
+    SPARKADE_RACING2_REPLACE_RACING: '1',
+    SPARKADE_RACING2_OPEN_EARLY: '1',
+  };
+  const early = (opensEarly?: string[], env: Record<string, string> = on) =>
+    kioskPainted(
+      {
+        requestedArchetype: 'racing',
+        playableArchetypes: NEW_KIOSK,
+        ...(opensEarly ? { opensEarly } : {}),
+      },
+      env,
+    )?.config.racing2?.openEarly;
+
+  it('is made for a kiosk that says it can wait for the rest, and for no other', () => {
+    expect(early(['platformer2', 'racing2'])).toBe(true);
+    // A build from before this opens whatever it is offered, and could not go on
+    // from there: it gets the game when it is finished.
+    expect(early()).toBe(false);
+    expect(early(['platformer2'])).toBe(false);
+    expect(early(['racing2'], { ...on, SPARKADE_RACING2_OPEN_EARLY: '0' })).toBe(false);
+    expect(websitePainted('racing', on)?.config.racing2?.openEarly).toBe(false);
+  });
+
+  it('keeps what the kiosk says through the check of its request', () => {
+    const input = {
+      promptText: 'A lighthouse keeper races gulls.',
+      idempotencyKey: 'kiosk-early-test',
+      sourceKind: 'typed',
+      requestedArchetype: 'racing',
+      playableArchetypes: NEW_KIOSK,
+      opensEarly: ['racing2'],
+    };
+    const job = newKioskJob(validateCloudInput(input), undefined, on);
+    expect(job.state.config?.racing2?.openEarly).toBe(true);
+    for (const opensEarly of ['racing2', ['Racing 2'], ['racing2', 'racing2']])
+      expect(() => validateCloudInput({ ...input, opensEarly })).toThrow('Invalid creation inputs');
+  });
+});
 
 describe.each(TYPES)('a job for a $of here', (painted) => {
   const { type, of, other, kiosks, room } = painted;

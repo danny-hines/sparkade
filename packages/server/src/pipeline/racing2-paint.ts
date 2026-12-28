@@ -417,18 +417,23 @@ export function rivalNames(levels: unknown): string[] {
     .filter((name): name is string => typeof name === 'string' && !!name.trim());
 }
 
-/** What the game reads its painted files by. */
+/** What the game reads its painted files by. Written before every sky is there
+ * only for a game that opens early: a later race is then without its own. */
 export function racing2Manifest(
   world: Racing2World,
   sheet: Racing2Sheet,
-  skies: Readonly<Record<Racing2Race, Racing2Sky>>,
+  skies: Readonly<Partial<Record<Racing2Race, Racing2Sky>> & { level1: Racing2Sky }>,
   seeds: Readonly<Record<Racing2Race, number>>,
 ): Racing2ArtManifest {
   return {
     version: 1,
     ride: world.ride,
     place: world.place,
-    races: byName(RACING2_RACES, (race) => ({ seed: seeds[race], sky: skies[race] })),
+    races: {
+      level1: { seed: seeds.level1, sky: skies.level1 },
+      level2: { seed: seeds.level2, ...(skies.level2 ? { sky: skies.level2 } : {}) },
+      level3: { seed: seeds.level3, ...(skies.level3 ? { sky: skies.level3 } : {}) },
+    },
     sheet,
     ...(RACING2_WHEELED.includes(world.ride) ? { wheels: true as const } : {}),
     // The wide cell is 1024 by 512, less what its neighbours could bleed into.

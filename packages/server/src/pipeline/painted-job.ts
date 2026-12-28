@@ -103,6 +103,9 @@ export interface PaintedJob {
   painter: ImageEditModel;
   /** Recorded music is wanted. */
   music: boolean;
+  /** The game is played before all of it is made: the first level's track is
+   * stored without waiting for one that has to be recorded again. */
+  openEarly?: boolean;
   mock: boolean;
   /** Mock mode only: how long a painting takes (SPARKADE_MOCK_IMAGE_DELAY). */
   mockDelay?(role: string): Promise<void>;
@@ -411,20 +414,36 @@ async function recordMusic<World extends PaintedWorld>(
   };
   const before = SHOOTER2_MUSIC_TRACKS.map(kept);
   if (before.every((wav) => wav !== null)) return;
-  const made = await settleAll(
-    SHOOTER2_MUSIC_TRACKS.map(async (track, n) => ({
-      track,
-      wav: before[n] ?? (await make(track))?.wav,
-    })),
-  );
-  const heard = made.flatMap(({ track, wav }) => (wav ? [{ track, wav }] : []));
-  for (const { track, wav } of levelTracks(heard)) {
-    const { model, promptSha256 } = shooter2MusicAsk(music, track, mock, musicFor);
-    await workspace.storePaintedMusic(archetype, musicRoles[track], {
-      wav,
-      model,
-      promptVersion: SHOOTER2_MUSIC_PROMPT_VERSION,
-      promptSha256,
+  const there = new Map<Shooter2MusicTrack, Buffer>();
+  const made = SHOOTER2_MUSIC_TRACKS.map(async (track, n) => {
+    const wav = before[n] ?? (await make(track))?.wav;
+    if (wav) there.set(track, wav);
+  });
+  /** As stored now, so that a track is not stored again as it is. */
+  const asStored = new Map(SHOOTER2_MUSIC_TRACKS.map((track, n) => [track, before[n]]));
+  const keep = async (): Promise<void> => {
+    const heard = SHOOTER2_MUSIC_TRACKS.flatMap((track) => {
+      const wav = there.get(track);
+      return wav ? [{ track, wav }] : [];
     });
+    for (const { track, wav } of levelTracks(heard)) {
+      if (asStored.get(track)?.equals(wav)) continue;
+      const { model, promptSha256 } = shooter2MusicAsk(music, track, mock, musicFor);
+      await workspace.storePaintedMusic(archetype, musicRoles[track], {
+        wav,
+        model,
+        promptVersion: SHOOTER2_MUSIC_PROMPT_VERSION,
+        promptSha256,
+      });
+      asStored.set(track, wav);
+    }
+  };
+  if (job.openEarly) {
+    // In a cloud job's pass every track has come, or will not in this one; here
+    // the others are still on their way when the first level's is in.
+    await Promise.allSettled(durable ? made : made.slice(0, 1));
+    if (there.has('level1')) await keep();
   }
+  await settleAll(made);
+  await keep();
 }

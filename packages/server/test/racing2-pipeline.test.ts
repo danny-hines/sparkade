@@ -143,7 +143,7 @@ describe('a racing2 job on a local server (mock)', () => {
       const seeds = RACING2_RACES.map((race) => art.races[race].seed);
       expect(new Set(seeds).size).toBe(3);
       for (const race of RACING2_RACES) {
-        const { haze, light } = art.races[race].sky;
+        const { haze, light } = art.races[race].sky!;
         for (const v of [...haze, ...light!.sun, ...light!.shade]) {
           expect(v).toBeGreaterThanOrEqual(0);
           expect(v).toBeLessThan(1.5);

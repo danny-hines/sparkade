@@ -13,7 +13,10 @@ import {
 
 const tick = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function setup(initial: LateArtState, options: { maxWaitMs?: number } = {}) {
+function setup(
+  initial: LateArtState,
+  options: { maxWaitMs?: number; hasLevel?: (level: number) => boolean } = {},
+) {
   let state: LateArtState | undefined = initial;
   const loads: Record<string, string>[] = [];
   const adopted: (LikenessAssets | null)[] = [];
@@ -120,6 +123,32 @@ describe('createLateArt', () => {
     expect(late.prepareLevel(0)).toBeNull();
     expect(late.prepareLevel(1)).toBeNull();
     expect(late.prepareLevel(2)).not.toBeNull();
+    late.stop();
+  });
+
+  it('goes by what the game’s own loader has, where it says', async () => {
+    const has = new Set([0]);
+    const { late, serve } = setup(
+      { finishing: true, pending: ['racing2SkyLevel2'], versions: {} },
+      { hasLevel: (level) => has.has(level) },
+    );
+    expect(late.prepareLevel(0)).toBeNull();
+    const waiting = late.prepareLevel(1);
+    expect(waiting).not.toBeNull();
+    let over = false;
+    void waiting!.then(() => (over = true));
+    // It is listed as stored before it is loaded here.
+    serve({ finishing: true, pending: [], versions: { racing2SkyLevel2: 's2' } });
+    await tick(30);
+    expect(over).toBe(false);
+    has.add(1);
+    await waiting;
+    expect(late.prepareLevel(1)).toBeNull();
+    // When nothing more will come, there is nothing to wait for.
+    const never = late.prepareLevel(2);
+    serve(undefined);
+    await never;
+    expect(late.prepareLevel(2)).toBeNull();
     late.stop();
   });
 

@@ -215,19 +215,7 @@ export class GameHost {
       ...(fadeAttractMusic ? { musicVol: 0 } : {}),
     });
     this.music = new ChiptunePlayer(this.audio, opts.spec.music);
-    for (const [track, bytes] of Object.entries(opts.recordedMusic ?? {})) {
-      if (!bytes || opts.silent) continue;
-      // decodeAudioData detaches its input; the caller keeps its own copy.
-      void this.audio
-        .context()
-        .decodeAudioData(bytes.slice(0))
-        .then((buffer) => {
-          if (!this.disposed) this.music.setRecordedTrack(track as RecordedTrackName, buffer);
-        })
-        .catch(() => {
-          /* an undecodable track leaves that song playing from its notes */
-        });
-    }
+    this.adoptMusic(opts.recordedMusic ?? {});
     const rng = new Rng(opts.spec.seed);
     this.sfx = new SfxSynth(
       this.audio,
@@ -573,6 +561,24 @@ export class GameHost {
       ctx.platformerProps = { ...ctx.platformerProps, ...likeness.platformerProps };
     if (likeness.platformerBackdrops)
       ctx.platformerBackdrops = { ...ctx.platformerBackdrops, ...likeness.platformerBackdrops };
+  }
+
+  /** Take recorded music (audio file bytes) in place of the notes it stands for,
+   * at the start or, for a game still being made, when it is recorded. */
+  adoptMusic(tracks: Readonly<Partial<Record<RecordedTrackName, ArrayBuffer>>>): void {
+    for (const [track, bytes] of Object.entries(tracks)) {
+      if (!bytes || this.opts.silent) continue;
+      // decodeAudioData detaches its input; the caller keeps its own copy.
+      void this.audio
+        .context()
+        .decodeAudioData(bytes.slice(0))
+        .then((buffer) => {
+          if (!this.disposed) this.music.setRecordedTrack(track as RecordedTrackName, buffer);
+        })
+        .catch(() => {
+          /* an undecodable track leaves that song playing from its notes */
+        });
+    }
   }
 
   private playAgain(): void {

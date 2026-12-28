@@ -19,7 +19,7 @@ import {
   type ScoreRow,
   type WifiStatus,
 } from '@sparkade/shared';
-import { playableArchetypeIds, runtimeArchetypes } from '@sparkade/archetypes';
+import { earlyArchetypeIds, playableArchetypeIds, runtimeArchetypes } from '@sparkade/archetypes';
 import type { GameDetail, SettingsPayload } from './api';
 
 /** Follow-up interval while one of this kiosk's games is still building in the cloud. */
@@ -733,6 +733,7 @@ export class PortalRuntime {
         // The cloud may answer with any type named here, so the list is this
         // build's own registry, the one `validatePortalBundle` accepts.
         playableArchetypes: [...playableArchetypeIds],
+        opensEarly: [...earlyArchetypeIds],
       };
       if (!input.promptText || !input.idempotencyKey) throw new Error('A game idea is required');
       if (value('requestedArchetype'))

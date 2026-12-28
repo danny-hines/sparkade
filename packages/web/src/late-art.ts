@@ -1,7 +1,7 @@
 // Art that is still being made while a game is played.
 //
-// A server with `platformer2.openEarly` on marks a game ready as soon as its
-// hero and first level exist and keeps painting the rest. GET /api/games/:id
+// A server with `platformer2.openEarly` or `racing2.openEarly` on marks a game
+// ready as soon as its first level exists and keeps painting the rest. GET /api/games/:id
 // then carries `lateArt`: whether work is still going, the asset roles still
 // on the way, and a short content version per stored role.
 //
@@ -95,6 +95,9 @@ export interface LateArtOptions<Assets> {
   load(assets: Assets, versions: Record<string, string>): Promise<LikenessAssets | null>;
   /** Give newly loaded art to the running game's host. */
   adopt(likeness: LikenessAssets | null): void;
+  /** Whether a level (0-based) has all its art, by the roles still on the way.
+   * Left out, a platformer's: `rolesBeforeLevel`. */
+  hasLevel?(level: number, pending: ReadonlySet<string>): boolean;
   pollMs?: number;
   waitPollMs?: number;
   maxWaitMs?: number;
@@ -108,6 +111,9 @@ export function createLateArt<Assets>(options: LateArtOptions<Assets>): LateArt 
   const delay =
     options.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const maxWaitMs = options.maxWaitMs ?? LATE_ART_MAX_WAIT_MS;
+  const hasLevel =
+    options.hasLevel ??
+    ((level, onTheWay) => !rolesBeforeLevel(level).some((role) => onTheWay.has(role)));
   let finishing = options.initial.finishing;
   let pending = new Set(options.initial.pending);
   let loaded = { ...options.initial.versions };
@@ -159,9 +165,10 @@ export function createLateArt<Assets>(options: LateArtOptions<Assets>): LateArt 
 
   return {
     prepareLevel(level: number): Promise<void> | null {
-      const needed = rolesBeforeLevel(level);
-      const waitingOn = () => finishing && needed.some((role) => pending.has(role));
-      if (stopped || (!waitingOn() && !inFlight)) return null;
+      const waitingOn = () => finishing && !hasLevel(level, pending);
+      // The art a refresh is loading now may be this level's; where the game's own
+      // loader answers for its levels, that is known already.
+      if (stopped || (!waitingOn() && (!inFlight || options.hasLevel))) return null;
       const deadline = now() + maxWaitMs;
       return (async () => {
         for (;;) {

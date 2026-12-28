@@ -29,15 +29,18 @@ const TRACKS = [
 
 export type RecordedMusic = Partial<Record<RecordedTrackName, ArrayBuffer>>;
 
+/** `have`: tracks that were loaded before, for a game whose music is still being
+ * recorded while it is played. */
 export async function loadRecordedMusic(
   gameId: string,
   assets: Partial<GameAssetAvailability>,
   assetUrlFor: (filename: AssetFileName) => string = (filename) => api.assetUrl(gameId, filename),
+  have: ReadonlySet<string> = new Set(),
 ): Promise<RecordedMusic> {
   const tracks: RecordedMusic = {};
   await Promise.all(
     TRACKS.map(async ([track, role]) => {
-      if (!assets[role]) return;
+      if (!assets[role] || have.has(track)) return;
       try {
         const response = await fetch(assetUrlFor(GENERATED_GAME_ASSET_FILES[role]));
         if (response.ok) tracks[track] = await response.arrayBuffer();

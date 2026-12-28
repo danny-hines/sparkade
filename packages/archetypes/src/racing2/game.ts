@@ -35,6 +35,7 @@ import {
   restartCup,
   type ClassifiedEntry,
 } from '../racing/simulation';
+import { BonusLap } from './bonus-lap';
 import { COLORS, Race, RIVAL_SCALES, type Cue } from './race';
 import type { SceneArt, SkyArt } from './scene';
 import type { SettingId } from './settings';
@@ -43,6 +44,8 @@ import type { SettingId } from './settings';
 export interface Racing2Art extends Omit<SceneArt, keyof SkyArt> {
   ride: Racing2Ride;
   place: SettingId;
+  /** Read when each race begins: in a game that is still being made, a later one
+   * gets its own sky while the first is run. */
   races: Record<Racing2Race, SkyArt & { seed: number }>;
   /** Each racer's colour on the little map, the player's first. */
   colors?: readonly string[];
@@ -116,7 +119,13 @@ export function rivalScales(
 /** The numbers over a race are drawn in every so many frames. */
 const HUD_EVERY = 3;
 
-type Phase = 'title' | 'race' | 'results' | 'standings' | 'over';
+/** The next race is still being made. It may be a moment away: the results stay
+ * up for that long before the lap that fills the time begins; and once it is
+ * made, that is said for so long before it is raced. */
+const MOMENT_S = 0.8;
+const SAID_S = 2.2;
+
+type Phase = 'title' | 'race' | 'results' | 'lap' | 'standings' | 'over';
 
 export class Racing2Game implements GameInstance {
   private race: Race;
@@ -134,6 +143,10 @@ export class Racing2Game implements GameInstance {
    * drawn in this one. */
   private standing = 0;
   private fresh = true;
+  /** For the next race to be made, from when the player asked for it: `t` counts
+   * from there until it is, and from then on once it is. */
+  private wait: { ready: boolean; t: number } | null = null;
+  private bonus: BonusLap | null = null;
 
   constructor(
     private engine: EngineContext,
@@ -161,33 +174,43 @@ export class Racing2Game implements GameInstance {
   get worldCanvas(): HTMLCanvasElement {
     return this.race.scene.canvas;
   }
+  /** The next race is being made: this is no part of the cup. */
+  get waitingForArt(): boolean {
+    return !!this.wait;
+  }
   private get level(): 0 | 1 | 2 {
     return Math.min(
       2,
-      this.phase === 'results' || this.phase === 'standings' || this.phase === 'over'
+      this.phase === 'results' ||
+        this.phase === 'lap' ||
+        this.phase === 'standings' ||
+        this.phase === 'over'
         ? this.cup.history.length + (this.art.startAt ?? 0) - 1
         : this.cup.raceIndex,
     ) as 0 | 1 | 2;
   }
 
+  /** A race's art and how it is laid out. */
+  private course(level: 0 | 1 | 2) {
+    const { art } = this;
+    const { seed, ...sky } = art.races[RACING2_RACES[level]!];
+    const { ride, place, colors } = art;
+    return [
+      { ...art, ...sky },
+      { seed, level, ride, place, ...(colors ? { colors } : {}) },
+    ] as const;
+  }
   private load(): Race {
     const { art, spec, engine } = this;
     const level = this.cup.raceIndex as 0 | 1 | 2;
-    const { seed, ...sky } = art.races[RACING2_RACES[level]!];
-    return new Race(
-      { ...art, ...sky },
-      {
-        seed,
-        level,
-        ride: art.ride,
-        place: art.place,
-        autopilot: engine.attract ?? false,
-        scales: rivalScales(spec, level),
-        ...(art.colors ? { colors: art.colors } : {}),
-        ...(art.width ? { width: art.width, height: Math.round((art.width * H) / W) } : {}),
-        ...(this.race ? { after: this.race } : {}),
-      },
-    );
+    const [world, options] = this.course(level);
+    return new Race(world, {
+      ...options,
+      autopilot: engine.attract ?? false,
+      scales: rivalScales(spec, level),
+      ...(art.width ? { width: art.width, height: Math.round((art.width * H) / W) } : {}),
+      ...(this.race ? { after: this.race } : {}),
+    });
   }
 
   start(): void {
@@ -214,15 +237,22 @@ export class Racing2Game implements GameInstance {
   private enter(phase: Phase): void {
     this.phase = phase;
     this.t = 0;
-    if (phase !== 'race') this.motors.stop();
+    if (phase !== 'race' && phase !== 'lap') this.motors.stop();
+    if (phase !== 'lap') this.bonus = null;
   }
 
   update(dt: number, input: InputSnapshot): void {
     const { engine, race } = this;
     const { attract } = engine;
     this.t += dt;
+    if (this.phase === 'lap') return this.fill(dt, input);
     if (this.phase !== 'race') {
       race.idle(dt);
+      if (this.wait) {
+        if (this.wait.ready) return this.onward();
+        if ((this.wait.t += dt) > MOMENT_S) this.celebrate();
+        return;
+      }
       // START belongs to the host.
       const on = this.t > 0.25 && (input.A.pressed || (this.phase === 'title' && input.B.pressed));
       if (on || (attract && this.t > (this.phase === 'title' ? 1.5 : 3))) this.next();
@@ -240,6 +270,11 @@ export class Racing2Game implements GameInstance {
     }
     if (race.race.over) return this.finish();
     if (race.race.countdown > 0) return;
+    this.sound();
+  }
+
+  private sound(): void {
+    const { race } = this;
     const me = race.race.racers[PLAYER_INDEX]!;
     // The engine voices know V1's hover racers: tell them how fast this is of
     // what its own ride can do.
@@ -251,7 +286,12 @@ export class Racing2Game implements GameInstance {
         boosting: me.boostT > 0 || race.bodies[PLAYER_INDEX]!.turbo > 0,
         drifting: me.drifting,
       },
-      race.race.racers.map(({ s, x, speed, finished }) => ({ s, x, speed: speed * k, finished })),
+      race.race.racers.map(({ s, x, speed, finished }, i) => ({
+        s,
+        x,
+        speed: speed * k,
+        finished: finished || (race.alone && i !== PLAYER_INDEX),
+      })),
       PLAYER_INDEX,
       race.length,
     );
@@ -282,27 +322,11 @@ export class Racing2Game implements GameInstance {
     if (this.phase === 'results') {
       engine.sfx.play('uiSelect');
       if (this.done) return this.enter('standings');
-      this.from = this.elapsed;
-      this.race = this.load();
-      this.enter('title');
-      const level = this.cup.raceIndex;
-      const finale = level === 2;
-      const { name, title, titleQuote } = spec.boss;
-      const named = title.toLowerCase().includes(name.toLowerCase());
-      const who = named ? title : `${name}, ${title}`;
-      engine.cards.show([
-        {
-          title: spec.levels[level]!.name,
-          lines: [
-            spec.story.levelIntros[level] ?? '',
-            ...(finale ? [spec.story.bossIntro, titleQuote ? `${who}: "${titleQuote}"` : who] : []),
-          ],
-          artRole: finale ? 'boss' : 'intro',
-          stage: { index: level + 1, total: 3 },
-          portrait: engine.portrait,
-        },
-      ]);
-      this.play();
+      const coming = engine.lateArt?.prepareLevel(this.cup.raceIndex) ?? null;
+      if (!coming) return this.onward();
+      const wait = (this.wait = { ready: false, t: 0 });
+      const ready = () => void Object.assign(wait, { ready: true, t: 0 });
+      coming.then(ready, ready);
       return;
     }
     if (this.phase === 'standings') {
@@ -319,12 +343,61 @@ export class Racing2Game implements GameInstance {
     }
   }
 
+  /** To the race after the one that was run. */
+  private onward(): void {
+    const { engine, spec } = this;
+    this.wait = null;
+    this.from = this.elapsed;
+    this.race = this.load();
+    this.enter('title');
+    const level = this.cup.raceIndex;
+    const finale = level === 2;
+    const { name, title, titleQuote } = spec.boss;
+    const named = title.toLowerCase().includes(name.toLowerCase());
+    const who = named ? title : `${name}, ${title}`;
+    engine.cards.show([
+      {
+        title: spec.levels[level]!.name,
+        lines: [
+          spec.story.levelIntros[level] ?? '',
+          ...(finale ? [spec.story.bossIntro, titleQuote ? `${who}: "${titleQuote}"` : who] : []),
+        ],
+        artRole: finale ? 'boss' : 'intro',
+        stage: { index: level + 1, total: 3 },
+        portrait: engine.portrait,
+      },
+    ]);
+    this.play();
+  }
+
+  /** The next race is not there yet: a lap to themselves until it is. */
+  private celebrate(): void {
+    this.bonus = new BonusLap(...this.course(this.level), this.race);
+    this.race = this.bonus.race;
+    this.race.autopilot = this.engine.attract ?? false;
+    this.enter('lap');
+  }
+  private fill(dt: number, input: InputSnapshot): void {
+    const { race, bonus, wait, engine } = this;
+    if (!bonus || !wait) return;
+    race.update(dt, input);
+    for (const cue of race.cues) {
+      if (cue === 'place' || cue === 'last' || cue === 'go') continue;
+      const [event, gain] = SOUNDS[cue];
+      engine.sfx.play(event, { gain });
+    }
+    if (bonus.step(dt)) engine.sfx.play('pickup', { gain: 0.6 });
+    this.sound();
+    if (wait.ready && (wait.t += dt) > SAID_S) this.onward();
+  }
+
   restart(): void {
     this.motors.stop();
+    this.wait = null;
     if (this.phase === 'standings' || this.phase === 'over') {
       restartCup(this.cup);
       this.elapsed = this.from = 0;
-    } else if (this.phase === 'results') {
+    } else if (this.phase === 'results' || this.phase === 'lap') {
       // That race again: take back what it gave.
       for (const { index, place } of this.cup.history.pop() ?? []) {
         this.cup.points[index]! -= CUP_POINTS[place - 1] ?? 0;
@@ -348,14 +421,16 @@ export class Racing2Game implements GameInstance {
     // Nothing else is drawn over a race that is being run, so its numbers and
     // little map may stand for a few frames: putting them on the screen anew
     // every frame cost a Pi 3 six frames a second.
-    const steady = this.phase === 'race' && !this.paused && !this.engine.cards.active;
+    const running = this.phase === 'race' || this.phase === 'lap';
+    const steady = running && !this.paused && !this.engine.cards.active;
     this.fresh = !steady || --this.standing <= 0;
     if (this.fresh) {
       this.standing = steady ? HUD_EVERY : 0;
       this.engine.renderer.clearThrough();
     }
     // Flies along the course ahead until the race starts, and once it is run.
-    if (this.phase === 'race') this.race.render();
+    if (this.bonus) this.race.extra = this.bonus.specks();
+    if (running) this.race.render();
     else this.race.render(this.t + (this.phase === 'title' ? 0 : 0.5));
   }
 
@@ -404,6 +479,7 @@ export class Racing2Game implements GameInstance {
     if (engine.cards.active) return;
     const level = spec.levels[this.level]!;
     if (this.phase === 'race') return this.race.drawHud(engine.renderer.ctx);
+    if (this.phase === 'lap') return this.drawLap();
     if (this.phase === 'title') {
       const name = level.name.toUpperCase();
       const scale = this.fits(name, 4);
@@ -460,11 +536,30 @@ export class Racing2Game implements GameInstance {
       }
       this.say(`${cup.points[index] ?? 0} PTS`, 438, y, color, 1, 'right');
     });
-    if (this.phase !== 'over')
+    if (this.wait) this.say('ONE MOMENT', W / 2, 222, CYAN, 1, 'center');
+    else if (this.phase !== 'over')
       this.prompt(
         standings ? 'TO GO ON' : this.done ? 'FOR THE CUP RESULT' : 'FOR THE NEXT RACE',
         222,
       );
+  }
+
+  /** The lap between two races: the sparks so far, and what it is waiting for. */
+  private drawLap(): void {
+    const { cup, table, wait } = this;
+    this.race.drawDash(this.engine.renderer.ctx);
+    this.say(`${this.bonus?.count ?? 0}`, 12, 10, GOLD, 4);
+    this.say('SPARKS', 14, 46, '#ffffff');
+    const next = cup.raceIndex === 2 ? 'THE FINAL RACE' : `RACE ${cup.raceIndex + 1}`;
+    const won = table[0]?.index === PLAYER_INDEX;
+    if (wait?.ready) {
+      const said = `${next} IS READY`;
+      this.band(104, 46);
+      this.say(said, W / 2, 116, GOLD, this.fits(said, 3), 'center');
+      return;
+    }
+    this.say(won ? 'VICTORY LAP' : 'BONUS LAP', W / 2, 12, GOLD, 3, 'center');
+    this.say(`${next} IS STILL BEING PAINTED`, W / 2, 42, '#ffffff', 1, 'center');
   }
 
   get hud(): HudState {

@@ -88,6 +88,15 @@ build that does not know the field installs the finished game as before, so the 
 releases does not matter. The switch is read when a job is admitted; turning it off changes only
 new jobs.
 
+`SPARKADE_RACING2_OPEN_EARLY` in the site's environment (off by default) does the same for racing2,
+once race 1 can be raced. Here the kiosk build matters: every build that knows `early` opens whatever
+type it is offered, but only one that names `racing2` in the `opensEarly` list of its jobs can take
+the later races while the first is run. The site offers racing2 early to those alone
+(`apps/site/lib/hosted-shooters.ts`), and an older build gets the finished game as before, so again
+the order of the releases does not matter. It starts for a Pi with its update and for a Portal with
+its next APK. Any further type that opens early needs both: its place in `earlyArchetypeIds`
+(`packages/archetypes/src/index.ts`) and the same check on the site.
+
 The Portal's native layer has its own allow-list of cloud requests (`CloudPolicy.cloudRequest`),
 checked on the exact text of each path. A new query field or file kind the web shell sends
 must be added there too, in the same APK; the shell's tests do not run that Java check.

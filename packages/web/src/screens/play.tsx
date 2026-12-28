@@ -34,7 +34,7 @@ export function PlayScreen(props: {
         const game = await takePlayableGame(props.id);
         if (disposed || !canvasRef.current) return;
         const { spec } = game;
-        lateArt = game.startLateArt((art) => host?.adoptArt(art));
+        lateArt = game.startLateArt(() => host);
 
         // Hand raw input over to the engine for the duration of play.
         shellInput.setSuspended(true);

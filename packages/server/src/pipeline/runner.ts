@@ -128,7 +128,12 @@ import { castInto as castFighter2, type Fighter2World } from './fighter2-world';
 import { startPainted, type PaintedJob, type PaintedWork } from './painted-job';
 import { racing2Game } from './racing2-job';
 import { racing2Plan, rivalNames, seedsOf } from './racing2-paint';
-import { makesRacing2, racing2ImageModel, racing2Music } from './racing2-settings';
+import {
+  makesRacing2,
+  racing2ImageModel,
+  racing2Music,
+  racing2OpensEarly,
+} from './racing2-settings';
 import { castInto as castRacing2, worded, type Racing2World } from './racing2-world';
 import { SHOOTER2_GAME } from './shooter2-job';
 import { makesShooter2, shooter2ImageModel, shooter2Music } from './shooter2-settings';
@@ -172,6 +177,9 @@ import {
   adventure2AssetLabel,
   hshooter2AssetLabel,
   racing2AssetLabel,
+  RACING2_ART_ROLE,
+  RACING2_MUSIC_ROLES,
+  RACING2_SKY_ROLES,
   shooter2AssetLabel,
   bossRecipePlan,
   isBossRecipeArchetype,
@@ -3021,6 +3029,8 @@ export class GenerationRunner {
                   ? 'adventure2'
                   : null;
       if (libraryHero || paintedAs) assetWorkspace = openAssetWorkspace();
+      // racing2.openEarly: the same for a racing2 game once race 1 can be raced.
+      const raceOpensEarly = paintedAs === 'racing2' && racing2OpensEarly(config, settingsEnv);
 
       // ---- shooter2, hshooter2, fighter2, racing2 and adventure2 (painted-job.ts) ---------
       // Its world, paintings and music start now, from the design alone, beside
@@ -3066,6 +3076,7 @@ export class GenerationRunner {
                     ? {
                         painter: racing2ImageModel(config, settingsEnv),
                         music: racing2Music(config, settingsEnv) === 'generated',
+                        openEarly: raceOpensEarly,
                         ...(photo ? { photo } : {}),
                       }
                     : {
@@ -3149,13 +3160,17 @@ export class GenerationRunner {
         paintedJob && paintedAs === 'racing2'
           ? startPainted(
               paintedJob,
-              racing2Game(design, (race, sky) => {
-                // The waiting room lights race 1's land by it.
-                if (race === 'level1')
-                  feed('progress', 'The light of race 1 is set', 'building-assets', {
-                    racing2Sky: sky,
-                  });
-              }),
+              racing2Game(
+                design,
+                (race, sky) => {
+                  // The waiting room lights race 1's land by it.
+                  if (race === 'level1')
+                    feed('progress', 'The light of race 1 is set', 'building-assets', {
+                      racing2Sky: sky,
+                    });
+                },
+                raceOpensEarly,
+              ),
             )
           : null;
       if (racing2Work && paintedJob) {
@@ -12392,7 +12407,7 @@ export class GenerationRunner {
         return { meta, storedArchetype, storedArchetypeVersion };
       };
 
-      // ---- platformer2 "open early" (platformer2.openEarly) -------------------
+      // ---- "open early" (platformer2.openEarly, racing2.openEarly) ------------
       // The game is copied into place and marked ready as soon as its hero and
       // key art are done and the rest of level 1's art (level 1 background,
       // opening picture, enemies, props, portrait) has either settled or is
@@ -12413,25 +12428,43 @@ export class GenerationRunner {
       // late only makes the game open later, at worst when it is finished. A
       // failure after the open is the host's to settle (lib/generation/steps.ts
       // in apps/site): it tries again, then keeps the game as it was opened.
+      //
+      // A racing2 game opens by the same steps, in fewer: it has no stand-ins,
+      // so in both places it opens once race 1 is whole (the racers, the place
+      // and the first sky, listed in its `racing2Art` file, and race 1's song).
+      // Its cover, its story cards and the other races come later.
+      const opensNow = opensEarly || (raceOpensEarly && !this.durable);
+      const opensInPasses = opensInCloud || (raceOpensEarly && !!this.durable);
+      const firstLevel = raceOpensEarly ? 'Race 1' : 'Level 1';
       let opened: { playableAfterMs: number; notReadyAtOpen: string[] } | null =
-        (opensInCloud && this.files.readMeta(gameId)?.earlyOpen) || null;
-      const lateArt: ReadonlyArray<readonly [Promise<unknown>, readonly string[]]> = [
-        [platformerBackdropTask, Object.values(PLATFORMER_BACKDROP_ASSET_ROLES)],
-        [storyTask, ['storyIntro', 'storyBoss', 'storyVictory', 'storyDefeat']],
-        [platformerBossTask, ['platformerBoss']],
-        [platformerEnemyTask, Object.values(PLATFORMER_ENEMY_ASSET_ROLES)],
-        [
-          platformerPropTask,
-          [
-            ...Object.values(PLATFORMER_PROP_ASSET_ROLES),
-            ...Object.values(PLATFORMER_FIXTURE_ASSET_ROLES),
-          ],
-        ],
-        [portraitTask, ['generatedPortrait']],
-        [portraitDefeatTask, ['generatedPortraitDefeat']],
-        [platformer2HeroRepairTask, []],
-        [platformer2TerrainTask, PLATFORMER2_TERRAIN_ROLES],
-      ];
+        (opensInPasses && this.files.readMeta(gameId)?.earlyOpen) || null;
+      const storyRoles = ['storyIntro', 'storyBoss', 'storyVictory', 'storyDefeat'];
+      const lateArt: ReadonlyArray<readonly [Promise<unknown>, readonly string[]]> = racing2Work
+        ? [
+            [keyArtTask, ['keyArt']],
+            [storyTask, storyRoles],
+            [racing2Work.painted, Object.values(RACING2_SKY_ROLES)],
+            [racing2Work.music, Object.values(RACING2_MUSIC_ROLES)],
+            [portraitTask, ['generatedPortrait']],
+            [portraitDefeatTask, ['generatedPortraitDefeat']],
+          ]
+        : [
+            [platformerBackdropTask, Object.values(PLATFORMER_BACKDROP_ASSET_ROLES)],
+            [storyTask, storyRoles],
+            [platformerBossTask, ['platformerBoss']],
+            [platformerEnemyTask, Object.values(PLATFORMER_ENEMY_ASSET_ROLES)],
+            [
+              platformerPropTask,
+              [
+                ...Object.values(PLATFORMER_PROP_ASSET_ROLES),
+                ...Object.values(PLATFORMER_FIXTURE_ASSET_ROLES),
+              ],
+            ],
+            [portraitTask, ['generatedPortrait']],
+            [portraitDefeatTask, ['generatedPortraitDefeat']],
+            [platformer2HeroRepairTask, []],
+            [platformer2TerrainTask, PLATFORMER2_TERRAIN_ROLES],
+          ];
       let syncing: Promise<void> = Promise.resolve();
       let syncQueued = false;
       let stopSyncing = false;
@@ -12459,7 +12492,7 @@ export class GenerationRunner {
           }
         });
       };
-      if (opensEarly) {
+      if (opensNow) {
         // The job may now stop waiting before the final join, so no task may
         // be left without a rejection handler.
         const settled = (task: Promise<unknown>): Promise<void> =>
@@ -12476,40 +12509,50 @@ export class GenerationRunner {
             scheduleSync();
           });
         }
-        const level1Art = [
-          {
-            name: 'level 1 background',
-            done: Promise.race([
-              roleStored(PLATFORMER_BACKDROP_ASSET_ROLES.level1),
-              settled(platformerBackdropTask),
-            ]),
-          },
-          {
-            name: 'level 1 ground',
-            done: Promise.race([
-              roleStored(PLATFORMER2_TERRAIN_ROLES[0]),
-              settled(platformer2TerrainTask),
-            ]),
-          },
-          { name: 'opening picture', done: settled(storyAssets.intro) },
-          {
-            name: 'enemies',
-            done: Promise.race([
-              Promise.all(Object.values(PLATFORMER_ENEMY_ASSET_ROLES).map(roleStored)),
-              settled(platformerEnemyTask),
-            ]),
-          },
-          { name: 'props', done: settled(platformerPropTask) },
-          { name: 'portrait', done: settled(portraitTask) },
-        ];
+        const level1Art = racing2Work
+          ? []
+          : [
+              {
+                name: 'level 1 background',
+                done: Promise.race([
+                  roleStored(PLATFORMER_BACKDROP_ASSET_ROLES.level1),
+                  settled(platformerBackdropTask),
+                ]),
+              },
+              {
+                name: 'level 1 ground',
+                done: Promise.race([
+                  roleStored(PLATFORMER2_TERRAIN_ROLES[0]),
+                  settled(platformer2TerrainTask),
+                ]),
+              },
+              { name: 'opening picture', done: settled(storyAssets.intro) },
+              {
+                name: 'enemies',
+                done: Promise.race([
+                  Promise.all(Object.values(PLATFORMER_ENEMY_ASSET_ROLES).map(roleStored)),
+                  settled(platformerEnemyTask),
+                ]),
+              },
+              { name: 'props', done: settled(platformerPropTask) },
+              { name: 'portrait', done: settled(portraitTask) },
+            ];
         const arrived = new Set<string>();
         for (const art of level1Art) void art.done.then(() => arrived.add(art.name));
-        // A failed hero or key art fails the job exactly as before, at the join below.
-        const heroAndKeyArt = await Promise.all([platformer2HeroTask, keyArtTask]).then(
+        // A failed hero or key art, or whatever stops a race 1, fails the job
+        // exactly as before, at the join below.
+        const canOpen = await (
+          racing2Work
+            ? Promise.all([
+                Promise.race([roleStored(RACING2_ART_ROLE), racing2Work.painted]),
+                Promise.race([roleStored(RACING2_MUSIC_ROLES.level1), racing2Work.music]),
+              ])
+            : Promise.all([platformer2HeroTask, keyArtTask])
+        ).then(
           () => true,
           () => false,
         );
-        if (heroAndKeyArt) {
+        if (canOpen) {
           const [, musicReady] = await Promise.all([
             Promise.race([
               Promise.all(level1Art.map((art) => art.done)),
@@ -12556,7 +12599,9 @@ export class GenerationRunner {
               archetypeVersion: stored.storedArchetypeVersion,
             });
             this.finishing.set(gameId, { pending });
-            this.db.updateJob(jobId, { detail: 'Ready to play; finishing the later levels' });
+            this.db.updateJob(jobId, {
+              detail: `Ready to play; finishing the later ${raceOpensEarly ? 'races' : 'levels'}`,
+            });
             feed('complete', `${spec.meta.title} is ready to play`, 'done', {
               title: spec.meta.title,
               tagline: spec.meta.tagline,
@@ -12600,18 +12645,20 @@ export class GenerationRunner {
         const stored = new Set<string>(
           readGameAssetManifest(assetWorkspace.dir)?.assets.map((asset) => asset.role),
         );
-        const level1IsWhole =
-          made(platformer2HeroTask) &&
-          made(keyArtTask) &&
-          (made(platformerBackdropTask) || stored.has(PLATFORMER_BACKDROP_ASSET_ROLES.level1)) &&
-          (made(platformer2TerrainTask) || terrainDone.has(0)) &&
-          made(storyAssets.intro) &&
-          made(platformerEnemyTask) &&
-          made(platformerPropTask) &&
-          made(portraitTask) &&
-          // A game opens with its own music (the composed music is in: this
-          // is not called while it is pending).
-          made(recordedMusicTask);
+        const level1IsWhole = racing2Work
+          ? stored.has(RACING2_ART_ROLE) &&
+            (made(racing2Work.music) || stored.has(RACING2_MUSIC_ROLES.level1))
+          : made(platformer2HeroTask) &&
+            made(keyArtTask) &&
+            (made(platformerBackdropTask) || stored.has(PLATFORMER_BACKDROP_ASSET_ROLES.level1)) &&
+            (made(platformer2TerrainTask) || terrainDone.has(0)) &&
+            made(storyAssets.intro) &&
+            made(platformerEnemyTask) &&
+            made(platformerPropTask) &&
+            made(portraitTask) &&
+            // A game opens with its own music (the composed music is in: this
+            // is not called while it is pending).
+            made(recordedMusicTask);
         if (!level1IsWhole) return;
         const opening = opened ?? {
           playableAfterMs: Date.now() - startedAt,
@@ -12630,7 +12677,7 @@ export class GenerationRunner {
           archetypeVersion: game.storedArchetypeVersion,
         });
         if (!opened)
-          feed('progress', 'Level 1 is ready to play; making the rest', 'building-assets', {
+          feed('progress', `${firstLevel} is ready to play; making the rest`, 'building-assets', {
             finishing: true,
             elapsedMs: opening.playableAfterMs,
           });
@@ -12644,7 +12691,7 @@ export class GenerationRunner {
 
       const finishingAssets = await Promise.allSettled(finishingTasks);
       if (this.durable?.suspended()) {
-        if (opensInCloud && !musicPending) {
+        if (opensInPasses && !musicPending) {
           try {
             await openInCloud();
           } catch (error) {

@@ -1293,8 +1293,8 @@ export interface GameMetaFile {
   /** Present only on a generated platformer2 game: how its hero was made
    * (packages/server/src/pipeline/platformer2-hero.ts). */
   platformer2Hero?: Platformer2HeroRecord;
-  /** Present only on a platformer2 game that was opened early
-   * (`platformer2.openEarly`): how long after the job started it became
+  /** Present only on a platformer2 or racing2 game that was opened early
+   * (`platformer2.openEarly`, `racing2.openEarly`): how long after the job started it became
    * playable, how long until all its art was finished (absent while the
    * background work is still running, or when it was cut short), and the
    * level 1 pieces that had not arrived when it opened. */
@@ -1844,6 +1844,9 @@ export interface SparkadeConfig {
     /** `generated` (the default) asks a music model for a recorded track a race
      * and one for the last lap; `composed` plays the spec's note data only. */
     music?: 'composed' | 'generated';
+    /** Mark the game ready once race 1 can be raced, and make the rest while it
+     * is played. Default false. */
+    openEarly?: boolean;
   };
   /** Server-only adventure2 generation settings; absent means all defaults.
    * Read ONLY through packages/server/src/pipeline/adventure2-settings.ts. */

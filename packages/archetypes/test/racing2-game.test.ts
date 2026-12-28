@@ -37,6 +37,7 @@ const { racing2Archetype, rivalScales, toRacing2Spec, cupSeconds } =
   await import('../src/racing2/index');
 const { racing } = await import('../src/racing/index');
 const { Racing2Game } = await import('../src/racing2/game');
+const { BonusLap } = await import('../src/racing2/bonus-lap');
 type Art = import('../src/racing2/index').Racing2Art;
 type Game = InstanceType<typeof Racing2Game>;
 
@@ -171,6 +172,122 @@ describe('racing2 cup', () => {
     expect(most).toBeGreaterThan(0.2);
     // Half a lug a picture looks the same both ways.
     expect(most).toBeLessThan(0.42);
+  });
+
+  describe('while the next race is still being made', () => {
+    const held = { ...input(), B: { held: true, pressed: false, released: false } };
+    /** Race 1 is run and the button pressed; `arrive` says race 2 is made. */
+    const waiting = () => {
+      let arrive!: () => void;
+      const made = new Promise<void>((resolve) => (arrive = resolve));
+      const prepareLevel = vi.fn((level: number) => (level === 1 ? made : null));
+      const { engine, said, cards, songs } = engineFor({ lateArt: { prepareLevel } });
+      const game = new Racing2Game(engine, spec, art());
+      game.start();
+      runRace(game);
+      onward(game);
+      const inside = game as unknown as {
+        phase: string;
+        bonus: { count: number } | null;
+        race: { alone: boolean; race: { over: boolean; racers: { s: number; speed: number }[] } };
+      };
+      const drive = (seconds: number) => {
+        for (let k = 0; k < seconds * 60; k++) game.update(1 / 60, held);
+      };
+      return { game, inside, drive, arrive, prepareLevel, said, cards, songs };
+    };
+
+    it('gives the player a lap to themselves, which ends when it is there', async () => {
+      const { game, inside, drive, arrive, prepareLevel, said, cards, songs } = waiting();
+      expect(prepareLevel).toHaveBeenCalledWith(1);
+      const { score } = game.hud;
+      const { shown } = cards;
+      const [cardsBefore, songsBefore] = [shown.length, songs.length];
+      expect(inside.phase).toBe('results');
+      expect(game.waitingForArt).toBe(true);
+      drive(1);
+      expect(inside.phase).toBe('lap');
+      expect(inside.race.alone).toBe(true);
+      // On the course just raced: nothing is laid or loaded for it.
+      expect(chip).toMatchObject({ made: 1, entered: 0 });
+      said.length = 0;
+      // Longer than a race may take: it neither ends nor counts.
+      drive(480);
+      expect(inside.phase).toBe('lap');
+      expect(inside.race.race.over).toBe(false);
+      expect(inside.bonus!.count).toBeGreaterThan(20);
+      expect(new Set(said)).toContain('pickup');
+      expect(game.hud.score).toBe(score);
+      expect(game.result).toBeNull();
+      game.render();
+      expect(shown).toHaveLength(cardsBefore);
+
+      arrive();
+      await Promise.resolve();
+      await Promise.resolve();
+      drive(1);
+      // It is said first.
+      expect(inside.phase).toBe('lap');
+      drive(2);
+      expect(inside.phase).toBe('title');
+      expect(game.waitingForArt).toBe(false);
+      expect(chip.entered).toBe(1);
+      expect(shown.at(-1)![0]!.title).toBe(spec.levels[1]!.name);
+      expect(songs).toHaveLength(songsBefore + 1);
+      runRace(game);
+      onward(game);
+      expect(inside.phase).toBe('title');
+    }, 60_000);
+
+    it('goes straight on when it was only a moment away', async () => {
+      const { inside, drive, arrive } = waiting();
+      drive(0.2);
+      arrive();
+      await Promise.resolve();
+      await Promise.resolve();
+      drive(0.1);
+      expect(inside.phase).toBe('title');
+    }, 60_000);
+
+    it('can run the race before it again instead', async () => {
+      const { game, inside, drive, arrive } = waiting();
+      drive(3);
+      expect(inside.phase).toBe('lap');
+      game.restart();
+      expect(inside.phase).toBe('title');
+      expect(game.waitingForArt).toBe(false);
+      expect(game.hud.score).toBeLessThan(1000);
+      // What was waited for changes nothing now.
+      arrive();
+      await Promise.resolve();
+      onward(game);
+      drive(5);
+      expect(inside.phase).toBe('race');
+      expect(chip).toMatchObject({ made: 1, entered: 0 });
+      game.dispose();
+    }, 60_000);
+
+    it.each(['hover', 'kart', 'moto', 'jetski', 'runner'] as const)(
+      'has sparks to take and nothing to trip over for a %s',
+      (ride) => {
+        const { engine } = engineFor();
+        const game = new Racing2Game(engine, spec, art({ ride }));
+        const { race } = game as unknown as { race: ConstructorParameters<typeof BonusLap>[2] };
+        const lap = new BonusLap({} as never, { seed: 7, level: 0, place: 'land', ride }, race);
+        lap.race.autopilot = true;
+        for (let k = 0; k < 60 * 60; k++) {
+          lap.race.update(1 / 60, input());
+          lap.step(1 / 60);
+          expect(lap.race.cues).not.toContain('hit');
+        }
+        expect(lap.count).toBeGreaterThan(5);
+        const specks = lap.specks();
+        expect(specks.length).toBeGreaterThan(4);
+        expect(specks.length).toBeLessThan(50);
+        for (const { x, y, z } of specks) expect(Number.isFinite(x + y + z)).toBe(true);
+      },
+      60_000,
+    );
   });
 
   it('drives itself in a demo', () => {

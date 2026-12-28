@@ -160,7 +160,9 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
 - racing2 (optional, absent by default): experimental painted 3D racer, with the same settings:
   generation (env SPARKADE_RACING2_GENERATION), replaceRacing (makes a Racing request one; env
   SPARKADE_RACING2_REPLACE_RACING), imageModel (about twenty pictures a game; env
-  SPARKADE_RACING2_IMAGE_MODEL) and music (env SPARKADE_RACING2_MUSIC).
+  SPARKADE_RACING2_IMAGE_MODEL) and music (env SPARKADE_RACING2_MUSIC); openEarly (default false;
+  env SPARKADE_RACING2_OPEN_EARLY) marks the game ready once race 1 can be raced and makes the rest
+  while it is played.
   See README "racing2 generation".
 - adventure2 (optional, absent by default): experimental painted adventure built around one idea,
   with the same settings: generation (env SPARKADE_ADVENTURE2_GENERATION), replaceAdventure (makes an

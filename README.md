@@ -642,6 +642,7 @@ drives it. It is never in `ARCHETYPE_IDS`, and its settings work as shooter2's d
 | none                    | `SPARKADE_RACING2_KIOSKS`         | off                   | In the site's environment, with `generation` on too: a Racing job from a kiosk that says it can play `racing2` is made as one. |
 | `racing2.imageModel`    | `SPARKADE_RACING2_IMAGE_MODEL`    | `meta:muse-image-2.0` | The painter, written `<provider>:<model id>`.                                                                                  |
 | `racing2.music`         | `SPARKADE_RACING2_MUSIC`          | `generated`           | As `shooter2.music`.                                                                                                           |
+| `racing2.openEarly`     | `SPARKADE_RACING2_OPEN_EARLY`     | `false`               | Marks the game ready once race 1 can be raced, and makes the rest while it is played.                                          |
 
 It is designed as a racing game, then one more text step says how they race (`hover`, `kart`,
 `moto`, `jetski` or `runner`) and where (`land`, `city`, `ship`, `clouds` or `space`), and describes
@@ -665,6 +666,15 @@ the player; what is finished stands along a little road at the top. The doors to
 the game can be played. It opens when the job's first event says `makes: "racing2"`, and is told in
 three more what to lay its land with before the art is described. `/?dev=loading-room&game=<id>` on
 a dev server plays it with a finished game's own build events; `scripts/track-art.mts` made its art.
+
+With `openEarly` on, a game is playable once its racers, its place, the first sky and the first
+song are stored (`racing2Art` is then written without the later skies, and again with each). The
+other skies and songs, the cover, the story cards and the portraits come while it is played
+(`packages/web/src/late-art.ts`). A player who is through with a race before the next one has its sky
+gets a lap to themselves on the course they just raced, with sparks to take that fill the boost
+(`packages/archetypes/src/racing2/bonus-lap.ts`): it cannot be lost, gives no points, and ends when
+the next race is ready. A sky that never comes is raced under race 1's. In the cloud only a kiosk that
+names `racing2` in its job's `opensEarly` is offered one early; website games are always finished first.
 
 The world is on a canvas of its own under the game's (`packages/engine/src/world-canvas.ts`), at
 1024x600 even on a Pi 3, and needs WebGL. `/?dev=racing2` tries any way of moving in any place.

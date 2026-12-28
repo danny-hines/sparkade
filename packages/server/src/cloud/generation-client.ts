@@ -21,7 +21,7 @@ import type { NewJobInputs } from '../pipeline/runner';
 import type { Db } from '../storage/db';
 import type { GameFiles } from '../storage/files';
 import type { SseHub } from '../pipeline/sse';
-import { playableArchetypeIds, runtimeArchetypes } from '@sparkade/archetypes';
+import { earlyArchetypeIds, playableArchetypeIds, runtimeArchetypes } from '@sparkade/archetypes';
 
 export interface CloudMirrorState {
   costUsd: number | null;
@@ -249,7 +249,14 @@ export class CloudGenerationClient {
     const form = new FormData();
     // The cloud may answer with any type named here, so the list is this
     // build's own registry, the one `validateBundle` accepts.
-    form.set('input', JSON.stringify({ ...input, playableArchetypes: playableArchetypeIds }));
+    form.set(
+      'input',
+      JSON.stringify({
+        ...input,
+        playableArchetypes: playableArchetypeIds,
+        opensEarly: earlyArchetypeIds,
+      }),
+    );
     if (photo)
       form.set('photo', new Blob([Uint8Array.from(photo)], { type: 'image/jpeg' }), 'photo.jpg');
     const response = await this.request('/v1/jobs', { method: 'POST', body: form });

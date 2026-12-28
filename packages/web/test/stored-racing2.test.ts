@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runtimeArchetypes } from '@sparkade/archetypes';
 import { RACING2_MUSIC_ROLES, type Racing2ArtManifest } from '@sparkade/shared';
 import { loadRecordedMusic } from '../src/recorded-music';
-import { storedRacing2Archetype } from '../src/stored-racing2';
+import { storedRacing2, storedRacing2Archetype } from '../src/stored-racing2';
 
 const race = (seed: number) => ({ seed, sky: { haze: [0.6, 0.6, 0.7], horizon: 0.5, tall: 1 } });
 const about = (ride: string, place: string) =>
@@ -90,6 +90,40 @@ describe('a stored racing2 game', () => {
     expect(logged).toHaveBeenCalledTimes(3);
   });
 
+  it('has race 1’s sky over a race whose own is still being painted, until it is there', async () => {
+    const whole = about('kart', 'land');
+    const { level1, level2, level3 } = whole.races;
+    const part = (...races: object[]) => {
+      const [second, third] = races;
+      answer.body = JSON.stringify({ ...whole, races: { level1, level2: second, level3: third } });
+    };
+    part({ seed: 2 }, { seed: 3 });
+    const game = await storedRacing2('g-test', (filename) => filename);
+    expect(game.archetype).not.toBe(runtimeArchetypes.racing2);
+    expect(asked.filter((name) => name.includes('sky'))).toEqual(['racing2-sky-level-1.webp']);
+    const has = () => [0, 1, 2].map(game.hasRace);
+    expect(has()).toEqual([true, false, false]);
+
+    asked = [];
+    part(level2, { seed: 3 });
+    await game.reload((filename) => `${filename}?v=2`);
+    expect(has()).toEqual([true, true, false]);
+    // Only what is new is loaded, by its new address.
+    expect(asked).toEqual(['racing2-sky-level-2.webp?v=2']);
+
+    // One that did not arrive is tried again.
+    part(level2, level3);
+    broken = ['racing2-sky-level-3.webp'];
+    await expect(game.reload((filename) => filename)).rejects.toThrow('cannot be decoded');
+    expect(has()).toEqual([true, true, false]);
+    broken = [];
+    await game.reload((filename) => filename);
+    expect(has()).toEqual([true, true, true]);
+    asked = [];
+    await game.reload((filename) => filename);
+    expect(asked).toEqual([]);
+  });
+
   it('plays the recorded music it has', async () => {
     const { level1, boss } = RACING2_MUSIC_ROLES;
     const made = await loadRecordedMusic(
@@ -98,5 +132,13 @@ describe('a stored racing2 game', () => {
       (f) => f,
     );
     expect(Object.keys(made).sort()).toEqual(['boss', 'level1']);
+    // Of a game that is being played already, only what is new.
+    const later = await loadRecordedMusic(
+      'g-test',
+      { [level1]: true, [boss]: true } as never,
+      (f) => f,
+      new Set(['level1']),
+    );
+    expect(Object.keys(later)).toEqual(['boss']);
   });
 });

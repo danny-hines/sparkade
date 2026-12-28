@@ -94,8 +94,13 @@ export interface Racing2ArtManifest {
   version: 1;
   ride: Racing2Ride;
   place: Racing2Place;
-  /** The course of each race is drawn by the game from its seed. */
-  races: Record<Racing2Race, { seed: number; sky: Racing2Sky }>;
+  /** The course of each race is drawn by the game from its seed. In a game that
+   * was opened early (`racing2.openEarly`) the sky of a later race is left out
+   * until it is painted; race 1's is always there. */
+  races: { level1: { seed: number; sky: Racing2Sky } } & Record<
+    Exclude<Racing2Race, 'level1'>,
+    { seed: number; sky?: Racing2Sky }
+  >;
   sheet: Racing2Sheet;
   /** Whether it has a picture of where the racers' wheels are, laid out as the
    * racers are: the game draws the tread on them and rolls it. */

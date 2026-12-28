@@ -30,7 +30,8 @@ import {
 } from './drive';
 import { Effects } from './effects';
 import { buildLand, type Land } from './land';
-import { RacingScene, type CraftPose, type Post, type SceneArt } from './scene';
+import type { Place } from './mesh';
+import { RacingScene, type CraftPose, type Post, type SceneArt, type Speck } from './scene';
 import { STRIDES } from './sheet';
 import { SETTINGS, type Setting, type SettingId } from './settings';
 import { SWELL, swellAt } from './water';
@@ -52,7 +53,7 @@ export interface RaceOptions {
    * that race run again. */
   after?: Race;
   /** A drive on a track that is laid already: no count, no end, and nobody else
-   * on it while `alone` (../test-track). */
+   * on it while `alone` (../test-track, ./bonus-lap.ts). */
   practice?: { course: Course; land: Land; scene: RacingScene };
   width?: number;
   height?: number;
@@ -131,6 +132,8 @@ export class Race {
   guided = false;
   /** Only the player is on the track. */
   alone = false;
+  /** Small things over the track that are none of a race's own. */
+  extra: readonly Speck[] = [];
   cues: Cue[] = [];
   private colors: readonly string[];
   private wasBurst = false;
@@ -314,6 +317,11 @@ export class Race {
   private waterAt(s: number, x: number): number {
     const p = this.land.at(s, x, 0);
     return swellAt(p.x, p.z, this.t, SWELL) * this.land.swell(x);
+  }
+
+  /** A place over the track, or over the water on it as that is now. */
+  spot(s: number, x: number, up: number): Place {
+    return this.land.at(s, x, up + (this.ground.water ? this.waterAt(s, x) : 0));
   }
 
   /** Where the player stands, 1 being first. */
@@ -793,7 +801,7 @@ export class Race {
       this.race.circuit.pads,
       this.t,
       {
-        specks: this.effects.specks,
+        specks: this.extra.length ? [...this.effects.specks, ...this.extra] : this.effects.specks,
         posts: this.standing(from),
         bands: this.effects.bands(high ? (p) => swellAt(p.x, p.z, this.t, high) : undefined),
         high,

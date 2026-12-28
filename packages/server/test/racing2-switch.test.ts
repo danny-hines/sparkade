@@ -13,6 +13,7 @@ import {
   assertRacing2Settings,
   racing2ForKiosks,
   racing2GenerationEnabled,
+  racing2OpensEarly,
   racing2ReplacesRacing,
   resolvedRacing2Settings,
 } from '../src/pipeline/racing2-settings';
@@ -67,6 +68,7 @@ describe('racing2 settings', () => {
       { SPARKADE_RACING2_GENERATION: 'maybe' },
       { SPARKADE_RACING2_KIOSKS: 'maybe' },
       { SPARKADE_RACING2_MUSIC: 'loud' },
+      { SPARKADE_RACING2_OPEN_EARLY: 'soon' },
       { SPARKADE_RACING2_IMAGE_MODEL: 'someone:else' },
     ])
       expect(() => assertRacing2Settings({}, env), JSON.stringify(env)).toThrow(/SPARKADE_/);
@@ -79,7 +81,16 @@ describe('racing2 settings', () => {
       replaceRacing: true,
       imageModel: 'meta:muse-image-2.0',
       music: 'generated',
+      openEarly: false,
     });
+  });
+
+  it('opens a game at race 1 only when that is switched on', () => {
+    expect(racing2OpensEarly({}, ON)).toBe(false);
+    expect(racing2OpensEarly({ racing2: { openEarly: true } }, {})).toBe(true);
+    const env = { SPARKADE_RACING2_OPEN_EARLY: '0' };
+    expect(racing2OpensEarly({ racing2: { openEarly: true } }, env)).toBe(false);
+    expect(resolvedRacing2Settings({}, { SPARKADE_RACING2_OPEN_EARLY: '1' }).openEarly).toBe(true);
   });
 
   it('is priced as what it is', () => {

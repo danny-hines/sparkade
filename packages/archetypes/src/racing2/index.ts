@@ -83,6 +83,9 @@ class Racing2 implements GameInstance {
   get result() {
     return this.game.result;
   }
+  get waitingForArt() {
+    return this.game.waitingForArt ?? false;
+  }
   get worldCanvas() {
     return this.game.worldCanvas ?? null;
   }

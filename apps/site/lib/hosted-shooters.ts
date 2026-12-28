@@ -53,7 +53,10 @@ import {
 import { falMusicKey } from '@sparkade/server/providers/fal-music';
 
 type Env = Record<string, string | undefined>;
-type KioskJob = Pick<CloudGenerationInput, 'requestedArchetype' | 'playableArchetypes'>;
+type KioskJob = Pick<
+  CloudGenerationInput,
+  'requestedArchetype' | 'playableArchetypes' | 'opensEarly'
+>;
 type Switch = (config: SparkadeConfig, env: Env) => boolean;
 
 /** A painted V2 type, the type asked for that it is made of, and its
@@ -104,12 +107,14 @@ export interface PaintedHere {
 }
 
 /** The painted game a request for `asked` is made as when `on` says so, or
- * null. A setting this host does not understand is logged and read as off,
+ * null. `opensEarly`: the types whoever asks can open before they are finished.
+ * A setting this host does not understand is logged and read as off,
  * rather than stopping every game from being created. */
 function paintedHere(
   asked: string | undefined,
   who: 'website games' | 'kiosk games',
   on: (painted: (typeof PAINTED)[number]) => Switch | null,
+  opensEarly: readonly string[],
   env: Env,
 ): PaintedHere | null {
   const painted = PAINTED.find(({ of }) => of === asked);
@@ -122,7 +127,11 @@ function paintedHere(
     const settings = painted.settings(config, env);
     const music =
       env.SPARKADE_PROVIDER === 'mock' || falMusicKey(env) ? settings.music : 'composed';
-    return { archetype, config: { ...config, [archetype]: { ...settings, music } } };
+    const early =
+      'openEarly' in settings
+        ? { openEarly: settings.openEarly && opensEarly.includes(archetype) }
+        : {};
+    return { archetype, config: { ...config, [archetype]: { ...settings, music, ...early } } };
   } catch (error) {
     console.error(
       `${archetype} is off for ${who}: a setting is not valid:`,
@@ -133,11 +142,12 @@ function paintedHere(
 }
 
 /** The painted game a website job is made as, or null when it is made as the
- * type it asked for. */
+ * type it asked for. The website shows a game once it is finished. */
 export const websitePainted = (
   archetype: string | undefined,
   env: Env = process.env,
-): PaintedHere | null => paintedHere(archetype, 'website games', ({ replaces }) => replaces, env);
+): PaintedHere | null =>
+  paintedHere(archetype, 'website games', ({ replaces }) => replaces, [], env);
 
 /** The painted game a kiosk's job is made as, or null when it is made as the
  * type it asked for. */
@@ -146,5 +156,6 @@ export const kioskPainted = (job: KioskJob, env: Env = process.env): PaintedHere
     job.requestedArchetype,
     'kiosk games',
     ({ archetype, forKiosks }) => (job.playableArchetypes?.includes(archetype) ? forKiosks : null),
+    job.opensEarly ?? [],
     env,
   );

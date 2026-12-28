@@ -5,7 +5,7 @@ import {
   type CloudGenerationInput,
 } from '@sparkade/shared';
 
-/** A kiosk's `playableArchetypes`: a short list of distinct, well-formed ids.
+/** A kiosk's `playableArchetypes` or `opensEarly`: a short list of distinct, well-formed ids.
  * The ids themselves are not checked against this build's types, so a newer
  * kiosk naming one this cloud does not know is still accepted. */
 export function isPlayableArchetypeList(value: unknown): value is string[] {
@@ -31,7 +31,8 @@ export function validateCloudInput(value: unknown): CloudGenerationInput {
     (v.requestedArchetype !== undefined &&
       !(ARCHETYPE_IDS as readonly unknown[]).includes(v.requestedArchetype)) ||
     (v.presetId !== undefined && (typeof v.presetId !== 'string' || v.presetId.length > 100)) ||
-    (v.playableArchetypes !== undefined && !isPlayableArchetypeList(v.playableArchetypes))
+    (v.playableArchetypes !== undefined && !isPlayableArchetypeList(v.playableArchetypes)) ||
+    (v.opensEarly !== undefined && !isPlayableArchetypeList(v.opensEarly))
   )
     throw new Error('Invalid creation inputs');
   if (v.creationBrief !== undefined) {
@@ -60,5 +61,6 @@ export function validateCloudInput(value: unknown): CloudGenerationInput {
     // Kept as sent. The cloud host reads it to decide whether a Platformer
     // job may be made as a platformer2 game (apps/site/lib/kiosk-platformer2.ts).
     ...(v.playableArchetypes ? { playableArchetypes: v.playableArchetypes as string[] } : {}),
+    ...(v.opensEarly ? { opensEarly: v.opensEarly as string[] } : {}),
   };
 }

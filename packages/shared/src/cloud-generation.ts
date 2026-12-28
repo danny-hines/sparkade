@@ -25,6 +25,13 @@ export interface CloudGenerationInput {
    * `ARCHETYPE_IDS`. The ids are not checked against this build's own list:
    * a newer kiosk may name a type this cloud does not make yet. */
   playableArchetypes?: string[];
+  /** The game types the sending kiosk's build can open before they are
+   * finished, and keep up to date while they are played. Every kiosk installs
+   * whatever a snapshot offers as `early`, whether or not its build can wait
+   * for the rest of that type, so the cloud offers a type early only to a
+   * kiosk that names it here. (platformer2 came before this field: it is
+   * offered without.) Written and checked like `playableArchetypes`. */
+  opensEarly?: string[];
 }
 
 /** The most ids a kiosk may list in `playableArchetypes`. */
@@ -53,8 +60,8 @@ export interface CloudGenerationSnapshot {
   publicGame?: PublicGameLink;
   publication?: PublicGamePublication;
   /** The game can be played already, though the job is still running: its
-   * first level is whole and the later ones are being made (a platformer2
-   * game with `openEarly`). A kiosk that predates this field ignores it and
+   * first level is whole and the later ones are being made (a platformer2 or
+   * racing2 game with `openEarly`). A kiosk that predates this field ignores it and
    * installs the finished game as before. */
   early?: CloudEarlyGame;
 }

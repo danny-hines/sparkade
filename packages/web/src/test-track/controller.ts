@@ -162,6 +162,7 @@ export function createTrackFeed(options: {
   let composed = false;
   let painting = false;
   let playable = false;
+  let whole = false;
   const stored = new Set<GeneratedGameAssetRole>();
 
   /** The file one of the land's pictures is in: the place may have none of its
@@ -473,10 +474,15 @@ export function createTrackFeed(options: {
       }
       look();
     },
-    gameReady() {
-      if (disposed || playable) return;
+    gameReady({ finishing = false } = {}) {
+      if (disposed) return;
+      // Race 1 can be raced; what is still being made lights up when it is.
+      if (!finishing && !whole) {
+        whole = true;
+        for (const stop of STOPS) state.finish(stop);
+      }
+      if (playable) return;
       playable = true;
-      for (const stop of STOPS) state.finish(stop);
       state.open();
       // The game's files are all in place now, whatever went wrong before.
       for (const job of jobs.values()) if (job.state === 'missing') job.again();

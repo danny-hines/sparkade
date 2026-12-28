@@ -669,6 +669,8 @@ it('names every game type it can play with each job, the same ones its bundle ch
   expect(sent.requestedArchetype).toBe('platformer');
   expect(sent.playableArchetypes).toEqual(Object.keys(runtimeArchetypes));
   expect(sent.playableArchetypes).toContain('platformer2');
+  // And which of them it can open before they are finished.
+  expect(sent.opensEarly).toEqual(['platformer2', 'racing2']);
 });
 
 it('names the game types it can play with an estimate too, in the text the native layer allows', async () => {

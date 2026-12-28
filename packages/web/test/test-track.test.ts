@@ -7,7 +7,7 @@ import {
   type Racing2ArtManifest,
   type Racing2Plan,
 } from '@sparkade/shared';
-import { TrackState } from '@sparkade/archetypes';
+import { STOPS, TrackState } from '@sparkade/archetypes';
 import { createTrackFeed, type TrackFiles } from '../src/test-track/controller';
 
 let ids = 0;
@@ -206,6 +206,17 @@ describe('running the test track from events', () => {
     r.feed.gameReady();
     await r.settle();
     expect(r.done).toEqual(['track kart land track']);
+  });
+
+  it('opens the doors to race 1 while the rest is made, and lights up the rest later', async () => {
+    const r = rig();
+    r.feed.accept([known(), lit(), ...stored('racing2Road')]);
+    await r.settle();
+    r.feed.gameReady({ finishing: true });
+    expect(r.state.isPlayable).toBe(true);
+    expect(r.state.has('story')).toBe(false);
+    r.feed.gameReady({ finishing: false });
+    for (const stop of STOPS) expect(r.state.has(stop), stop).toBe(true);
   });
 
   it('lets the player in whatever could not be shown', async () => {

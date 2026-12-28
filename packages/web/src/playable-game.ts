@@ -1,7 +1,7 @@
 // Everything the play screen needs to start a stored game: its spec and code,
 // its art and recorded music, its scores. The loading room gets it ready while
 // the player is still walking to the door, so the game opens at once.
-import type { ArchetypeRuntime, LikenessAssets } from '@sparkade/engine';
+import type { ArchetypeRuntime, GameHost, LikenessAssets } from '@sparkade/engine';
 import { archetypes } from '@sparkade/archetypes';
 import type { RuntimeGameSpec, ScoreRow } from '@sparkade/shared';
 import { api, type AssetFileName, type GameDetail } from './api';
@@ -12,10 +12,12 @@ import { storedPlatformer2 } from './stored-platformer2';
 import { storedFighter2Archetype } from './stored-fighter2';
 import { storedAdventure2Archetype } from './stored-adventure2';
 import { storedHShooter2Archetype } from './stored-hshooter2';
-import { storedRacing2Archetype } from './stored-racing2';
+import { storedRacing2 } from './stored-racing2';
 import { storedShooter2Archetype } from './stored-shooter2';
 
 type GameLateArt = ReturnType<typeof createLateArt<GameDetail['assets']>>;
+/** How long a race waits for its sky, on a lap the player enjoys meanwhile. */
+const RACE_MAX_WAIT_MS = 120_000;
 
 export interface PlayableGame {
   spec: RuntimeGameSpec;
@@ -24,8 +26,11 @@ export interface PlayableGame {
   recordedMusic: RecordedMusic;
   scores: ScoreRow[];
   /** For a game the server opened early: keeps it up to date while it is
-   * played, from now on. Null for a finished one. */
-  startLateArt(adopt: (art: LikenessAssets | null) => void): GameLateArt | null;
+   * played, from now on. Null for a finished one. `host`: whoever plays it, once
+   * there is one. */
+  startLateArt(
+    host: () => Pick<GameHost, 'adoptArt' | 'adoptMusic'> | null | undefined,
+  ): GameLateArt | null;
 }
 
 export async function loadPlayableGame(id: string): Promise<PlayableGame> {
@@ -45,25 +50,24 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
         ? (filename) => versionedAssetUrl(api.assetUrl(id, filename), filename, versions)
         : undefined,
     );
-  const recordedMusicLoading = loadRecordedMusic(id, detail.assets);
+  const urlFor = (versions: Record<string, string>) => (filename: AssetFileName) =>
+    versionedAssetUrl(api.assetUrl(id, filename), filename, versions);
+  const firstUrlFor = detail.lateArt ? urlFor(detail.lateArt.versions) : undefined;
+  const recordedMusicLoading = loadRecordedMusic(id, detail.assets, firstUrlFor);
   const likeness = await loadArt(detail.assets, detail.lateArt?.versions);
   const recordedMusic = await recordedMusicLoading;
   // platformer2 draws its hero from the game's own sheet, loaded on demand; a
   // hero stored again while the game runs is loaded again and shown from the
   // next level start.
-  const urlFor = (versions: Record<string, string>) => (filename: AssetFileName) =>
-    versionedAssetUrl(api.assetUrl(id, filename), filename, versions);
   let heroVersion = heroArtVersion(detail.lateArt?.versions ?? {});
   let terrainVersion = terrainArtVersion(detail.lateArt?.versions ?? {});
   const hero =
     spec.archetype === 'platformer2'
-      ? await storedPlatformer2(
-          id,
-          spec,
-          detail.lateArt ? urlFor(detail.lateArt.versions) : undefined,
-          detail.assets,
-        )
+      ? await storedPlatformer2(id, spec, firstUrlFor, detail.assets)
       : null;
+  // racing2: the sky of a later race may still be on its way.
+  const cup = spec.archetype === 'racing2' ? await storedRacing2(id, firstUrlFor) : null;
+  const tracks = new Set(Object.keys(recordedMusic));
   const archetype =
     spec.archetype === 'platformer2'
       ? hero!.archetype
@@ -74,7 +78,7 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
           : spec.archetype === 'fighter2'
             ? await storedFighter2Archetype(id)
             : spec.archetype === 'racing2'
-              ? await storedRacing2Archetype(id)
+              ? cup!.archetype
               : spec.archetype === 'adventure2'
                 ? await storedAdventure2Archetype(id)
                 : archetypes[spec.archetype];
@@ -84,7 +88,7 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
     likeness,
     recordedMusic,
     scores,
-    startLateArt: (adopt) =>
+    startLateArt: (host) =>
       detail.lateArt?.finishing
         ? createLateArt({
             initial: detail.lateArt,
@@ -102,9 +106,15 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
                 await hero.reloadTerrain(assets, urlFor(versions));
                 terrainVersion = painted;
               }
+              await cup?.reload(urlFor(versions));
+              // A track the game plays already stays as it is until next time.
+              const music = await loadRecordedMusic(id, assets, urlFor(versions), tracks);
+              for (const track of Object.keys(music)) tracks.add(track);
+              host()?.adoptMusic(music);
               return loadArt(assets, versions);
             },
-            adopt,
+            adopt: (art) => host()?.adoptArt(art),
+            ...(cup ? { hasLevel: cup.hasRace, maxWaitMs: RACE_MAX_WAIT_MS } : {}),
           })
         : null,
   };

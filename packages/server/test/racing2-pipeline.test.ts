@@ -19,6 +19,7 @@ import {
   type Racing2Spec,
 } from '@sparkade/shared';
 import { readGameAssetManifest } from '../src/assets/manifest';
+import { OWN_PORTRAITS } from '../src/pipeline/own-portraits';
 import { RACING2_PAINTINGS } from '../src/pipeline/racing2-paint';
 import { diagnosticsForSpec } from '../src/pipeline/repair-analysis';
 import { GenerationRunner } from '../src/pipeline/runner';
@@ -113,7 +114,7 @@ describe('a racing2 job on a local server (mock)', () => {
         ...Object.values(RACING2_SKY_ROLES),
         ...Object.values(RACING2_MUSIC_ROLES),
         ...(['keyArt', 'storyIntro', 'storyBoss', 'storyVictory', 'storyDefeat'] as const),
-        ...(withPhoto ? (['generatedPortrait'] as const) : []),
+        ...(withPhoto ? (['generatedPortrait', 'generatedPortraitDefeat'] as const) : []),
       ])
         expect(roles).toContain(role);
       if (ride === 'jetski') expect(roles).not.toContain(road);
@@ -176,9 +177,11 @@ describe('a racing2 job on a local server (mock)', () => {
       expect(names).toContain('racing2-cover');
       expect(names).toContain('racing2-card-boss');
       expect(names.filter((name) => /-try/.test(name))).toEqual([]);
-      expect(names.filter((name) => /^(?!racing2-|portrait)/.test(name))).toEqual([]);
+      // The portraits are its own as well: one is cut from the model sheet.
+      expect(names.includes('racing2-sad')).toBe(withPhoto);
+      expect(names.filter((name) => /^(?!racing2-)/.test(name))).toEqual([]);
       expect(usage.filter(({ stage }) => stage === 'world')).toHaveLength(1);
-      const paintings = names.filter((name) => name.startsWith('racing2-')).length;
+      const paintings = names.length - (withPhoto ? OWN_PORTRAITS : 0);
       expect(paintings).toBeGreaterThanOrEqual(17);
       expect(paintings).toBeLessThanOrEqual(RACING2_PAINTINGS);
     },

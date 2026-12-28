@@ -59,7 +59,7 @@ function boardInstruction(layout: LikenessImageGenerationOptions['referenceLayou
 const boardStyleInstruction = (style: SpriteStyle | undefined) =>
   `Match the key art's ${style === 'painted' ? 'painting technique' : 'pixel technique'}, outline weight, color ramps, shading, and level of facial detail. The source photo remains authoritative for apparent age, head proportions, likeness, and accessories even if the key art simplifies them. Change composition for a portrait, never change the character into a younger, cuter, or more cartoonish interpretation.`;
 /** The picture in the size the story card draws it at. */
-const portraitPicture = (image: Buffer, style: SpriteStyle | undefined): Promise<Buffer> => {
+export const portraitPicture = (image: Buffer, style: SpriteStyle | undefined): Promise<Buffer> => {
   const side = style === 'painted' ? PAINTED_PORTRAIT_SIZE : PORTRAIT_SIZE;
   return sharp(image).resize(side, side, { fit: 'cover', kernel: 'lanczos3' }).png().toBuffer();
 };

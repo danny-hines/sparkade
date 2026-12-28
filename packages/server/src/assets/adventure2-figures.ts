@@ -19,7 +19,14 @@ import {
   type BoardFrame,
   type BoardName,
 } from './adventure2-boards';
-import { UnusablePaintingError, asWebp, cutFromGreen, type Raster } from './shooter2-raster';
+import { bustOf } from './sheet-avatar';
+import {
+  UnusablePaintingError,
+  asWebp,
+  cutFromGreen,
+  shapesOf,
+  type Raster,
+} from './shooter2-raster';
 
 /** How the game keeps a figure: its boards one after another, and a frame's
  * size and the point under the figure in it, in world units. */
@@ -547,4 +554,52 @@ export async function figureAlone(
     .png()
     .toBuffer();
   return sharp(frame).trim({ threshold: 10 }).png().toBuffer();
+}
+
+/** The side of the hero's portrait, as a share of the hero's height: this hero's
+ * head is a fourth of it, and a little further down the weapon comes into view. */
+const HERO_BUST = 0.4;
+
+/** The hero's head and shoulders on a plain ground (PNG, square), cut from the
+ * first figure of their sheet, which faces the viewer. Nothing is made see-through
+ * here (`seeThrough`): a veil may stay a little green, but so does a green cap,
+ * and the player's own hat is the one that must look right. */
+export async function heroBust(sheet: Buffer): Promise<Buffer> {
+  const {
+    columns,
+    cell: [width, height],
+  } = boardOf('hero-sheet');
+  const about = await sharp(sheet).metadata();
+  // By itself, as large as it was painted: a wide hat reaches no other figure.
+  const front = await sharp(sheet)
+    .extract({ left: 0, top: 0, width: Math.floor(about.width! / columns), height: about.height! })
+    .png()
+    .toBuffer();
+  const raster = await cutFromGreen(
+    await sharp(front).resize(width, height, { fit: 'fill' }).png().toBuffer(),
+  );
+  const [figure] = shapesOf(raster, 128, (width * height) / 100).sort(
+    (a, b) => b.pixels.length - a.pixels.length,
+  );
+  if (!figure) throw new UnusablePaintingError('the hero is not on their sheet');
+  const rows = figure.pixels.map((p) => Math.floor(p / width));
+  const top = rows.reduce((a, b) => Math.min(a, b));
+  const bottom = rows.reduce((a, b) => Math.max(a, b)) + 1;
+  // The head is in the top tenth, and the weapon is held below that.
+  const head = { left: width, right: 0 };
+  for (const p of figure.pixels) {
+    if (p >= (top + (bottom - top) * 0.1) * width) continue;
+    head.left = Math.min(head.left, p % width);
+    head.right = Math.max(head.right, p % width);
+  }
+  const scale = about.height! / height;
+  return bustOf(
+    front,
+    {
+      top: top * scale,
+      bottom: bottom * scale,
+      head: { left: head.left * scale, right: head.right * scale },
+    },
+    HERO_BUST,
+  );
 }

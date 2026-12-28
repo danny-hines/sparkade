@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { RACING2_PLACES, RACING2_RIDES, type DesignDoc } from '@sparkade/shared';
 import { NECK_UP } from '../src/assets/character-pipelines/prompts';
 import { boardPicture, racerBoard } from '../src/assets/racing2-boards';
+import { bustFrom } from '../src/assets/sheet-avatar';
 import type { PaintAsk, PaintKit } from '../src/pipeline/painting';
 import {
   RACING2_PAINTINGS,
@@ -250,7 +251,10 @@ describe('the world of a V2 racer', () => {
 
 describe('painting a V2 racer', () => {
   /** Paints the templates themselves; `spoil` says what comes out wrong. */
-  function studio(spoil: (role: string, image?: Buffer) => Promise<Buffer> | null = () => null) {
+  function studio(
+    spoil: (role: string, image?: Buffer) => Promise<Buffer> | null = () => null,
+    photo?: Buffer,
+  ) {
     const asked: PaintAsk[] = [];
     const notes: string[] = [];
     const known = new Map<string, unknown>();
@@ -258,6 +262,7 @@ describe('painting a V2 racer', () => {
       world: settledWorld({ ride: 'kart', place: 'land' }, design),
       version: 'test',
       model: 'test',
+      ...(photo ? { photo } : {}),
       paint: async (ask: PaintAsk) => {
         asked.push(ask);
         return (
@@ -307,6 +312,28 @@ describe('painting a V2 racer', () => {
     );
     await expect(paintRacing2(kit).racers).rejects.toThrow(/You could not be painted/);
     expect(asked.filter(({ role }) => /racing2-player/.test(role))).toHaveLength(3);
+  }, 60_000);
+
+  it('cuts the portrait from the model sheet, and paints only the sad one', async () => {
+    const photo = await plainPicture(200, 240);
+    const { kit, asked } = studio(undefined, photo);
+    const paintings = paintRacing2(kit);
+    const portraits = [await paintings.portrait('calm'), await paintings.portrait('sad')];
+    for (const portrait of portraits)
+      expect(await sharp(portrait!).metadata()).toMatchObject({ width: 128, height: 128 });
+    const sad = asked.filter(({ role }) => /sad/.test(role));
+    expect(sad.map(({ role }) => role)).toEqual(['racing2-sad']);
+    // Over the cut itself: the photo is not shown again.
+    const sheet = (await mockRacing2Painting('racing2-sheet'))!;
+    expect(sad[0]!.image!.equals(await bustFrom(sheet))).toBe(true);
+    expect(sad[0]!.references ?? []).toEqual([]);
+    expect(sad[0]!.prompt).toContain('just lost a race');
+    await paintings.racers;
+
+    // Without a photo there is no portrait to show.
+    const none = paintRacing2(studio().kit);
+    expect(await none.portrait('calm')).toBeNull();
+    await none.racers;
   }, 60_000);
 
   it('has stand-ins for its own calls only', async () => {

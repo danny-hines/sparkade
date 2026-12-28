@@ -5,6 +5,7 @@
 //   the player's model sheet -> the player's board --+-> one sheet of racers
 //   four rivals' boards ------------------------------+
 //    `-> cover, story cards
+//   the player's model sheet -> their portrait -> the same one, sad
 //   the track, the ground, the walls, the standing things; a sky for every race
 //
 // Every picture is painted over a packaged template, so a place that cannot be
@@ -58,6 +59,10 @@ import {
   racerPortrait,
   type CutRacer,
 } from '../assets/racing2-racers';
+import { mockModelSheet } from '../assets/character-pipelines/mock';
+import { bustFrom } from '../assets/sheet-avatar';
+import { bustOrNone, ownPortraits } from './own-portraits';
+import type { Painted } from './painted-job';
 import { TRIES, kept, needed, orPlain, painted, type PaintKit } from './painting';
 import { settleAll } from './parallel';
 import {
@@ -265,6 +270,8 @@ export interface Racing2Paintings {
   skies: Record<Racing2Race, Promise<SkyMade>>;
   cover(): Promise<Buffer | null>;
   card(role: StoryArtRole): Promise<Buffer | null>;
+  /** The player's, cut from their model sheet; null without a photo. */
+  portrait: NonNullable<Painted['portrait']>;
 }
 
 const byName = <K extends string, T>(names: readonly K[], make: (name: K) => T) =>
@@ -372,6 +379,10 @@ export function paintRacing2(kit: Kit): Racing2Paintings {
             .png()
             .toBuffer(),
       ),
+    portrait: ownPortraits(kit, { role: `${PREFIX}sad`, lost: 'a race' }, async () => {
+      const model = await sheet;
+      return kept(kit, 'bust', [model], () => bustOrNone(bustFrom(model)));
+    }),
   };
 }
 
@@ -452,17 +463,6 @@ const drawn = (width: number, height: number, inside: string) =>
   )
     .png()
     .toBuffer();
-/** Three plain figures, as a model sheet has them. */
-const plainSheet = () => {
-  const { width, height } = MODEL_SHEET_SIZE;
-  const figure = (x: number) =>
-    `<g fill="#3cb0bc"><circle cx="${x}" cy="190" r="70" fill="#e2b28c"/><rect x="${x - 95}" y="250" width="190" height="370" rx="60"/><rect x="${x - 80}" y="560" width="66" height="370" rx="24"/><rect x="${x + 14}" y="560" width="66" height="370" rx="24"/></g>`;
-  return drawn(
-    width,
-    height,
-    `<rect width="${width}" height="${height}" fill="#00ff00"/>${[1, 3, 5].map((n) => figure((width * n) / 6)).join('')}`,
-  );
-};
 const plainScene = ({ width, height }: { width: number; height: number }) =>
   drawn(
     width,
@@ -501,7 +501,8 @@ async function dressed(board: Buffer, colour: string): Promise<Buffer> {
 export async function mockRacing2Painting(role: string, image?: Buffer): Promise<Buffer | null> {
   if (!role.startsWith(PREFIX)) return null;
   const name = role.slice(PREFIX.length).replace(/-try\d+$/, '');
-  if (name === 'sheet') return plainSheet();
+  if (name === 'sheet') return mockModelSheet(MODEL_SHEET_SIZE.width, MODEL_SHEET_SIZE.height);
+  if (name === 'sad') return image ?? null;
   if (name === 'cover') return plainScene(COVER);
   if (name.startsWith('card-')) return plainScene(CARD);
   if (!image) return null;

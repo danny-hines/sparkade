@@ -55,6 +55,8 @@ describe('a racing2 job as cloud passes (mock)', () => {
       .map((task) => task.request.role);
     expect(names).toContain('racing2-rival4');
     expect(names).toContain('racing2-cover');
+    expect(names).toContain('racing2-sad');
+    expect(names.filter((name) => name.startsWith('portrait'))).toEqual([]);
     expect(new Set(names).size).toBe(names.length);
     expect(run.tasks.filter((task) => task.kind === 'music')).toHaveLength(4);
     // Each pass works out the same again; the building screen is told once.
@@ -68,6 +70,8 @@ describe('a racing2 job as cloud passes (mock)', () => {
       .assets.map(({ role }) => role);
     expect(roles).toContain('racing2Art');
     expect(roles).toContain('keyArt');
+    expect(roles).toContain('generatedPortrait');
+    expect(roles).toContain('generatedPortraitDefeat');
     expect(roles.filter((role) => OLD_ART.test(role))).toEqual([]);
   }, 150_000);
 

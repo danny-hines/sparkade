@@ -31,12 +31,13 @@ import {
   platformer2TextConfig,
   platformer2TextModel,
 } from './platformer2-settings';
-import { FIGHTER2_CHECKS, FIGHTER2_PAINTINGS, FIGHTER2_PORTRAITS } from './fighter2-paint';
+import { FIGHTER2_CHECKS, FIGHTER2_PAINTINGS } from './fighter2-paint';
 import { fighter2ImageModel, fighter2Music } from './fighter2-settings';
 import { ADVENTURE2_PAINTINGS } from './adventure2-paint';
 import { adventure2ImageModel, adventure2Music } from './adventure2-settings';
 import { HSHOOTER2_PAINTINGS } from './hshooter2-paint';
 import { hshooter2ImageModel, hshooter2Music } from './hshooter2-settings';
+import { OWN_PORTRAITS } from './own-portraits';
 import { RACING2_PAINTINGS } from './racing2-paint';
 import { racing2ImageModel, racing2Music } from './racing2-settings';
 import { SHOOTER2_PAINTINGS } from './shooter2-paint';
@@ -121,6 +122,9 @@ export function platformer2GenerationEstimate(
     heroEdit === null
       ? 0
       : (PLATFORMER2_HEAD_BOARDS + 1) * heroEdit - PLATFORMER2_HEAD_BOARDS * serverImage;
+  // The player's portraits: one is cut from that sheet and one painted by the
+  // hero's painter, in place of two by the server's model.
+  const portraitUsd = hasPhoto ? OWN_PORTRAITS * (heroEdit ?? serverImage) - 2 * serverImage : 0;
   const musicUsd =
     !mock && platformer2Music(server, env) === 'generated' && falMusicKey(env)
       ? 2 * FAL_MUSIC_CLIP_USD
@@ -154,6 +158,7 @@ export function platformer2GenerationEstimate(
     estimatePlatformer2ImageCount(hasPhoto) * serverImage +
     PLATFORMER2_HEAD_BOARDS * META_SAM_PRICE_PER_IMAGE_USD +
     heroUsd +
+    portraitUsd +
     musicUsd +
     terrainUsd +
     fixtureUsd;
@@ -230,7 +235,7 @@ export const fighter2GenerationEstimate = (
       painter: fighter2ImageModel(c, env),
       paintings: FIGHTER2_PAINTINGS,
       checks: FIGHTER2_CHECKS,
-      portraits: FIGHTER2_PORTRAITS,
+      portraits: OWN_PORTRAITS,
       music: fighter2Music(c, env) === 'generated',
     },
     c,
@@ -249,6 +254,7 @@ export const racing2GenerationEstimate = (
     {
       painter: racing2ImageModel(c, env),
       paintings: RACING2_PAINTINGS,
+      portraits: OWN_PORTRAITS,
       music: racing2Music(c, env) === 'generated',
     },
     c,
@@ -267,6 +273,7 @@ export const adventure2GenerationEstimate = (
     {
       painter: adventure2ImageModel(c, env),
       paintings: ADVENTURE2_PAINTINGS,
+      portraits: OWN_PORTRAITS,
       music: adventure2Music(c, env) === 'generated',
       madeRooms: true,
     },

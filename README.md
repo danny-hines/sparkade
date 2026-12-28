@@ -462,7 +462,10 @@ and each board of the mannequin's frames is redrawn as that hero with the sheet 
 board with empty cells repeats its frames to fill them, and each frame keeps its better copy. At
 most 8 image calls and 12 paid calls; a board is tried again only for a frame that cannot be
 used (missing, facing backwards, re-posed or cut off), a frame still missing shows its
-neighbour's figure, and no new retries start after 150 s. A levels answer whose
+neighbour's figure, and no new retries start after 150 s. With a photo, the player's avatar is cut
+from that model sheet too, before the hero is finished, and its sad version is a repaint of the cut by
+the hero's painter (`own-portraits.ts`); when the sheet does not show three figures, both are painted
+from the photo by the server's image model, as in a platformer. A levels answer whose
 encounter routes fail only because neighbouring sections share a pattern is repaired without a
 model call (`platformer2-level-repair.ts`). The hero is stored as the game's own sheets, how it
 was made is recorded in `meta.json` (`platformer2Hero`), and a game a local server made is never
@@ -629,8 +632,9 @@ the job fails if a fighter has no usable picture of a needed pose. A missing are
 cover has a plainer stand-in.
 
 The avatar, the four story cards and the cover are made from those same fighters, so that they look
-like the game. The avatar is cut from the player's model sheet (`assets/fighter2-avatar.ts`), and its
-sad version is a repaint of that cut. For the cover and the cards, code sets the finished figures in a
+like the game. The avatar is cut from the player's model sheet (`assets/sheet-avatar.ts`), and its
+sad version is a repaint of that cut (`pipeline/own-portraits.ts`, shared with racing2, adventure2 and
+platformer2). For the cover and the cards, code sets the finished figures in a
 rough scene (`assets/fighter2-pasteups.ts`) and the painter paints over it; heads stay below the top
 42% of a card, where the words go. They use each board's first try and wait for no other. When a
 figure is missing, or its scene cannot be painted over, the picture is painted from the model sheets
@@ -686,7 +690,8 @@ decides what things look like. Code then cuts the racers out and compares each w
 the game can draw one that rolls (`assets/racing2-wheels.ts`), and evens out the pictures that tile (`assets/racing2-places.ts`). The
 player is asked for up to three times and the job fails without them. Everything else is asked for
 twice, and is its own recoloured template when neither can be used. The light in the race is taken
-from the painted sky. About twenty paintings a game. The courses come from seeds, one for each race. `packages/web/src/stored-racing2.ts` loads it; when its art cannot be loaded, or
+from the painted sky. With a photo, the player's avatar is cut from their model sheet and its sad
+version repainted from the cut, as a fighter's is. About twenty paintings a game. The courses come from seeds, one for each race. `packages/web/src/stored-racing2.ts` loads it; when its art cannot be loaded, or
 there is no WebGL, the cup is played as the racer it was designed as.
 
 While one is made, the building screen is a test track (`packages/archetypes/src/test-track`, run by
@@ -749,7 +754,9 @@ holds a rod on which the head of the game's own weapon is drawn, in one of four 
 painted in the hand. Every frame is held against its mannequin (`adventure2-figures.ts`): one that
 lost its pose, its weapon or its step has the board painted again, up to three times, and each frame
 is then taken from the try that has it best. Foes, guardian, objects and story cards have plainer
-stand-ins; the job fails without its hero. About forty-one paintings a game, with the two of its
+stand-ins; the job fails without its hero. With a photo, the player's avatar is cut from the first
+figure of the hero's standing sheet (`heroBust`), and its sad version repainted from the cut, as a
+fighter's is. About forty-one paintings a game, with the two of its
 waiting room, and three fewer with the hook.
 
 A recorded track that never comes back to its start is asked for once more, then faded out after

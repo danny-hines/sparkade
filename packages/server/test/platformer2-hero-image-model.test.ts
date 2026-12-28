@@ -442,14 +442,15 @@ async function heroImageModels(h: ReturnType<typeof harness>, key: string) {
   );
   expect((h.db.getJob(jobId) as JobRecord).status).toBe('done');
   const rows = h.db.usageForGame(gameId);
-  const hero = rows.filter((row) => /^image:hero-/.test(row.stage));
+  // The portrait after a defeat is painted over a cut of the hero's sheet.
+  const hero = rows.filter((row) => /^image:(hero-|portrait-defeat$)/.test(row.stage));
   const other = rows.filter((row) => row.stage.startsWith('image:') && !hero.includes(row));
   const models = (list: typeof rows) => [...new Set(list.map((row) => row.model))];
   return { hero: models(hero), other: models(other), heroCalls: hero.length };
 }
 
 describe('a platformer2 job and its hero image model (mock)', () => {
-  it("names the default model on the hero's image edits and on no other picture", async () => {
+  it("names the default model on the hero's image edits and portrait, and on no other picture", async () => {
     const made = await heroImageModels(harness(), 'hero-image-on');
     expect(made.heroCalls).toBeGreaterThan(0);
     expect(made.hero).toEqual(['gemini-nano-banana-3']);
@@ -490,9 +491,10 @@ describe('the cost shown before a platformer2 game is made', () => {
       plain,
       10,
     );
-    // Six hero pictures by Nano Banana 3 in place of five by the server's model.
+    // Six hero pictures by Nano Banana 3 in place of five by the server's model,
+    // and the portrait after a defeat.
     const hero = estimate({ GEMINI_API_KEY: 'k' });
-    expect(hero - plain).toBeCloseTo(6 * (0.0504 + 0.0125) - 5 * 0.01, 10);
+    expect(hero - plain).toBeCloseTo(7 * (0.0504 + 0.0125) - 6 * 0.01, 10);
     expect(
       estimate({ GEMINI_API_KEY: 'k', SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL: 'server' }),
     ).toBeCloseTo(plain, 10);

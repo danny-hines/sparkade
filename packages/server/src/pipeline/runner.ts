@@ -130,7 +130,9 @@ import type { HShooter2World } from './hshooter2-world';
 import { FIGHTER2_GAME } from './fighter2-job';
 import { fighter2ImageModel, fighter2Music, makesFighter2 } from './fighter2-settings';
 import { castInto as castFighter2, type Fighter2World } from './fighter2-world';
-import { startPainted, type PaintedJob, type PaintedWork } from './painted-job';
+import { startPainted, type Painted, type PaintedJob, type PaintedWork } from './painted-job';
+import { OWN_PORTRAIT_VERSION, ownPortraits } from './own-portraits';
+import type { PaintKit } from './painting';
 import { racing2Game } from './racing2-job';
 import { racing2Plan, rivalNames, seedsOf } from './racing2-paint';
 import {
@@ -255,6 +257,7 @@ import {
   describeVisibleTraits,
   generateDefeatPortrait,
   generatePortrait,
+  portraitPicture,
   type LikenessImageEdit,
 } from '../likeness/portrait-gen';
 import {
@@ -3057,6 +3060,16 @@ export class GenerationRunner {
             ? hshooter2OpensEarly(config, settingsEnv)
             : paintedAs === 'racing2' && racing2OpensEarly(config, settingsEnv);
 
+      /** Rethrows what must end a painting's branch (see `PaintKit.rethrow`). */
+      const rethrowWhatEnds = (error: unknown): void => {
+        throwIfSuspended(error);
+        if (abort.signal.aborted)
+          throw new PipelineError('timeout', 'generation hit the time limit', 'building-assets');
+        if (error instanceof ProviderAuthError)
+          throw new PipelineError('auth', error.message, 'building-assets');
+        if (error instanceof GeneratedAssetStorageError) throw error;
+        if (error instanceof PipelineError && ['auth', 'timeout'].includes(error.code)) throw error;
+      };
       // ---- shooter2, hshooter2, fighter2, racing2 and adventure2 (painted-job.ts) ---------
       // Its world, paintings and music start now, from the design alone, beside
       // the game that is written as usual. They take the place of that game's
@@ -3159,20 +3172,7 @@ export class GenerationRunner {
                 ...row,
               }),
             note: (message) => feed('progress', message, 'building-assets'),
-            rethrow: (error) => {
-              throwIfSuspended(error);
-              if (abort.signal.aborted)
-                throw new PipelineError(
-                  'timeout',
-                  'generation hit the time limit',
-                  'building-assets',
-                );
-              if (error instanceof ProviderAuthError)
-                throw new PipelineError('auth', error.message, 'building-assets');
-              if (error instanceof GeneratedAssetStorageError) throw error;
-              if (error instanceof PipelineError && ['auth', 'timeout'].includes(error.code))
-                throw error;
-            },
+            rethrow: rethrowWhatEnds,
           }
         : null;
       const shooter2Work: PaintedWork<Shooter2World> | null =
@@ -3357,6 +3357,9 @@ export class GenerationRunner {
       /** The reference each hero was made from, for its second pass. */
       const heroHeads = new WeakMap<Platformer2Hero, HeadReference | null>();
       let heroFromPhotoTask: Promise<Platformer2Hero> | null = null;
+      /** The player's portraits, off the sheet their hero is drawn from; none
+       * for a hero without one, whose portraits are painted from the photo. */
+      let heroPortraits: Painted['portrait'];
       if (libraryHero) {
         const heroKit: HeroKit = {
           heroConcept: design.heroConcept,
@@ -3735,6 +3738,8 @@ export class GenerationRunner {
         // Read later in the job; a cloud pass still waiting for the body
         // choice's answer may never get there.
         pickTask.catch(() => {});
+        let showBust!: (bust: Buffer | null) => void;
+        const bustShown = new Promise<Buffer | null>((resolve) => (showBust = resolve));
         makeHero = async (head, pass = opensEarly ? 'first' : 'whole') => {
           const pick = await pickTask;
           const repaint = characterPipeline(pipelineId).needs === 'character-sheet';
@@ -3780,6 +3785,7 @@ export class GenerationRunner {
               edit,
               segment,
               usage,
+              onBust: showBust,
               // Right whatever else is still waiting: it comes from the
               // pictures its key names and nothing else.
               ...(this.durable
@@ -3814,6 +3820,54 @@ export class GenerationRunner {
           // hero's calls may never get there.
           heroFromPhotoTask.catch(() => {});
           alongside.push(heroFromPhotoTask);
+          if (characterPipeline(pipelineId).needs === 'character-sheet') {
+            // A pass that finds the hero made never sees its sheet.
+            const bust = Promise.race([
+              bustShown,
+              heroFromPhotoTask.then((hero) => hero.bust ?? null),
+            ]);
+            bust.catch(() => {});
+            const kit: PaintKit = {
+              world: null,
+              version: OWN_PORTRAIT_VERSION,
+              model: mockImages ? 'mock' : heroImageModelName,
+              cache: heroCacheFiles,
+              photo,
+              rethrow: rethrowWhatEnds,
+              note: (message) => feed('progress', message, 'building-assets'),
+              // By the hero's own painter, but not as one of the hero's calls:
+              // a hero does not wait for it, and it is not counted as one.
+              paint: async ({ role, label, prompt, width, height, image }) => {
+                const edit = {
+                  label: role,
+                  prompt,
+                  width,
+                  height,
+                  image: image!,
+                  board: -1,
+                  attempt: 0,
+                };
+                if (heroImage && durableEdit) return durableModelEdit(heroImage, edit);
+                if (mockImages && !this.durable) {
+                  await mockImageDelay(role);
+                  heroUsage(`image:${role}`, heroImageModelName, 'mock', 0);
+                  return image!;
+                }
+                if (heroImage) return heroModelEdit(heroImage, edit);
+                const size = `${width}x${height}`;
+                return callImage({ role, label, prompt, reference: image!, size, quiet: true });
+              },
+            };
+            heroPortraits = ownPortraits(
+              kit,
+              {
+                role: 'portrait-defeat',
+                lost: 'the game',
+                finish: (cut) => portraitPicture(cut, artStyle),
+              },
+              () => bust,
+            );
+          }
         }
       }
 
@@ -5813,10 +5867,23 @@ export class GenerationRunner {
         features: feat,
         heroConcept: artHeroConcept,
       });
+      /** A V2 game's, cut from what its player is painted from, and stored; null
+       * when it has none of its own. */
+      const ownPortrait = async (mood: 'calm' | 'sad'): Promise<Buffer | null> => {
+        if (paintedWork) return paintedWork.portrait(mood);
+        const portrait = (await heroPortraits?.(mood)) ?? null;
+        if (portrait)
+          await assetWorkspace.store(
+            mood === 'calm' ? 'generatedPortrait' : 'generatedPortraitDefeat',
+            portrait,
+            OWN_PORTRAIT_VERSION,
+            sha256(portrait),
+          );
+        return portrait;
+      };
       const portraitTask: Promise<Buffer | null> = photo
         ? (async () => {
-            // A V2 fighter's are cut from what its player is painted from.
-            const own = await paintedWork?.portrait('calm');
+            const own = await ownPortrait('calm');
             if (own) return own;
             const reference = (await portraitReferenceTask)!;
             const portraitSha = imagePromptHash(
@@ -5868,7 +5935,7 @@ export class GenerationRunner {
 
       const portraitDefeatTask: Promise<Buffer | null> = photo
         ? (async () => {
-            const own = await paintedWork?.portrait('sad');
+            const own = await ownPortrait('sad');
             if (own) return own;
             const reference = (await portraitReferenceTask)!;
             const defeatContext = [

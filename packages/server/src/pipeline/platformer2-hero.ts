@@ -74,6 +74,7 @@ import {
   type HeroStyle,
   type ImageEditFn,
 } from '../assets/character-pipelines/index';
+import { bustFrom } from '../assets/sheet-avatar';
 
 /** Today's generated platformer player art: never part of a platformer2
  * game (its hero is the library body's sheet). */
@@ -211,6 +212,9 @@ export interface Platformer2HeroDeps {
   onBoard?: (board: BoardReport) => void;
   /** Called with the hero's model sheet when one is drawn (`sheet-repaint`). */
   onSheet?: (sheet: Buffer) => void;
+  /** Called with `Platformer2Hero.bust` as soon as that sheet is drawn, long
+   * before the hero is made. */
+  onBust?: (bust: Buffer | null) => void;
   /** Where a cloud job keeps the step's own work (`CharacterPipelineDeps.keep`). */
   keep?: CharacterPipelineDeps['keep'];
 }
@@ -245,6 +249,9 @@ export interface Platformer2Hero {
   sheets: Map<number, Buffer>;
   promptVersion: string;
   record: Platformer2HeroRecordWithRetries;
+  /** The player's head and shoulders (PNG, square), cut from the model sheet
+   * drawn from their photo; null without a photo or such a sheet. */
+  bust: Buffer | null;
   /** The head step's result when it ran (boards, frames), for inspection. */
   result: CharacterResult | null;
 }
@@ -654,6 +661,7 @@ export async function makePlatformer2Hero(
   let referenceCrop: HeadReferenceCrop | null = null;
   /** Views found on the model sheet, when one was drawn (`sheet-repaint`). */
   let sheetViews: number | null = null;
+  let bust: Buffer | null = null;
   const record = (
     outcome: Platformer2HeroRecord['outcome'],
     fallbackReason: string | null,
@@ -748,6 +756,7 @@ export async function makePlatformer2Hero(
     ...builtinPlainHero(),
     promptVersion: PLATFORMER2_HERO_PROMPT_VERSIONS['builtin-plain'],
     record: record('builtin-plain', reason, builtinAnimations, result),
+    bust,
     result,
   });
 
@@ -812,6 +821,13 @@ export async function makePlatformer2Hero(
           attempt: 0,
         });
         deps.onSheet?.(sheet);
+        if (head.kind === 'photo') {
+          // Whatever is wrong with it, the hero can still be made.
+          const cutBust = () => bustFrom(sheet).catch(() => null);
+          const about = createHash('sha256').update(sheet).digest('hex');
+          bust = await (deps.keep ? deps.keep(`bust ${about}`, cutBust) : cutBust());
+        }
+        deps.onBust?.(bust);
         const cut = await characterSheetReference(sheet);
         reference = cut.reference;
         sheetViews = cut.views;
@@ -908,6 +924,7 @@ export async function makePlatformer2Hero(
           ? repaintedHeroPromptVersion(options.style, !!options.references)
           : PLATFORMER2_HERO_PROMPT_VERSIONS.generated,
         record: record('generated', null, entry.animations, result),
+        bust,
         result,
       };
     why ??= result
@@ -939,6 +956,7 @@ export async function makePlatformer2Hero(
         sheets: sheetMap(plain.hero.sheets),
         promptVersion: PLATFORMER2_HERO_PROMPT_VERSIONS['plain-head'],
         record: record('plain-head', why ?? null, entry.animations, result),
+        bust,
         result,
       };
     throw new Error('the plain head left a frame without a head');

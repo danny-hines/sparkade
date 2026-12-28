@@ -3,7 +3,7 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import type { DesignDoc } from '@sparkade/shared';
-import { bustFrom, portraitFrom, sameBust } from '../src/assets/fighter2-avatar';
+import { bustFrom, portraitFrom, sameBust } from '../src/assets/sheet-avatar';
 import { boardsFor } from '../src/assets/fighter2-boards';
 import { LAYOUTS, SCENE_SIZES, lineUp, pasteUp, type Pose } from '../src/assets/fighter2-pasteups';
 import { sheetStandIn } from '../src/assets/fighter2-standins';
@@ -69,16 +69,48 @@ describe('the portrait cut from the model sheet', () => {
   it('takes another expression on the same bust, and nothing that moved', async () => {
     const bust = await bustFrom(await sheetStandIn('player'));
     const { width } = await sharp(bust).metadata();
-    const frown = await sharp(bust)
-      .composite([{ input: await box(30, 8, '#402020'), left: width! / 2 - 15, top: 70 }])
-      .png()
-      .toBuffer();
+    const at = (share: number) => Math.round(width! * share);
+    /** Painted on the bust, in shares of its side. */
+    const over = async (...parts: [string, number, number, number, number][]) =>
+      sharp(bust)
+        .composite(
+          await Promise.all(
+            parts.map(async ([colour, left, top, w, h]) => ({
+              input: await box(at(w), at(h), colour),
+              left: at(left),
+              top: at(top),
+            })),
+          ),
+        )
+        .png()
+        .toBuffer();
+    const frown = await over(['#402020', 0.45, 0.4, 0.1, 0.03]);
     expect(await sameBust(frown, bust)).toBe(frown);
-    const larger = await sharp(bust)
-      .extract({ left: 40, top: 10, width: width! - 80, height: width! - 80 })
-      .png()
-      .toBuffer();
-    await expect(sameBust(larger, bust)).rejects.toThrow(/more than the expression/);
+    // A mouth wide open, tears down both cheeks and drops flying off.
+    const bawling = await over(
+      ['#401010', 0.41, 0.5, 0.18, 0.14],
+      ['#a8d8f0', 0.36, 0.34, 0.05, 0.32],
+      ['#a8d8f0', 0.59, 0.34, 0.05, 0.32],
+      ['#a8d8f0', 0.2, 0.4, 0.07, 0.05],
+      ['#a8d8f0', 0.73, 0.4, 0.07, 0.05],
+    );
+    expect(await sameBust(bawling, bust)).toBe(bawling);
+
+    const part = (left: number, top: number, side: number) =>
+      sharp(bust)
+        .extract({ left: at(left), top: at(top), width: at(side), height: at(side) })
+        .png()
+        .toBuffer();
+    const refused = {
+      larger: await part(0.1, 0.03, 0.8),
+      'to the side': await sharp(await part(0.05, 0, 0.95))
+        .extend({ right: width! - at(0.95), bottom: width! - at(0.95), extendWith: 'copy' })
+        .png()
+        .toBuffer(),
+      'another head in the same clothes': await over(['#ffffff', 0.17, 0.27, 0.66, 0.5]),
+    };
+    for (const [what, painting] of Object.entries(refused))
+      await expect(sameBust(painting, bust), what).rejects.toThrow(/more than the expression/);
     expect(await sharp(await portraitFrom(bust)).metadata()).toMatchObject({
       format: 'png',
       width: 128,

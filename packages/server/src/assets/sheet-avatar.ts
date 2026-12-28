@@ -1,12 +1,15 @@
-// The player's portrait in a V2 fighter, cut from the model sheet the fighter
-// is painted from: nothing is painted for it, and it cannot come out as another
-// person or in another style than the one who fights.
+// The player's portrait in a painted V2 game, cut from the model sheet the
+// player's figure is painted from: nothing is painted for it, and it cannot come
+// out as another person or in another style than the one who plays. A fighter, a
+// racer and a platformer's hero have a sheet of three standing figures; an
+// adventure's hero stands otherwise (adventure2-figures.ts).
 import sharp from 'sharp';
 import { PAINTED_PORTRAIT_SIZE } from '../likeness/portrait-gen';
 import { MODEL_SHEET_SIZE, frontViewOf } from './fighter2-frames';
 import { UnusablePaintingError } from './shooter2-raster';
 
-/** Its side, as a share of the figure's height: head and shoulders. */
+/** Its side, as a share of the height of a figure on a model sheet: head and
+ * shoulders. */
 const BUST = 0.318;
 /** What is free above the hair, and beside a hat wider than the shoulders. */
 const ABOVE = 0.07;
@@ -17,21 +20,41 @@ const BACK = ['#1f4a63', '#0d1d31'] as const;
 /** So many pixels in from the green, a figure's edge has some of it in it. */
 const EDGE = 3;
 
+/** Where the front view stands in a picture, in that picture's pixels. */
+export interface Front {
+  top: number;
+  bottom: number;
+  /** From side to side of the head, with what is worn on it. */
+  head: { left: number; right: number };
+}
+
 /** Head and shoulders on a plain ground, as large as they were painted (PNG,
- * square); the shoulders run off the lower edge. */
+ * square), of a model sheet's front view. */
 export async function bustFrom(sheet: Buffer): Promise<Buffer> {
   const { figure, head } = await frontViewOf(sheet);
+  const { width } = await sharp(sheet).metadata();
+  const scale = width! / MODEL_SHEET_SIZE.width;
+  const front = {
+    top: figure.top * scale,
+    bottom: figure.bottom * scale,
+    head: { left: head.left * scale, right: head.right * scale },
+  };
+  return bustOf(sheet, front, BUST);
+}
+
+/** The same of any figure painted on green. `share`: the bust's side, as a share
+ * of the figure's height; the shoulders run off its lower edge. */
+export async function bustOf(
+  sheet: Buffer,
+  { top: hair, bottom: feet, head }: Front,
+  share: number,
+): Promise<Buffer> {
   const about = await sharp(sheet).metadata();
-  const scale = about.width! / MODEL_SHEET_SIZE.width;
   const size = Math.round(
-    scale *
-      Math.min(
-        MODEL_SHEET_SIZE.height,
-        Math.max((figure.bottom - figure.top) * BUST, (head.right - head.left) * BESIDE),
-      ),
+    Math.min(about.height!, Math.max((feet - hair) * share, (head.right - head.left) * BESIDE)),
   );
-  const left = Math.round(((head.left + head.right) / 2) * scale - size / 2);
-  const top = Math.round(figure.top * scale - size * ABOVE);
+  const left = Math.round((head.left + head.right) / 2 - size / 2);
+  const top = Math.round(hair - size * ABOVE);
   const beyond = {
     left: Math.max(0, -left),
     top: Math.max(0, -top),
@@ -93,18 +116,35 @@ export const portraitFrom = (bust: Buffer): Promise<Buffer> =>
     .png()
     .toBuffer();
 
+/** The two portraits are compared this small. */
+const SMALL = 64;
+/** The face, and what flies off it, as shares of a bust: only here may the
+ * expression change anything. */
+const FACE = { left: 0.15, right: 0.85, top: 0.25, bottom: 0.78 } as const;
 /** How far two portraits may be from one another, on average and in steps of
- * 255. Another face on the same head is under 4 away; the same head a twentieth
- * larger or to the side is 12, and another person is over 20. */
-const MOVED = 9;
+ * 255. `around`: outside the face, where someone bawling is about 2 away, and
+ * the same bust a fiftieth to the side or a twentieth larger is 7 or more.
+ * `all`: bawling is 6 to 7 away, and another person over 20. */
+const MOVED = { around: 4.5, all: 13 } as const;
 
 /** The bust with another expression, once it is still the same bust: the two
  * portraits of a player are shown in one place, and must not jump. */
 export async function sameBust(painting: Buffer, bust: Buffer): Promise<Buffer> {
   const small = (picture: Buffer) =>
-    sharp(picture).resize(64, 64, { fit: 'fill' }).removeAlpha().raw().toBuffer();
+    sharp(picture).resize(SMALL, SMALL, { fit: 'fill' }).removeAlpha().raw().toBuffer();
   const [one, other] = await Promise.all([small(painting), small(bust)]);
-  const apart = one.reduce((sum, value, n) => sum + Math.abs(value - other[n]!), 0) / one.length;
-  if (apart > MOVED) throw new UnusablePaintingError('more than the expression has changed');
+  const all = { sum: 0, count: 0 };
+  const around = { sum: 0, count: 0 };
+  one.forEach((value, n) => {
+    const x = ((Math.floor(n / 3) % SMALL) + 0.5) / SMALL;
+    const y = (Math.floor(n / 3 / SMALL) + 0.5) / SMALL;
+    const face = x > FACE.left && x < FACE.right && y > FACE.top && y < FACE.bottom;
+    for (const part of face ? [all] : [all, around]) {
+      part.sum += Math.abs(value - other[n]!);
+      part.count++;
+    }
+  });
+  if (all.sum / all.count > MOVED.all || around.sum / around.count > MOVED.around)
+    throw new UnusablePaintingError('more than the expression has changed');
   return painting;
 }

@@ -134,6 +134,7 @@ describe('an adventure2 job on a local server (mock)', () => {
       'storyVictory',
       'storyDefeat',
       'generatedPortrait',
+      'generatedPortraitDefeat',
     ])
       expect(roles).toContain(role);
     // None of the old adventure's own art.
@@ -153,7 +154,9 @@ describe('an adventure2 job on a local server (mock)', () => {
     // would play.
     expect(painted.filter((name) => name.startsWith('adventure2-ground'))).toHaveLength(12);
     expect(painted).toContain('adventure2-cover');
-    expect(painted.filter((name) => !/^adventure2-|^portrait/.test(name))).toEqual([]);
+    // The portraits are its own as well: one is cut from the hero's sheet.
+    expect(painted).toContain('adventure2-sad');
+    expect(painted.filter((name) => !name.startsWith('adventure2-'))).toEqual([]);
     const text = usage.map(({ stage }) => stage).filter((stage) => !stage.includes(':'));
     expect(text).toContain('world');
     expect(text).not.toContain('levels');

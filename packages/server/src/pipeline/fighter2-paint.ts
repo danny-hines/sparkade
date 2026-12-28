@@ -25,7 +25,6 @@ import {
   type FighterVoice,
   withSheetList,
 } from '@sparkade/shared';
-import { bustFrom, portraitFrom, sameBust } from '../assets/fighter2-avatar';
 import { BOARD_SIZE, boardPicture, boardsFor, type FighterBoard } from '../assets/fighter2-boards';
 import {
   ARENA_ASK,
@@ -56,13 +55,14 @@ import {
   sheetStandIn,
 } from '../assets/fighter2-standins';
 import { normalizeKeyArt, prepareImageReference, type StoryArtRole } from '../assets/game-art';
+import { bustFrom } from '../assets/sheet-avatar';
 import { UnusablePaintingError } from '../assets/shooter2-raster';
+import { ownPortraits } from './own-portraits';
 import { TRIES, kept, needed, orPlain, painted, type PaintKit } from './painting';
 import { settleAll } from './parallel';
 import {
   CHECK_SCHEMA,
   PROBLEMS,
-  SAD_PROMPT,
   arenaPrompt,
   boardPrompt,
   briefOf,
@@ -84,12 +84,9 @@ type Kit = PaintKit<Fighter2World>;
 
 const PREFIX = 'fighter2-';
 const CARD_DRAWN = { width: 840, height: 360 } as const;
-const SAD = { width: 1024, height: 1024 } as const;
 /** Paintings in a game when most are right at the first try, and a few more
  * for the ones that are not: what an estimate counts. */
 export const FIGHTER2_PAINTINGS = 63;
-/** And one more with a photo: the player's portrait after a defeat. */
-export const FIGHTER2_PORTRAITS = 1;
 /** The boards among them, first and second tries, each of which a text model
  * looks at. Both counts are the first real game's (2026-12-26). */
 export const FIGHTER2_CHECKS = 50;
@@ -546,20 +543,7 @@ export function paintFighter2(kit: Kit): Fighter2Paintings {
             .png()
             .toBuffer(),
       ),
-    portrait: async (mood) => {
-      if (!face) return null;
-      const calm = await bust;
-      if (mood === 'calm') return portraitFrom(calm);
-      const ask = {
-        role: `${PREFIX}sad`,
-        label: 'Your portrait after a defeat',
-        prompt: SAD_PROMPT,
-        ...SAD,
-        image: calm,
-      };
-      const sad = await painted(kit, ask, TRIES.other, (made) => sameBust(made, calm));
-      return portraitFrom(sad ?? calm);
-    },
+    portrait: ownPortraits(kit, { role: `${PREFIX}sad`, lost: 'a fight' }, () => bust),
   };
 }
 

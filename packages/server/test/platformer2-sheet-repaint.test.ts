@@ -16,6 +16,7 @@ import {
   type ImageEditRequest,
 } from '../src/assets/character-pipelines/index';
 import { NECK_UP } from '../src/assets/character-pipelines/prompts';
+import { bustFrom } from '../src/assets/sheet-avatar';
 import {
   PLATFORMER2_HERO_PROMPT_VERSIONS,
   PLATFORMER2_SHEET_IMAGE_BUDGET,
@@ -231,12 +232,17 @@ describe('the sheet-repaint hero', () => {
     const pick = await choosePlatformer2Body(heroBrief('A courier', CONCEPT, kit), options(lib));
     const deps = calls();
     let sheet: Buffer | null = null;
+    let early: { bust: Buffer | null; sent: number } | null = null;
     const hero = await makePlatformer2Hero(
       pick,
       { image: await photo(), kind: 'photo' },
       kit,
       options(lib),
-      { ...deps, onSheet: (png) => (sheet = png) },
+      {
+        ...deps,
+        onSheet: (png) => (sheet = png),
+        onBust: (bust) => (early = { bust, sent: deps.sent.length }),
+      },
     );
     expect(hero.record).toMatchObject({
       pipeline: 'sheet-repaint',
@@ -247,6 +253,9 @@ describe('the sheet-repaint hero', () => {
     });
     expect(hero.promptVersion).toBe(PLATFORMER2_HERO_PROMPT_VERSIONS.repainted);
     expect(sheet).not.toBeNull();
+    // The player's head and shoulders come with it, before any board is asked for.
+    expect(early).toEqual({ bust: hero.bust, sent: 1 });
+    expect(hero.bust!.equals(await bustFrom(sheet!))).toBe(true);
     expect(deps.sent[0]!.label).toBe(CHARACTER_SHEET_LABEL);
     expect(deps.sent[0]!.prompt).toContain('They wear a crimson captain coat');
     const boards = deps.sent.slice(1);

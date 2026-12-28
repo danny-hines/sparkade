@@ -17,6 +17,7 @@ import {
 import type { GameMetaFile, SparkadeConfig } from '@sparkade/shared';
 import type { ProviderTask } from '../src/pipeline/durable-pass';
 import { executeProviderTask } from '../src/pipeline/durable-provider';
+import { OWN_PORTRAIT_VERSION, sadPrompt } from '../src/pipeline/own-portraits';
 import { resolvedPlatformer2Settings } from '../src/pipeline/platformer2-settings';
 import { generateFalMusic } from '../src/providers/fal-music';
 import {
@@ -109,7 +110,7 @@ describe('a platformer2 job as cloud passes (mock)', () => {
 
     // The stored game is a platformer2 game with its hero and both tracks.
     expect(run.read<{ archetype: string }>('game.json').archetype).toBe('platformer2');
-    const manifest = run.read<{ assets: { role: string; model?: string }[] }>(
+    const manifest = run.read<{ assets: { role: string; promptVersion?: string }[] }>(
       'assets/manifest.json',
     );
     const roles = manifest.assets.map((asset) => asset.role);
@@ -120,12 +121,20 @@ describe('a platformer2 job as cloud passes (mock)', () => {
 
     // The hero's edits were the host's steps, by the chosen model, and no
     // hero picture went to the host's own image model.
-    const edits = run.tasks.filter((task) => task.kind === 'image-edit');
-    expect(edits.length).toBeGreaterThanOrEqual(2);
-    for (const task of edits) {
+    const painted = run.tasks.filter((task) => task.kind === 'image-edit');
+    for (const task of painted)
       expect(task.kind === 'image-edit' && task.request.model).toBe('google:gemini-nano-banana-3');
-      expect(roleOf(task)).toMatch(/^hero-/);
-    }
+    const edits = painted.filter((task) => roleOf(task) !== 'portrait-defeat');
+    expect(edits.length).toBeGreaterThanOrEqual(2);
+    for (const task of edits) expect(roleOf(task)).toMatch(/^hero-/);
+    // So is the player's portrait after a defeat, once; the other one is cut
+    // from the hero's model sheet, and neither is painted from the photo.
+    expect(painted).toHaveLength(edits.length + 1);
+    for (const role of ['generatedPortrait', 'generatedPortraitDefeat'])
+      expect(manifest.assets.find((asset) => asset.role === role)?.promptVersion, role).toBe(
+        OWN_PORTRAIT_VERSION,
+      );
+    expect(run.tasks.filter((task) => roleOf(task).startsWith('portrait'))).toHaveLength(1);
     expect(
       run.tasks.filter((task) => task.kind === 'image' && /^hero-/.test(task.request.role)),
     ).toEqual([]);
@@ -161,16 +170,17 @@ describe('a platformer2 job as cloud passes (mock)', () => {
       usage.filter((row) => row.stage.startsWith('image:hero-')).map((row) => row.model),
     ).toEqual(edits.map(() => 'gemini-nano-banana-3'));
 
-    // What a pass carries forward: the finished hero (so later passes do not
-    // rebuild it) with the slow parts of making it, and none of the answered
-    // calls, which are the host's.
+    // What a pass carries forward: the finished hero and the sad portrait (so
+    // later passes do not rebuild them) with the slow parts of making the hero,
+    // and none of the answered calls, which are the host's.
     const carried = Object.keys(run.checkpoint.files);
     expect(carried.filter((path) => path.includes('platformer2-candidates'))).toEqual([]);
-    expect(carried.filter((path) => path.includes('/platformer2-hero/'))).toHaveLength(1);
+    expect(carried.filter((path) => path.includes('/platformer2-hero/'))).toHaveLength(2);
     const work = carried.filter((path) => path.includes('/platformer2-hero-work/'));
     expect(work.length).toBeGreaterThan(0);
-    // The frames' bounds, then a board and its line-up for each board painted.
-    expect(work.length).toBeLessThanOrEqual(1 + 2 * edits.length);
+    // The bust and the frames' bounds, then a board and its line-up for each
+    // board painted.
+    expect(work.length).toBeLessThanOrEqual(2 + 2 * edits.length);
     console.log(
       `platformer2 cloud job: ${run.passes + 1} passes, ${run.tasks.length} steps, slowest pass ${Math.round(Math.max(...run.passMs))} ms`,
     );
@@ -182,8 +192,14 @@ describe('a platformer2 job as cloud passes (mock)', () => {
     expect(config.platformer2?.heroStyle).toBe('painted');
     const run = await runAsCloudPasses(config);
     expect(run.checkpoint.state.job?.status).toBe('done');
-    const edits = run.tasks.flatMap((task) => (task.kind === 'image-edit' ? [task.request] : []));
+    const painted = run.tasks.flatMap((task) => (task.kind === 'image-edit' ? [task.request] : []));
+    const edits = painted.filter(({ role }) => role !== 'portrait-defeat');
     expect(edits.length).toBeGreaterThanOrEqual(3);
+    // The portrait after a defeat is a repaint of the cut one, with nothing else.
+    const sad = painted.filter(({ role }) => role === 'portrait-defeat');
+    expect(sad).toHaveLength(1);
+    expect(sad[0]).toMatchObject({ model: 'meta:muse-image-2.0', prompt: sadPrompt('the game') });
+    expect(sad[0]!.references).toBeUndefined();
     for (const request of edits) {
       expect(request.model).toBe('meta:muse-image-2.0');
       expect(request.prompt).toContain(PAINTED_STYLE);

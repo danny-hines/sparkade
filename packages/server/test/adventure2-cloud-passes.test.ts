@@ -64,12 +64,16 @@ describe('an adventure2 job as cloud passes (mock)', () => {
     const roles = edits.map((task) => task.request.role);
     expect(roles).toContain('adventure2-ground3-there-try2');
     expect(roles).not.toContain('adventure2-ground3-there-try3');
+    expect(roles).toContain('adventure2-sad');
+    expect(roles.filter((role) => role.startsWith('portrait'))).toEqual([]);
     expect(new Set(roles).size).toBe(roles.length);
     expect(run.tasks.filter((task) => task.kind === 'music')).toHaveLength(4);
     const stored = run
       .read<{ assets: { role: string }[] }>('assets/manifest.json')
       .assets.map(({ role }) => role);
     expect(stored).toContain('adventure2Art');
+    expect(stored).toContain('generatedPortrait');
+    expect(stored).toContain('generatedPortraitDefeat');
   }, 90_000);
 
   it('does without what cannot be painted', async () => {

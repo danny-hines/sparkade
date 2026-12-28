@@ -98,6 +98,9 @@ describe('racing2 settings', () => {
     expect(usd!).toBeGreaterThan(0.2);
     expect(usd!).toBeLessThan(1);
     expect(generationEstimate(defaultConfig(), false, 'racing', false).usd).not.toBe(usd);
+    // A photo adds one painting: the portrait after a defeat.
+    const own = racing2GenerationEstimate(defaultConfig(), true, false, ON);
+    expect(own.usd! - usd!).toBeCloseTo(0.01);
   });
 });
 

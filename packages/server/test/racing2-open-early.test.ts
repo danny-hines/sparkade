@@ -57,7 +57,7 @@ const roleOf = (task: ProviderTask): string =>
 const later = (task: ProviderTask) =>
   (task.kind !== 'music' &&
     task.kind !== 'text' &&
-    /sky-level[23]|cover|card|portrait/.test(roleOf(task))) ||
+    /sky-level[23]|cover|card|sad/.test(roleOf(task))) ||
   (task.kind === 'music' && roleOf(task) === 'level3');
 
 const run = async (openEarly: boolean, watch: CloudWatch = {}, answer?: RegExp) =>

@@ -64,6 +64,9 @@ export async function executeProviderTask(
         (await mockAdventure2Painting(task.request.role, image));
       if (painting) return { kind: 'image-edit', image: painting.toString('base64'), costUsd: 0 };
       if (!image) throw new Error(`The mock painter has no picture for ${task.request.role}`);
+      // A portrait repainted from the player's own (own-portraits.ts).
+      if (task.request.role.startsWith('portrait'))
+        return { kind: 'image-edit', image: image.toString('base64'), costUsd: 0 };
     }
     // A level's terrain: the mock paints the block picture's own shapes.
     if (process.env.SPARKADE_PROVIDER === 'mock' && isTerrainRole(task.request.role))

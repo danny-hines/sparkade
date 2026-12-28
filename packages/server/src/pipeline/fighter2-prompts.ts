@@ -16,7 +16,7 @@ import { FIGHTER2_LOOKS } from './fighter2-looks';
 import type { Fighter2World } from './fighter2-world';
 
 /** Of the wording and the cutting: other versions' paintings are not reused. */
-export const FIGHTER2_ART_VERSION = 'fighter2-art-v2';
+export const FIGHTER2_ART_VERSION = 'fighter2-art-v3';
 
 const said = (words: string) => words.trim().replace(/[.\s]+$/, '');
 
@@ -223,12 +223,6 @@ export function coverOverPrompt(world: Fighter2World, photo: boolean): string {
     `${styleOver(world)} ${END_OVER}`,
   ].join('\n\n');
 }
-
-/** The bust with the face of one who has just lost: @Image1 is the bust. */
-export const SAD_PROMPT = [
-  'Change only the expression of the person in @Image1. They have just lost a fight and are disappointed, but they will try again: the inner ends of the eyebrows are a little raised and drawn together, the eyes look slightly down, the mouth is closed and its corners turn down a little. It is quiet and believable, not comic. No tears, wounds, bruises or dirt.',
-  'Everything else stays exactly as it is in @Image1: the same drawing of the same person, the same age, face shape, nose, hair, facial hair, ears, glasses and headwear if there are any, the same clothes, the same size and place in the picture, the same outlines and shading, and the same plain dark blue background. No words, letters, logos or frames.',
-].join('\n\n');
 
 // -------------------------------- the same from the model sheets, without figures
 

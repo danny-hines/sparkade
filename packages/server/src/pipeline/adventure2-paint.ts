@@ -1,7 +1,8 @@
 // Painting an adventure2 game. Everything that can be painted at once is:
 //
 //   the hero standing (over mannequins, with the player's photo) -> its run and
-//                                 its blows, a picture a way; the cover, the cards
+//                                 its blows, a picture a way; the cover, the cards;
+//                                 the player's portrait -> the same one, sad
 //   each kind of foe standing -> its moves, a picture a way
 //   the guardian standing -> its walk, its slam; the cover, its card
 //   the objects
@@ -48,6 +49,7 @@ import {
   figureStandIn,
   frameIsBetter,
   framesKept,
+  heroBust,
   joinRows,
   type CutFigure,
   type FrameKept,
@@ -85,6 +87,7 @@ import {
   sidesOf,
   type Adventure2WorldLook,
 } from './adventure2-world';
+import { bustOrNone, ownPortraits } from './own-portraits';
 import type { Painted } from './painted-job';
 import {
   TRIES,
@@ -493,6 +496,10 @@ export function paintAdventure2(kit: Kit): Adventure2Paintings {
             .png()
             .toBuffer(),
       ),
+    portrait: ownPortraits(kit, { role: `${PREFIX}sad`, lost: 'a fight' }, async () => {
+      const made = await sheet;
+      return kept(kit, 'bust', [made], () => bustOrNone(heroBust(made)));
+    }),
   };
 }
 
@@ -539,6 +546,7 @@ export async function mockAdventure2Painting(role: string, image?: Buffer): Prom
     );
     return image ? recoloured(image, colours) : null;
   }
+  if (name === 'sad') return image ?? null;
   if (name === 'cover') return sceneStandIn(COVER);
   if (name.startsWith('card-')) return sceneStandIn(CARD);
   if (!image || !/^(hero|foe\d|guardian)-/.test(name)) return null;

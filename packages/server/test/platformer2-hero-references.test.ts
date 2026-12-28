@@ -390,7 +390,7 @@ describe('a sheet-repaint hero with a model that takes further pictures', () => 
 });
 
 describe('the cost shown before a platformer2 game with a Meta hero model', () => {
-  it("is six pictures at Meta's price in place of five by the server's model", () => {
+  it("is seven pictures at Meta's price in place of six by the server's model", () => {
     const root = tempDir('sparkade-p2-estimate-meta-');
     const estimate = (env: Record<string, string>) =>
       platformer2GenerationEstimate(new ConfigStore(root).get(), true, false, env).usd!;
@@ -399,6 +399,6 @@ describe('the cost shown before a platformer2 game with a Meta hero model', () =
       SPARKADE_PLATFORMER2_HERO_IMAGE_MODEL: 'meta:muse-image-2.0',
       META_API_KEY: 'k',
     });
-    expect(meta - plain).toBeCloseTo(6 * 0.01 - 5 * 0.01, 10);
+    expect(meta - plain).toBeCloseTo(7 * 0.01 - 6 * 0.01, 10);
   });
 });

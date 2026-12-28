@@ -31,6 +31,7 @@ import {
   cutRows,
   figureStandIn,
   framesKept,
+  heroBust,
   sheetOf,
 } from '../src/assets/adventure2-figures';
 import {
@@ -570,6 +571,67 @@ it('cuts the objects apart, five or seven, and refuses any other number', async 
     .png()
     .toBuffer();
   await expect(cutProps(four, 'worlds')).rejects.toThrow(/4 things/);
+});
+
+describe('the hero’s portrait', () => {
+  const pixels = (picture: Buffer) =>
+    sharp(picture).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+
+  it('is the head and shoulders of the first figure, in the hat they wear', async () => {
+    const plain = await dressed('hero-sheet', await boardTemplate('hero-sheet', 'sword'));
+    // Where the first figure stands on the green.
+    const { width, height } = boardSize(boardOf('hero-sheet'));
+    const { data } = await pixels(
+      await sharp(plain).resize(width, height, { fit: 'fill' }).toBuffer(),
+    );
+    const [cell] = boardOf('hero-sheet').cell;
+    const rows: number[] = [];
+    let [left, right] = [cell, 0];
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < cell; x++) {
+        const at = (y * width + x) * 3;
+        if (data[at + 1]! > Math.max(data[at]!, data[at + 2]!) + 60) continue;
+        rows.push(y);
+        if (rows[0]! + 20 > y) [left, right] = [Math.min(left, x), Math.max(right, x)];
+      }
+    const top = rows[0]!;
+    const tall = rows.at(-1)! - top;
+    const middle = Math.round((left + right) / 2);
+    const patch = (w: number, h: number, background: string, x: number, y: number) => ({
+      input: { create: { width: w, height: h, channels: 3 as const, background } },
+      left: Math.round(x - w / 2),
+      top: Math.round(y),
+    });
+    const painting = await sharp(plain)
+      .resize(width, height, { fit: 'fill' })
+      .composite([
+        // A green cap, and a belt of a colour nobody else wears.
+        patch(120, 40, '#2f7d4a', middle, top - 4),
+        patch(60, 16, '#ff00ff', middle, top + tall * 0.55),
+      ])
+      .png()
+      .toBuffer();
+    const bust = await pixels(await heroBust(painting));
+    expect(bust.info.width).toBe(bust.info.height);
+    expect(bust.info.width / tall).toBeGreaterThan(0.35);
+    expect(bust.info.width / tall).toBeLessThan(0.5);
+    const share = (is: (r: number, g: number, b: number) => boolean) => {
+      let n = 0;
+      for (let i = 0; i < bust.data.length; i += 3)
+        if (is(bust.data[i]!, bust.data[i + 1]!, bust.data[i + 2]!)) n++;
+      return n / (bust.data.length / 3);
+    };
+    // The cap is as green as it was painted, and no green screen is left.
+    expect(share((r, g, b) => Math.hypot(r - 0x2f, g - 0x7d, b - 0x4a) < 24)).toBeGreaterThan(0.03);
+    expect(share((r, g, b) => g > 180 && g > Math.max(r, b) * 1.6)).toBe(0);
+    expect(share((r, g, b) => r > 180 && b > 180 && g < 90)).toBe(0);
+  });
+
+  it('is refused when there is nobody on the sheet', async () => {
+    const { width, height } = boardSize(boardOf('hero-sheet'));
+    const empty = sharp({ create: { width, height, channels: 3, background: '#00ff00' } });
+    await expect(heroBust(await empty.png().toBuffer())).rejects.toThrow(/not on their sheet/);
+  });
 });
 
 describe('the world of a design', () => {

@@ -1,17 +1,28 @@
 // Offline stand-ins for the two paid calls, so the whole step runs in mock
 // mode and in tests: the "edit" paints every magenta ball pixel a flat skin
 // tone, and the "segmentation" finds those painted heads and returns the
-// middle of each, slightly forward (to the right), as its face.
+// middle of each, slightly forward (to the right), as its face. A hero's model
+// sheet is three plain figures.
 import sharp from 'sharp';
 import { isBall } from './engine';
+import { CHARACTER_SHEET_LABEL } from './sheet-repaint';
 import type { FaceMask, FaceSegmentFn, ImageEditFn } from './types';
 
 export const MOCK_SKIN: readonly [number, number, number] = [224, 172, 135];
 /** Face area as a share of the painted head: what a drawn face measures. */
 const FACE_OF_HEAD = 0.6;
 
+/** Three plain figures on green, as a model sheet has them. */
+export function mockModelSheet(width: number, height: number): Promise<Buffer> {
+  const figure = (x: number) =>
+    `<g fill="#3cb0bc"><circle cx="${x}" cy="190" r="70" fill="#e2b28c"/><rect x="${x - 95}" y="250" width="190" height="370" rx="60"/><rect x="${x - 80}" y="560" width="66" height="370" rx="24"/><rect x="${x + 14}" y="560" width="66" height="370" rx="24"/></g>`;
+  const sheet = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1536 1024"><rect width="1536" height="1024" fill="#00ff00"/>${[256, 768, 1280].map(figure).join('')}</svg>`;
+  return sharp(Buffer.from(sheet)).png().toBuffer();
+}
+
 /** Returns the board with every magenta ball pixel painted `MOCK_SKIN`. */
-export const mockHeadEdit: ImageEditFn = async ({ image, width, height }) => {
+export const mockHeadEdit: ImageEditFn = async ({ label, image, width, height }) => {
+  if (label === CHARACTER_SHEET_LABEL) return mockModelSheet(width, height);
   const { data, info } = await sharp(image)
     .removeAlpha()
     .resize(width, height, { fit: 'fill' })

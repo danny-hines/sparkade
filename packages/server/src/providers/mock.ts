@@ -227,7 +227,10 @@ function mockRacingIdentity(golden: GameSpec, requestText = '', user = ''): Raci
 import type { FaceFeatures } from '../likeness/features';
 import { repoRoot, readJson, sleep } from '../util';
 
-const VARIANTS = ['Turbo', 'Neon', 'Super', 'Hyper', 'Mega', 'Cosmic', 'Ultra', 'Prisma'];
+// None of these names a place: a racer reads its place out of the title too
+// ("neon" is a city, "cosmic" is space), and which one a game gets depends on
+// the length of its prompt.
+const VARIANTS = ['Turbo', 'Nifty', 'Super', 'Hyper', 'Mega', 'Comet', 'Ultra', 'Prisma'];
 
 const CANNED_TRANSCRIPTS = [
   'A brave little robot climbs a clockwork tower to wake the sun',

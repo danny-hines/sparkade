@@ -5,13 +5,15 @@ import {
   HSHOOTER2_MUSIC_ROLES,
   hshooter2BackdropRoles,
   hshooter2WallRoles,
-  type HShooter2Place,
 } from '@sparkade/shared';
+import type { Cave, FarView } from '../assets/hshooter2-walls';
+import { firstThenWhole, handedOver, keptParts } from './early-parts';
 import {
   hshooter2Manifest,
   mockHShooter2Painting,
   paintHShooter2,
   type HShooter2Paintings,
+  type Ship,
 } from './hshooter2-paint';
 import { HSHOOTER2_ART_VERSION } from './hshooter2-prompts';
 import { HSHOOTER2_ARCHETYPE } from './hshooter2-settings';
@@ -23,60 +25,76 @@ import {
   worldFromDesign,
   type HShooter2World,
 } from './hshooter2-world';
-import { storedAsMade, type PaintedGame } from './painted-job';
-import { settleAll } from './parallel';
+import type { PaintedGame } from './painted-job';
+import { PLACES, PLACE_NAMES, type BossPack, type Cast } from './shooter2-paint';
 import type { Shooter2Place } from './shooter2-world';
 
-const PLACES: Readonly<Record<Shooter2Place, HShooter2Place>> = {
-  level1: 'Level1',
-  level2: 'Level2',
-  level3: 'Level3',
-  boss: 'Boss',
-};
-
-export const HSHOOTER2_GAME: PaintedGame<HShooter2World, HShooter2Paintings> = {
-  archetype: HSHOOTER2_ARCHETYPE,
-  musicFor: 'horizontal',
-  hasShip: true,
-  musicRoles: HSHOOTER2_MUSIC_ROLES,
-  artVersion: HSHOOTER2_ART_VERSION,
-  worldVersion: HSHOOTER2_WORLD_VERSION,
-  worldSchema: HSHOOTER2_WORLD_SCHEMA,
-  worldPrompt: hshooter2WorldPrompt,
-  settledWorld,
-  worldFromDesign,
-  paint: paintHShooter2,
-  mockPainting: mockHShooter2Painting,
-  store: async (paintings, store) => {
-    const stored = storedAsMade(store);
-    const cave = (place: Shooter2Place) =>
-      stored(paintings.caves[place], hshooter2WallRoles(PLACES[place]), ({ pieces }) => pieces);
-    const far = (place: Shooter2Place) =>
-      stored(
-        paintings.far[place],
-        hshooter2BackdropRoles(PLACES[place]),
-        (made) => made?.pieces ?? [],
+/** `openEarly`: the game is played before all of it is painted
+ * (`hshooter2.openEarly`): the file it is read by is there as soon as level 1 can
+ * be flown, through as much of its cave as there is, up to a boss that does not
+ * break up yet. */
+export const hshooter2Game = (
+  openEarly = false,
+): PaintedGame<HShooter2World, HShooter2Paintings> => {
+  const level1 = handedOver<Cave>();
+  return {
+    archetype: HSHOOTER2_ARCHETYPE,
+    musicFor: 'horizontal',
+    hasShip: true,
+    musicRoles: HSHOOTER2_MUSIC_ROLES,
+    artVersion: HSHOOTER2_ART_VERSION,
+    worldVersion: HSHOOTER2_WORLD_VERSION,
+    worldSchema: HSHOOTER2_WORLD_SCHEMA,
+    worldPrompt: hshooter2WorldPrompt,
+    settledWorld,
+    worldFromDesign,
+    paint: (kit) => paintHShooter2(kit, openEarly ? level1.show : undefined),
+    mockPainting: mockHShooter2Painting,
+    store: async (paintings, store, _has, inPasses = false) => {
+      const there: { ship?: Ship; cast?: Cast; boss?: BossPack } = {};
+      const caves: Partial<Record<Shooter2Place, Cave>> = {};
+      const views: Partial<Record<Shooter2Place, FarView | null>> = {};
+      const { keep, all } = keptParts(
+        store,
+        HSHOOTER2_ART_ROLE,
+        () => {
+          const { ship, cast, boss } = there;
+          const coming = PLACES.filter((place) => !caves[place] || views[place] === undefined);
+          if (!ship || !cast || !boss) return null;
+          // Levels 2 and 3 are flown through level 1's cave while theirs is not
+          // there; nothing stands in for the boss's chamber.
+          if (openEarly ? coming.includes('level1') || !caves.boss : coming.length) return null;
+          return hshooter2Manifest(ship, cast, boss, caves, views, coming);
+        },
+        inPasses,
       );
-    const [ship, cast, boss, w1, w2, w3, w4, f1, f2, f3, f4] = await settleAll([
-      stored(paintings.ship, ['hshooter2Ship'], ({ flown }) => [flown.webp]),
-      stored(paintings.cast, ['hshooter2Cast'], (made) => [made.webp]),
-      stored(paintings.boss, HSHOOTER2_BOSS_ROLES, (made) => made.webps),
-      cave('level1'),
-      cave('level2'),
-      cave('level3'),
-      cave('boss'),
-      far('level1'),
-      far('level2'),
-      far('level3'),
-      far('boss'),
-    ] as const);
-    const manifest = hshooter2Manifest(
-      ship,
-      cast,
-      boss,
-      { level1: w1, level2: w2, level3: w3, boss: w4 },
-      { level1: f1, level2: f2, level3: f3, boss: f4 },
-    );
-    await store([HSHOOTER2_ART_ROLE], [Buffer.from(JSON.stringify(manifest))]);
-  },
+      const keepCave = (place: Shooter2Place, made: Cave, how?: { early: boolean }) =>
+        keep(hshooter2WallRoles(PLACE_NAMES[place]), made.pieces, () => (caves[place] = made), how);
+      level1.to((soFar) => keepCave('level1', soFar, { early: true }));
+      await all([
+        paintings.ship.then((made) =>
+          keep(['hshooter2Ship'], [made.flown.webp], () => (there.ship = made)),
+        ),
+        paintings.cast.then((made) =>
+          keep(['hshooter2Cast'], [made.webp], () => (there.cast = made)),
+        ),
+        firstThenWhole(
+          paintings.boss,
+          openEarly ? paintings.wholeBoss : null,
+          (made, how) => keep(HSHOOTER2_BOSS_ROLES, made.webps, () => (there.boss = made), how),
+          inPasses,
+        ).whole,
+        ...PLACES.flatMap((place) => [
+          paintings.caves[place].then((made) => keepCave(place, made)),
+          paintings.far[place].then((made) =>
+            keep(
+              hshooter2BackdropRoles(PLACE_NAMES[place]),
+              made?.pieces ?? [],
+              () => (views[place] = made),
+            ),
+          ),
+        ]),
+      ]);
+    },
+  };
 };

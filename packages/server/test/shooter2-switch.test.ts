@@ -70,6 +70,7 @@ describe('shooter2 settings', () => {
       { SPARKADE_SHOOTER2_GENERATION: 'maybe' },
       { SPARKADE_SHOOTER2_KIOSKS: 'maybe' },
       { SPARKADE_SHOOTER2_MUSIC: 'loud' },
+      { SPARKADE_SHOOTER2_OPEN_EARLY: 'soon' },
       { SPARKADE_SHOOTER2_IMAGE_MODEL: 'someone:else' },
     ])
       expect(() => assertShooter2Settings({}, env), JSON.stringify(env)).toThrow(/SPARKADE_/);
@@ -81,6 +82,7 @@ describe('shooter2 settings', () => {
       {
         generation: true,
         replaceShooter: true,
+        openEarly: false,
         imageModel: 'meta:muse-image-2.0',
         music: 'generated',
       },

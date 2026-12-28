@@ -400,6 +400,8 @@ export interface Cave {
   /** The first one, where the level starts, first. */
   pieces: Buffer[];
   rock: CaveRock;
+  /** See `PaintedPlace`. */
+  painted?: number;
 }
 
 const read = (strip: WallStrip) => sharp(strip.picture).ensureAlpha().raw().toBuffer();
@@ -425,17 +427,27 @@ async function finished(whole: Buffer, width: number): Promise<Cave> {
   return { width, height: KEPT.h, pieces, rock: packRock(cells, columns, CAVE_H, CELL) };
 }
 
+/** The part of a strip, in kept pixels, over which it takes over from the one
+ * before it: well inside what that one left whole. */
+const TAKES_OVER = [110, 380].map((px) => Math.round((px / PX) * STRIP_SCALE)) as [number, number];
+
+/** The first strips of a cave that is still being painted, as `joinWalls` has
+ * them, and how much of it will stay as it is. */
+export async function wallsSoFar(painted: readonly WallStrip[], strips: number): Promise<Cave> {
+  const step = (WALL_STRIP - WALL_OVERLAP) * STRIP_SCALE;
+  return {
+    ...(await joinWalls(painted, strips)),
+    painted: Math.floor(painted.length * step) + TAKES_OVER[0],
+  };
+}
+
 /** Strips joined into one cave, `strips` long in all. When there are fewer it
  * goes on as its own mirror image, whose rock meets it without a seam. */
 export async function joinWalls(painted: readonly WallStrip[], strips: number): Promise<Cave> {
   const step = (WALL_STRIP - WALL_OVERLAP) * STRIP_SCALE;
   const have = KEPT.w + (painted.length - 1) * step;
   const whole = Buffer.alloc(have * KEPT.h * 4);
-  // The new strip takes over well inside what the last one left whole.
-  const [start, end] = [110, 380].map((px) => Math.round((px / PX) * STRIP_SCALE)) as [
-    number,
-    number,
-  ];
+  const [start, end] = TAKES_OVER;
   for (const [n, strip] of painted.entries()) {
     const data = await read(strip);
     const left = n * step;

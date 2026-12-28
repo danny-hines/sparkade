@@ -869,7 +869,22 @@ export interface Shooter2ArtManifest {
   boss: { w: number; h: number; core: { x: number; y: number }; stages: number };
   /** Size of each painted ground, and how many pieces it is stored in. A
    * level that could not be painted has none. */
-  grounds: Partial<Record<Shooter2Ground, { width: number; height: number; pieces: number }>>;
+  grounds: Partial<Record<Shooter2Ground, PaintedPlace>>;
+  /** The places that are still being painted, in a game that is played
+   * meanwhile (`shooter2.openEarly`). A finished game has none. */
+  coming?: readonly Shooter2Ground[];
+}
+
+/** Where a level is flown, as it is stored: its size in pixels, in so many
+ * pieces from where the level starts on. */
+export interface PaintedPlace {
+  width: number;
+  height: number;
+  pieces: number;
+  /** How much of its length, from where the level starts, is painted, in a game
+   * that is played while the rest of it is. That much stays as it is; what
+   * follows is its mirror image until there is more. */
+  painted?: number;
 }
 
 /** How one hshooter2 level plays, in place of the level's own waves and tiles:
@@ -912,10 +927,14 @@ export interface HShooter2ArtManifest {
   ship: { width: number; height: number };
   cast: Shooter2ArtManifest['cast'];
   boss: Shooter2ArtManifest['boss'];
-  /** A cave is `width` pixels long; the boss fight's comes round again. */
-  walls: Record<HShooter2Place, { width: number; height: number; pieces: number; rock: CaveRock }>;
+  /** A cave is `width` pixels long; the boss fight's comes round again. Every
+   * place has one but those that are still `coming`. */
+  walls: Partial<Record<HShooter2Place, PaintedPlace & { rock: CaveRock }>>;
   /** What lies behind them. A place that could not be painted has none. */
-  backdrops: Partial<Record<HShooter2Place, { width: number; height: number; pieces: number }>>;
+  backdrops: Partial<Record<HShooter2Place, PaintedPlace>>;
+  /** The places that are still being painted, in a game that is played
+   * meanwhile (`hshooter2.openEarly`). A finished game has none. */
+  coming?: readonly HShooter2Place[];
 }
 
 /** An adventure built around one idea: two worlds the hero crosses between, or a
@@ -1293,8 +1312,8 @@ export interface GameMetaFile {
   /** Present only on a generated platformer2 game: how its hero was made
    * (packages/server/src/pipeline/platformer2-hero.ts). */
   platformer2Hero?: Platformer2HeroRecord;
-  /** Present only on a platformer2 or racing2 game that was opened early
-   * (`platformer2.openEarly`, `racing2.openEarly`): how long after the job started it became
+  /** Present only on a V2 game that was opened early (`platformer2.openEarly`,
+   * `shooter2.openEarly` and so on): how long after the job started it became
    * playable, how long until all its art was finished (absent while the
    * background work is still running, or when it was cut short), and the
    * level 1 pieces that had not arrived when it opened. */
@@ -1799,6 +1818,9 @@ export interface SparkadeConfig {
     /** `generated` (the default) asks a music model for a recorded track a
      * level and one for the boss; `composed` plays the spec's note data only. */
     music?: 'composed' | 'generated';
+    /** Mark the game ready once level 1 can be flown, and make the rest while
+     * it is played. Default false. */
+    openEarly?: boolean;
   };
   /** Server-only hshooter2 generation settings; absent means all defaults.
    * Read ONLY through packages/server/src/pipeline/hshooter2-settings.ts. */
@@ -1814,6 +1836,9 @@ export interface SparkadeConfig {
     /** `generated` (the default) asks a music model for a recorded track a
      * level and one for the boss; `composed` plays the spec's note data only. */
     music?: 'composed' | 'generated';
+    /** Mark the game ready once level 1 can be flown, and make the rest while
+     * it is played. Default false. */
+    openEarly?: boolean;
   };
   /** Server-only fighter2 generation settings; absent means all defaults.
    * Read ONLY through packages/server/src/pipeline/fighter2-settings.ts. */

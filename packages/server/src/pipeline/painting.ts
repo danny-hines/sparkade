@@ -45,6 +45,9 @@ export interface PaintKit<World = unknown> {
     jsonSchema: Record<string, unknown>;
     image: Buffer;
   }): Promise<unknown>;
+  /** This is a pass of a cloud job: a painting is there at once, or its error
+   * says that it is not there in this pass. */
+  inPasses?: boolean;
   /** Rethrows what must end the branch: a cloud step still to be answered, a
    * canceled job, a refused key. */
   rethrow(error: unknown): void;
@@ -164,3 +167,40 @@ export const kept = <T>(
   from: readonly Buffer[],
   make: () => Promise<T>,
 ) => kit.cache.getOrCompute(JSON.stringify([kit.version, what, ...from.map(sha256)]), make);
+
+/** Told how far a picture has come that is painted strip by strip, for a game
+ * that is played before the last one is there. */
+export type ShowSoFar<T> = (soFar: T) => Promise<void>;
+
+/** Strips painted one over the end of the other, up to `count` of them: fewer
+ * when `paint` has none (null). With `show`, what there is of them is shown
+ * once there are `least`, and again with each one after that but the last; in a
+ * cloud job's pass only as far as they go in it. */
+export async function stripByStrip<S>(
+  kit: Pick<PaintKit, 'inPasses'>,
+  count: number,
+  paint: (n: number, last: S | undefined) => Promise<S | null>,
+  { least, show }: { least: number; show?: ShowSoFar<readonly S[]> | undefined },
+): Promise<S[]> {
+  const strips: S[] = [];
+  let shown: Promise<void> = Promise.resolve();
+  for (let n = 0; n < count; n++) {
+    const soFar = [...strips];
+    const worthIt = show && n >= least;
+    if (worthIt && !kit.inPasses) {
+      shown = shown.then(() => show(soFar));
+      shown.catch(() => {});
+    }
+    let strip: S | null;
+    try {
+      strip = await paint(n, strips.at(-1));
+    } catch (error) {
+      if (worthIt && kit.inPasses) await show(soFar);
+      throw error;
+    }
+    if (strip === null) break;
+    strips.push(strip);
+  }
+  await shown;
+  return strips;
+}

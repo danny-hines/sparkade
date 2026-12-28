@@ -132,11 +132,11 @@ describe('an hshooter2 job as cloud passes (mock)', () => {
     // A cave is there whatever happens, as long as the level: its own mirror
     // image after a strip that failed, or drawn when none could be painted.
     for (const place of ['Level1', 'Level2'] as const) {
-      expect(art.walls[place].width).toBe(art.walls.Level3.width);
-      const walls = new CaveWalls(art.walls[place].rock);
+      expect(art.walls[place]!.width).toBe(art.walls.Level3!.width);
+      const walls = new CaveWalls(art.walls[place]!.rock);
       expect(caveProblem(walls, { scroll: 60, speed: 100, w: 46, h: 18 }), place).toBeNull();
     }
-    expect(art.walls.Boss.pieces).toBeGreaterThan(0);
+    expect(art.walls.Boss!.pieces).toBeGreaterThan(0);
     // The scene no painter could make of the ship is painted the older way.
     expect(files).toContain(`${assets}${GENERATED_GAME_ASSET_FILES.storyVictory}`);
 

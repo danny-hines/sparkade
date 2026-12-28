@@ -8,6 +8,23 @@ export interface ShooterFlyover {
   height: number;
   /** Its end meets its start: it can be flown over for ever. */
   loops?: boolean;
+  /** How much of its height, from the bottom, stays as it is when the rest of it
+   * is painted (`PaintedPlace.painted`). */
+  painted?: number;
+}
+
+/** Whether `next`, which has more of the same ground, can take its place unseen:
+ * the player has not come to where they begin to differ. */
+export function carriesOn(
+  now: ShooterFlyover,
+  next: ShooterFlyover,
+  viewWidth: number,
+  viewHeight: number,
+  travel: number,
+): boolean {
+  if (now === next || !now.painted) return false;
+  if (now.width !== next.width || now.height !== next.height) return false;
+  return (travel + viewHeight) * (now.width / viewWidth) < now.painted;
 }
 
 /** How far the ground has moved, in canvas pixels, `clock` seconds into a level

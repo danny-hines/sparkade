@@ -39,7 +39,7 @@ export interface PaintedWorld {
 }
 
 /** `early`: a first version, which the finished one replaces. */
-type Store = (
+export type PaintedStore = (
   roles: readonly GeneratedGameAssetRole[],
   files: readonly Buffer[],
   how?: { early?: boolean },
@@ -66,11 +66,13 @@ export interface PaintedGame<World extends PaintedWorld, Paintings extends Paint
   mockPainting(role: string, image?: Buffer): Promise<Buffer | null>;
   /** Stores each part as it is done, so the build screen can show it; the file
    * the game reads them by comes last. `has`: whether there is a file for that
-   * role already, from a try or a cloud job's pass before this one. */
+   * role already, from a try or a cloud job's pass before this one.
+   * `inPasses`: see `PaintKit.inPasses`. */
   store(
     paintings: Paintings,
-    store: Store,
+    store: PaintedStore,
     has: (role: GeneratedGameAssetRole) => boolean,
+    inPasses?: boolean,
   ): Promise<void>;
 }
 
@@ -164,7 +166,7 @@ export interface PaintedWork<World extends PaintedWorld = PaintedWorld> {
 
 /** Stores the files of each part once it is made. */
 export const storedAsMade =
-  (store: Store) =>
+  (store: PaintedStore) =>
   async <T>(
     made: Promise<T>,
     roles: readonly GeneratedGameAssetRole[],
@@ -184,7 +186,7 @@ export function startPainted<World extends PaintedWorld, Paintings extends Paint
   const cache = new ArtifactCache(job.cacheDir);
   const world = describeWorld(job, game, cache);
   const paintings = world.then((made) => game.paint(paintKit(job, game, cache, made)));
-  const store: Store = (roles, files, how) =>
+  const store: PaintedStore = (roles, files, how) =>
     job.workspace.storePainted(
       game.archetype,
       files.map((bytes, n) => ({ role: roles[n]!, bytes })),
@@ -195,7 +197,7 @@ export function startPainted<World extends PaintedWorld, Paintings extends Paint
   const work = {
     world,
     ship: game.hasShip ? paintings.then(async ({ ship }) => (await ship!).picture) : null,
-    painted: paintings.then((made) => game.store(made, store, has)),
+    painted: paintings.then((made) => game.store(made, store, has, !!job.durable)),
     music: job.music ? world.then((made) => recordMusic(job, game, made)) : Promise.resolve(),
   };
   for (const part of Object.values(work)) (part as Promise<unknown> | null)?.catch(() => {});
@@ -315,6 +317,7 @@ function paintKit<World extends PaintedWorld>(
     cache,
     ...(job.refusalsDir ? { refusals: new ArtifactCache(job.refusalsDir) } : {}),
     ...(job.photo ? { photo: job.photo } : {}),
+    ...(job.durable ? { inPasses: true } : {}),
     ...(job.look
       ? {
           look: async ({ image, ...prompt }) => {

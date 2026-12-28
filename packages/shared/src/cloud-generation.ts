@@ -60,9 +60,9 @@ export interface CloudGenerationSnapshot {
   publicGame?: PublicGameLink;
   publication?: PublicGamePublication;
   /** The game can be played already, though the job is still running: its
-   * first level is whole and the later ones are being made (a platformer2 or
-   * racing2 game with `openEarly`). A kiosk that predates this field ignores it and
-   * installs the finished game as before. */
+   * first level can be, and the rest is being made (a platformer2, shooter2,
+   * hshooter2 or racing2 game with `openEarly`). A kiosk that predates this field
+   * ignores it and installs the finished game as before. */
   early?: CloudEarlyGame;
 }
 

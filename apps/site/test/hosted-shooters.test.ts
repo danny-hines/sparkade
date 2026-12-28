@@ -59,7 +59,7 @@ const TYPES = [
     },
     prefix: 'SPARKADE_SHOOTER2_',
     replaces: 'replaceShooter',
-    more: {},
+    more: { openEarly: false },
     room: 'hangar',
     art: SHOOTER2_ART_ROLE,
     music: Object.values(SHOOTER2_MUSIC_ROLES) as string[],
@@ -77,7 +77,7 @@ const TYPES = [
     },
     prefix: 'SPARKADE_HSHOOTER2_',
     replaces: 'replaceHshooter',
-    more: {},
+    more: { openEarly: false },
     room: 'side-hangar',
     art: HSHOOTER2_ART_ROLE,
     music: Object.values(HSHOOTER2_MUSIC_ROLES) as string[],
@@ -201,46 +201,101 @@ describe.each(TYPES)(
   },
 );
 
-describe('a racing game that can be played from race 1 on', () => {
-  const on = {
+describe.each([
+  ['racing', 'racing2'],
+  ['shooter', 'shooter2'],
+  ['hshooter', 'hshooter2'],
+] as const)('a %s that can be played from its first level on', (of, type) => {
+  const name = type.toUpperCase();
+  const on: Record<string, string> = {
     ...KEYS,
-    SPARKADE_RACING2_GENERATION: '1',
-    SPARKADE_RACING2_KIOSKS: '1',
-    SPARKADE_RACING2_REPLACE_RACING: '1',
-    SPARKADE_RACING2_OPEN_EARLY: '1',
+    [`SPARKADE_${name}_GENERATION`]: '1',
+    [`SPARKADE_${name}_KIOSKS`]: '1',
+    [`SPARKADE_${name}_REPLACE_${of.toUpperCase()}`]: '1',
+    [`SPARKADE_${name}_OPEN_EARLY`]: '1',
   };
-  const early = (opensEarly?: string[], env: Record<string, string> = on) =>
+  const early = (opensEarly?: string[], env = on) =>
     kioskPainted(
       {
-        requestedArchetype: 'racing',
+        requestedArchetype: of,
         playableArchetypes: NEW_KIOSK,
         ...(opensEarly ? { opensEarly } : {}),
       },
       env,
-    )?.config.racing2?.openEarly;
+    )?.config[type]?.openEarly;
 
   it('is made for a kiosk that says it can wait for the rest, and for no other', () => {
-    expect(early(['platformer2', 'racing2'])).toBe(true);
+    expect(early(['platformer2', type])).toBe(true);
     // A build from before this opens whatever it is offered, and could not go on
     // from there: it gets the game when it is finished.
     expect(early()).toBe(false);
     expect(early(['platformer2'])).toBe(false);
-    expect(early(['racing2'], { ...on, SPARKADE_RACING2_OPEN_EARLY: '0' })).toBe(false);
-    expect(websitePainted('racing', on)?.config.racing2?.openEarly).toBe(false);
+    expect(early([type], { ...on, [`SPARKADE_${name}_OPEN_EARLY`]: '0' })).toBe(false);
+    expect(websitePainted(of, on)?.config[type]?.openEarly).toBe(false);
   });
+
+  it('is accepted by both kiosks’ install checks each time there is more of it (mock)', async () => {
+    const { config } = kioskPainted(
+      { requestedArchetype: of, playableArchetypes: NEW_KIOSK, opensEarly: [type] },
+      { ...on, SPARKADE_PROVIDER: 'mock' },
+    )!;
+    const dir = mkdtempSync(join(tmpdir(), `hosted-early-${type}-`));
+    const offered: { bundle: CloudGameBundle; gameId: string }[] = [];
+    try {
+      await runCloudPasses(
+        config,
+        {
+          promptText: 'A lighthouse keeper races gulls.',
+          idempotencyKey: `kiosk-early-${type}`,
+          sourceKind: 'typed',
+          requestedArchetype: type,
+        },
+        {
+          dir,
+          watch: {
+            onPass: ({ files, state }) => {
+              if (!state.early) return;
+              const { gameId } = state.job!;
+              const read = (name: string) =>
+                JSON.parse(Buffer.from(files[`games/${gameId}/${name}`]!, 'base64').toString());
+              offered.push({
+                gameId,
+                bundle: {
+                  spec: read('game.json'),
+                  meta: read('meta.json'),
+                  manifest: read('assets/manifest.json'),
+                },
+              });
+            },
+          },
+        },
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(offered.length).toBeGreaterThan(1);
+    for (const { bundle, gameId } of offered) {
+      const { length } = bundle.manifest.assets;
+      expect(validateBundle(bundle, gameId).manifest.assets).toHaveLength(length);
+      expect(validatePortalBundle(bundle, gameId).manifest.assets).toHaveLength(length);
+    }
+    expect(offered[0]!.bundle.manifest.assets.length).toBeLessThan(
+      offered.at(-1)!.bundle.manifest.assets.length,
+    );
+  }, 120_000);
 
   it('keeps what the kiosk says through the check of its request', () => {
     const input = {
       promptText: 'A lighthouse keeper races gulls.',
       idempotencyKey: 'kiosk-early-test',
       sourceKind: 'typed',
-      requestedArchetype: 'racing',
+      requestedArchetype: of,
       playableArchetypes: NEW_KIOSK,
-      opensEarly: ['racing2'],
+      opensEarly: [type],
     };
     const job = newKioskJob(validateCloudInput(input), undefined, on);
-    expect(job.state.config?.racing2?.openEarly).toBe(true);
-    for (const opensEarly of ['racing2', ['Racing 2'], ['racing2', 'racing2']])
+    expect(job.state.config?.[type]?.openEarly).toBe(true);
+    for (const opensEarly of [type, ['Racing 2'], [type, type]])
       expect(() => validateCloudInput({ ...input, opensEarly })).toThrow('Invalid creation inputs');
   });
 });

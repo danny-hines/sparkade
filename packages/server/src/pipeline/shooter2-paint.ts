@@ -12,7 +12,7 @@
 // The ship, the first fleet and the flagship are the game: without one of them
 // there is none. Everything else has something to fall back on.
 import sharp from 'sharp';
-import type { Shooter2ArtManifest } from '@sparkade/shared';
+import type { PaintedPlace, Shooter2ArtManifest, Shooter2Ground } from '@sparkade/shared';
 import { normalizeKeyArt, prepareImageReference, type StoryArtRole } from '../assets/game-art';
 import {
   SHEET_SIZES,
@@ -56,7 +56,16 @@ import {
   type RollGuide,
 } from '../assets/shooter2-roll';
 import { SHIP_SIZE, standInPainting, type StandIn } from '../assets/shooter2-standins';
-import { TRIES, kept, needed, orPlain, painted, type PaintKit } from './painting';
+import {
+  TRIES,
+  kept,
+  needed,
+  orPlain,
+  painted,
+  stripByStrip,
+  type PaintKit,
+  type ShowSoFar,
+} from './painting';
 import { settleAll } from './parallel';
 import {
   BLAST_PROMPT,
@@ -121,11 +130,18 @@ async function paintShip(kit: Shooter2Kit): Promise<Ship> {
   );
 }
 
-type Roll = Awaited<ReturnType<typeof packRoll>>;
+export type Roll = Awaited<ReturnType<typeof packRoll>>;
 
-/** The best of several sheets of the roll; failing all, the guide itself,
- * which is the painted ship turned by the computer. */
-async function paintRoll(kit: Shooter2Kit, { painting: ship, guide }: Ship): Promise<Roll> {
+/** The painted ship turned by the computer. */
+const turnedRoll = (kit: Shooter2Kit, { guide }: Ship): Promise<Roll> =>
+  kept(kit, 'turned-roll', [guide.board], async () =>
+    packRoll(await cutRollSheet(guide.board, guide), guide),
+  );
+
+/** The best of several sheets of the roll; failing all, the ship turned by the
+ * computer. */
+async function paintRoll(kit: Shooter2Kit, made: Ship): Promise<Roll> {
+  const { painting: ship, guide } = made;
   const sheet = (n: number) =>
     painted(
       kit,
@@ -146,15 +162,13 @@ async function paintRoll(kit: Shooter2Kit, { painting: ship, guide }: Ship): Pro
   const best = (sheets: Awaited<ReturnType<typeof sheet>>[]) =>
     bestRollSheet(sheets.filter((made) => made !== null).filter(({ worst }) => worst >= ROLL_FIT))
       ?.roll;
-  const made = best(await settleAll([sheet(1), sheet(2)]));
-  if (made) return made;
+  const first = best(await settleAll([sheet(1), sheet(2)]));
+  if (first) return first;
   kit.note('The barrel roll: painting it again');
   const again = best([await sheet(3)]);
   if (again) return again;
   kit.note('The barrel roll: turned by the computer instead');
-  return kept(kit, 'turned-roll', [guide.board], async () =>
-    packRoll(await cutRollSheet(guide.board, guide), guide),
-  );
+  return turnedRoll(kit, made);
 }
 
 export type Cast = Awaited<ReturnType<typeof packCast>>;
@@ -273,6 +287,14 @@ export async function paintFlagship(
 
 export type BossPack = Awaited<ReturnType<typeof packBoss>>;
 
+/** The flagship as it is until its wrecks are painted: whole to the end. */
+export const wholeBoss = (
+  kit: PaintKit<CastWorld>,
+  whole: Buffer,
+  { symmetrical, packBoss }: CastLook,
+): Promise<BossPack> =>
+  kept(kit, 'boss', [whole], async () => packBoss([await cutBoss(whole, { symmetrical })]));
+
 /** The flagship whole, damaged, and almost destroyed: each is painted over the
  * last. It has fewer looks when one cannot be. */
 export async function paintWrecks(
@@ -309,18 +331,27 @@ export async function paintWrecks(
   });
 }
 
+/** Strips of level 1 that are enough to begin with, where a game is played
+ * before all of them are painted: the next one is there long before the player
+ * is. */
+export const ENOUGH_STRIPS = 2;
+
 /** A place, from where the level starts to where it ends. One that comes to a
  * stop part of the way is flown over more slowly; one that cannot be started
- * is null, and the game keeps the backdrop it draws itself. */
-async function paintGround(kit: Shooter2Kit, place: Shooter2Place): Promise<Ground | null> {
+ * is null, and the game keeps the backdrop it draws itself. `show` is given the
+ * place as far as it has come. */
+async function paintGround(
+  kit: Shooter2Kit,
+  place: Shooter2Place,
+  show?: ShowSoFar<Ground>,
+): Promise<Ground | null> {
   const ground = kit.world.grounds[place];
   const boss = place === 'boss';
   const label = boss ? 'The ground of the boss' : `The ground of level ${place.slice(-1)}`;
-  const strips: Buffer[] = [];
-  for (let n = 0; n < ground.strips.length; n++) {
-    const last = strips[n - 1];
+  const count = ground.strips.length;
+  const paintStrip = async (n: number, last?: Buffer): Promise<Buffer | null> => {
     const image = last && (await kept(kit, 'next-strip', [last], () => nextStripInput(last)));
-    const strip = await painted(
+    return painted(
       kit,
       {
         role: `${PREFIX}ground-${place}-${n + 1}`,
@@ -336,9 +367,14 @@ async function paintGround(kit: Shooter2Kit, place: Shooter2Place): Promise<Grou
         return keepStrip(painting);
       },
     );
-    if (!strip) break;
-    strips.push(strip);
-  }
+  };
+  const strips = await stripByStrip(kit, count, paintStrip, {
+    least: ENOUGH_STRIPS,
+    show:
+      show &&
+      (async (soFar) =>
+        show(await kept(kit, `ground of ${count}`, soFar, () => joinStrips(soFar, count)))),
+  });
   if (!strips.length) {
     kit.note(`${label} could not be painted: it keeps the drawn backdrop`);
     return null;
@@ -370,9 +406,13 @@ async function paintGround(kit: Shooter2Kit, place: Shooter2Place): Promise<Grou
 export interface Shooter2Paintings {
   ship: Promise<Ship>;
   roll: Promise<Roll>;
+  /** What the ship rolls with until that is painted. */
+  turnedRoll(): Promise<Roll>;
   cast: Promise<Cast>;
   flagship: Promise<Buffer>;
   boss: Promise<BossPack>;
+  /** What the boss is until it can break up. */
+  wholeBoss(): Promise<BossPack>;
   grounds: Record<Shooter2Place, Promise<Ground | null>>;
   /** The game's cover, or null. */
   cover(): Promise<Buffer | null>;
@@ -394,18 +434,22 @@ export const started = <T>(made: Promise<T>): Promise<T> => {
   return made;
 };
 
-export function paintShooter2(kit: Shooter2Kit): Shooter2Paintings {
+/** `show`: for a game that is played before all of it is painted, given level
+ * 1's ground as far as it has come. */
+export function paintShooter2(kit: Shooter2Kit, show?: ShowSoFar<Ground>): Shooter2Paintings {
   const look = fromAbove(kit.world);
   const ship = started(paintShip(kit));
   const flagship = started(paintFlagship(kit, look));
   return {
     ship,
     roll: started(ship.then((made) => paintRoll(kit, made))),
+    turnedRoll: async () => turnedRoll(kit, await ship),
     cast: started(paintCast(kit, look)),
     flagship,
     boss: started(flagship.then((made) => paintWrecks(kit, made, look))),
+    wholeBoss: async () => wholeBoss(kit, await flagship, look),
     grounds: {
-      level1: started(paintGround(kit, 'level1')),
+      level1: started(paintGround(kit, 'level1', show)),
       level2: started(paintGround(kit, 'level2')),
       level3: started(paintGround(kit, 'level3')),
       boss: started(paintGround(kit, 'boss')),
@@ -485,29 +529,44 @@ export async function paintCard(
   );
 }
 
-/** What the game reads its painted files by. */
+/** The places by the names their files have. */
+export const PLACE_NAMES = {
+  level1: 'Level1',
+  level2: 'Level2',
+  level3: 'Level3',
+  boss: 'Boss',
+} as const satisfies Record<Shooter2Place, Shooter2Ground>;
+export const PLACES = Object.keys(PLACE_NAMES) as Shooter2Place[];
+
+/** A place's size, as the game reads it. */
+export const placeSize = (place: Ground): PaintedPlace => ({
+  width: place.width,
+  height: place.height,
+  pieces: place.pieces.length,
+  ...(place.painted ? { painted: place.painted } : {}),
+});
+
+/** What the game reads its painted files by. `grounds` has null for a place
+ * that could not be painted; `coming` are those that are still to come. */
 export function shooter2Manifest(
   roll: Roll,
   { cast }: Cast,
   { boss }: BossPack,
-  grounds: Readonly<Record<Shooter2Place, Ground | null>>,
+  grounds: Readonly<Partial<Record<Shooter2Place, Ground | null>>>,
+  coming: readonly Shooter2Place[] = [],
 ): Shooter2ArtManifest {
-  const about = (ground: Ground | null) =>
-    ground
-      ? { width: ground.width, height: ground.height, pieces: ground.pieces.length }
-      : undefined;
-  const sizes = {
-    Level1: about(grounds.level1),
-    Level2: about(grounds.level2),
-    Level3: about(grounds.level3),
-    Boss: about(grounds.boss),
-  };
   return {
     version: 1,
     roll: { frameWidth: roll.frameWidth, frameHeight: roll.frameHeight },
     cast,
     boss,
-    grounds: Object.fromEntries(Object.entries(sizes).filter(([, size]) => size)),
+    grounds: Object.fromEntries(
+      PLACES.flatMap((place) => {
+        const ground = grounds[place];
+        return ground ? [[PLACE_NAMES[place], placeSize(ground)]] : [];
+      }),
+    ),
+    ...(coming.length ? { coming: coming.map((place) => PLACE_NAMES[place]) } : {}),
   };
 }
 

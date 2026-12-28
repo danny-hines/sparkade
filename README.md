@@ -521,6 +521,7 @@ beam ships join in, one level may bring lightning). Like `platformer2` it is nev
 | none                      | `SPARKADE_SHOOTER2_KIOSKS`          | off                   | In the site's environment, with `generation` on too: a Shooter job from a kiosk that says it can play `shooter2` is made as one.                               |
 | `shooter2.imageModel`     | `SPARKADE_SHOOTER2_IMAGE_MODEL`     | `meta:muse-image-2.0` | The painter, written `<provider>:<model id>`. It must take several pictures at once.                                                                           |
 | `shooter2.music`          | `SPARKADE_SHOOTER2_MUSIC`           | `generated`           | `generated` asks a music model for a track a level and one for the boss (needs `FAL_KEY`); `composed`, or no key, plays the composed music.                    |
+| `shooter2.openEarly`      | `SPARKADE_SHOOTER2_OPEN_EARLY`      | `false`               | Marks the game ready once level 1 can be flown, and makes the rest while it is played.                                                                         |
 
 A shooter2 job is designed as a shooter. Right after the design a text model describes the world
 to paint (`shooter2-world.ts`: the ship, three fleets, four places, the flagship, the weather, how
@@ -539,6 +540,20 @@ shooter's own drawings if it cannot. A game made on a local server is never publ
 Cloud generation makes one the same way, as steps of their own
 (`apps/site/lib/hosted-shooters.ts` holds both switches), counted by the website's spend caps. It
 needs `META_API_KEY` and, for recorded music, `FAL_KEY` in the site's environment.
+
+With `openEarly` on, a game is playable once these are stored: the ship and its roll, the enemies,
+the flagship, the first two strips of level 1's ground and level 1's song. A roll that is the last
+thing missing is turned by the computer until the painted one is there, and the flagship does not
+break up yet. `shooter2-art.json` is then written with the places that are still `coming` and, for
+level 1's ground, how much of it is `painted`: that much never changes, the rest is its mirror image
+at the length it will have, so the game takes the longer painting while it flies over the shorter
+one, ahead of the player. A better ship or flagship is flown or fought from the next level on.
+Everything else comes while the game is played (`packages/web/src/late-art.ts`). A player who wins a
+level before the next one's ground is there flies over the same ground again and shoots at waves that
+do not shoot back (`packages/archetypes/src/shooter/bonus.ts`): nothing can be lost, nothing is
+scored, and it ends when the next level is ready. After two minutes the next level is flown over
+level 1's ground instead. In the cloud only a kiosk that names `shooter2` in its job's `opensEarly`
+is offered one early; website games are always finished first.
 
 `?dev=playtest&game=<id>&level=2` (or `level=boss`) opens a stored game at a later level.
 While one is made, the building screen is a hangar (`packages/archetypes/src/hangar`, run by
@@ -564,6 +579,7 @@ It is never in `ARCHETYPE_IDS`, and its settings work as shooter2's do
 | none                        | `SPARKADE_HSHOOTER2_KIOSKS`           | off                   | In the site's environment, with `generation` on too: an H-Shooter job from a kiosk that says it can play `hshooter2` is made as one. |
 | `hshooter2.imageModel`      | `SPARKADE_HSHOOTER2_IMAGE_MODEL`      | `meta:muse-image-2.0` | The painter, written `<provider>:<model id>`.                                                                                        |
 | `hshooter2.music`           | `SPARKADE_HSHOOTER2_MUSIC`            | `generated`           | As `shooter2.music`.                                                                                                                 |
+| `hshooter2.openEarly`       | `SPARKADE_HSHOOTER2_OPEN_EARLY`       | `false`               | As `shooter2.openEarly`.                                                                                                             |
 
 It is designed as an hshooter and made as a shooter2 game is (`painted-job.ts` runs both). What
 differs is the caves. Code draws each one's outline first and checks that it can be flown
@@ -575,6 +591,10 @@ the first fleet and the flagship are asked for up to three times and the job fai
 The tile walls the hshooter design comes with are neither checked nor kept: each level gets a plain
 corridor (`hshooter2/plain-walls.ts`), seen only when the paintings cannot be loaded.
 About fifty paintings a game. `packages/web/src/stored-hshooter2.ts` loads it.
+
+`openEarly` works as shooter2's does. Level 1 opens on the first two strips of its cave and what lies
+behind it; the boss's chamber has to be there too, since nothing can stand in for it. The rock the
+ship runs into is swapped together with its picture.
 
 Its building screen is the same hangar with the ship lying on its side (`view: 'side'`), opened by
 `makes: "hshooter2"`. `npx tsx scripts/hangar-art.mts pack-side` packs that view's art from the

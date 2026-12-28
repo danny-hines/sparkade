@@ -44,6 +44,7 @@ import {
   HSHOOTER_PLAYER_SPEED_HIGH as SPEED_HIGH,
   HSHOOTER_PLAYER_SPEED_LOW as SPEED_LOW,
 } from '../hshooter/traversal';
+import { BonusWaves } from '../shooter/bonus';
 import { FlierPilot, type FlierThing } from '../shooter/pilot';
 import { ShooterCast, bossStage, resizeCast, type ShooterCastArt } from '../shooter/cast';
 import {
@@ -62,19 +63,24 @@ import {
 } from '../shooter/stages';
 import { CaveWalls, type CaveGap, type CaveSide } from './cave';
 import { PlayerShip, type SideShip } from './ship';
-import { STRIP_BLEED, bareBands, drawStrip, type SideStrip } from './strip';
+import { STRIP_BLEED, STRIP_SCALE, bareBands, drawStrip, type SideStrip } from './strip';
 
 const W = INTERNAL_WIDTH;
 const H = INTERNAL_HEIGHT;
 const LEVELS = ['level1', 'level2', 'level3'] as const;
 type Place = (typeof LEVELS)[number] | 'boss';
 
-/** The painted half of the game. How it plays is in its spec. */
+type Cave = SideStrip & { rock: CaveRock };
+
+/** The painted half of the game. How it plays is in its spec. A game that is
+ * played while the rest of it is painted (`hshooter2.openEarly`) shares these
+ * records with whoever loads it: a boss that changed is fought from the start of
+ * its fight on, the cave of a level is flown through as soon as it can be. */
 export interface HShooter2Art {
   ship: SideShip;
   cast: ShooterCastArt;
   /** The caves flown through; the boss's comes round again. */
-  caves: Readonly<Record<Place, SideStrip & { rock: CaveRock }>>;
+  caves: Readonly<Record<Place, Cave>>;
   /** What lies far behind them; a place with none is dark there. */
   backdrops: Readonly<Partial<Record<Place, SideStrip>>>;
   /** Trials: the level to begin at, 0 the first, the number of levels the boss. */
@@ -124,6 +130,9 @@ const MINE_SINK = 7;
 /** Seconds after its last wave's time that a level ends whatever is left. */
 const LEVEL_WAITS_S = 12;
 const LEAVE_S = 1.15;
+/** How far past the screen's right edge the cave must stay as it is: craft come
+ * in from there, by the rock there is. */
+const SEES_AHEAD = 160;
 /** The least of a cave's height a gun leaves free beside it. */
 const GUN_ROOM = 96;
 
@@ -302,15 +311,20 @@ class HShooter2Game implements GameInstance {
   private levelIndex = 0;
   private stage: HShooterStage | null = null;
   private place: Place = 'level1';
-  private walls: CaveWalls;
-  private bare: (x: number, w: number) => CaveGap | null;
-  private caves = new Map<Place, CaveWalls>();
+  private cave!: Cave;
+  private walls!: CaveWalls;
+  private bare!: (x: number, w: number) => CaveGap | null;
+  /** Each cave's walls, for as long as the cave itself is there: one that was
+   * painted further since goes, pictures and all. */
+  private caves = new WeakMap<Cave, CaveWalls>();
   private scrollX = STRIP_BLEED;
   private clock = 0;
   private lastWaveT = 0;
   private waveFired: boolean[] = [];
   private pickupFired: boolean[] = [];
   private leaveT = 0;
+  /** Flown until the next level is there. */
+  private bonus: BonusWaves | null = null;
 
   private foes: Foe[] = pool(24, () => ({
     active: false,
@@ -388,6 +402,9 @@ class HShooter2Game implements GameInstance {
   private wayMarks = wayMarks();
   private ship: PlayerShip;
   private cast: ShooterCast;
+  /** The boss `cast` was made with. */
+  private bossFrom: ShooterCastArt['boss'];
+  private sizes: CraftSizes;
   private diff: DifficultyScale;
 
   constructor(
@@ -397,12 +414,19 @@ class HShooter2Game implements GameInstance {
     private estimateS: number,
   ) {
     this.diff = difficultyScale(spec.difficulty);
-    const sizes: CraftSizes = craftSizes(spec.flight.sizes);
-    this.ship = new PlayerShip(art.ship, sizes.ship, art.cast.glow.player);
-    this.cast = new ShooterCast(resizeCast(art.cast, sizes.enemies), DISPLAY_SCALE);
+    this.sizes = craftSizes(spec.flight.sizes);
+    this.ship = new PlayerShip(art.ship, this.sizes.ship, art.cast.glow.player);
+    this.bossFrom = art.cast.boss;
+    this.cast = this.newestCast();
     engine.particles.soft = true;
-    this.walls = this.enterPlace('level1');
-    this.bare = bareBands(this.walls);
+    this.enterPlace('level1');
+  }
+
+  /** The cast with the boss as it is painted now. */
+  private newestCast(): ShooterCast {
+    const { cast } = this.art;
+    this.bossFrom = cast.boss;
+    return new ShooterCast(resizeCast({ ...cast }, this.sizes.enemies), DISPLAY_SCALE);
   }
 
   // ------------------------------------------------------------------- flow
@@ -420,6 +444,7 @@ class HShooter2Game implements GameInstance {
   }
 
   restart(): void {
+    this.endBonus();
     if (this.isBoss()) this.enterBoss(false);
     else this.loadLevel(this.levelIndex);
     this.phase = 'play';
@@ -497,7 +522,7 @@ class HShooter2Game implements GameInstance {
         right: this.scrollX + W * 0.6,
         bottom: H - 8 - this.ship.h / 2,
       },
-      safe: this.invulnT > 0,
+      safe: this.bonus !== null || this.invulnT > 0,
       threats,
       targets,
       loot: this.picks
@@ -519,15 +544,27 @@ class HShooter2Game implements GameInstance {
     return this.levelIndex >= LEVELS.length;
   }
 
-  private enterPlace(place: Place): CaveWalls {
-    let walls = this.caves.get(place);
-    if (!walls)
-      this.caves.set(place, (walls = new CaveWalls(this.art.caves[place].rock, place === 'boss')));
+  private enterPlace(place: Place): void {
     this.place = place;
+    this.takeCave(this.art.caves[place]);
+    this.cast.fleet = place === 'boss' ? '' : place;
+  }
+
+  private takeCave(cave: Cave): void {
+    let walls = this.caves.get(cave);
+    if (!walls) this.caves.set(cave, (walls = new CaveWalls(cave.rock, this.place === 'boss')));
+    this.cave = cave;
     this.walls = walls;
     this.bare = bareBands(walls);
-    this.cast.fleet = place === 'boss' ? '' : place;
-    return walls;
+  }
+
+  /** More of the level's cave was painted while it is flown through: it takes the
+   * place of this one if the player has not come to where they differ. */
+  private takeMore(): void {
+    const { cave } = this;
+    const next = this.art.caves[this.place];
+    if (next === cave || !cave.painted || next.width !== cave.width) return;
+    if ((this.scrollX + W + SEES_AHEAD) * STRIP_SCALE < cave.painted) this.takeCave(next);
   }
 
   private enterLevel(ix: number): void {
@@ -616,6 +653,7 @@ class HShooter2Game implements GameInstance {
     this.stage = null;
     this.strikes = null;
     this.weather = this.spec.flight.bossWeather;
+    if (this.art.cast.boss !== this.bossFrom) this.cast = this.newestCast();
     this.enterPlace('boss');
     this.scrollX = STRIP_BLEED;
     this.clearPools();
@@ -708,15 +746,63 @@ class HShooter2Game implements GameInstance {
     this.engine.camera.snap(this.scrollX, 0);
     this.trail(dt, true);
     if (this.leaveT < LEAVE_S) return;
+    const next = this.levelIndex + 1;
+    const coming = this.engine.lateArt?.prepareLevel(next);
+    if (coming) this.startBonus(next, coming);
+    else {
+      this.phase = 'cards';
+      this.enterLevel(next);
+    }
+  }
+
+  /** The next level is not there yet: this one's cave once more, with waves to
+   * shoot at until it is. */
+  private startBonus(next: number, coming: Promise<void>): void {
+    this.bonus = new BonusWaves(next, coming, this.hud.bombs);
+    this.strikes = null;
+    this.flyAgain(this.bonus);
+    this.phase = 'play';
+    const ix = this.levelIndex;
+    this.engine.music.playSong(this.spec.levels[ix]!.musicSong, LEVELS[ix]);
+  }
+
+  private flyAgain(bonus: BonusWaves): void {
+    this.enterPlace(this.place);
+    this.clock = 0;
+    this.scrollX = this.scrollAt(0);
+    this.clearPools();
+    this.spawnPlayer();
+    this.engine.camera.snap(this.scrollX, 0);
+    bonus.again();
+  }
+
+  private updateBonus(dt: number, bonus: BonusWaves): void {
+    if (this.clock > this.stage!.durationS) this.flyAgain(bonus);
+    const wave = bonus.step(dt);
+    if (wave) this.spawnWave(wave);
+    if (!bonus.done) return;
+    this.endBonus();
+    this.engine.music.stopSong();
     this.phase = 'cards';
-    this.enterLevel(this.levelIndex + 1);
+    this.enterLevel(bonus.next);
+  }
+
+  private endBonus(): void {
+    if (!this.bonus) return;
+    this.hud.bombs = this.bonus.bombs;
+    this.bonus = null;
+  }
+
+  /** The host does not count these waves as play. */
+  get waitingForArt(): boolean {
+    return this.bonus !== null;
   }
 
   // ----------------------------------------------------------------- update
 
   update(dt: number, input: InputSnapshot): void {
     if (this.phase === 'cards') return;
-    this.playT += dt;
+    if (!this.bonus) this.playT += dt;
     this.animT += dt;
     this.cast.step(dt);
     this.bombFlashT = Math.max(0, this.bombFlashT - dt);
@@ -739,18 +825,22 @@ class HShooter2Game implements GameInstance {
     else {
       this.clock += dt;
       this.scrollX = this.scrollAt(this.clock);
+      this.takeMore();
     }
     this.engine.camera.snap(this.scrollX, 0);
     const steps = [
       () => this.updatePlayer(dt, input, this.scrollX - before),
-      () => !this.isBoss() && this.updateTimeline(),
+      () => {
+        if (this.bonus) this.updateBonus(dt, this.bonus);
+        else if (!this.isBoss()) this.updateTimeline();
+      },
       () => this.updateFoes(dt),
       () => this.stage && this.updateHazards(dt),
       () => this.boss && this.updateBoss(dt),
       () => this.updatePlayerShots(dt),
       () => this.updateEnemyShots(dt),
       () => this.updatePicks(dt),
-      () => !this.isBoss() && this.checkLevelEnd(),
+      () => !this.isBoss() && !this.bonus && this.checkLevelEnd(),
     ];
     // Any of them may end the game or the level.
     for (const step of steps) {
@@ -847,7 +937,7 @@ class HShooter2Game implements GameInstance {
     this.py = this.middleAt(back, this.py);
     this.vx = 0;
     this.vy = 0;
-    if (this.invulnT > 0) return;
+    if (this.bonus || this.invulnT > 0) return;
     this.quake(220, 3);
     this.hurt(1);
     if (this.phase === 'play') this.invulnT = Math.max(this.invulnT, 1.6);
@@ -1118,8 +1208,9 @@ class HShooter2Game implements GameInstance {
         continue;
       }
       const body = this.cast.hit(e.type);
-      if (this.invulnT > 0 || !overlap(e.x, e.y, body.w, body.h, this.px, this.py, hurt.w, hurt.h))
-        continue;
+      if (!overlap(e.x, e.y, body.w, body.h, this.px, this.py, hurt.w, hurt.h)) continue;
+      if (this.bonus) this.killFoe(e);
+      if (this.bonus || this.invulnT > 0) continue;
       this.hurt(1);
       if (e.type === 'popcorn' || e.type === 'weaver' || e.type === 'kamikaze') {
         e.active = false;
@@ -1319,7 +1410,8 @@ class HShooter2Game implements GameInstance {
 
   private killFoe(e: Foe): void {
     e.active = false;
-    this.hud.score += this.spec.scoring.events.enemyKill;
+    if (this.bonus) this.bonus.count++;
+    else this.hud.score += this.spec.scoring.events.enemyKill;
     this.engine.sfx.play('hit');
     const heavy = !['popcorn', 'weaver', 'kamikaze'].includes(e.type);
     const { w, h } = this.cast.size(e.type);
@@ -1810,7 +1902,7 @@ class HShooter2Game implements GameInstance {
   // ---------------------------------------------------------- damage and end
 
   private hurt(damage: number): void {
-    if (this.invulnT > 0) return;
+    if (this.bonus || this.invulnT > 0) return;
     this.hitT = 0.35;
     if (this.shieldUp) {
       this.shieldUp = false;
@@ -1910,13 +2002,14 @@ class HShooter2Game implements GameInstance {
     ctx.restore();
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    drawStrip(ctx, this.art.caves[this.place], cam, W, { loops: this.isBoss(), bare: this.bare });
+    drawStrip(ctx, this.cave, cam, W, { loops: this.isBoss(), bare: this.bare });
     ctx.restore();
     ctx.save();
     ctx.translate(-cam, 0);
     this.drawWorld(ctx);
     if (this.phase !== 'cards' || this.hud.lives >= 0) this.drawPlayer(ctx);
     ctx.restore();
+    this.bonus?.draw(r, LEVELS.length);
   }
 
   /** The far view goes by at a pace that shows all of it once a level; under

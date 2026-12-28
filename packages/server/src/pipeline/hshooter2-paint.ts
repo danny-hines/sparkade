@@ -39,6 +39,7 @@ import {
   joinWalls,
   loopWalls,
   wallAsk,
+  wallsSoFar,
   type Cave,
   type FarView,
   type WallStrip,
@@ -46,7 +47,16 @@ import {
 import { packSideBoss } from '../assets/shooter2-cast';
 import { shipPicture } from '../assets/shooter2-roll';
 import { farStandIn, standInFromTheSide, type StandIn } from '../assets/shooter2-standins';
-import { TRIES, kept, needed, painted, sha256, type PaintKit } from './painting';
+import {
+  TRIES,
+  kept,
+  needed,
+  painted,
+  sha256,
+  stripByStrip,
+  type PaintKit,
+  type ShowSoFar,
+} from './painting';
 import { settleAll } from './parallel';
 import {
   CARD_VIEWS,
@@ -58,12 +68,17 @@ import {
 } from './hshooter2-prompts';
 import { CAVE_STRIPS, type HShooter2World } from './hshooter2-world';
 import {
+  ENOUGH_STRIPS,
+  PLACES,
+  PLACE_NAMES,
   paintCard,
   paintCast,
   paintCover,
   paintFlagship,
   paintWrecks,
+  placeSize,
   started,
+  wholeBoss,
   type BossPack,
   type Cast,
   type CastLook,
@@ -78,7 +93,7 @@ const PREFIX = 'hshooter2-';
  * for the ones that are not: what an estimate counts. */
 export const HSHOOTER2_PAINTINGS = 53;
 
-interface Ship {
+export interface Ship {
   /** As it was painted, on its green ground (PNG): what the story cards'
    * painter looks at. */
   painting: Buffer;
@@ -119,8 +134,9 @@ function shapeOf(world: HShooter2World, place: Shooter2Place): CaveShape {
 
 /** A place's walls. One whose painting comes to a stop part of the way goes on
  * as its own mirror image; one that cannot be started is drawn plainly, since
- * there must be a cave to fly through. */
-async function paintCave(kit: Kit, place: Shooter2Place): Promise<Cave> {
+ * there must be a cave to fly through. `show` is given the cave as far as it has
+ * come. */
+async function paintCave(kit: Kit, place: Shooter2Place, show?: ShowSoFar<Cave>): Promise<Cave> {
   const { world } = kit;
   const boss = place === 'boss';
   const label = boss ? "The boss's chamber" : `The walls of level ${place.slice(-1)}`;
@@ -134,9 +150,8 @@ async function paintCave(kit: Kit, place: Shooter2Place): Promise<Cave> {
       () => wallAsk(shape, n, last),
     );
   const count = CAVE_STRIPS[place];
-  const strips: WallStrip[] = [];
-  for (let n = 0; n < count; n++) {
-    const ask = await askFor(n, strips.at(-1) ?? null);
+  const paintStrip = async (n: number, last?: WallStrip): Promise<WallStrip | null> => {
+    const ask = await askFor(n, last ?? null);
     const candidate = (which: string) =>
       painted(
         kit,
@@ -153,9 +168,22 @@ async function paintCave(kit: Kit, place: Shooter2Place): Promise<Cave> {
     const made = (await settleAll([candidate('a'), candidate('b')])).filter((one) => one !== null);
     const best =
       made.sort((a, b) => a.cost - b.cost)[0] ?? (await candidate('c')) ?? (await candidate('d'));
-    if (!best) break;
-    strips.push(best.strip);
-  }
+    return best?.strip ?? null;
+  };
+  const strips = await stripByStrip(kit, count, paintStrip, {
+    least: ENOUGH_STRIPS,
+    show:
+      show &&
+      (async (soFar) =>
+        show(
+          await kept(
+            kit,
+            `cave of ${count}`,
+            soFar.map(({ picture }) => picture),
+            () => wallsSoFar(soFar, count),
+          ),
+        )),
+  });
   const from = strips.flatMap(({ picture }) => [picture]);
   if (!strips.length) {
     kit.note(`${label}: drawn plainly instead`);
@@ -191,13 +219,17 @@ export interface HShooter2Paintings {
   cast: Promise<Cast>;
   flagship: Promise<Buffer>;
   boss: Promise<BossPack>;
+  /** What the boss is until it can break up. */
+  wholeBoss(): Promise<BossPack>;
   caves: Record<Shooter2Place, Promise<Cave>>;
   far: Record<Shooter2Place, Promise<FarView | null>>;
   cover(): Promise<Buffer | null>;
   card(role: StoryArtRole, pilot: Buffer | null): Promise<Buffer | null>;
 }
 
-export function paintHShooter2(kit: Kit): HShooter2Paintings {
+/** `show`: for a game that is played before all of it is painted, given level
+ * 1's cave as far as it has come. */
+export function paintHShooter2(kit: Kit, show?: ShowSoFar<Cave>): HShooter2Paintings {
   const { world } = kit;
   const look: CastLook = {
     prefix: PREFIX,
@@ -220,7 +252,8 @@ export function paintHShooter2(kit: Kit): HShooter2Paintings {
     cast: started(paintCast(kit, look)),
     flagship,
     boss: started(flagship.then((made) => paintWrecks(kit, made, look))),
-    caves: everywhere(paintCave),
+    wholeBoss: async () => wholeBoss(kit, await flagship, look),
+    caves: everywhere((_, place) => paintCave(kit, place, place === 'level1' ? show : undefined)),
     far: everywhere(paintFar),
     cover: () =>
       paintCover(kit, PREFIX, {
@@ -238,36 +271,35 @@ export function paintHShooter2(kit: Kit): HShooter2Paintings {
   };
 }
 
-/** What the game reads its painted files by. */
+/** What the game reads its painted files by. `far` has null for a view that
+ * could not be painted; `coming` are the places that are still to come, or one
+ * half of them. */
 export function hshooter2Manifest(
   { flown }: Ship,
   { cast }: Cast,
   { boss }: BossPack,
-  caves: Readonly<Record<Shooter2Place, Cave>>,
-  far: Readonly<Record<Shooter2Place, FarView | null>>,
+  caves: Readonly<Partial<Record<Shooter2Place, Cave>>>,
+  far: Readonly<Partial<Record<Shooter2Place, FarView | null>>>,
+  coming: readonly Shooter2Place[] = [],
 ): HShooter2ArtManifest {
-  const size = ({ width, height, pieces }: FarView) => ({ width, height, pieces: pieces.length });
-  const walls = (cave: Cave) => ({ ...size(cave), rock: cave.rock });
-  const seen = {
-    Level1: far.level1,
-    Level2: far.level2,
-    Level3: far.level3,
-    Boss: far.boss,
-  };
   return {
     version: 1,
     ship: { width: flown.width, height: flown.height },
     cast,
     boss,
-    walls: {
-      Level1: walls(caves.level1),
-      Level2: walls(caves.level2),
-      Level3: walls(caves.level3),
-      Boss: walls(caves.boss),
-    },
-    backdrops: Object.fromEntries(
-      Object.entries(seen).flatMap(([place, view]) => (view ? [[place, size(view)]] : [])),
+    walls: Object.fromEntries(
+      PLACES.flatMap((place) => {
+        const cave = caves[place];
+        return cave ? [[PLACE_NAMES[place], { ...placeSize(cave), rock: cave.rock }]] : [];
+      }),
     ),
+    backdrops: Object.fromEntries(
+      PLACES.flatMap((place) => {
+        const view = far[place];
+        return view ? [[PLACE_NAMES[place], placeSize(view)]] : [];
+      }),
+    ),
+    ...(coming.length ? { coming: coming.map((place) => PLACE_NAMES[place]) } : {}),
   };
 }
 

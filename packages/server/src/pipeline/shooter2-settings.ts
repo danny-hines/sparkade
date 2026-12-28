@@ -8,6 +8,7 @@
 // | kiosks get one (cloud) | none: environment only | SPARKADE_SHOOTER2_KIOSKS        | off                   |
 // | painter              | shooter2.imageModel     | SPARKADE_SHOOTER2_IMAGE_MODEL    | meta:muse-image-2.0   |
 // | music                | shooter2.music          | SPARKADE_SHOOTER2_MUSIC          | generated             |
+// | open at level 1      | shooter2.openEarly      | SPARKADE_SHOOTER2_OPEN_EARLY     | off                   |
 import { paintedSettings } from './painted-settings';
 
 export const SHOOTER2_ARCHETYPE = 'shooter2' as const;
@@ -19,9 +20,10 @@ export const {
   replaces: shooter2ReplacesShooter,
   forKiosks: shooter2ForKiosks,
   music: shooter2Music,
+  opensEarly: shooter2OpensEarly,
   resolved: resolvedShooter2Settings,
   assertValid: assertShooter2Settings,
-} = paintedSettings(SHOOTER2_ARCHETYPE, 'replaceShooter');
+} = paintedSettings(SHOOTER2_ARCHETYPE, 'replaceShooter', { canOpenEarly: true });
 
 /** True for a job that asked for shooter2: designed as a shooter, then
  * painted, and stored as shooter2. */

@@ -118,8 +118,13 @@ import {
   makesAdventure2,
 } from './adventure2-settings';
 import type { Adventure2WorldLook } from './adventure2-world';
-import { HSHOOTER2_GAME } from './hshooter2-job';
-import { hshooter2ImageModel, hshooter2Music, makesHShooter2 } from './hshooter2-settings';
+import { hshooter2Game } from './hshooter2-job';
+import {
+  hshooter2ImageModel,
+  hshooter2Music,
+  hshooter2OpensEarly,
+  makesHShooter2,
+} from './hshooter2-settings';
 import { hshooter2Flight } from './hshooter2-stages';
 import type { HShooter2World } from './hshooter2-world';
 import { FIGHTER2_GAME } from './fighter2-job';
@@ -135,8 +140,13 @@ import {
   racing2OpensEarly,
 } from './racing2-settings';
 import { castInto as castRacing2, worded, type Racing2World } from './racing2-world';
-import { SHOOTER2_GAME } from './shooter2-job';
-import { makesShooter2, shooter2ImageModel, shooter2Music } from './shooter2-settings';
+import { shooter2Game } from './shooter2-job';
+import {
+  makesShooter2,
+  shooter2ImageModel,
+  shooter2Music,
+  shooter2OpensEarly,
+} from './shooter2-settings';
 import { shooter2Flight } from './shooter2-stages';
 import type { Shooter2World } from './shooter2-world';
 import { storyOpening, withoutFaultyPlan, wornWords } from './story-plan';
@@ -176,11 +186,20 @@ import {
   fighter2AssetLabel,
   adventure2AssetLabel,
   hshooter2AssetLabel,
+  hshooter2BackdropRoles,
+  hshooter2WallRoles,
+  HSHOOTER2_ART_ROLE,
+  HSHOOTER2_MUSIC_ROLES,
+  HSHOOTER2_PLACES,
   racing2AssetLabel,
   RACING2_ART_ROLE,
   RACING2_MUSIC_ROLES,
   RACING2_SKY_ROLES,
   shooter2AssetLabel,
+  shooter2GroundRoles,
+  SHOOTER2_ART_ROLE,
+  SHOOTER2_GROUNDS,
+  SHOOTER2_MUSIC_ROLES,
   bossRecipePlan,
   isBossRecipeArchetype,
   mechanicalFingerprint,
@@ -3029,8 +3048,14 @@ export class GenerationRunner {
                   ? 'adventure2'
                   : null;
       if (libraryHero || paintedAs) assetWorkspace = openAssetWorkspace();
-      // racing2.openEarly: the same for a racing2 game once race 1 can be raced.
-      const raceOpensEarly = paintedAs === 'racing2' && racing2OpensEarly(config, settingsEnv);
+      // shooter2.openEarly, hshooter2.openEarly, racing2.openEarly: the same for
+      // these once their first level can be played.
+      const paintedOpensEarly =
+        paintedAs === 'shooter2'
+          ? shooter2OpensEarly(config, settingsEnv)
+          : paintedAs === 'hshooter2'
+            ? hshooter2OpensEarly(config, settingsEnv)
+            : paintedAs === 'racing2' && racing2OpensEarly(config, settingsEnv);
 
       // ---- shooter2, hshooter2, fighter2, racing2 and adventure2 (painted-job.ts) ---------
       // Its world, paintings and music start now, from the design alone, beside
@@ -3041,6 +3066,7 @@ export class GenerationRunner {
       const paintedJob: PaintedJob | null = paintedAs
         ? {
             design,
+            openEarly: paintedOpensEarly,
             ...(paintedAs === 'shooter2'
               ? {
                   painter: shooter2ImageModel(config, settingsEnv),
@@ -3076,7 +3102,6 @@ export class GenerationRunner {
                     ? {
                         painter: racing2ImageModel(config, settingsEnv),
                         music: racing2Music(config, settingsEnv) === 'generated',
-                        openEarly: raceOpensEarly,
                         ...(photo ? { photo } : {}),
                       }
                     : {
@@ -3151,9 +3176,13 @@ export class GenerationRunner {
           }
         : null;
       const shooter2Work: PaintedWork<Shooter2World> | null =
-        paintedJob && paintedAs === 'shooter2' ? startPainted(paintedJob, SHOOTER2_GAME) : null;
+        paintedJob && paintedAs === 'shooter2'
+          ? startPainted(paintedJob, shooter2Game(paintedOpensEarly))
+          : null;
       const hshooter2Work: PaintedWork<HShooter2World> | null =
-        paintedJob && paintedAs === 'hshooter2' ? startPainted(paintedJob, HSHOOTER2_GAME) : null;
+        paintedJob && paintedAs === 'hshooter2'
+          ? startPainted(paintedJob, hshooter2Game(paintedOpensEarly))
+          : null;
       const fighter2Work: PaintedWork<Fighter2World> | null =
         paintedJob && paintedAs === 'fighter2' ? startPainted(paintedJob, FIGHTER2_GAME) : null;
       const racing2Work: PaintedWork<Racing2World> | null =
@@ -3169,7 +3198,7 @@ export class GenerationRunner {
                       racing2Sky: sky,
                     });
                 },
-                raceOpensEarly,
+                paintedOpensEarly,
               ),
             )
           : null;
@@ -12412,7 +12441,7 @@ export class GenerationRunner {
         return { meta, storedArchetype, storedArchetypeVersion };
       };
 
-      // ---- "open early" (platformer2.openEarly, racing2.openEarly) ------------
+      // ---- "open early" (platformer2.openEarly, racing2.openEarly and so on) --
       // The game is copied into place and marked ready as soon as its hero and
       // key art are done and the rest of level 1's art (level 1 background,
       // opening picture, enemies, props, portrait) has either settled or is
@@ -12434,22 +12463,52 @@ export class GenerationRunner {
       // failure after the open is the host's to settle (lib/generation/steps.ts
       // in apps/site): it tries again, then keeps the game as it was opened.
       //
-      // A racing2 game opens by the same steps, in fewer: it has no stand-ins,
-      // so in both places it opens once race 1 is whole (the racers, the place
-      // and the first sky, listed in its `racing2Art` file, and race 1's song).
-      // Its cover, its story cards and the other races come later.
-      const opensNow = opensEarly || (raceOpensEarly && !this.durable);
-      const opensInPasses = opensInCloud || (raceOpensEarly && !!this.durable);
-      const firstLevel = raceOpensEarly ? 'Race 1' : 'Level 1';
+      // A racing2, shooter2 or hshooter2 game opens by the same steps, in fewer:
+      // in both places it opens once its first level can be played, which is
+      // when the file it reads its pictures by is written (`racing2Art` and so
+      // on), and has its song. Its cover, its story cards and the other levels
+      // come later.
+      const opensNow = opensEarly || (paintedOpensEarly && !this.durable);
+      const opensInPasses = opensInCloud || (paintedOpensEarly && !!this.durable);
+      const [firstLevel, laterLevels] = racing2Work
+        ? (['Race 1', 'races'] as const)
+        : (['Level 1', 'levels'] as const);
+      const openedBy = !paintedOpensEarly
+        ? null
+        : shooter2Work
+          ? {
+              work: shooter2Work,
+              art: SHOOTER2_ART_ROLE,
+              pictures: SHOOTER2_GROUNDS.flatMap(shooter2GroundRoles),
+              music: SHOOTER2_MUSIC_ROLES,
+            }
+          : hshooter2Work
+            ? {
+                work: hshooter2Work,
+                art: HSHOOTER2_ART_ROLE,
+                pictures: HSHOOTER2_PLACES.flatMap((place) => [
+                  ...hshooter2WallRoles(place),
+                  ...hshooter2BackdropRoles(place),
+                ]),
+                music: HSHOOTER2_MUSIC_ROLES,
+              }
+            : racing2Work
+              ? {
+                  work: racing2Work,
+                  art: RACING2_ART_ROLE,
+                  pictures: Object.values(RACING2_SKY_ROLES),
+                  music: RACING2_MUSIC_ROLES,
+                }
+              : null;
       let opened: { playableAfterMs: number; notReadyAtOpen: string[] } | null =
         (opensInPasses && this.files.readMeta(gameId)?.earlyOpen) || null;
       const storyRoles = ['storyIntro', 'storyBoss', 'storyVictory', 'storyDefeat'];
-      const lateArt: ReadonlyArray<readonly [Promise<unknown>, readonly string[]]> = racing2Work
+      const lateArt: ReadonlyArray<readonly [Promise<unknown>, readonly string[]]> = openedBy
         ? [
             [keyArtTask, ['keyArt']],
             [storyTask, storyRoles],
-            [racing2Work.painted, Object.values(RACING2_SKY_ROLES)],
-            [racing2Work.music, Object.values(RACING2_MUSIC_ROLES)],
+            [openedBy.work.painted, openedBy.pictures],
+            [openedBy.work.music, Object.values(openedBy.music)],
             [portraitTask, ['generatedPortrait']],
             [portraitDefeatTask, ['generatedPortraitDefeat']],
           ]
@@ -12514,7 +12573,7 @@ export class GenerationRunner {
             scheduleSync();
           });
         }
-        const level1Art = racing2Work
+        const level1Art = openedBy
           ? []
           : [
               {
@@ -12544,13 +12603,13 @@ export class GenerationRunner {
             ];
         const arrived = new Set<string>();
         for (const art of level1Art) void art.done.then(() => arrived.add(art.name));
-        // A failed hero or key art, or whatever stops a race 1, fails the job
-        // exactly as before, at the join below.
+        // A failed hero or key art, or whatever stops a painted game's first
+        // level, fails the job exactly as before, at the join below.
         const canOpen = await (
-          racing2Work
+          openedBy
             ? Promise.all([
-                Promise.race([roleStored(RACING2_ART_ROLE), racing2Work.painted]),
-                Promise.race([roleStored(RACING2_MUSIC_ROLES.level1), racing2Work.music]),
+                Promise.race([roleStored(openedBy.art), openedBy.work.painted]),
+                Promise.race([roleStored(openedBy.music.level1), openedBy.work.music]),
               ])
             : Promise.all([platformer2HeroTask, keyArtTask])
         ).then(
@@ -12605,7 +12664,7 @@ export class GenerationRunner {
             });
             this.finishing.set(gameId, { pending });
             this.db.updateJob(jobId, {
-              detail: `Ready to play; finishing the later ${raceOpensEarly ? 'races' : 'levels'}`,
+              detail: `Ready to play; finishing the later ${laterLevels}`,
             });
             feed('complete', `${spec.meta.title} is ready to play`, 'done', {
               title: spec.meta.title,
@@ -12650,9 +12709,9 @@ export class GenerationRunner {
         const stored = new Set<string>(
           readGameAssetManifest(assetWorkspace.dir)?.assets.map((asset) => asset.role),
         );
-        const level1IsWhole = racing2Work
-          ? stored.has(RACING2_ART_ROLE) &&
-            (made(racing2Work.music) || stored.has(RACING2_MUSIC_ROLES.level1))
+        const level1IsWhole = openedBy
+          ? stored.has(openedBy.art) &&
+            (made(openedBy.work.music) || stored.has(openedBy.music.level1))
           : made(platformer2HeroTask) &&
             made(keyArtTask) &&
             (made(platformerBackdropTask) || stored.has(PLATFORMER_BACKDROP_ASSET_ROLES.level1)) &&

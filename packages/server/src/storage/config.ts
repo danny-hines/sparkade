@@ -145,12 +145,15 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   imageModel (default meta:muse-image-2.0; env SPARKADE_SHOOTER2_IMAGE_MODEL): the painter, as
   <provider>:<model id>, about thirty pictures a game;
   music (default "generated"; also "composed"; env SPARKADE_SHOOTER2_MUSIC): "generated" adds a
-  recorded track for each level and the boss (needs FAL_KEY).
+  recorded track for each level and the boss (needs FAL_KEY);
+  openEarly (default false; env SPARKADE_SHOOTER2_OPEN_EARLY) marks the game ready once level 1 can
+  be flown and makes the rest while it is played.
   See README "shooter2 generation".
 - hshooter2 (optional, absent by default): experimental painted horizontal shooter, with the same
   settings: generation (env SPARKADE_HSHOOTER2_GENERATION), replaceHshooter (makes an H-Shooter
   request one; env SPARKADE_HSHOOTER2_REPLACE_HSHOOTER), imageModel (about fifty pictures a game;
-  env SPARKADE_HSHOOTER2_IMAGE_MODEL) and music (env SPARKADE_HSHOOTER2_MUSIC).
+  env SPARKADE_HSHOOTER2_IMAGE_MODEL), music (env SPARKADE_HSHOOTER2_MUSIC) and openEarly (env
+  SPARKADE_HSHOOTER2_OPEN_EARLY).
   See README "hshooter2 generation".
 - fighter2 (optional, absent by default): experimental painted fighter, with the same settings:
   generation (env SPARKADE_FIGHTER2_GENERATION), replaceFighter (makes a Fighter request one;

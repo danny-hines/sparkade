@@ -48,6 +48,7 @@ function cloud() {
     earlyOpen: { playableAfterMs: 60_000, notReadyAtOpen: [] } as GameMetaFile['earlyOpen'],
     art,
     offline: false,
+    costUsd: 0.5,
     /** Files that arrive damaged. */
     damaged: new Set<string>(),
     /** Every request since the last look. */
@@ -76,7 +77,7 @@ function cloud() {
           createdAt: at,
           golden: false,
           jobId: JOB,
-          costUsd: 0.5,
+          costUsd: fake.costUsd,
           cover: null,
           failure: fake.status === 'failed' ? { code: 'x', message: 'the cloud gave up' } : null,
           engineVersion: ENGINE_VERSION,
@@ -96,7 +97,7 @@ function cloud() {
           seed: 1,
           idempotencyKey: 'early-1',
           hasPhoto: false,
-          costSoFarUsd: 0.5,
+          costSoFarUsd: fake.costUsd,
           ...(fake.status === 'failed'
             ? { error: { code: 'x', message: 'the cloud gave up', stage: 'failed' } }
             : {}),
@@ -117,7 +118,7 @@ function cloud() {
           title: 'Moon Garden',
           tagline: 'Grow the light',
           createdAt: '2026-12-21T00:00:00.000Z',
-          costUsd: 0.5,
+          costUsd: fake.costUsd,
           ...(fake.earlyOpen ? { earlyOpen: fake.earlyOpen } : {}),
         },
         spec: { ...loadGolden('platformer'), archetype: 'platformer2' },
@@ -236,8 +237,10 @@ describe('a cloud game that opens at level 1 on a cabinet', () => {
 
     // Level 2 lands: only that is downloaded.
     fake.art.set('platformerBackdropLevel2', Buffer.from('level two'));
+    fake.costUsd = 0.6;
     fake.offer('two', ['platformerBoss']);
     await box.look(client);
+    expect(box.db.getGame(GAME)?.costUsd).toBe(0.6);
     expect(fake.asked).toEqual([
       '/v1/sync',
       `/v1/jobs/${JOB}/bundle`,
@@ -246,8 +249,11 @@ describe('a cloud game that opens at level 1 on a cabinet', () => {
     expect(box.assets()).toEqual(withManifest([...LEVEL_1, 'platformerBackdropLevel2']));
     expect(client.lateArt(GAME)?.pending).toEqual(['platformerBoss']);
 
+    fake.costUsd = 0.7;
     fake.finish();
     await box.look(client);
+    // What the pieces made behind the player cost is in the list as well.
+    expect(box.db.getGame(GAME)?.costUsd).toBe(0.7);
     expect(fake.asked).toEqual([
       '/v1/sync',
       `/v1/jobs/${JOB}/bundle`,

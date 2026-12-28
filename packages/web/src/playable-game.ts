@@ -11,13 +11,14 @@ import { loadRecordedMusic, type RecordedMusic } from './recorded-music';
 import { storedPlatformer2 } from './stored-platformer2';
 import { storedFighter2Archetype } from './stored-fighter2';
 import { storedAdventure2Archetype } from './stored-adventure2';
-import { storedHShooter2Archetype } from './stored-hshooter2';
+import { storedHShooter2 } from './stored-hshooter2';
 import { storedRacing2 } from './stored-racing2';
-import { storedShooter2Archetype } from './stored-shooter2';
+import { storedShooter2 } from './stored-shooter2';
 
 type GameLateArt = ReturnType<typeof createLateArt<GameDetail['assets']>>;
-/** How long a race waits for its sky, on a lap the player enjoys meanwhile. */
-const RACE_MAX_WAIT_MS = 120_000;
+/** How long a V2 level waits to be painted, while the player has something to
+ * do: a bonus lap, or bonus waves. */
+const PAINTED_MAX_WAIT_MS = 120_000;
 
 export interface PlayableGame {
   spec: RuntimeGameSpec;
@@ -65,23 +66,30 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
     spec.archetype === 'platformer2'
       ? await storedPlatformer2(id, spec, firstUrlFor, detail.assets)
       : null;
-  // racing2: the sky of a later race may still be on its way.
+  // racing2, shooter2 and hshooter2: a later level may still be on its way.
   const cup = spec.archetype === 'racing2' ? await storedRacing2(id, firstUrlFor) : null;
+  const flight =
+    spec.archetype === 'shooter2'
+      ? await storedShooter2(id, firstUrlFor)
+      : spec.archetype === 'hshooter2'
+        ? await storedHShooter2(id, firstUrlFor)
+        : null;
+  const levels = cup
+    ? { has: cup.hasRace, reload: cup.reload }
+    : flight && { has: flight.hasLevel, reload: flight.reload };
   const tracks = new Set(Object.keys(recordedMusic));
   const archetype =
     spec.archetype === 'platformer2'
       ? hero!.archetype
-      : spec.archetype === 'shooter2'
-        ? await storedShooter2Archetype(id)
-        : spec.archetype === 'hshooter2'
-          ? await storedHShooter2Archetype(id)
-          : spec.archetype === 'fighter2'
-            ? await storedFighter2Archetype(id)
-            : spec.archetype === 'racing2'
-              ? cup!.archetype
-              : spec.archetype === 'adventure2'
-                ? await storedAdventure2Archetype(id)
-                : archetypes[spec.archetype];
+      : spec.archetype === 'shooter2' || spec.archetype === 'hshooter2'
+        ? flight!.archetype
+        : spec.archetype === 'fighter2'
+          ? await storedFighter2Archetype(id)
+          : spec.archetype === 'racing2'
+            ? cup!.archetype
+            : spec.archetype === 'adventure2'
+              ? await storedAdventure2Archetype(id)
+              : archetypes[spec.archetype];
   return {
     spec,
     archetype,
@@ -106,7 +114,7 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
                 await hero.reloadTerrain(assets, urlFor(versions));
                 terrainVersion = painted;
               }
-              await cup?.reload(urlFor(versions));
+              await levels?.reload(urlFor(versions));
               // A track the game plays already stays as it is until next time.
               const music = await loadRecordedMusic(id, assets, urlFor(versions), tracks);
               for (const track of Object.keys(music)) tracks.add(track);
@@ -114,7 +122,7 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
               return loadArt(assets, versions);
             },
             adopt: (art) => host()?.adoptArt(art),
-            ...(cup ? { hasLevel: cup.hasRace, maxWaitMs: RACE_MAX_WAIT_MS } : {}),
+            ...(levels ? { hasLevel: levels.has, maxWaitMs: PAINTED_MAX_WAIT_MS } : {}),
           })
         : null,
   };

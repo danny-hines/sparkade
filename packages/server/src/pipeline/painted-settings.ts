@@ -32,7 +32,7 @@ export type PaintedMusicMode = (typeof PAINTED_MUSIC_MODES)[number];
 export function paintedSettings<
   Id extends Painted2,
   Replace extends keyof NonNullable<SparkadeConfig[Id]> & string,
->(id: Id, replace: Replace) {
+>(id: Id, replace: Replace, { canOpenEarly = false }: { canOpenEarly?: boolean } = {}) {
   type Config = Pick<SparkadeConfig, Id>;
   type Settings = NonNullable<SparkadeConfig[Id]>;
   const name = id.toUpperCase();
@@ -42,6 +42,7 @@ export function paintedSettings<
     kiosks: `SPARKADE_${name}_KIOSKS`,
     imageModel: `SPARKADE_${name}_IMAGE_MODEL`,
     music: `SPARKADE_${name}_MUSIC`,
+    openEarly: `SPARKADE_${name}_OPEN_EARLY`,
   };
   const given = (config: Config, key: string): unknown =>
     (config[id] as Record<string, unknown> | undefined)?.[key];
@@ -105,6 +106,18 @@ export function paintedSettings<
     return value as PaintedMusicMode;
   };
 
+  /** Whether its games are marked ready once their first level can be played,
+   * with the rest made while it is. A cloud host offers one that way only to a
+   * kiosk that says it can open it (`CloudGenerationInput.opensEarly`). */
+  const opensEarly = (config: Config, env: Env = process.env): boolean =>
+    canOpenEarly &&
+    onOff(
+      env[names.openEarly],
+      names.openEarly,
+      given(config, 'openEarly') as boolean | undefined,
+      `${id}.openEarly`,
+    );
+
   /** Every setting as it stands now, for a job that must decide the same in
    * every pass (a cloud job keeps these in its own config). */
   const resolved = (config: Config, env: Env = process.env): Settings =>
@@ -113,6 +126,7 @@ export function paintedSettings<
       [replace]: replaces(config, env),
       imageModel: imageModel(config, env).id,
       music: music(config, env),
+      ...(canOpenEarly ? { openEarly: opensEarly(config, env) } : {}),
     }) as Settings;
 
   /** Reads every setting once so a bad value stops the server at start with a
@@ -129,6 +143,7 @@ export function paintedSettings<
     replaces,
     forKiosks,
     music,
+    opensEarly,
     resolved,
     assertValid,
   };

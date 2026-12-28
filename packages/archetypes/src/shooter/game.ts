@@ -50,7 +50,8 @@ import {
   shooterFormationOffsets,
 } from './encounters';
 import { ROLL_FRAMES, ShooterFlight, drawRollFrame, type ShooterRollSheet } from './flight';
-import { drawFlyover, flyoverTravel, type ShooterFlyover } from './flyover';
+import { BonusWaves } from './bonus';
+import { carriesOn, drawFlyover, flyoverTravel, type ShooterFlyover } from './flyover';
 import {
   ShooterCast,
   bossStage,
@@ -453,7 +454,10 @@ function hitDims(s: ResolvedSprite): { w: number; h: number } {
 }
 
 /** What a V2 game adds: a ship that leans and rolls, and painted ground to fly
- * over. Without it the game is exactly today's shooter. */
+ * over. Without it the game is exactly today's shooter. A game that is played
+ * while the rest of it is painted (`shooter2.openEarly`) shares these records
+ * with whoever loads it: a ship or a boss that changed is flown from the next
+ * level on, the ground of a level as soon as it can be. */
 export interface ShooterV2Art {
   ship: ShooterRollSheet;
   /** By level role (`level1`...); a level with none keeps its backdrop. */
@@ -602,15 +606,21 @@ class ShooterGame implements GameInstance {
   private pods: Pod[] = [];
 
   private sprites: Record<string, ResolvedSprite> = {};
-  private generatedPlayerCraft: CanvasImageSource;
+  private generatedPlayerCraft!: CanvasImageSource;
   private generatedBoss: CanvasImageSource | null;
   private generatedEnemyAtlas: CanvasImageSource | null;
   private generatedBackdrops: Readonly<Record<string, CanvasImageSource>> | null;
-  private playerCraftAnchors: ShooterCraftAnchors;
-  private playerShieldAura: SilhouetteAura;
+  private playerCraftAnchors!: ShooterCraftAnchors;
+  private playerShieldAura!: SilhouetteAura;
   /** The ship's drawn size in world units. */
-  private craftSize: { w: number; h: number };
+  private craftSize!: { w: number; h: number };
   private flight: ShooterFlight | null;
+  /** The pictures the ship and the boss were made of. */
+  private shipFrom: CanvasImageSource | null = null;
+  private bossFrom: ShooterCastArt['boss'] | null = null;
+  private sizes: CraftSizes;
+  /** Flown until the next level is there. */
+  private bonus: BonusWaves | null = null;
   private flyover: ShooterFlyover | null = null;
   private cast: ShooterCast | null;
   private pickupSprites: Record<ShooterPickupType, ResolvedSprite>;
@@ -634,35 +644,11 @@ class ShooterGame implements GameInstance {
       throw new Error('Vertical-shooter games require a generated player craft');
     }
     this.flight = v2 ? new ShooterFlight() : null;
-    const sizes = craftSizes(v2?.sizes);
-    this.ship = v2 ? resizeRoll(v2.ship, sizes.ship) : null;
-    this.generatedPlayerCraft = this.ship ? levelShip(this.ship) : engine.shooterPlayerCraft!;
-    this.craftSize = this.ship
-      ? { w: this.ship.frameWidth / DISPLAY_SCALE, h: this.ship.frameHeight / DISPLAY_SCALE }
-      : GENERATED_SHOOTER_PLAYER_DRAW_SIZE;
-    this.cast = v2?.cast
-      ? new ShooterCast(resizeCast(v2.cast, sizes.enemies), DISPLAY_SCALE)
-      : null;
-    if (v2?.cast && this.ship) {
-      engine.particles.soft = true;
-      const { image, frameWidth, frameHeight } = this.ship;
-      this.shieldSheet = {
-        image: flatCopy(image, frameWidth * ROLL_FRAMES, frameHeight, 1, v2.cast.glow.player),
-        frameWidth,
-        frameHeight,
-      };
-    }
-    this.playerCraftAnchors = generatedShooterCraftAnchors(
-      this.generatedPlayerCraft,
-      this.craftSize,
-    );
-    this.playerShieldAura = createSilhouetteAura(
-      this.generatedPlayerCraft,
-      this.craftSize.w,
-      this.craftSize.h,
-      this.spec.palette[14] ?? '#94e7ff',
-      4,
-    );
+    this.sizes = craftSizes(v2?.sizes);
+    const { sizes } = this;
+    if (v2?.cast) engine.particles.soft = true;
+    this.cast = this.newestCast();
+    this.takeShip();
     this.generatedBoss = engine.shooterBoss;
     this.generatedEnemyAtlas = engine.shooterEnemyAtlas;
     this.generatedBackdrops = engine.shooterBackdrops;
@@ -707,6 +693,46 @@ class ShooterGame implements GameInstance {
       : { w: 4, h: 4 };
   }
 
+  /** The ship as it is painted now. */
+  private takeShip(): void {
+    const { v2 } = this;
+    const from = v2?.ship.image ?? this.engine.shooterPlayerCraft;
+    if (from === this.shipFrom) return;
+    this.shipFrom = from;
+    this.ship = v2 ? resizeRoll({ ...v2.ship }, this.sizes.ship) : null;
+    this.generatedPlayerCraft = this.ship ? levelShip(this.ship) : this.engine.shooterPlayerCraft!;
+    this.craftSize = this.ship
+      ? { w: this.ship.frameWidth / DISPLAY_SCALE, h: this.ship.frameHeight / DISPLAY_SCALE }
+      : GENERATED_SHOOTER_PLAYER_DRAW_SIZE;
+    if (v2?.cast && this.ship) {
+      const { image, frameWidth, frameHeight } = this.ship;
+      this.shieldSheet = {
+        image: flatCopy(image, frameWidth * ROLL_FRAMES, frameHeight, 1, v2.cast.glow.player),
+        frameWidth,
+        frameHeight,
+      };
+    }
+    this.playerCraftAnchors = generatedShooterCraftAnchors(
+      this.generatedPlayerCraft,
+      this.craftSize,
+    );
+    this.playerShieldAura = createSilhouetteAura(
+      this.generatedPlayerCraft,
+      this.craftSize.w,
+      this.craftSize.h,
+      this.spec.palette[14] ?? '#94e7ff',
+      4,
+    );
+  }
+
+  /** The cast with the boss as it is painted now. */
+  private newestCast(): ShooterCast | null {
+    const art = this.v2?.cast;
+    if (!art) return null;
+    this.bossFrom = art.boss;
+    return new ShooterCast(resizeCast({ ...art }, this.sizes.enemies), DISPLAY_SCALE);
+  }
+
   /** The craft that fly from here on: a level's own, where it has any. */
   private callFleet(level: string): void {
     const { cast } = this;
@@ -737,6 +763,7 @@ class ShooterGame implements GameInstance {
 
   restart(): void {
     // Pause-menu Restart: current level from its start, full health, score/lives kept.
+    this.endBonus();
     if (this.isBoss()) this.enterBoss(false);
     else this.loadLevel(this.levelIndex);
     this.hud.health = this.hud.maxHealth;
@@ -858,6 +885,7 @@ class ShooterGame implements GameInstance {
   }
 
   private loadLevel(ix: number): void {
+    this.takeShip();
     const role = `level${ix + 1}`;
     this.stage = (this.cast && this.v2?.stages?.[role]) || null;
     const level = this.stage ? { ...this.spec.levels[ix]!, ...this.stage } : this.spec.levels[ix]!;
@@ -923,6 +951,11 @@ class ShooterGame implements GameInstance {
   }
 
   private buildBoss(): void {
+    this.takeShip();
+    if (this.v2?.cast && this.v2.cast.boss !== this.bossFrom) {
+      this.cast = this.newestCast();
+      this.callFleet('');
+    }
     const generatedBackdrop = this.generatedBackdrops?.boss;
     const usesGeneratedPresentation = this.spec.shooterGameplayArtVersion === 1;
     this.backdrop = makeScrollBackdrop(
@@ -1030,12 +1063,13 @@ class ShooterGame implements GameInstance {
 
   update(dt: number, input: InputSnapshot): void {
     if (this.phase !== 'play') return;
-    this.playT += dt;
+    if (!this.bonus) this.playT += dt;
     this.animT += dt;
     this.bombFlashT = Math.max(0, this.bombFlashT - dt);
     this.cast?.step(dt);
     this.quakeT = Math.max(0, this.quakeT - dt);
     this.scrollY += (this.isBoss() ? 40 : this.level.scroll) * dt;
+    this.takeGround();
 
     if (this.bossDefeatT > 0) {
       this.updateBossDefeat(dt);
@@ -1044,7 +1078,9 @@ class ShooterGame implements GameInstance {
 
     this.updatePlayer(dt, input);
     if (this.phase !== 'play') return;
-    if (!this.isBoss()) this.updateTimeline(dt);
+    if (this.bonus) this.updateBonus(dt, this.bonus);
+    else if (!this.isBoss()) this.updateTimeline(dt);
+    if (this.phase !== 'play') return;
     this.updateFoes(dt);
     if (this.phase !== 'play') return;
     if (this.stage) this.updateHazards(dt);
@@ -1057,7 +1093,26 @@ class ShooterGame implements GameInstance {
     if (this.phase !== 'play') return;
     this.updatePickups(dt);
     this.updateWeaponHud();
-    if (!this.isBoss()) this.checkLevelEnd();
+    if (!this.isBoss() && !this.bonus) this.checkLevelEnd();
+  }
+
+  /** How far the ground has moved, in canvas pixels. */
+  private travel({ width, height, loops }: ShooterFlyover): number {
+    if (loops) return this.scrollY * DISPLAY_SCALE * 1.4;
+    // Time flown, not the wave clock: that one steps back after a lost life.
+    const flown = this.scrollY / Math.max(1, this.level.scroll);
+    const ground = { width, height };
+    return flyoverTravel(ground, W * DISPLAY_SCALE, H * DISPLAY_SCALE, flown, this.level.durationS);
+  }
+
+  /** More of the level's ground was painted while it is flown over. */
+  private takeGround(): void {
+    const { flyover } = this;
+    if (!flyover?.painted || this.isBoss()) return;
+    const next = this.v2?.flyovers[`level${this.levelIndex + 1}`];
+    if (!next || next === flyover) return;
+    const view = [W * DISPLAY_SCALE, H * DISPLAY_SCALE] as const;
+    if (carriesOn(flyover, next, ...view, this.travel(flyover))) this.flyover = next;
   }
 
   /** Shakes the screen. A painted world shakes behind a steady score bar, and
@@ -1087,7 +1142,7 @@ class ShooterGame implements GameInstance {
 
   /** Whether shots and enemies pass the ship by now: after a hit, or rolling. */
   private untouchable(): boolean {
-    return this.invulnT > 0 || (this.flight?.rolling ?? 0) !== 0;
+    return this.bonus !== null || this.invulnT > 0 || (this.flight?.rolling ?? 0) !== 0;
   }
 
   private playerCraftBank(): number {
@@ -1668,9 +1723,13 @@ class ShooterGame implements GameInstance {
       // contact with the player
       const d = this.foeDims[e.type];
       if (
-        !this.untouchable() &&
+        (this.bonus || !this.untouchable()) &&
         this.overlap(e.x, e.y, d.w, d.h, this.px, this.py, this.hurt.w, this.hurt.h)
       ) {
+        if (this.bonus) {
+          this.killFoe(e);
+          continue;
+        }
         this.hurtPlayer(1);
         if (e.type === 'popcorn' || e.type === 'weaver') {
           e.active = false;
@@ -1809,7 +1868,8 @@ class ShooterGame implements GameInstance {
 
   private killFoe(e: Foe): void {
     e.active = false;
-    this.hud.score += this.spec.scoring.events.enemyKill;
+    if (this.bonus) this.bonus.count++;
+    else this.hud.score += this.spec.scoring.events.enemyKill;
     this.engine.sfx.play('hit');
     const heavy = !['popcorn', 'weaver', 'kamikaze'].includes(e.type);
     if (this.cast) {
@@ -2583,8 +2643,53 @@ class ShooterGame implements GameInstance {
     this.hud.score += this.spec.scoring.events.levelClear;
     this.engine.sfx.play('win');
     this.engine.music.stopSong();
+    const next = this.levelIndex + 1;
+    const coming = this.cast && this.engine.lateArt?.prepareLevel(next);
+    if (coming) {
+      this.startBonus(next, coming);
+      return;
+    }
     this.phase = 'cards';
-    this.enterLevel(this.levelIndex + 1);
+    this.enterLevel(next);
+  }
+
+  /** The next level is not there yet: this one's ground once more, with waves to
+   * shoot at until it is. */
+  private startBonus(next: number, coming: Promise<void>): void {
+    this.bonus = new BonusWaves(next, coming, this.hud.bombs);
+    this.clearPools();
+    this.strikes = null;
+    this.flyAgain(this.bonus);
+    const ix = this.levelIndex;
+    this.engine.music.playSong(this.spec.levels[ix]!.musicSong, this.levelTrack(ix));
+  }
+
+  private flyAgain(bonus: BonusWaves): void {
+    this.flyover = this.v2?.flyovers[`level${this.levelIndex + 1}`] ?? null;
+    this.scrollY = 0;
+    bonus.again();
+  }
+
+  private updateBonus(dt: number, bonus: BonusWaves): void {
+    if (this.scrollY > this.level.scroll * this.level.durationS) this.flyAgain(bonus);
+    const wave = bonus.step(dt);
+    if (wave) this.spawnWave(wave);
+    if (!bonus.done) return;
+    this.endBonus();
+    this.engine.music.stopSong();
+    this.phase = 'cards';
+    this.enterLevel(bonus.next);
+  }
+
+  private endBonus(): void {
+    if (!this.bonus) return;
+    this.hud.bombs = this.bonus.bombs;
+    this.bonus = null;
+  }
+
+  /** The host does not count these waves as play. */
+  get waitingForArt(): boolean {
+    return this.bonus !== null;
   }
 
   // ---------------------------------------------------------------- helpers
@@ -2974,12 +3079,7 @@ class ShooterGame implements GameInstance {
     // remains procedural; complete legacy terrain scenes never cover the plate.
     if (this.flyover) {
       const view = { w: W * DISPLAY_SCALE, h: H * DISPLAY_SCALE };
-      let travel = this.scrollY * DISPLAY_SCALE * 1.4;
-      if (!this.flyover.loops) {
-        // Time flown, not the wave clock: that one steps back after a lost life.
-        const flown = this.scrollY / Math.max(1, this.level.scroll);
-        travel = flyoverTravel(this.flyover, view.w, view.h, flown, this.level.durationS);
-      }
+      const travel = this.travel(this.flyover);
       drawFlyover(r.ctx, this.flyover, view.w, view.h, travel, DISPLAY_SCALE);
       if (this.litT > 0) {
         // Lightning shows the ground for a moment as bright as by day. Added to
@@ -3009,6 +3109,7 @@ class ShooterGame implements GameInstance {
     if (this.cast) {
       this.drawCast(this.cast);
       this.drawPlayer();
+      this.bonus?.draw(r, this.spec.levels.length);
       return;
     }
 

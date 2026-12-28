@@ -19,6 +19,9 @@ export interface SideStrip {
   /** In pixels. */
   width: number;
   height: number;
+  /** How much of its width, from the left, stays as it is when the rest of it is
+   * painted (`PaintedPlace.painted`). */
+  painted?: number;
 }
 
 /** Draws the part of `strip` from `at` units on that a view `view` units wide

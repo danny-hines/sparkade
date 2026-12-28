@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runtimeArchetypes } from '@sparkade/archetypes';
 import type { HShooter2ArtManifest } from '@sparkade/shared';
-import { storedHShooter2Archetype } from '../src/stored-hshooter2';
+import { storedHShooter2, storedHShooter2Archetype } from '../src/stored-hshooter2';
 
 const strip = (pieces: number) => ({ width: pieces * 512, height: 300, pieces });
 const wall = (pieces: number) => ({ ...strip(pieces), rock: { cell: 2, columns: [] } });
@@ -91,5 +91,37 @@ describe('a stored hshooter2 game', () => {
     about = { status: 200, body: JSON.stringify({ ...ABOUT, version: 2 }) };
     expect(await load()).toBe(runtimeArchetypes.hshooter2);
     expect(logged).toHaveBeenCalledTimes(3);
+  });
+
+  it('has level 1’s cave for a level whose own is still being painted, until it is there', async () => {
+    const part = (walls: object, backdrops: object, coming: string[]) =>
+      (about.body = JSON.stringify({ ...ABOUT, walls, backdrops, coming }));
+    const { Level1, Level2, Level3, Boss } = ABOUT.walls;
+    const views = ABOUT.backdrops;
+    part({ Level1, Boss }, views, ['Level2', 'Level3']);
+    const game = await storedHShooter2('g-test', (filename) => filename);
+    expect(game.archetype).not.toBe(runtimeArchetypes.hshooter2);
+    const has = () => [0, 1, 2, 3].map(game.hasLevel);
+    expect(has()).toEqual([true, false, false, true]);
+
+    asked = [];
+    part({ Level1, Boss, Level2 }, { ...views, Level2: strip(1) }, ['Level3']);
+    await game.reload((filename) => filename);
+    expect(has()).toEqual([true, true, false, true]);
+    expect([...asked].sort()).toEqual([
+      'hshooter2-backdrop-level-2-piece-1.webp',
+      'hshooter2-walls-level-2-piece-1.webp',
+    ]);
+    asked = [];
+    part({ Level1, Boss, Level2, Level3 }, { ...views, Level2: strip(1) }, []);
+    await game.reload((filename) => filename);
+    expect(has()).toEqual([true, true, true, true]);
+    expect(asked).toEqual(['hshooter2-walls-level-3-piece-1.webp']);
+
+    // Nothing stands in for the cave it opens in.
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    part({ Boss }, views, ['Level1']);
+    expect(await load()).toBe(runtimeArchetypes.hshooter2);
+    expect(logged).toHaveBeenCalledTimes(1);
   });
 });

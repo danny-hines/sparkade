@@ -114,7 +114,7 @@ describe('an hshooter2 job on a local server (mock)', () => {
     ) as HShooter2ArtManifest;
     for (const place of HSHOOTER2_PLACES) {
       const held = (all: readonly string[]) => all.filter((role) => roles.includes(role as never));
-      expect(held(hshooter2WallRoles(place))).toHaveLength(art.walls[place].pieces);
+      expect(held(hshooter2WallRoles(place))).toHaveLength(art.walls[place]!.pieces);
       expect(held(hshooter2BackdropRoles(place))).toHaveLength(art.backdrops[place]!.pieces);
     }
     for (const [stage, place] of [
@@ -122,7 +122,7 @@ describe('an hshooter2 job on a local server (mock)', () => {
       [level2, 'Level2'],
       [level3, 'Level3'],
     ] as const) {
-      const { width, rock } = art.walls[place];
+      const { width, rock } = art.walls[place]!;
       expect(
         caveProblem(new CaveWalls(rock), { scroll: stage.scroll, speed: 100, w: 46, h: 18 }),
       ).toBeNull();

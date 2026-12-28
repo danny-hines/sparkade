@@ -21,6 +21,8 @@ export interface Ground {
   height: number;
   /** The bottom one, where the level starts, first. */
   pieces: Buffer[];
+  /** See `PaintedPlace`. */
+  painted?: number;
 }
 
 const read = async (picture: Buffer) => {
@@ -124,13 +126,18 @@ async function pieces(whole: Buffer, height: number): Promise<Ground> {
 }
 
 /** Strips joined into one ground, the first at the bottom. Each later one
- * repeats the end of the one before it over its lowest STRIP_OVERLAP rows. */
-export async function joinStrips(strips: readonly Buffer[]): Promise<Ground> {
-  const painted = await Promise.all(strips.map(read));
-  const total = painted.reduce((sum, { h }) => sum + h, 0) - STRIP_OVERLAP * (painted.length - 1);
+ * repeats the end of the one before it over its lowest STRIP_OVERLAP rows.
+ * `of`: how many there will be, when more are still being painted: the ground
+ * is as long as it will be then, and goes on as its own mirror image. */
+export async function joinStrips(
+  strips: readonly Buffer[],
+  of: number = strips.length,
+): Promise<Ground> {
+  const made = await Promise.all(strips.map(read));
+  const total = made.reduce((sum, { h }) => sum + h, 0) - STRIP_OVERLAP * (made.length - 1);
   const whole = Buffer.alloc(ROW * total);
   let bottom = total;
-  painted.forEach(({ data, h }, n) => {
+  made.forEach(({ data, h }, n) => {
     const top = bottom - h;
     for (let y = 0; y < h; y++) {
       const fromEnd = h - 1 - y;
@@ -143,7 +150,19 @@ export async function joinStrips(strips: readonly Buffer[]): Promise<Ground> {
     }
     bottom = top + STRIP_OVERLAP;
   });
-  return pieces(whole, total);
+  if (of <= strips.length) return pieces(whole, total);
+  const step = STRIP_HEIGHT - STRIP_OVERLAP;
+  const tall = total + (of - strips.length) * step;
+  const longer = Buffer.alloc(ROW * tall);
+  // Counted from the bottom up, where the level starts.
+  for (let n = 0; n < tall; n++) {
+    const back = Math.floor(n / total) % 2 === 1;
+    const from = back ? total - 1 - (n % total) : n % total;
+    whole.copy(longer, (tall - 1 - n) * ROW, (total - 1 - from) * ROW, (total - from) * ROW);
+  }
+  // The next strip fades in over the end of the last, a quarter of the way in.
+  const painted = strips.length * step + STRIP_OVERLAP * 0.25;
+  return { ...(await pieces(longer, tall)), painted };
 }
 
 /** A strip and the painting that closes it (made from `loopInput`) as a ground

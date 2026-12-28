@@ -616,6 +616,9 @@ export class CloudGenerationClient {
         archetype: bundle.meta.archetype,
         title: bundle.meta.title,
         tagline: bundle.meta.tagline,
+        // The list no longer takes the cloud's word once a game is opened, and
+        // the rest of it still costs something.
+        costUsd: bundle.meta.costUsd ?? row.costUsd,
         cover: this.files.coverFor(bundle.spec, gameId),
         engineVersion: bundle.meta.engineVersion,
         archetypeVersion: bundle.meta.archetypeVersion,

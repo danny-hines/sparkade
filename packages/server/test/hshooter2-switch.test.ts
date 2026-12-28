@@ -70,6 +70,7 @@ describe('hshooter2 settings', () => {
       { SPARKADE_HSHOOTER2_GENERATION: 'maybe' },
       { SPARKADE_HSHOOTER2_KIOSKS: 'maybe' },
       { SPARKADE_HSHOOTER2_MUSIC: 'loud' },
+      { SPARKADE_HSHOOTER2_OPEN_EARLY: 'soon' },
       { SPARKADE_HSHOOTER2_IMAGE_MODEL: 'someone:else' },
     ])
       expect(() => assertHShooter2Settings({}, env), JSON.stringify(env)).toThrow(/SPARKADE_/);
@@ -82,6 +83,7 @@ describe('hshooter2 settings', () => {
     ).toEqual({
       generation: true,
       replaceHshooter: true,
+      openEarly: false,
       imageModel: 'meta:muse-image-2.0',
       music: 'generated',
     });

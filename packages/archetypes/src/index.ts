@@ -46,7 +46,12 @@ export const playableArchetypeIds: readonly string[] = Object.keys(runtimeArchet
  * up to date while they are played (`CloudGenerationInput.opensEarly`): their
  * loader takes art that comes later, and the game has something to do for a
  * player who gets to a level before it is there. */
-export const earlyArchetypeIds: readonly string[] = ['platformer2', 'racing2'];
+export const earlyArchetypeIds: readonly string[] = [
+  'platformer2',
+  'shooter2',
+  'hshooter2',
+  'racing2',
+];
 
 export type { Archetype } from './types';
 export { platformerStyleExample, towerExampleLevel } from './platformer/examples';

@@ -569,6 +569,10 @@ installed, and from the USB encoder itself elsewhere.
 Release v0.6.0 adds `adventure2` and its waiting room, the test dungeon. The native layer
 needed no change: its files are the WebP, JSON and WAV that 0.5.0 already installs. The site
 makes one for a kiosk only where `SPARKADE_ADVENTURE2_KIOSKS` is on and the job names it.
+Release v0.6.1 sizes `fighter2`'s painted fighters when a stored game loads, so installed
+games change too. It can also go on with a `racing2` game that opens at race 1, and says so
+with each job (`opensEarly`); nothing opens early until the site's
+`SPARKADE_RACING2_OPEN_EARLY` is on. The native layer needed no change.
 
 The app only downloads from pinned GitHub release hosts, bounds download size/time,
 checks SHA-256 and the installed app's signing certificate, and rejects debug builds,

@@ -7,7 +7,7 @@ export -n WIFI_SSID WIFI_PASSWORD REPLY
 set -euo pipefail
 umask 077
 
-RELEASE=portal-v0.6.0
+RELEASE=portal-v0.6.1
 REPOSITORY=danny-hines/sparkade
 APP=dev.sparkade.kiosk
 ARCADE_MENU=dev.portalarcade

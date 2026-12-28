@@ -31,7 +31,7 @@ import {
   platformer2TextConfig,
   platformer2TextModel,
 } from './platformer2-settings';
-import { FIGHTER2_CHECKS, FIGHTER2_PAINTINGS } from './fighter2-paint';
+import { FIGHTER2_CHECKS, FIGHTER2_PAINTINGS, FIGHTER2_PORTRAITS } from './fighter2-paint';
 import { fighter2ImageModel, fighter2Music } from './fighter2-settings';
 import { ADVENTURE2_PAINTINGS } from './adventure2-paint';
 import { adventure2ImageModel, adventure2Music } from './adventure2-settings';
@@ -175,6 +175,9 @@ interface PaintedCosts {
   painter: ImageEditModel;
   paintings: number;
   checks?: number;
+  /** With a photo: how many of its own paintings the player's portraits take;
+   * without it they are two pictures by the server's own image model. */
+  portraits?: number;
   music: boolean;
   /** Its levels and cast are not asked of a text model. */
   madeRooms?: boolean;
@@ -227,6 +230,7 @@ export const fighter2GenerationEstimate = (
       painter: fighter2ImageModel(c, env),
       paintings: FIGHTER2_PAINTINGS,
       checks: FIGHTER2_CHECKS,
+      portraits: FIGHTER2_PORTRAITS,
       music: fighter2Music(c, env) === 'generated',
     },
     c,
@@ -274,11 +278,11 @@ export const adventure2GenerationEstimate = (
 
 /** The estimate for a painted V2 game: its type's text passes and the one
  * that describes its world, the portraits (with a photo) by the server's own
- * image model, every painting, the cover among them, by its own painter, and
+ * image model unless it makes them itself, every painting, the cover among them, by its own painter, and
  * its music.
  * Same shape as `generationEstimate`. */
 function paintedGenerationEstimate(
-  { painter, paintings: count, checks, music, madeRooms }: PaintedCosts,
+  { painter, paintings: count, checks, portraits, music, madeRooms }: PaintedCosts,
   c: SparkadeConfig,
   hasPhoto: boolean,
   busy: boolean,
@@ -306,8 +310,9 @@ function paintedGenerationEstimate(
     textUsd === null || paintings === null
       ? null
       : textUsd +
-        paintings * count +
-        (hasPhoto ? 2 : 0) * Math.max(0, c.imageGeneration.pricePerImageUsd) +
+        paintings * (count + (hasPhoto ? (portraits ?? 0) : 0)) +
+        (hasPhoto && portraits === undefined ? 2 : 0) *
+          Math.max(0, c.imageGeneration.pricePerImageUsd) +
         musicUsd;
   return {
     usd,

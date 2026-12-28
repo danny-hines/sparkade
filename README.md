@@ -606,7 +606,17 @@ The painter paints each fighter over boards of mannequin poses. Code cuts the fi
 compares each with its pose, a text model looks for mistakes an outline cannot show (two left
 arms, a figure seen from behind), and a board that fails is painted again. The best try is used, and
 the job fails if a fighter has no usable picture of a needed pose. A missing arena, story card or
-cover has a plainer stand-in. About sixty-three paintings and fifty looks at them a game, an estimated
+cover has a plainer stand-in.
+
+The avatar, the four story cards and the cover are made from those same fighters, so that they look
+like the game. The avatar is cut from the player's model sheet (`assets/fighter2-avatar.ts`), and its
+sad version is a repaint of that cut. For the cover and the cards, code sets the finished figures in a
+rough scene (`assets/fighter2-pasteups.ts`) and the painter paints over it; heads stay below the top
+42% of a card, where the words go. They use each board's first try and wait for no other. When a
+figure is missing, or its scene cannot be painted over, the picture is painted from the model sheets
+alone, under a role that ends in `-plain`.
+
+About sixty-three paintings and fifty looks at them a game, an estimated
 $0.90 with recorded music (the first real one cost $1.03, two of its tracks being made twice). A bout
 without a recording of its own plays another bout's. `packages/web/src/stored-fighter2.ts` loads it; there is no plainer form
 of the game to play when its art cannot be loaded.

@@ -376,9 +376,24 @@ export function missingFrames(moves: FighterMoves, frames: Fighter2Art['frames']
 
 export const MODEL_SHEET_SIZE = { width: 1536, height: 1024 } as const;
 
-/** Checks a model sheet and takes the head and shoulders of its front view
- * (PNG): three whole figures of one height, side by side. */
-export async function faceFrom(sheet: Buffer): Promise<Buffer> {
+/** The front view on a model sheet, at `MODEL_SHEET_SIZE`. */
+export interface FrontView {
+  /** The sheet with its green made see-through. */
+  whole: Raster;
+  figure: Sides;
+  /** From side to side of the head, with what is worn on it. */
+  head: { left: number; right: number };
+}
+interface Sides {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** Checks a model sheet, three whole figures of one height side by side, and
+ * finds the one seen from the front. */
+export async function frontViewOf(sheet: Buffer): Promise<FrontView> {
   const { width, height } = MODEL_SHEET_SIZE;
   const data = await sharp(sheet)
     .resize(width, height, { fit: 'fill' })
@@ -387,16 +402,16 @@ export async function faceFrom(sheet: Buffer): Promise<Buffer> {
     .toBuffer();
   const whole = figureIn(data, width, [0, 0, width, height]);
   const figures = (whole ? shapesOf(whole, 100, (width * height) / 70) : []).map(({ pixels }) => {
-    const xs = { left: Infinity, right: 0, top: Infinity, bottom: 0 };
+    const sides: Sides = { left: Infinity, right: 0, top: Infinity, bottom: 0 };
     for (const p of pixels) {
       const x = p % width;
       const y = (p - x) / width;
-      xs.left = Math.min(xs.left, x);
-      xs.right = Math.max(xs.right, x + 1);
-      xs.top = Math.min(xs.top, y);
-      xs.bottom = Math.max(xs.bottom, y + 1);
+      sides.left = Math.min(sides.left, x);
+      sides.right = Math.max(sides.right, x + 1);
+      sides.top = Math.min(sides.top, y);
+      sides.bottom = Math.max(sides.bottom, y + 1);
     }
-    return xs;
+    return sides;
   });
   if (!whole || figures.length !== 3)
     throw new UnusablePaintingError(`the model sheet shows ${figures.length} figures, not three`);
@@ -410,20 +425,27 @@ export async function faceFrom(sheet: Buffer): Promise<Buffer> {
     )
   )
     throw new UnusablePaintingError('a figure is cut off');
-  const front = figures.sort((a, b) => a.left - b.left)[0]!;
+  const figure = figures.sort((a, b) => a.left - b.left)[0]!;
   // The head is the top tenth: the widest part of it says where its middle is.
-  let [left, right] = [Infinity, 0];
-  for (let y = front.top; y < front.top + (front.bottom - front.top) * 0.1; y++)
-    for (let x = front.left; x < front.right; x++)
+  const head = { left: Infinity, right: 0 };
+  for (let y = figure.top; y < figure.top + (figure.bottom - figure.top) * 0.1; y++)
+    for (let x = figure.left; x < figure.right; x++)
       if (whole.data[(y * width + x) * 4 + 3]! > 128) {
-        left = Math.min(left, x);
-        right = Math.max(right, x);
+        head.left = Math.min(head.left, x);
+        head.right = Math.max(head.right, x);
       }
+  return { whole, figure, head };
+}
+
+/** The head and shoulders of a model sheet's front view, on nothing (PNG). */
+export async function faceFrom(sheet: Buffer): Promise<Buffer> {
+  const { width, height } = MODEL_SHEET_SIZE;
+  const { whole, figure: front, head } = await frontViewOf(sheet);
   const size = Math.round((front.bottom - front.top) * 0.25);
   const within = (at: number, most: number) => Math.max(0, Math.min(most - size, Math.round(at)));
   return sharp(whole.data, { raw: { width, height, channels: 4 } })
     .extract({
-      left: within((left + right) / 2 - size / 2, width),
+      left: within((head.left + head.right) / 2 - size / 2, width),
       top: within(front.top - size * 0.04, height),
       width: size,
       height: size,

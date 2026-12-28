@@ -84,7 +84,11 @@ export interface Painted {
   /** A story card, at the size the game draws it, or null. `pilot`: the
    * game's cover, for a game whose pilot is the player. */
   card(role: StoryArtRole, pilot: Buffer | null): Promise<Buffer | null>;
+  /** The player's portrait as the cards show it, and after a defeat (PNG), or
+   * null: for a game that has them of its own and not from the usual painter. */
+  portrait?(mood: PortraitMood): Promise<Buffer | null>;
 }
+export type PortraitMood = 'calm' | 'sad';
 
 /** One line of the job's ledger. */
 export interface PaintedUsage {
@@ -156,6 +160,8 @@ export interface PaintedWork<World extends PaintedWorld = PaintedWorld> {
     assetRole: GeneratedGameAssetRole,
     pilot: Buffer | null,
   ): Promise<Buffer | null>;
+  /** The player's portrait, stored; null when this game leaves that to the job. */
+  portrait(mood: PortraitMood): Promise<Buffer | null>;
   /** Every painting is stored, with the file the game reads them by. */
   painted: Promise<void>;
   /** The recorded music is stored, as far as it could be made. */
@@ -210,6 +216,15 @@ export function startPainted<World extends PaintedWorld, Paintings extends Paint
       const card = await (await paintings).card(role, pilot);
       if (card) await store([assetRole], [card]);
       return card;
+    },
+    portrait: async (mood) => {
+      const portrait = (await (await paintings).portrait?.(mood)) ?? null;
+      if (portrait)
+        await store(
+          [mood === 'calm' ? 'generatedPortrait' : 'generatedPortraitDefeat'],
+          [portrait],
+        );
+      return portrait;
     },
   };
 }

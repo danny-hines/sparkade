@@ -5,6 +5,7 @@
 import type { Fighter2Place, Fighter2Slot } from '@sparkade/shared';
 import type { StoryArtRole } from '../assets/game-art';
 import type { FighterBoard } from '../assets/fighter2-boards';
+import { LAYOUTS } from '../assets/fighter2-pasteups';
 import {
   FACING,
   characterSheetPrompt,
@@ -163,6 +164,74 @@ export function arenaPrompt(world: Fighter2World, place: Fighter2Place): string 
   ].join('\n\n');
 }
 
+// ---------------------------------------- the cover and the cards, over figures
+
+/** The words for a scene, with its people in it. */
+const sceneOf = (world: Fighter2World, role: StoryArtRole) =>
+  said(world.scenes[role])
+    .replaceAll('{hero}', 'the hero')
+    .replaceAll('{boss}', 'the champion')
+    .replace(/(^|[.!?] )the (hero|champion)/g, '$1The $2');
+export const showsChampion = (world: Fighter2World, role: StoryArtRole) =>
+  world.scenes[role].includes('{boss}');
+
+/** Everybody was painted younger than they are, the hero above all, until the
+ * age was asked for in words. A photo's age is never asked of anyone: there the
+ * portrait says it. */
+const heroOver = (world: Fighter2World, photo: boolean) =>
+  `THE HERO is the one in @Image2, seen from the front, and in @Image3, as the game shows them from the side: exactly the same person, with the same shape of face, nose, eyes, jaw, skin tone, hair and facial hair, and the same headwear if they wear any, never taken off.${photo ? '' : ` Who they are: ${said(world.player.who)}.`} The hero has exactly the apparent age of @Image2 and looks every year of it: no larger eyes, no smaller nose, no rounder or softer face and no larger head than there, and a grown-up is never made boyish or girlish. The clothes are those of @Image3: ${said(world.player.outfit)}.`;
+const championOver = (world: Fighter2World) =>
+  `THE CHAMPION is the one on the right of the paste-up, and the last in @Image3: exactly the same head, face, skin, build and clothes (${said(world.rivals.boss.outfit)}), and the same age.`;
+
+const styleOver = ({ look }: Fighter2World) => {
+  const { match, figure }: { match?: string; figure: string } = FIGHTER2_LOOKS[look];
+  return `The drawing style is exactly that of the figures in the fighting game, as @Image3 shows them: ${match ?? figure}. Everything in the picture, people, things and place, is drawn that one way.`;
+};
+const END_OVER =
+  'Everyone has one head, two arms and two legs, and both arms are alike, whatever a rough figure shows. One single finished picture that fills the frame from edge to edge; the grey ground of @Image3 and its row of figures are not in it. No words, letters, numbers, logos, symbols, frames or user interface. No blood, wounds or weapons.';
+
+/** A story card, painted over the game's own figures: @Image1 is
+ * `pasteUp(role)`, @Image2 the hero's bust, @Image3 the `lineUp`. */
+export function cardOverPrompt(world: Fighter2World, role: StoryArtRole, photo: boolean): string {
+  const champion = showsChampion(world, role);
+  const inArena = LAYOUTS[role].arena;
+  const threeQuarters = 'the face turned a little toward us, so that three quarters of it are seen';
+  return [
+    `@Image1 is a rough paste-up of a wide story picture for an arcade fighting game: ${champion ? 'two of its fighters' : 'its hero'}, cut out as the game draws them and stuck on ${inArena ? 'the place where they meet' : 'a plain ground'}. Paint it as one finished picture. The world: ${said(world.place)}.`,
+    `The scene: ${sceneOf(world, role)}.`,
+    inArena
+      ? 'The hero on the left and the champion on the right stay exactly as the paste-up has them: the same faces, lines, colours, clothes and stances, the same size, each in the same place. The place behind them is the one of the paste-up, painted properly, in the light of the scene.'
+      : `The plain ground only stands for the place of the scene: paint that place there, all of it, in its own light. The hero keeps the spot, the size and the look of the paste-up, but not the pose: paint the hero doing what the scene says, sitting, kneeling, leaning or with an arm raised if it says so, ${threeQuarters}.${champion ? ' The champion, on the right, does what the scene says too.' : ''} Anyone else is farther back and smaller, and is drawn the same way.`,
+    // Not a word about what goes there: told that the story's words do, the
+    // painter wrote some.
+    'The upper two fifths of the picture and its left quarter hold only quiet scenery or sky, darker than the rest, with nobody in them. Every head stays at the height it has in the paste-up or lower, also when an arm is raised, and no head is larger or smaller than there. Whoever stands is as large as in the paste-up and is cut off by the lower edge at the knees, as there: no feet are seen.',
+    heroOver(world, photo),
+    ...(champion ? [championOver(world)] : []),
+    `${styleOver(world)} ${END_OVER}`,
+  ].join('\n\n');
+}
+
+export function coverOverPrompt(world: Fighter2World, photo: boolean): string {
+  const { scene, light } = world.arenas.boss;
+  return [
+    `@Image1 is a rough paste-up of the cover picture of an arcade fighting game: two of its fighters, cut out as the game draws them and stuck on the place where they meet. Paint it as one finished picture. The world: ${said(world.place)}. The place: ${said(scene)}. Light: ${said(light)}.`,
+    'The hero in front keeps the place, the size, the stance, the raised hands and the clothes of the paste-up and runs off its lower edge, but the head is turned a little more toward us, so that three quarters of the face are seen: exactly the face in @Image2, calm and determined, with the mouth closed. Light from behind puts a thin bright edge on the hair or headwear, the shoulders and the arms.',
+    'The champion stays exactly as drawn in the paste-up, farther back, a little in shadow, with a shadow on the floor underneath. The place behind the two is the one of the paste-up, painted properly.',
+    'Both heads stay whole, at the height and the size they have in the paste-up; the outer fifth of the picture at the top holds only scenery.',
+    heroOver(world, photo),
+    championOver(world),
+    `${styleOver(world)} ${END_OVER}`,
+  ].join('\n\n');
+}
+
+/** The bust with the face of one who has just lost: @Image1 is the bust. */
+export const SAD_PROMPT = [
+  'Change only the expression of the person in @Image1. They have just lost a fight and are disappointed, but they will try again: the inner ends of the eyebrows are a little raised and drawn together, the eyes look slightly down, the mouth is closed and its corners turn down a little. It is quiet and believable, not comic. No tears, wounds, bruises or dirt.',
+  'Everything else stays exactly as it is in @Image1: the same drawing of the same person, the same age, face shape, nose, hair, facial hair, ears, glasses and headwear if there are any, the same clothes, the same size and place in the picture, the same outlines and shading, and the same plain dark blue background. No words, letters, logos or frames.',
+].join('\n\n');
+
+// -------------------------------- the same from the model sheets, without figures
+
 const STYLE_END =
   'One single wide picture that fills the frame from edge to edge. The attached pictures are design references only: do not copy their green backgrounds, their layout of three figures or their neutral pose. No words, letters, numbers, logos, frames, panels or user interface. No blood, wounds or weapons.';
 
@@ -171,17 +240,13 @@ const hero = (world: Fighter2World) =>
 const champion = (world: Fighter2World) =>
   `THE CHAMPION is the fighter of the character model sheet @Image2: exactly the same face, head, skin and outfit (${said(world.rivals.boss.outfit)}).`;
 
-/** A story card, painted while looking at the model sheets, so the cards show
- * the people who fight. */
+/** A story card, painted while looking at the model sheets: for a game none of
+ * whose figures could be used for one. */
 export function fightCardPrompt(world: Fighter2World, role: StoryArtRole): string {
-  const scene = said(world.scenes[role])
-    .replaceAll('{hero}', 'the hero')
-    .replaceAll('{boss}', 'the champion')
-    .replace(/(^|[.!?] )the (hero|champion)/g, '$1The $2');
-  const both = world.scenes[role].includes('{boss}');
+  const both = showsChampion(world, role);
   return [
     `Paint a wide story illustration for an arcade fighting game. The world: ${said(world.place)}.`,
-    `The scene: ${scene}.`,
+    `The scene: ${sceneOf(world, role)}.`,
     hero(world),
     ...(both ? [champion(world)] : []),
     `Composition: ${both ? 'the two are whole and large, the hero left of the middle and the champion on the right; the upper left quarter is calm, because words go there.' : 'the hero stands in the right two thirds of this wide low picture, with the whole head and upper body well inside it; the upper left quarter is calm with little in it, because words go there.'}`,

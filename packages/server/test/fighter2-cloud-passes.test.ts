@@ -104,6 +104,8 @@ describe('a fighter2 job as cloud passes (mock)', () => {
     const names = edits.map((task) => task.request.role);
     expect(names).toContain('fighter2-boss-fall');
     expect(names).toContain('fighter2-cover');
+    expect(names).toContain('fighter2-sad');
+    expect(names.filter((name) => /-plain|^portrait/.test(name))).toEqual([]);
     expect(new Set(names).size).toBe(names.length);
     // However many passes there were: each board is drawn once, and each
     // painting of one is cut once.
@@ -119,6 +121,8 @@ describe('a fighter2 job as cloud passes (mock)', () => {
       .assets.map(({ role }) => role);
     expect(roles).toContain('fighter2Art');
     expect(roles).toContain('keyArt');
+    expect(roles).toContain('generatedPortrait');
+    expect(roles).toContain('generatedPortraitDefeat');
     expect(roles.filter((role) => OLD_ART.test(role))).toEqual([]);
   }, 150_000);
 });

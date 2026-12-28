@@ -4,7 +4,9 @@
 //
 //   each fighter: model sheet -> the boards of its moves, all at once -> sheet
 //   the arenas
-//   the player's and the boss's model sheets -> story cards, cover
+//   the player's model sheet -> their portrait -> the same one, sad
+//   the player's and the boss's first good figures, on the last arena
+//     -> story cards, cover
 //
 // Each painted board is checked twice: its outlines against the mannequins',
 // and by a text model that looks at both. One with a fault is painted once
@@ -23,6 +25,7 @@ import {
   type FighterVoice,
   withSheetList,
 } from '@sparkade/shared';
+import { bustFrom, portraitFrom, sameBust } from '../assets/fighter2-avatar';
 import { BOARD_SIZE, boardPicture, boardsFor, type FighterBoard } from '../assets/fighter2-boards';
 import {
   ARENA_ASK,
@@ -38,6 +41,15 @@ import {
   type PaintedFrame,
 } from '../assets/fighter2-frames';
 import {
+  LAYOUTS,
+  POSES,
+  SCENE_SIZES,
+  lineUp,
+  pasteUp,
+  type Pose,
+  type Stand,
+} from '../assets/fighter2-pasteups';
+import {
   arenaStandIn,
   boardStandIn,
   sceneStandIn,
@@ -50,14 +62,18 @@ import { settleAll } from './parallel';
 import {
   CHECK_SCHEMA,
   PROBLEMS,
+  SAD_PROMPT,
   arenaPrompt,
   boardPrompt,
   briefOf,
+  cardOverPrompt,
   checkPrompt,
+  coverOverPrompt,
   coverPrompt,
   fightCardPrompt,
   placeOf,
   sheetPrompt,
+  showsChampion,
   type FighterBrief,
   type Problem,
 } from './fighter2-prompts';
@@ -67,12 +83,13 @@ import { started } from './shooter2-paint';
 type Kit = PaintKit<Fighter2World>;
 
 const PREFIX = 'fighter2-';
-const CARD = { width: 1792, height: 768 } as const;
 const CARD_DRAWN = { width: 840, height: 360 } as const;
-const COVER = { width: 1792, height: 1024 } as const;
+const SAD = { width: 1024, height: 1024 } as const;
 /** Paintings in a game when most are right at the first try, and a few more
  * for the ones that are not: what an estimate counts. */
 export const FIGHTER2_PAINTINGS = 63;
+/** And one more with a photo: the player's portrait after a defeat. */
+export const FIGHTER2_PORTRAITS = 1;
 /** The boards among them, first and second tries, each of which a text model
  * looks at. Both counts are the first real game's (2026-12-26). */
 export const FIGHTER2_CHECKS = 50;
@@ -178,16 +195,25 @@ interface PaintedBoard {
 /** A board as its first try left it, faults and all. */
 type FirstLook = PaintedBoard & BoardTry;
 
-/** A board, and before that its first try. */
-function paintBoard(...about: BoardAsk): {
+interface BoardWork {
+  board: FighterBoard;
+  /** The first try's figures, before a text model has looked at them. */
+  cut: Promise<PaintedFrame[]>;
   first: Promise<FirstLook>;
   best: Promise<PaintedBoard>;
-} {
+}
+
+/** A board, and before that its first try. */
+function paintBoard(...about: BoardAsk): BoardWork {
   let show!: (look: FirstLook) => void;
+  let hand!: (frames: PaintedFrame[]) => void;
   const shown = new Promise<FirstLook>((resolve) => (show = resolve));
-  const best = started(paintTries(show, ...about));
-  // Fails with the board, unless there was something to show before that.
-  return { first: started(Promise.race([shown, best.then(() => shown)])), best };
+  const handed = new Promise<PaintedFrame[]>((resolve) => (hand = resolve));
+  const best = started(paintTries({ show, hand }, ...about));
+  // They fail with the board, unless there was something to show before that.
+  const cut = started(Promise.race([handed, best.then(() => handed)]));
+  const first = started(Promise.race([shown, best.then(() => shown)]));
+  return { board: about[2], cut, first, best };
 }
 
 type BoardAsk = [
@@ -200,7 +226,7 @@ type BoardAsk = [
 ];
 
 async function paintTries(
-  show: (look: FirstLook) => void,
+  { show, hand }: { show: (look: FirstLook) => void; hand: (frames: PaintedFrame[]) => void },
   ...[kit, slot, board, brief, sheet, photo]: BoardAsk
 ): Promise<PaintedBoard> {
   const label = `${CALLED[slot]}: ${board.name.replace(/\d$/, '')}`;
@@ -223,6 +249,8 @@ async function paintTries(
     });
     if (!cut) return null;
     const { frames, shown } = cut;
+    // The first to come; later ones change nothing.
+    hand(frames);
     const seen =
       shown &&
       (await kept(kit, `looked at ${ask.role}`, [shown], () => lookedAt(kit, board, shown)));
@@ -303,6 +331,11 @@ interface FighterWork {
   /** The fighter as the first try of each board left them; null when none is
    * painted again, and the sheet itself is as soon there. Made when asked for. */
   first(): Promise<PaintedFighterSheet | null>;
+  /** The fighter in that stance, from the first try's frames; null when none of
+   * them kept its outline. A picture of it needs no more: what a text model
+   * finds wrong with these is mostly how far one leans, and waiting for that, or
+   * for a second try, would have the cover come last of all. */
+  pose(stand: Stand): Promise<Pose | null>;
 }
 
 function paintFighter(
@@ -337,7 +370,19 @@ function paintFighter(
       const { face } = await sheet;
       return whole(kit, slot, mix, await packFighter(looks, face, insteadOf(mix, looks)));
     },
+    pose: async (stand) => poseOf(await boards, stand),
   };
+}
+
+async function poseOf(boards: readonly BoardWork[], stand: Stand): Promise<Pose | null> {
+  for (const wanted of POSES[stand])
+    for (const { board, cut } of boards) {
+      const n = board.frames.findIndex(({ id }) => id === wanted);
+      if (n < 0) continue;
+      const frame = (await cut)[n]!;
+      if (!frame.fault) return frame;
+    }
+  return null;
 }
 
 /** Which frame is shown for each that has a fault: the nearest one of the same
@@ -387,6 +432,14 @@ export interface Fighter2Paintings {
   arenas: Record<Fighter2Place, Promise<ArenaPicture>>;
   cover(): Promise<Buffer | null>;
   card(role: StoryArtRole): Promise<Buffer | null>;
+  /** The player's, cut from their model sheet; null without a photo. */
+  portrait(mood: 'calm' | 'sad'): Promise<Buffer | null>;
+}
+
+/** The three pictures a scene is painted from, over the game's own figures. */
+interface OverFigures {
+  image: Buffer;
+  references: Buffer[];
 }
 
 export function paintFighter2(kit: Kit): Fighter2Paintings {
@@ -404,50 +457,109 @@ export function paintFighter2(kit: Kit): Fighter2Paintings {
     const shown = await photoOf(slot);
     return paintSheet(kit, slot, briefOf(world, slot, !!shown), shown);
   });
-  const scene = async <T>(
-    role: string,
-    label: string,
-    prompt: string,
-    size: { width: number; height: number },
+  const fighters = byName(FIGHTER2_SLOTS, (slot) =>
+    paintFighter(kit, slot, mixes[slot], sheets[slot], photoOf(slot)),
+  );
+  const arenas = byName(FIGHTER2_PLACES, (place) => started(paintArena(kit, place)));
+  const bust = started(
+    sheets.player.then(({ painting }) => kept(kit, 'bust', [painting], () => bustFrom(painting))),
+  );
+
+  /** The figures of a scene in their places, the hero's portrait, and the same
+   * figures large; null when one of them was not painted well enough. It waits
+   * for no other board than theirs, or a game would open the later for it. */
+  const overFigures = async (
+    what: StoryArtRole | 'cover',
     withBoss: boolean,
+  ): Promise<OverFigures | null> => {
+    const layout = LAYOUTS[what];
+    const [hero, champion, arena, face] = await settleAll([
+      fighters.player.pose(layout.hero.stand),
+      withBoss ? fighters.boss.pose(layout.champion.stand) : null,
+      layout.arena ? arenas.boss.then(({ webp }) => webp) : null,
+      bust,
+    ] as const);
+    if (!hero || (withBoss && !champion)) return null;
+    const poses = champion ? [hero, champion] : [hero];
+    const from = poses.map(({ picture }) => picture);
+    const parts = { hero, ...(champion ? { champion } : {}), ...(arena ? { arena } : {}) };
+    const [image, row] = await settleAll([
+      kept(
+        kit,
+        `paste-up ${what} ${JSON.stringify(layout)}`,
+        [...from, ...(arena ? [arena] : [])],
+        () => pasteUp(what, parts),
+      ),
+      kept(kit, 'line-up', from, () => lineUp(poses)),
+    ] as const);
+    return { image, references: [face, row] };
+  };
+
+  const scene = async <T>(
+    what: StoryArtRole | 'cover',
+    withBoss: boolean,
+    about: { label: string; width: number; height: number },
+    prompts: { over: string; plain: string },
     cut: (painting: Buffer) => Promise<T>,
   ): Promise<T | null> => {
+    const role = `${PREFIX}${what === 'cover' ? what : `card-${what}`}`;
+    const over = await overFigures(what, withBoss);
+    const made =
+      over &&
+      (await painted(kit, { role, ...about, prompt: prompts.over, ...over }, TRIES.other, cut));
+    if (made !== null) return made;
     const [hero, champion] = await settleAll([sheets.player, sheets.boss] as const);
     return painted(
       kit,
       {
-        role: `${PREFIX}${role}`,
-        label,
-        prompt,
-        ...size,
+        role: `${role}-plain`,
+        ...about,
+        prompt: prompts.plain,
         image: hero.painting,
         ...(withBoss ? { references: [champion.painting] } : {}),
       },
-      TRIES.other,
+      over ? 1 : TRIES.other,
       cut,
     );
   };
-  const fighters = byName(FIGHTER2_SLOTS, (slot) =>
-    paintFighter(kit, slot, mixes[slot], sheets[slot], photoOf(slot)),
-  );
   return {
     fighters: byName(FIGHTER2_SLOTS, (slot) => fighters[slot].sheet),
     playerFirst: fighters.player.first,
-    arenas: byName(FIGHTER2_PLACES, (place) => started(paintArena(kit, place))),
-    cover: () => scene('cover', 'The cover', coverPrompt(world), COVER, true, normalizeKeyArt),
+    arenas,
+    cover: () =>
+      scene(
+        'cover',
+        true,
+        { label: 'The cover', ...SCENE_SIZES.cover },
+        { over: coverOverPrompt(world, !!face), plain: coverPrompt(world) },
+        normalizeKeyArt,
+      ),
     card: (role) =>
       scene(
-        `card-${role}`,
-        `The ${role} scene`,
-        fightCardPrompt(world, role),
-        CARD,
-        world.scenes[role].includes('{boss}'),
+        role,
+        showsChampion(world, role),
+        { label: `The ${role} scene`, ...SCENE_SIZES.card },
+        { over: cardOverPrompt(world, role, !!face), plain: fightCardPrompt(world, role) },
         (card) =>
           sharp(card)
             .resize(CARD_DRAWN.width, CARD_DRAWN.height, { fit: 'cover' })
             .png()
             .toBuffer(),
       ),
+    portrait: async (mood) => {
+      if (!face) return null;
+      const calm = await bust;
+      if (mood === 'calm') return portraitFrom(calm);
+      const ask = {
+        role: `${PREFIX}sad`,
+        label: 'Your portrait after a defeat',
+        prompt: SAD_PROMPT,
+        ...SAD,
+        image: calm,
+      };
+      const sad = await painted(kit, ask, TRIES.other, (made) => sameBust(made, calm));
+      return portraitFrom(sad ?? calm);
+    },
   };
 }
 
@@ -472,11 +584,15 @@ export function fighter2Manifest(
 /** The mock provider's answer to a fighter2 painting, by the call's role. */
 export async function mockFighter2Painting(role: string, image?: Buffer): Promise<Buffer | null> {
   if (!role.startsWith(PREFIX)) return null;
-  const name = role.slice(PREFIX.length).replace(/-(try\d+|again|last)$/, '');
+  const name = role
+    .slice(PREFIX.length)
+    .replace(/-(try\d+|again|last)$/, '')
+    .replace(/-plain$/, '');
   const arena = /^arena-(.+)$/.exec(name);
   if (arena) return arenaStandIn(arena[1] as Fighter2Place);
-  if (name === 'cover') return sceneStandIn(COVER);
-  if (name.startsWith('card-')) return sceneStandIn(CARD);
+  if (name === 'cover') return sceneStandIn(SCENE_SIZES.cover);
+  if (name.startsWith('card-')) return sceneStandIn(SCENE_SIZES.card);
+  if (name === 'sad') return image ?? null;
   const [slot, what] = name.split(/-(.+)/) as [Fighter2Slot, string];
   if (!(FIGHTER2_SLOTS as readonly string[]).includes(slot)) return null;
   return what === 'sheet' ? sheetStandIn(slot) : image ? boardStandIn(slot, image) : null;

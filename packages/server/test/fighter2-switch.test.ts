@@ -102,6 +102,9 @@ describe('fighter2 settings', () => {
     expect(v2.usd!).toBeGreaterThan(v1.usd!);
     // Four tracks at two tries each and some fifty paintings: about a dollar.
     expect(v2.usd!).toBeLessThan(1.05);
+    // A photo adds one painting: the portrait after a defeat.
+    const own = fighter2GenerationEstimate(defaultConfig(), true, false, ON);
+    expect(own.usd! - v2.usd!).toBeCloseTo(0.01);
   });
 });
 

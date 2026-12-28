@@ -95,6 +95,7 @@ describe('a fighter2 job on a local server (mock)', () => {
       'storyVictory',
       'storyDefeat',
       'generatedPortrait',
+      'generatedPortraitDefeat',
     ])
       expect(roles).toContain(role);
     expect(roles.filter((role) => OLD_ART.test(role))).toEqual([]);
@@ -141,8 +142,10 @@ describe('a fighter2 job on a local server (mock)', () => {
     expect(names.filter((name) => name.endsWith('-sheet'))).toHaveLength(5);
     expect(names).toContain('fighter2-cover');
     expect(names).toContain('fighter2-card-boss');
-    expect(names.filter((name) => /-again|-last|-try/.test(name))).toEqual([]);
-    expect(names.filter((name) => /^(?!fighter2-|portrait)/.test(name))).toEqual([]);
+    expect(names.filter((name) => /-again|-last|-try|-plain/.test(name))).toEqual([]);
+    // The portraits are its own as well: one is cut from the model sheet.
+    expect(names).toContain('fighter2-sad');
+    expect(names.filter((name) => /^(?!fighter2-)/.test(name))).toEqual([]);
     expect(usage.filter(({ stage }) => stage === 'world')).toHaveLength(1);
     // A text model looked at every board once.
     const boards = names.filter((name) => /-(walk|moves\d|flip|fall)$/.test(name));

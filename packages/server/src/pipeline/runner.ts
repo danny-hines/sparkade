@@ -5786,6 +5786,9 @@ export class GenerationRunner {
       });
       const portraitTask: Promise<Buffer | null> = photo
         ? (async () => {
+            // A V2 fighter's are cut from what its player is painted from.
+            const own = await paintedWork?.portrait('calm');
+            if (own) return own;
             const reference = (await portraitReferenceTask)!;
             const portraitSha = imagePromptHash(
               `${portraitVersion}:${identityKey}:${portraitReferenceLayout}`,
@@ -5836,6 +5839,8 @@ export class GenerationRunner {
 
       const portraitDefeatTask: Promise<Buffer | null> = photo
         ? (async () => {
+            const own = await paintedWork?.portrait('sad');
+            if (own) return own;
             const reference = (await portraitReferenceTask)!;
             const defeatContext = [
               `${spec.meta.title} is a ${spec.archetype} game.`,

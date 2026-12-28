@@ -15,6 +15,9 @@ interface Look {
   figure: string;
   /** The same for a whole picture with a place in it. */
   scene: string;
+  /** For a picture painted over the game's own figures: what is plain to see in
+   * them, and what a painter makes of it if not told. Without it, `figure`. */
+  match?: string;
   offered: boolean;
 }
 
@@ -26,6 +29,8 @@ export const FIGHTER2_LOOKS = {
     suits: 'a hand-painted adventure with a touch of anime: fits nearly everything',
     figure: PAINTED_STYLE,
     scene: `${PAINTED_STYLE.split(',')[0]!.replace('character illustration', 'illustration')}: clean confident linework, smooth cel shading with three or four tones per colour, rich colour and clear shapes. ${NOT}; no photorealism or 3D rendering`,
+    match:
+      "an even, confident dark outline around every shape, smooth cel shading with three or four tones per colour, rich solid colours, realistic proportions and faces. NOT anime or manga, NOT a children's cartoon, NOT pixel art, NOT a photograph, NOT 3D",
     offered: true,
   },
   anime: {

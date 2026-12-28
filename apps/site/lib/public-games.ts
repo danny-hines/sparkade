@@ -42,20 +42,6 @@ export interface PublicGameFeedPage {
   nextCursor: string | null;
 }
 
-export interface ManagedPublicGame {
-  id: string;
-  ownerId: string | null;
-  moderation: string;
-  kioskId: string | null;
-  kioskName: string;
-  title: string;
-  status: PublicGameStatus;
-  feedVisibility: FeedVisibility;
-  keyArtUrl: string | null;
-  createdAt: string;
-  readyAt: string | null;
-}
-
 type PublicGameRow = {
   id: string;
   owner_id?: string | null;
@@ -81,20 +67,6 @@ type PublicGameFeedRow = {
   archetype: string | null;
   key_art_url: string | null;
   ready_at: string | Date;
-};
-
-type ManagedPublicGameRow = {
-  id: string;
-  owner_id: string | null;
-  moderation: string;
-  kiosk_id: string | null;
-  kiosk_name: string;
-  title: string | null;
-  status: PublicGameStatus;
-  feed_visibility: FeedVisibility;
-  key_art_url: string | null;
-  created_at: string | Date;
-  ready_at: string | Date | null;
 };
 
 type PublicGameFeedCursor = {
@@ -148,7 +120,7 @@ function mapRow(row: PublicGameRow): PublicGame {
   };
 }
 
-function safePublicAssetUrl(value: string | null): string | null {
+export function safePublicAssetUrl(value: string | null): string | null {
   if (!value) return null;
   try {
     const url = new URL(value);
@@ -438,64 +410,19 @@ export async function updatePublicGame(input: {
   return rows[0] ? mapRow(rows[0] as PublicGameRow) : null;
 }
 
-export async function listManagedPublicGames(limit = 100): Promise<ManagedPublicGame[]> {
-  await ensurePublicGamesSchema();
-  const sql = getSql();
-  const keyArtFilename = GENERATED_GAME_ASSET_FILES.keyArt;
-  const rows = await sql`
-    SELECT id, owner_id, moderation,
-           kiosk_id,
-           kiosk_name,
-           title,
-           status,
-           feed_visibility,
-           assets_json ->> ${keyArtFilename} AS key_art_url,
-           created_at,
-           ready_at
-    FROM public_games
-    WHERE deleted_at IS NULL AND (owner_id IS NULL OR environment=${siteEnvironment()})
-    ORDER BY created_at DESC, id DESC
-    LIMIT ${Math.max(1, Math.min(250, Math.floor(limit)))}
-  `;
-  return rows.map((value) => {
-    const row = value as ManagedPublicGameRow;
-    return {
-      id: row.id,
-      ownerId: row.owner_id ?? null,
-      moderation: row.moderation,
-      kioskId: row.kiosk_id,
-      kioskName: row.kiosk_name,
-      title: row.title?.trim() || `Game ${row.id.toUpperCase()}`,
-      status: row.status,
-      feedVisibility: row.feed_visibility,
-      keyArtUrl: row.owner_id
-        ? row.moderation === 'approved'
-          ? `/api/games/${row.id}/assets/${keyArtFilename}`
-          : null
-        : safePublicAssetUrl(row.key_art_url),
-      createdAt: iso(row.created_at),
-      readyAt: optionalIso(row.ready_at),
-    };
-  });
-}
-
-function optionalIso(value: string | Date | null): string | null {
-  return value ? iso(value) : null;
-}
-
+/** Shows or hides cabinet games. Creators decide for their own, so those are left alone. */
 export async function setPublicGameFeedVisibility(
-  id: string,
+  ids: string[],
   visibility: FeedVisibility,
-): Promise<boolean> {
-  const normalized = normalizePublicGameId(id);
-  if (!normalized || (visibility !== 'listed' && visibility !== 'unlisted')) return false;
+): Promise<number> {
+  const normalized = ids.map(normalizePublicGameId).filter((id) => id !== null);
+  if (!normalized.length || (visibility !== 'listed' && visibility !== 'unlisted')) return 0;
   await ensurePublicGamesSchema();
-  const sql = getSql();
-  const rows = await sql`
+  const rows = await getSql()`
     UPDATE public_games
     SET feed_visibility = ${visibility}, updated_at = NOW()
-    WHERE id = ${normalized} AND owner_id IS NULL AND deleted_at IS NULL
+    WHERE id = ANY(${normalized}::text[]) AND owner_id IS NULL AND deleted_at IS NULL
     RETURNING id
   `;
-  return rows.length > 0;
+  return rows.length;
 }

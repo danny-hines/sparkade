@@ -140,7 +140,7 @@ export async function browseGames(
       AND ($6::text='' OR p.owner_id=$6)
       AND (NOT $5::boolean OR EXISTS(SELECT 1 FROM arcade_favorites f WHERE f.environment=$2 AND f.game_id=p.id AND f.user_id=$3))
       AND ($7::text='' OR p.spec_json->>'archetype'=$7 OR p.spec_json->>'archetype'=$7::text||'2')
-      AND ($8::text='' OR strpos(lower(concat_ws(' ',p.title,p.spec_json->'meta'->>'tagline',u.handle)),lower($8))>0)
+      AND ($8::text='' OR strpos(lower(concat_ws(' ',p.title,p.spec_json->'meta'->>'tagline',u.handle,CASE WHEN p.owner_id IS NULL THEN p.kiosk_name END)),lower($8))>0)
     ORDER BY ${order} LIMIT $9 OFFSET $10`,
     [
       GENERATED_GAME_ASSET_FILES.keyArt,

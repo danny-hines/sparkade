@@ -4,7 +4,15 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ScoreRow } from '@sparkade/shared';
 import { fetchHighScores } from '@/lib/score-client';
 
-export function HighScoresButton({ id, title }: { id: string; title: string }) {
+export function HighScoresButton({
+  id,
+  title,
+  className = 'arc-heart',
+}: {
+  id: string;
+  title: string;
+  className?: string;
+}) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   return (
@@ -12,11 +20,11 @@ export function HighScoresButton({ id, title }: { id: string; title: string }) {
       <button
         ref={button}
         type="button"
-        className="arc-heart"
+        className={className}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >
-        High Scores
+        High scores
       </button>
       {open && (
         <HighScoresDialog

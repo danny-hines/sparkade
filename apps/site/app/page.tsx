@@ -1,14 +1,13 @@
 import { ARCHETYPE_IDS } from '@sparkade/shared';
 import { browseGames } from '@/lib/arcade';
-import { SiteFrame, viewer } from './components/site-frame';
+import { SiteFrame } from './components/site-frame';
 import { gameTypeLabel } from './components/arcade-ui';
-import { GameGrid } from './components/game-grid';
+import { GameTiles } from './components/game-tiles';
 export const dynamic = 'force-dynamic';
 export default async function HomePage() {
-  const user = await viewer();
   const [recent, top] = await Promise.all([
-    browseGames({ limit: 6, viewer: user?.userId }),
-    browseGames({ limit: 3, sort: 'likes', viewer: user?.userId }),
+    browseGames({ limit: 8 }),
+    browseGames({ limit: 4, sort: 'likes' }),
   ]);
   return (
     <SiteFrame active="home">
@@ -44,7 +43,7 @@ export default async function HomePage() {
           </div>
           <a href="/play">View all →</a>
         </div>
-        <GameGrid games={recent.games} signedIn={Boolean(user)} />
+        <GameTiles games={recent.games} />
       </section>
       {top.games.some((g) => g.likes > 0) && (
         <section className="arc-section">
@@ -55,7 +54,7 @@ export default async function HomePage() {
             </div>
             <a href="/play?sort=likes">See the favorites →</a>
           </div>
-          <GameGrid games={top.games.filter((g) => g.likes > 0)} signedIn={Boolean(user)} />
+          <GameTiles games={top.games.filter((g) => g.likes > 0)} />
         </section>
       )}
       <section className="arc-panel arc-create-banner">

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { NotificationBell } from '../components/notifications';
 import { SignOutButton } from '../components/sign-out-button';
 import { AdminNav } from './admin-nav';
+import { AdminFeedback } from './feedback';
 import { adminPageIdentity } from './page-access';
 import './admin.css';
 
@@ -14,33 +15,31 @@ export default async function AdminLayout({ children }: Readonly<{ children: Rea
   // Anonymous page guards redirect to sign-in with their exact return URL.
   if (!identity) return <>{children}</>;
   return (
-    <>
-      <div className="admin-page">
-        <a href="#admin-content" className="admin-skip-link">
-          Skip to admin content
-        </a>
-        <header className="admin-header admin-shell">
-          <Link className="brand" href="/admin" aria-label="Sparkade admin overview">
-            <span className="brand-mark" aria-hidden="true">
+    <div className="adm">
+      <a href="#admin-content" className="adm-skip">
+        Skip to content
+      </a>
+      <header className="adm-top">
+        <div className="adm-wrap">
+          <Link className="arc-brand" href="/admin" aria-label="Sparkade admin home">
+            <span className="arc-brand-mark" aria-hidden="true">
               <span />
             </span>
-            <span className="brand-word">
-              Sparkade <small>Admin</small>
-            </span>
+            <span className="arc-brand-word">Sparkade</span>
           </Link>
-          <div className="admin-account">
-            <Link href="/">View site ↗</Link>
+          <AdminNav />
+          <div className="adm-top-end">
+            <Link href="/">View site</Link>
             <NotificationBell />
             <SignOutButton />
           </div>
-        </header>
-        <div className="admin-nav-bar">
-          <AdminNav />
         </div>
-        <main id="admin-content" className="admin-content admin-shell">
+      </header>
+      <AdminFeedback>
+        <main id="admin-content" className="adm-wrap adm-main">
           {children}
         </main>
-      </div>
-    </>
+      </AdminFeedback>
+    </div>
   );
 }

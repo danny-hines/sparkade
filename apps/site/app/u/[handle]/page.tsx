@@ -2,7 +2,7 @@ import { notFound, redirect } from 'next/navigation';
 import { browseGames } from '@/lib/arcade';
 import { findPublicProfile } from '@/lib/profiles';
 import { SiteFrame, viewer } from '../../components/site-frame';
-import { GameGrid } from '../../components/game-grid';
+import { GameTiles } from '../../components/game-tiles';
 export const dynamic = 'force-dynamic';
 export default async function PublicProfile({
   params,
@@ -35,7 +35,7 @@ export default async function PublicProfile({
         <div className="arc-section-heading">
           <h2>Published games</h2>
         </div>
-        <GameGrid games={result.games} signedIn={Boolean(user)} />
+        <GameTiles games={result.games} />
         <nav className="arc-pagination" aria-label="Profile pages">
           {page > 1 && <a href={`/u/${handle}?page=${page - 1}`}>← Previous</a>}
           {result.more && <a href={`/u/${handle}?page=${page + 1}`}>Next →</a>}

@@ -74,39 +74,11 @@ a:focus-visible {
 }
 
 /* Operator console --------------------------------------------------------- */
-.admin-page,
 .auth-page {
   min-height: 100dvh;
   overflow: visible;
 }
 
-.admin-shell {
-  width: min(1180px, calc(100% - 48px));
-  margin-inline: auto;
-}
-
-.admin-header {
-  min-height: 96px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-}
-
-.admin-account {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  color: var(--ink-soft);
-  font-size: 14px;
-}
-
-.admin-hero {
-  padding: 72px 0 58px;
-}
-
-.admin-kicker,
-.admin-section-heading > div > span,
 .auth-heading > span {
   color: var(--cyan);
   font-family: var(--font-pixel), monospace;
@@ -115,7 +87,6 @@ a:focus-visible {
   text-transform: uppercase;
 }
 
-.admin-hero h1,
 .auth-heading h1 {
   max-width: 860px;
   margin: 18px 0;
@@ -182,319 +153,6 @@ a:focus-visible {
   padding: 8px;
 }
 
-.admin-hero p {
-  max-width: 680px;
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 19px;
-  line-height: 1.65;
-}
-
-.admin-notice {
-  position: sticky;
-  z-index: 5;
-  top: 16px;
-  width: min(720px, calc(100% - 48px));
-  margin: 0 auto 24px;
-  padding: 14px 18px;
-  border: 1px solid rgba(100, 240, 171, 0.44);
-  border-radius: 10px;
-  color: var(--success);
-  background: rgba(10, 33, 29, 0.96);
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.3);
-  text-align: center;
-}
-
-.admin-notice.error {
-  border-color: rgba(255, 93, 42, 0.5);
-  color: #ffab8f;
-  background: rgba(42, 17, 18, 0.96);
-}
-
-.admin-section {
-  padding: 44px 0;
-  border-top: 1px solid var(--line);
-}
-
-.admin-section-heading {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 28px;
-  margin-bottom: 24px;
-}
-
-.admin-section-heading h2 {
-  margin: 8px 0 0;
-  font-size: clamp(28px, 4vw, 46px);
-  letter-spacing: -0.04em;
-}
-
-.admin-section-heading p {
-  max-width: 490px;
-  margin: 0;
-  color: var(--ink-soft);
-  line-height: 1.5;
-  text-align: right;
-}
-
-.admin-pair-form {
-  display: grid;
-  grid-template-columns: 0.8fr 1.2fr 1.2fr auto;
-  align-items: end;
-  gap: 14px;
-  padding: 24px;
-  border: 1px solid rgba(56, 229, 255, 0.25);
-  border-radius: 16px;
-  background: rgba(13, 17, 34, 0.78);
-  box-shadow: inset 0 1px rgba(255, 255, 255, 0.03);
-}
-
-.admin-pair-form label,
-.admin-kiosk-copy-form label,
-.admin-inline-form label {
-  display: grid;
-  gap: 8px;
-  color: var(--ink-dim);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.admin-page input,
-.admin-page select {
-  min-width: 0;
-  height: 46px;
-  padding: 0 13px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--ink);
-  background: rgba(5, 7, 16, 0.86);
-  font-size: 15px;
-  text-transform: none;
-}
-
-.admin-content button {
-  min-height: 46px;
-  padding: 0 17px;
-  border: 1px solid rgba(56, 229, 255, 0.5);
-  border-radius: 8px;
-  color: #031014;
-  background: var(--cyan);
-  cursor: pointer;
-  font-weight: 800;
-}
-
-.admin-content button:hover {
-  background: #81efff;
-}
-
-.admin-content button:disabled,
-.admin-page input:disabled,
-.admin-page select:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.admin-kiosk-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
-}
-
-.admin-kiosk-card {
-  padding: 22px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: rgba(13, 17, 34, 0.72);
-}
-
-.admin-kiosk-card.revoked {
-  opacity: 0.62;
-}
-
-.admin-card-topline {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin-bottom: 20px;
-  color: var(--ink-soft);
-  font-size: 13px;
-}
-
-.admin-card-topline strong {
-  margin-left: auto;
-  color: var(--ink-dim);
-  font-weight: 600;
-}
-
-.admin-status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--success);
-  box-shadow: 0 0 12px rgba(100, 240, 171, 0.6);
-}
-
-.admin-status-dot.revoked {
-  background: var(--orange-deep);
-  box-shadow: none;
-}
-
-.admin-inline-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 10px;
-  margin-top: 13px;
-}
-
-.admin-kiosk-copy-form {
-  display: grid;
-  gap: 13px;
-  margin-top: 20px;
-  padding-top: 20px;
-  border-top: 1px solid var(--line);
-}
-
-.admin-kiosk-copy-form p {
-  margin: 0;
-  color: var(--ink-dim);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.admin-kiosk-copy-form button {
-  justify-self: start;
-}
-
-.admin-danger-zone {
-  margin-top: 17px;
-  padding-top: 14px;
-  border-top: 1px solid rgba(255, 93, 42, 0.24);
-  color: #ffab8f;
-  font-size: 13px;
-}
-
-.admin-danger-zone summary {
-  cursor: pointer;
-}
-
-.admin-danger-zone p {
-  color: var(--ink-dim);
-}
-
-.admin-danger-zone button {
-  border-color: rgba(255, 93, 42, 0.5);
-  color: #ffd7ca;
-  background: rgba(255, 93, 42, 0.13);
-}
-
-.admin-games-heading {
-  align-items: center;
-}
-
-.admin-filters {
-  display: flex;
-  gap: 8px;
-}
-
-.admin-filters a {
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 99px;
-  color: var(--ink-dim);
-  font-size: 13px;
-}
-
-.admin-filters a.active {
-  border-color: rgba(56, 229, 255, 0.42);
-  color: var(--cyan);
-  background: rgba(56, 229, 255, 0.08);
-}
-
-.admin-game-list {
-  display: grid;
-  gap: 12px;
-}
-
-.admin-game-row {
-  display: grid;
-  grid-template-columns: 132px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 18px;
-  min-height: 112px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgba(13, 17, 34, 0.66);
-}
-
-.admin-game-art {
-  position: relative;
-  width: 132px;
-  height: 88px;
-  overflow: hidden;
-  border-radius: 8px;
-  background: #090b14;
-}
-
-.admin-game-art .arcade-card-placeholder {
-  min-height: 88px;
-  font-size: 9px;
-}
-
-.admin-game-copy {
-  min-width: 0;
-}
-
-.admin-game-meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--ink-dim);
-  font-size: 12px;
-  text-transform: capitalize;
-}
-
-.admin-visibility {
-  padding: 4px 7px;
-  border-radius: 4px;
-  color: var(--cyan);
-  background: rgba(56, 229, 255, 0.1);
-}
-
-.admin-visibility.unlisted {
-  color: var(--orange);
-  background: rgba(255, 154, 42, 0.1);
-}
-
-.admin-game-copy h3 {
-  margin: 9px 0 6px;
-  overflow: hidden;
-  font-size: 20px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.admin-game-copy p {
-  margin: 0;
-  overflow: hidden;
-  color: var(--ink-dim);
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.admin-empty {
-  padding: 34px;
-  border: 1px dashed var(--line);
-  border-radius: 12px;
-  color: var(--ink-dim);
-  text-align: center;
-}
-
 .auth-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -512,11 +170,6 @@ a:focus-visible {
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.35);
 }
 
-.admin-muted {
-  color: var(--ink-soft);
-  line-height: 1.6;
-}
-
 .auth-card {
   width: min(560px, 100%);
   padding: clamp(22px, 5vw, 34px);
@@ -526,7 +179,10 @@ a:focus-visible {
   min-width: 0;
 }
 
-.auth-card > * { min-width: 0; max-width: 100%; }
+.auth-card > * {
+  min-width: 0;
+  max-width: 100%;
+}
 
 .auth-card > .brand {
   justify-self: start;
@@ -539,57 +195,6 @@ a:focus-visible {
 .auth-heading h1 {
   margin-bottom: 0;
   font-size: clamp(38px, 7vw, 58px);
-}
-
-@media (max-width: 900px) {
-  .admin-pair-form {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .admin-kiosk-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 680px) {
-  .admin-shell {
-    width: min(100% - 30px, 1180px);
-  }
-
-  .admin-header {
-    min-height: 78px;
-  }
-
-  .admin-hero {
-    padding: 44px 0 40px;
-  }
-
-  .admin-section-heading,
-  .admin-games-heading {
-    align-items: start;
-    flex-direction: column;
-  }
-
-  .admin-section-heading p {
-    text-align: left;
-  }
-
-  .admin-pair-form {
-    grid-template-columns: 1fr;
-  }
-
-  .admin-game-row {
-    grid-template-columns: 92px minmax(0, 1fr);
-  }
-
-  .admin-game-art {
-    width: 92px;
-    height: 82px;
-  }
-
-  .admin-game-row > form {
-    grid-column: 1 / -1;
-  }
 }
 
 .sr-only {
@@ -1800,41 +1405,17 @@ main {
   }
 }
 
-.portal-page {
-  min-height: 100svh;
-  display: grid;
-  place-items: center;
-  padding: 30px;
-  background:
-    radial-gradient(circle at 50% 28%, rgba(8, 125, 255, 0.19), transparent 34rem), var(--night);
-}
-
-.portal-grid {
-  position: absolute;
-  inset: 0;
-  opacity: 0.25;
-  background-image:
-    linear-gradient(rgba(67, 94, 160, 0.12) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(67, 94, 160, 0.12) 1px, transparent 1px);
-  background-size: 42px 42px;
-  mask-image: radial-gradient(circle, black, transparent 70%);
-}
-
-.portal-card {
-  position: relative;
-  z-index: 1;
-  width: min(1180px, 100%);
-  padding: clamp(28px, 6vw, 62px);
-  overflow: hidden;
-  border: 1px solid rgba(141, 153, 198, 0.24);
-  border-radius: 14px;
-  background: rgba(10, 14, 29, 0.86);
-  box-shadow: 0 34px 100px rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(18px);
-}
-
 .portal-status {
-  margin-top: clamp(50px, 9vw, 80px);
+  padding: clamp(36px, 8vw, 72px) 0;
+}
+
+.portal-status h1 {
+  max-width: 20ch;
+  margin: 0;
+  font-size: clamp(32px, 6vw, 52px);
+  letter-spacing: -0.04em;
+  line-height: 1.06;
+  overflow-wrap: anywhere;
 }
 
 .portal-status-line {
@@ -1865,35 +1446,6 @@ main {
   animation: portal-pulse 1.5s ease-in-out infinite;
 }
 
-.portal-id {
-  margin: 0 0 12px;
-  color: var(--cyan) !important;
-  font-family: var(--font-pixel), monospace;
-  font-size: 8px !important;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.portal-origin {
-  margin: 0 0 20px;
-  color: var(--ink-dim);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.portal-origin strong {
-  color: var(--ink-soft);
-  font-weight: 650;
-}
-
-.portal-card h1 {
-  max-width: 720px;
-  margin: 0;
-  font-size: clamp(36px, 8vw, 60px);
-  letter-spacing: -0.055em;
-  line-height: 1.03;
-}
-
 .portal-message,
 .portal-note {
   max-width: 720px;
@@ -1909,71 +1461,6 @@ main {
   color: var(--ink-soft);
   background: rgba(255, 154, 42, 0.06);
   font-size: 13px;
-}
-
-.portal-share {
-  max-width: 720px;
-  margin-top: 24px;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.portal-share-label {
-  margin-right: auto;
-  color: var(--ink-soft);
-  font-family: var(--font-pixel), monospace;
-  font-size: 8px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.portal-share-actions {
-  display: flex;
-  gap: 9px;
-}
-
-.portal-share-button {
-  min-height: 40px;
-  padding: 0 15px;
-  border: 1px solid rgba(56, 229, 255, 0.42);
-  border-radius: 8px;
-  color: var(--cyan);
-  background: rgba(56, 229, 255, 0.07);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 750;
-  transition:
-    border-color 160ms ease,
-    color 160ms ease,
-    background 160ms ease,
-    transform 160ms ease;
-}
-
-.portal-share-button-primary {
-  border-color: var(--cyan);
-  color: #041014;
-  background: var(--cyan);
-}
-
-.portal-share-button:hover {
-  border-color: #8af2ff;
-  color: #ffffff;
-  background: rgba(56, 229, 255, 0.14);
-  transform: translateY(-1px);
-}
-
-.portal-share-button-primary:hover {
-  color: #041014;
-  background: #8af2ff;
-}
-
-.portal-share-feedback {
-  width: 100%;
-  min-height: 16px;
-  color: var(--success);
-  font-size: 11px;
 }
 
 .portal-progress {
@@ -2013,9 +1500,11 @@ main {
   text-transform: capitalize;
 }
 
+/* The whole game fits on the screen, with its title showing underneath. */
 .public-player {
+  --frame-max: calc(max(100svh - 236px, 240px) * 1024 / 600);
   position: relative;
-  margin: 34px 0 0;
+  margin: 0;
 }
 
 .public-player:fullscreen {
@@ -2034,7 +1523,7 @@ main {
 
 .public-player:fullscreen .public-player-stage {
   height: 100%;
-  grid-template-columns: minmax(80px, 14vw) minmax(0, 1fr) minmax(80px, 14vw);
+  grid-template-columns: minmax(122px, 14vw) minmax(0, 1fr) minmax(122px, 14vw);
   gap: 8px;
 }
 
@@ -2044,9 +1533,20 @@ main {
 
 .public-player-stage {
   display: grid;
-  grid-template-columns: 126px minmax(0, 1fr) 126px;
+  grid-template-columns: 126px minmax(0, var(--frame-max)) 126px;
   align-items: center;
+  justify-content: center;
   gap: clamp(12px, 2vw, 24px);
+}
+
+/* The buttons only mean something once the game is running. */
+.public-player:not([data-state='playing']) .public-player-stage {
+  grid-template-columns: minmax(0, var(--frame-max));
+}
+
+.public-player:not([data-state='playing']) .public-control-rail,
+.public-player:not([data-state='playing']) .public-player-help {
+  display: none;
 }
 
 .public-game-frame {
@@ -2098,6 +1598,14 @@ main {
   stroke-linejoin: miter;
 }
 
+.public-player-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .public-player-curtain {
   position: absolute;
   inset: 0;
@@ -2112,6 +1620,10 @@ main {
     repeating-linear-gradient(0deg, transparent 0 5px, rgba(56, 229, 255, 0.05) 5px 6px);
 }
 
+.public-player-cover + .public-player-curtain {
+  background: rgba(4, 7, 18, 0.42);
+}
+
 .public-player-curtain p {
   margin: 0;
   color: var(--ink-soft);
@@ -2119,14 +1631,15 @@ main {
 }
 
 .public-player-curtain button {
-  min-width: 150px;
-  padding: 14px 22px;
+  min-width: 176px;
+  min-height: 58px;
+  padding: 0 26px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 8px;
   color: #07101d;
   background: var(--cyan);
   font-family: var(--font-pixel), monospace;
-  font-size: 9px;
+  font-size: 15px;
   text-transform: uppercase;
   box-shadow: 0 0 28px rgba(56, 229, 255, 0.28);
   cursor: pointer;
@@ -2308,20 +1821,6 @@ main {
   color: var(--orange);
 }
 
-.portal-link {
-  margin-top: 32px;
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.portal-link span {
-  color: var(--orange);
-}
-
 @keyframes portal-pulse {
   0%,
   100% {
@@ -2346,35 +1845,8 @@ main {
   }
 }
 
-@media (max-width: 540px) {
-  .portal-page {
-    padding: 16px;
-  }
-
-  .portal-card {
-    padding: 26px 23px 30px;
-  }
-
-  .portal-card h1 {
-    font-size: clamp(34px, 11vw, 48px);
-  }
-
-  .portal-share {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .portal-share-actions {
-    width: 100%;
-  }
-
-  .portal-share-button {
-    flex: 1;
-  }
-}
-
 @media (max-width: 780px) and (orientation: portrait) {
-  .public-player-stage {
+  .public-player[data-state='playing'] .public-player-stage {
     grid-template-columns: 1fr 1fr;
   }
 
@@ -2392,49 +1864,27 @@ main {
   }
 }
 
+/* On a sideways phone the game takes the whole screen while it is being played. */
 @media (max-width: 1000px) and (max-height: 600px) and (orientation: landscape) {
-  .portal-page {
-    min-height: 100dvh;
-    display: block;
-    padding: 0;
+  body:has(.public-player[data-state='playing']) {
+    overflow: hidden;
   }
 
-  .portal-card {
-    width: 100%;
-    height: 100dvh;
-    min-height: 100dvh;
+  main:has(.public-player[data-state='playing']) {
+    z-index: 40;
+  }
+
+  .public-player[data-state='playing'] {
+    position: fixed;
+    inset: 0;
     padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
       max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-    border: 0;
-    border-radius: 0;
+    background: var(--night);
   }
 
-  .portal-card > .brand,
-  .portal-status-line,
-  .portal-id,
-  .portal-origin,
-  .portal-status > h1,
-  .portal-message,
-  .portal-share,
-  .portal-updated,
-  .portal-link {
-    display: none;
-  }
-
-  .portal-status,
-  .public-player,
-  .public-player-stage {
+  .public-player[data-state='playing'] .public-player-stage {
     height: 100%;
-    min-height: 0;
-  }
-
-  .portal-status,
-  .public-player {
-    margin: 0;
-  }
-
-  .public-player-stage {
-    grid-template-columns: minmax(80px, 14vw) minmax(0, 1fr) minmax(80px, 14vw);
+    grid-template-columns: minmax(122px, 14vw) minmax(0, 1fr) minmax(122px, 14vw);
     gap: 8px;
   }
 

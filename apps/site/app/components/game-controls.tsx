@@ -27,33 +27,22 @@ export function SubmitButton({
     </button>
   );
 }
+/** Only for people with an account: anyone else has nowhere to keep it. */
 export function FavoriteButton({
   id,
   saved,
-  signedIn,
-  returnTo = '/play',
+  className = 'arc-heart',
 }: {
   id: string;
   saved: boolean;
-  signedIn: boolean;
-  returnTo?: string;
+  className?: string;
 }) {
   const [result, action] = useActionState(favoriteAction, { error: '' });
-  if (!signedIn)
-    return (
-      <a
-        className="arc-heart"
-        href={`/join?next=${encodeURIComponent(returnTo)}`}
-        aria-label="Sign in to like and save this game"
-      >
-        ♡ Save
-      </a>
-    );
   return (
     <form action={action}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="wanted" value={String(!saved)} />
-      <SubmitButton className="arc-heart" pressed={saved}>
+      <SubmitButton className={className} pressed={saved}>
         {saved ? '♥ Saved' : '♡ Save'}
       </SubmitButton>
       {result.error && (

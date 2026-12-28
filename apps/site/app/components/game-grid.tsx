@@ -2,28 +2,27 @@ import type { ArcadeCard } from '@/lib/arcade';
 import { ArcadeGameCard, ArcadeEmpty } from './arcade-ui';
 import { FavoriteButton, OwnerControls, RetryGameControl } from './game-controls';
 import { HighScoresButton } from './high-scores-button';
-export function GameGrid({
-  games,
-  signedIn = false,
-  owner = false,
-}: {
-  games: ArcadeCard[];
-  signedIn?: boolean;
-  owner?: boolean;
-}) {
+/** Someone's own library. Everywhere else shows plain covers, in GameTiles. */
+export function GameGrid({ games, owner = false }: { games: ArcadeCard[]; owner?: boolean }) {
   if (!games.length)
     return (
       <ArcadeEmpty
-        title={owner ? 'Your arcade starts here' : 'No games here yet'}
+        title={owner ? 'Your arcade starts here' : 'Nothing saved yet'}
         description={
           owner
             ? 'Describe an idea and create your first game.'
-            : 'Try another search, or come back for something new.'
+            : 'Press Save on a game you like, and it waits for you here.'
         }
         action={
-          <a className="arc-button" href="/create">
-            Create a game →
-          </a>
+          owner ? (
+            <a className="arc-button" href="/create">
+              Create a game →
+            </a>
+          ) : (
+            <a className="arc-button" href="/play">
+              Find a game →
+            </a>
+          )
         }
       />
     );
@@ -36,7 +35,7 @@ export function GameGrid({
           action={
             game.status === 'ready' && game.moderation === 'approved' && !game.deleted ? (
               <>
-                <FavoriteButton id={game.id} saved={game.favorite} signedIn={signedIn} />
+                <FavoriteButton id={game.id} saved={game.favorite} />
                 <HighScoresButton id={game.id} title={game.title} />
               </>
             ) : undefined

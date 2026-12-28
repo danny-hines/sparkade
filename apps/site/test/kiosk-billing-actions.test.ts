@@ -4,31 +4,21 @@ vi.mock('../lib/kiosk-billing-access', () => ({ requireKioskBillingAdmin: vi.fn(
 vi.mock('../lib/kiosk-meta-spend', () => ({ setMetaKeyLimits: vi.fn() }));
 vi.mock('../lib/kiosk-meta-credentials', () => ({
   saveKioskMetaCredential: vi.fn(),
-  assignKioskMetaCredential: vi.fn(),
-  clearKioskMetaCredential: vi.fn(),
   disableKioskMetaCredential: vi.fn(),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
-vi.mock('next/navigation', () => ({
-  redirect: (url: string) => {
-    throw new Error(`REDIRECT:${url}`);
-  },
-}));
 import { requireKioskBillingAdmin } from '../lib/kiosk-billing-access';
 import * as credentials from '../lib/kiosk-meta-credentials';
 import { setMetaKeyLimits } from '../lib/kiosk-meta-spend';
 import {
-  assignMetaCredentialAction,
-  disableMetaCredentialAction,
-  saveMetaCredentialAction,
-  useSharedMetaCredentialAction,
+  disableMetaKeyAction,
+  saveMetaKeyAction,
   setMetaLimitsAction,
-} from '../app/admin/kiosks/billing-actions';
+} from '../app/admin/money/key-actions';
 
 function form() {
   const data = new FormData();
   for (const [key, value] of Object.entries({
-    kioskId: 'kiosk-a',
     credentialId: 'credential-a',
     actorUserId: 'attacker-supplied',
     label: 'Event',
@@ -50,7 +40,7 @@ it('authorizes limit changes, including shared billing, using the signed-in acto
   vi.mocked(requireKioskBillingAdmin).mockRejectedValueOnce(new Error('Access denied'));
   await expect(setMetaLimitsAction(data)).rejects.toThrow('Access denied');
   expect(setMetaKeyLimits).not.toHaveBeenCalled();
-  await expect(setMetaLimitsAction(data)).rejects.toThrow('tone=success');
+  expect(await setMetaLimitsAction(data)).toMatchObject({ ok: true });
   expect(setMetaKeyLimits).toHaveBeenCalledWith('admin-a', 'shared', {
     dailyUsd: '10',
     weeklyUsd: '50',
@@ -58,30 +48,23 @@ it('authorizes limit changes, including shared billing, using the signed-in acto
   });
 });
 it.each([
-  [saveMetaCredentialAction, 'saveKioskMetaCredential'],
-  [assignMetaCredentialAction, 'assignKioskMetaCredential'],
-  [useSharedMetaCredentialAction, 'clearKioskMetaCredential'],
-  [disableMetaCredentialAction, 'disableKioskMetaCredential'],
+  [saveMetaKeyAction, 'saveKioskMetaCredential'],
+  [disableMetaKeyAction, 'disableKioskMetaCredential'],
 ] as const)('requires billing authorization on every mutation', async (action, name) => {
   vi.mocked(requireKioskBillingAdmin).mockRejectedValue(new Error('Access denied'));
   await expect(action(form())).rejects.toThrow('Access denied');
   expect(credentials[name]).not.toHaveBeenCalled();
 });
-it('uses the authenticated actor and never includes submitted keys in redirects', async () => {
-  await expect(saveMetaCredentialAction(form())).rejects.toThrow('tone=success');
+it('uses the authenticated actor and never repeats a submitted key', async () => {
+  const saved = await saveMetaKeyAction(form());
+  expect(saved.ok).toBe(true);
   expect(credentials.saveKioskMetaCredential).toHaveBeenCalledWith(
     expect.objectContaining({ actorUserId: 'admin-a' }),
   );
   vi.mocked(credentials.saveKioskMetaCredential).mockRejectedValue(
     new Error('private-test-credential-key'),
   );
-  const failure = await saveMetaCredentialAction(form()).catch((e) => e as Error);
-  expect(failure.message).toContain('tone=error');
-  expect(failure.message).not.toContain('private-test-credential-key');
-  await expect(assignMetaCredentialAction(form())).rejects.toThrow('tone=success');
-  expect(credentials.assignKioskMetaCredential).toHaveBeenCalledWith(
-    'admin-a',
-    'kiosk-a',
-    'credential-a',
-  );
+  const failure = await saveMetaKeyAction(form());
+  expect(failure.ok).toBe(false);
+  expect(JSON.stringify([saved, failure])).not.toContain('private-test-credential-key');
 });

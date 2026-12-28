@@ -376,6 +376,7 @@ export function PublicGamePlayer({
   }, [assets, id, spec, state, trackPlays]);
 
   const inactive = state !== 'playing' || loading;
+  const keyArt = assets[GENERATED_GAME_ASSET_FILES.keyArt];
   usePlayTracking(id, !inactive, trackPlays);
 
   const enterFullscreen = () => {
@@ -450,6 +451,7 @@ export function PublicGamePlayer({
       ref={playerRef}
       className="public-player"
       data-input={inputMode}
+      data-state={state}
       aria-label={`Play ${spec.meta.title}`}
     >
       <div className="public-player-stage">
@@ -474,6 +476,14 @@ export function PublicGamePlayer({
               </svg>
             </button>
           ) : null}
+          {state === 'idle' && keyArt ? (
+            <img
+              className="public-player-cover"
+              src={keyArt}
+              alt=""
+              onError={(event) => event.currentTarget.remove()}
+            />
+          ) : null}
           {inactive ? (
             <div className="public-player-curtain">
               {loading ? (
@@ -487,9 +497,9 @@ export function PublicGamePlayer({
                 </>
               ) : (
                 <>
-                  <p>{state === 'exited' ? 'Thanks for playing.' : 'Your arcade is ready.'}</p>
+                  {state === 'exited' ? <p>Thanks for playing.</p> : null}
                   <button type="button" onClick={startPlaying}>
-                    {state === 'exited' ? 'Play again' : 'Play now'}
+                    {state === 'exited' ? 'Play again' : 'Play'}
                   </button>
                   {showInstallHint ? (
                     <p className="public-install-hint">

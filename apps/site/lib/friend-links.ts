@@ -188,6 +188,20 @@ export async function updateFriendLink(id: string, input: FriendLinkInput, actor
   );
 }
 
+/** Raises the limit, so it cannot undo another change to the link. Returns the new limit. */
+export async function addToFriendLink(id: string, amountUsd: number, actorUserId: string) {
+  const amount = Math.round(amountUsd * 100) / 100;
+  if (!Number.isFinite(amount) || amount < 1 || amount > MAX_LINK_LIMIT_USD)
+    throw new FriendLinkError(`Add from $1 to $${MAX_LINK_LIMIT_USD}.`);
+  await change(
+    id,
+    (sql) => sql`UPDATE friend_links SET limit_usd=LEAST(limit_usd+${amount},${MAX_LINK_LIMIT_USD})
+      WHERE environment=${env()} AND id=${id}`,
+    { actorUserId, action: 'add-to-link', details: { amount } },
+  );
+  return (await getFriendLink(id))!.limitUsd;
+}
+
 /** A new link to the same library and balance. The old one stops working, on every device. */
 export async function replaceFriendLink(id: string, actorUserId: string) {
   const code = generateLinkCode(),

@@ -44,7 +44,7 @@ import { defaultConfig } from '@sparkade/server/storage/config';
 import { CONTENT_POLICY } from '../lib/content-policy';
 import { websiteProgress, websiteAssetPreview } from '../lib/website-progress';
 import { gameNotifications, updateGameNotifications } from '../lib/notifications';
-import { getJob } from '../lib/generation/store';
+import { getJob, scope } from '../lib/generation/store';
 import { websiteSpendPolicy } from '../lib/website-spend';
 import { friendLinkId } from '../lib/creation-budget';
 import { friendLinkFor } from '../lib/friend-links';
@@ -54,10 +54,12 @@ import {
   getPublicGame,
   updatePublicGame,
   reservePublicGame,
-  listManagedPublicGames,
+  setPublicGameFeedVisibility,
 } from '../lib/public-games';
 vi.mock('workflow/api', () => ({ getRun: () => ({ status: Promise.resolve('failed') }) }));
 import { reconcileWebsiteJob } from '../lib/website-recovery';
+import { adminGameDetails, listAdminGames } from '../lib/admin-games';
+import { spendByMaker, stuckGames } from '../lib/admin-overview';
 import { startPlay, finishPlay } from '../lib/plays';
 import type { CloudGameBundle } from '@sparkade/shared';
 import { changeUsername, findPublicProfile } from '../lib/profiles';
@@ -508,20 +510,130 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
   it('admin library separates online ownership and excludes deleted or other-environment games', async () => {
     await account();
     const { id, jobId } = await create();
+    expect((await listAdminGames({ adminUserId: 'admin' }))[0].state).toBe('review');
     await ready(id, jobId);
-    let game = (await listManagedPublicGames()).find((game) => game.id === id);
+    const list = () => listAdminGames({ adminUserId: 'admin' });
+    const game = (await list()).find((item) => item.id === id);
     expect(game).toMatchObject({
-      ownerId: 'link:user-a',
-      moderation: 'approved',
-      keyArtUrl: `/api/games/${id}/assets/key-art.png`,
+      title: 'Moon Race',
+      type: 'racing',
+      maker: { kind: 'friend', id: 'user-a', name: 'user-a' },
+      state: 'ready',
+      listed: false,
+      cover: `/api/games/${id}/assets/key-art.png`,
     });
+    expect(await listAdminGames({ adminUserId: 'link:user-a' })).toHaveLength(1);
+    expect(await listAdminGames({ adminUserId: 'admin', ownerId: 'link:user-a' })).toHaveLength(1);
+    expect(await listAdminGames({ adminUserId: 'admin', ownerId: 'link:user-b' })).toEqual([]);
     await context.sql`UPDATE public_games SET environment='other-env' WHERE id=${id}`;
-    expect(await listManagedPublicGames()).toEqual([]);
+    expect(await list()).toEqual([]);
+    expect(await adminGameDetails(id)).toBeNull();
     await context.sql`UPDATE public_games SET environment='arcade-test',deleted_at=now() WHERE id=${id}`;
-    expect(await listManagedPublicGames()).toEqual([]);
+    expect(await list()).toEqual([]);
     await context.sql`UPDATE public_games SET deleted_at=NULL,owner_id=NULL,environment=NULL WHERE id=${id}`;
-    game = (await listManagedPublicGames())[0];
-    expect(game.ownerId).toBeNull();
+    expect((await list())[0].maker.kind).toBe('kiosk');
+  });
+  it('shows the admin what a friend asked for, what it cost, and a taken-down game', async () => {
+    await account();
+    const { id, jobId } = await create();
+    await ready(id, jobId);
+    await spend(jobId, 0.5);
+    await spend(jobId, 0.21);
+    expect(await adminGameDetails(id)).toMatchObject({
+      tagline: 'Race among stars',
+      idea: 'A friendly moon race',
+      problem: null,
+      costUsd: 0.71,
+      costIncomplete: false,
+      jobId,
+    });
+    expect(await spendByMaker('admin')).toEqual([
+      {
+        key: 'link:user-a',
+        name: 'user-a',
+        href: '/admin/friends/user-a',
+        kind: 'website',
+        today: 0.71,
+        month: 0.71,
+      },
+    ]);
+    await reviewWebsiteGame('admin', jobId, 'takedown', '', 'Not for the arcade');
+    expect((await listAdminGames({ adminUserId: 'admin' }))[0].state).toBe('removed');
+  });
+  it('adds up kiosk games across providers without counting them as website spending', async () => {
+    await context.sql`INSERT INTO kiosks(id,owner_user_id,name)
+      VALUES('kiosk-cost','admin','Lobby'),('kiosk-other','someone-else','Elsewhere')
+      ON CONFLICT DO NOTHING`;
+    for (const kiosk of ['kiosk-cost', 'kiosk-other']) {
+      await context.sql`INSERT INTO public_games(id,source_id,kiosk_id,kiosk_name,status,title,message)
+        VALUES(${`game-${kiosk}`},${`source-${kiosk}`},${kiosk},'Lobby','ready','Cave Run','')`;
+      await context.sql`INSERT INTO generation_jobs(id,scope,owner,idempotency_key,input_hash,principal,state,checkpoint,status,public_id)
+        VALUES(${`job-${kiosk}`},${scope()},${`kiosk:${kiosk}`},${kiosk},'hash','{}','{}','','done',${`game-${kiosk}`})`;
+    }
+    const usage = (request: string, costUsd: number | null, at = new Date()) =>
+      context.sql`INSERT INTO generation_usage(job_id,request_id,event)
+        VALUES('job-kiosk-cost',${request},${JSON.stringify({ costUsd, at: at.toISOString() })}::jsonb)`;
+    await usage('one', 0.4);
+    await usage('two', 0.23, new Date(Date.now() - 3 * 86_400_000));
+    expect(await adminGameDetails('game-kiosk-cost')).toMatchObject({
+      costUsd: 0.63,
+      costIncomplete: false,
+      idea: null,
+      jobId: null,
+    });
+    await usage('three', null);
+    expect(await adminGameDetails('game-kiosk-cost')).toMatchObject({
+      costUsd: 0.63,
+      costIncomplete: true,
+    });
+    expect(await adminGameDetails('game-kiosk-other')).toMatchObject({ costUsd: null });
+    expect(await spendByMaker('admin')).toEqual([
+      {
+        key: 'kiosk:kiosk-cost',
+        name: 'Lobby',
+        href: '/admin/kiosks/kiosk-cost',
+        kind: 'kiosk',
+        today: 0.4,
+        month: 0.63,
+      },
+    ]);
+    expect(await listAdminGames({ adminUserId: 'admin', kioskId: 'kiosk-cost' })).toHaveLength(1);
+  });
+  it('shows or hides cabinet games together and never a friend’s', async () => {
+    await account();
+    const { id, jobId } = await create();
+    await ready(id, jobId);
+    for (const game of ['cbb2222', 'cbb3333', 'cbb4444'])
+      await context.sql`INSERT INTO public_games(id,source_id,kiosk_name,status,title,message)
+        VALUES(${game},${game},'Lobby','ready',${game},'')`;
+    expect(await setPublicGameFeedVisibility(['cbb2222', 'cbb3333', id], 'unlisted')).toBe(2);
+    const shown = async () =>
+      (await listAdminGames({ adminUserId: 'admin' }))
+        .filter((game) => game.listed)
+        .map((game) => game.id);
+    expect(await shown()).toEqual(['cbb4444']);
+    expect(await setPublicGameFeedVisibility(['cbb2222', id], 'listed')).toBe(1);
+    expect((await shown()).sort()).toEqual(['cbb2222', 'cbb4444']);
+  });
+  it('finds visitors’ games by the kiosk that made them, but not by a website game’s label', async () => {
+    await account();
+    const { id, jobId } = await create();
+    await ready(id, jobId);
+    await manageGame('link:user-a', id, 'publish');
+    await context.sql`UPDATE public_games SET kiosk_name='Lobby cabinet' WHERE id=${id}`;
+    await context.sql`INSERT INTO public_games(id,source_id,kiosk_name,status,title,message,spec_json,feed_visibility)
+      VALUES('cab-find','cab-find','Lobby cabinet','ready','Cave Run','','{"archetype":"platformer"}','listed')`;
+    expect((await browseGames({ q: 'lobby' })).games.map((game) => game.id)).toEqual(['cab-find']);
+  });
+  it('counts approved games that never started', async () => {
+    await account();
+    const { jobId } = await create();
+    await reviewWebsiteGame('admin', jobId, 'approve-input', '', 'Friendly idea');
+    expect(await stuckGames()).toBe(0);
+    await context.sql`UPDATE generation_jobs SET updated_at=now()-interval '10 minutes' WHERE id=${jobId}`;
+    expect(await stuckGames()).toBe(1);
+    await context.sql`UPDATE generation_jobs SET run_id='run' WHERE id=${jobId}`;
+    expect(await stuckGames()).toBe(0);
   });
   it('renames creator identity without changing games, games left, or saved games', async () => {
     await account();

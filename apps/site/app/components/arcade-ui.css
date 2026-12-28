@@ -223,14 +223,6 @@
   color: #f4f5ff;
 }
 
-.arc-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 12px;
-  margin-bottom: 20px;
-}
-
 .arc-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -550,8 +542,7 @@
 .arc-button:focus-visible,
 .arc-button-secondary:focus-visible,
 .arc-tabs a:focus-visible,
-.arc-input:focus-visible,
-.arc-toolbar :focus-visible {
+.arc-input:focus-visible {
   outline: 3px solid rgba(56, 229, 255, 0.85);
   outline-offset: 3px;
 }

@@ -188,11 +188,11 @@ the site links to `/admin`. Kiosks and saved API keys are filed under `SPARKADE_
 that ID the same. Keep all of these server-only.
 
 There are no website accounts. Anyone can browse and play. To let someone make games, create a link
-for them at `/admin/links` with a dollar limit and, if you like, a last day. Opening it signs them in
+for them at `/admin/friends` with a dollar limit and, if you like, a last day. Opening it signs them in
 on that device, with their own library. The limit is checked when a game starts and counts what each
 finished game really cost, so the last game can run a little over; failed games do not count. A link
 can be topped up, replaced (the old one stops working everywhere), or turned off. Links need
-`SPARKADE_INVITE_CODE_SECRET`, and the caps at `/admin/creation` still apply to everyone together.
+`SPARKADE_INVITE_CODE_SECRET`, and the caps at `/admin/money` still apply to everyone together.
 
 ## Cloud generation
 

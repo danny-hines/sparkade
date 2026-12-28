@@ -117,10 +117,10 @@ export function ArcadeGameCard({
 }) {
   const creatorLabel = game.creatorName ?? game.creatorHandle ?? game.kioskName ?? null;
   const stats: string[] = [];
-  if (typeof game.plays === 'number') {
+  if (game.plays) {
     stats.push(`${game.plays} ${game.plays === 1 ? 'play' : 'plays'}`);
   }
-  if (typeof game.likes === 'number') {
+  if (game.likes) {
     stats.push(`${game.likes} ${game.likes === 1 ? 'like' : 'likes'}`);
   }
 

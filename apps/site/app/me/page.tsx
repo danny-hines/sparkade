@@ -59,7 +59,7 @@ export default async function AccountPage({
             {favorites ? 'Your likes, all in one place' : 'Unlisted games stay out of discovery'}
           </span>
         </div>
-        <GameGrid games={result.games} owner={!favorites} signedIn />
+        <GameGrid games={result.games} owner={!favorites} />
         <nav className="arc-pagination" aria-label="Library pages">
           {page > 1 && (
             <a href={`/me?tab=${favorites ? 'favorites' : 'created'}&page=${page - 1}`}>

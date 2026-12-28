@@ -7,12 +7,13 @@ import { gameTypeLabel } from '../components/arcade-ui';
 import { SubmitButton } from '../components/game-controls';
 import { HeroPhotoInput } from './hero-photo-input';
 export function CreateForm({
-  price,
+  limited,
   activeGames,
   disabled,
   submissionKey,
 }: {
-  price: number;
+  /** Whether their link covers only so many games. */
+  limited: boolean;
   activeGames: ActiveWebsiteGame[];
   disabled: boolean;
   submissionKey: string;
@@ -118,10 +119,7 @@ export function CreateForm({
           explicit content.
         </p>
       </fieldset>
-      <p>
-        Creating a game costs {price} credits, including its artwork and playable world. Credits are
-        reserved when you submit and returned if generation fails or review rejects the game.
-      </p>
+      {limited && <p>If a game can’t be finished, it doesn’t count toward your games left.</p>}
       {state.error && (
         <p className="arc-message" role="alert">
           {state.error}
@@ -136,7 +134,7 @@ export function CreateForm({
         </p>
       )}
       <SubmitButton disabled={disabled || photoBusy || atCapacity}>
-        {atCapacity ? 'Waiting for an open game slot' : `Create game · ${price} credits`}
+        {atCapacity ? 'Waiting for an open game slot' : 'Create game'}
       </SubmitButton>
     </form>
   );

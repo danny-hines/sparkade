@@ -1,6 +1,7 @@
 import type { PassCheckpoint } from '@sparkade/server/pipeline/durable-pass';
 import type { PipelineState } from '@sparkade/server/pipeline/job-state';
 import { ensureArcadeSchema, env } from './arcade';
+import { isFriend } from './creation-budget';
 import { getSql } from './db';
 import { readPrivate } from './generation/storage';
 import { readCheckpointFile } from './generation/checkpoints';
@@ -68,14 +69,8 @@ export async function websiteProgress(userId: string, id: string): Promise<Websi
     error: state.job?.error ?? state.game?.failure,
     reviewCategory: reviews.findLast((review) => review.decision === 'reject')?.category,
   });
-  const refund =
-    row.settlement === 'released'
-      ? 'Your credits have been returned.'
-      : row.settlement === 'held'
-        ? 'Your credits are being returned.'
-        : '';
   const summary = failure
-    ? `${failure}${refund ? ` ${refund}` : ''}`
+    ? `${failure}${isFriend(userId) ? ' It doesn’t count toward your games.' : ''}`
     : rejected
       ? 'This game did not pass our content policy.'
       : row.status === 'done'
@@ -91,7 +86,7 @@ export async function websiteProgress(userId: string, id: string): Promise<Websi
     items.push({
       id: `outcome:${row.attempt}:${row.status}:${row.moderation}`,
       kind: row.status === 'done' && !rejected ? 'complete' : 'failure',
-      message: `${summary}${!failure && row.settlement === 'released' ? ' Credits returned.' : ''}`,
+      message: summary,
       at: new Date(row.updated_at).toISOString(),
     });
   items.sort((a, b) => a.at.localeCompare(b.at));

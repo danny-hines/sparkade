@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Pool } from 'pg';
 import { createLocalPgClient, randomTestSchema } from './pg-sql';
-import type { Sql } from '../lib/invites';
+import type { Sql } from '../lib/db';
 
 const context = vi.hoisted(() => ({ sql: null as unknown as Sql }));
 vi.mock('../lib/db', () => ({ getSql: () => context.sql }));

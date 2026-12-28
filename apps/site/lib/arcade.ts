@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
 import { GENERATED_GAME_ASSET_FILES, ARCHETYPE_IDS } from '@sparkade/shared';
 import { getSql } from './db';
-import { resolveCreditEnvironment, getCreditBalance } from './invites';
+import { siteEnvironment } from './environment';
+import { overallSpend } from './creation-budget';
 import { ensureArcadeSchema } from './arcade-schema';
 import { MAX_ACTIVE_WEBSITE_GAMES, type ActiveWebsiteGame } from './website-creation-policy';
 import { websiteRetry, type WebsiteRetry, type WebsiteRetryRow } from './website-retry';
 import { websiteFailure } from './website-failure';
 
 export { ensureArcadeSchema } from './arcade-schema';
-export const env = resolveCreditEnvironment;
+export const env = siteEnvironment;
 export class ArcadeError extends Error {}
 export class ActiveGameError extends ArcadeError {
   constructor(public readonly games: ActiveWebsiteGame[]) {
@@ -30,7 +31,7 @@ export async function getActiveWebsiteGames(userId: string): Promise<ActiveWebsi
 }
 export async function ensureProfile(userId: string) {
   await ensureArcadeSchema();
-  // Public identity never falls back to an email address or unreviewed Clerk name.
+  // Public identity never falls back to a friend link's private label.
   const handle = `player-${createHash('sha256').update(`${env()}:${userId}`).digest('hex').slice(0, 12)}`;
   const sql = getSql();
   await sql`INSERT INTO arcade_profiles(environment,user_id,handle) VALUES(${env()},${userId},${handle}) ON CONFLICT DO NOTHING`;
@@ -42,7 +43,6 @@ export async function ensureProfile(userId: string) {
     userId,
     handle: String(row.handle),
     suspended: Boolean(row.suspended),
-    credits: await getCreditBalance(userId),
   };
 }
 export async function settings() {
@@ -52,11 +52,20 @@ export async function settings() {
   const [row] = await sql`SELECT * FROM arcade_settings WHERE environment=${env()}`;
   return {
     enabled: Boolean(row.enabled),
-    price: Number(row.price),
+    gameEstimate: Number(row.game_estimate),
     gameCap: Number(row.game_cap),
     dailyCap: Number(row.daily_cap),
     totalCap: Number(row.total_cap),
   };
+}
+/** Dollars left before website creation pauses for everyone, today or for good. */
+export async function overallBudget() {
+  const config = await settings();
+  const sql = getSql();
+  const [spend] = await sql`SELECT * FROM ${overallSpend(sql)} spend`;
+  const today = config.dailyCap - Number(spend.today),
+    total = config.totalCap - Number(spend.total);
+  return { left: Math.max(0, Math.min(today, total)), endsToday: today <= total };
 }
 export interface ArcadeCard {
   id: string;
@@ -117,7 +126,7 @@ export async function browseGames(
   const rows = await sql.query(
     `SELECT p.*, p.spec_json->>'archetype' AS archetype,
     p.spec_json->'meta'->>'tagline' AS description, p.assets_json->>$1 AS art,
-    u.handle, g.job_id,g.input_review,g.review_policy,g.price,g.settlement,j.status AS job_status,
+    u.handle, g.job_id,g.input_review,g.review_policy,g.settlement,j.status AS job_status,
     j.attempt,j.checkpoint<>'' AS has_checkpoint,j.cleanup_pending,
     CASE WHEN $4::boolean AND p.owner_id=$3 THEN COALESCE(NULLIF(j.state->'job'->'error','null'::jsonb),j.state->'game'->'failure') END AS generation_error,
     (SELECT count(*)::int FROM arcade_favorites f WHERE f.environment=$2 AND f.game_id=p.id) AS likes,

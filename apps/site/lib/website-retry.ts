@@ -1,7 +1,7 @@
 import { CONTENT_POLICY } from './content-policy';
 
 export type WebsiteRetry =
-  { available: true; jobId: string; price: number } | { available: false; message: string } | null;
+  { available: true; jobId: string } | { available: false; message: string } | null;
 
 export interface WebsiteRetryRow {
   job_id: string | null;
@@ -14,10 +14,9 @@ export interface WebsiteRetryRow {
   has_checkpoint: boolean | null;
   cleanup_pending: boolean | null;
   settlement: string | null;
-  price: number | null;
 }
 
-/** Display eligibility only. Admission rechecks credits, spending caps and ownership atomically. */
+/** Display eligibility only. Admission rechecks the link's limit, spending caps and ownership atomically. */
 export function websiteRetry(row: WebsiteRetryRow): WebsiteRetry {
   if (!row.job_id || row.job_status !== 'failed' || row.deleted_at) return null;
   if (row.moderation === 'rejected' || row.input_review === 'rejected')
@@ -35,7 +34,7 @@ export function websiteRetry(row: WebsiteRetryRow): WebsiteRetry {
   if (row.settlement !== 'released')
     return {
       available: false,
-      message: 'Your credit refund is still processing. Refresh shortly to retry.',
+      message: 'This game is still being wrapped up. Refresh shortly to retry.',
     };
   if (
     row.moderation !== 'pending' ||
@@ -45,5 +44,5 @@ export function websiteRetry(row: WebsiteRetryRow): WebsiteRetry {
     )
   )
     return { available: false, message: 'This game needs review before it can be retried.' };
-  return { available: true, jobId: row.job_id, price: Number(row.price) };
+  return { available: true, jobId: row.job_id };
 }

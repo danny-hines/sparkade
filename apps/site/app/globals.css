@@ -124,21 +124,22 @@ a:focus-visible {
   letter-spacing: -0.055em;
 }
 
-.signup-form, .signup-change, .signup-form details {
+.auth-form {
   display: grid;
   gap: 14px;
   width: 100%;
 }
-
-.signup-form p, .signup-footer, .signup-offer, .auth-card > p {
+.auth-form p,
+.auth-footer,
+.auth-panel {
   margin: 0;
-  line-height: 1.65;
   color: var(--ink-soft);
+  line-height: 1.65;
 }
-
-.signup-form label { font-weight: 700; }
-.signup-form label span { font-weight: 400; color: var(--ink-soft); }
-.signup-form input:not([type="hidden"]) {
+.auth-form label {
+  font-weight: 700;
+}
+.auth-form input {
   width: 100%;
   padding: 14px;
   background: #070912;
@@ -147,9 +148,7 @@ a:focus-visible {
   color: var(--ink);
   font: inherit;
 }
-
-.signup-button {
-  display: inline-block;
+.auth-button {
   padding: 14px 20px;
   border: 1px solid rgba(56, 229, 255, 0.65);
   border-radius: 8px;
@@ -160,24 +159,28 @@ a:focus-visible {
   font-weight: 700;
   cursor: pointer;
 }
-.signup-text-button {
-  padding: 8px;
-  background: transparent;
-  border: 0;
-  color: var(--ink-soft);
-  text-decoration: underline;
-  font: inherit;
-  cursor: pointer;
+.auth-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
-.signup-button:disabled, .signup-text-button:disabled { opacity: 0.6; cursor: wait; }
-.signup-form .signup-error { color: #ffb6ab; }
-.signup-offer { width: 100%; padding: 18px; border: 1px solid var(--line); border-radius: 8px; }
-.signup-change summary, .signup-form summary { cursor: pointer; margin-bottom: 16px; }
-.signup-form a:not(.signup-button), .signup-footer a, .signup-offer a { color: #38e5ff; text-decoration: underline; }
-.account-heading { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.credit-balance { display: flex; align-items: baseline; gap: 14px; }
-.credit-balance strong { color: #38e5ff; font-size: 64px; }
-.credit-balance span { color: var(--ink-soft); font-size: 20px; }
+.auth-form .auth-error {
+  color: #ffb6ab;
+}
+.auth-panel {
+  width: 100%;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.auth-form a,
+.auth-footer a {
+  color: #38e5ff;
+  text-decoration: underline;
+}
+.auth-form .auth-secondary {
+  justify-self: center;
+  padding: 8px;
+}
 
 .admin-hero p {
   max-width: 680px;
@@ -272,7 +275,7 @@ a:focus-visible {
   text-transform: none;
 }
 
-.admin-page button {
+.admin-content button {
   min-height: 46px;
   padding: 0 17px;
   border: 1px solid rgba(56, 229, 255, 0.5);
@@ -283,11 +286,11 @@ a:focus-visible {
   font-weight: 800;
 }
 
-.admin-page button:hover {
+.admin-content button:hover {
   background: #81efff;
 }
 
-.admin-page button:disabled,
+.admin-content button:disabled,
 .admin-page input:disabled,
 .admin-page select:disabled {
   cursor: not-allowed;
@@ -492,7 +495,6 @@ a:focus-visible {
   text-align: center;
 }
 
-.admin-access-page,
 .auth-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -501,7 +503,6 @@ a:focus-visible {
   overflow: clip;
 }
 
-.admin-access-card,
 .auth-card {
   width: min(520px, 100%);
   padding: 34px;
@@ -511,12 +512,6 @@ a:focus-visible {
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.35);
 }
 
-.admin-access-card h1 {
-  margin: 14px 0;
-  font-size: 36px;
-}
-
-.admin-access-card p,
 .admin-muted {
   color: var(--ink-soft);
   line-height: 1.6;
@@ -532,7 +527,6 @@ a:focus-visible {
 }
 
 .auth-card > * { min-width: 0; max-width: 100%; }
-.auth-card > .cl-rootBox, .auth-card .cl-cardBox, .auth-card .cl-card { width: 100%; max-width: 100%; min-width: 0; }
 
 .auth-card > .brand {
   justify-self: start;
@@ -564,10 +558,6 @@ a:focus-visible {
 
   .admin-header {
     min-height: 78px;
-  }
-
-  .admin-account > span {
-    display: none;
   }
 
   .admin-hero {

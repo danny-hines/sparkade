@@ -3,13 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ game: vi.fn(), top: vi.fn(), add: vi.fn(), limit: vi.fn() }));
 vi.mock('../lib/public-games', () => ({ getPublicGame: mocks.game }));
 vi.mock('../lib/scores', () => ({ topScores: mocks.top, addScore: mocks.add }));
-vi.mock('../lib/invites', () => ({ resolveCreditEnvironment: () => 'test' }));
-vi.mock('../lib/signup', () => ({
-  limitSignupRequests: mocks.limit,
-  SignupRateLimitError: class extends Error {},
+vi.mock('../lib/rate-limit', () => ({
+  limitRequests: mocks.limit,
+  requestNetwork: () => 'network',
+  RateLimitError: class extends Error {},
 }));
 import { GET, POST } from '../app/api/games/[id]/scores/route';
-import { SignupRateLimitError } from '../lib/signup';
+import { RateLimitError } from '../lib/rate-limit';
 
 const url = 'https://sparkade.dev/api/games/7kmp2qx/scores';
 const context = { params: Promise.resolve({ id: '7KMP2QX' }) };
@@ -58,7 +58,7 @@ describe('public high scores', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(scores);
     expect(mocks.add).toHaveBeenCalledWith('7kmp2qx', 'AB.', 12345);
-    expect(mocks.limit).toHaveBeenCalledWith(expect.any(String), false, 'test:scores');
+    expect(mocks.limit).toHaveBeenCalledWith('scores', 'network');
   });
 
   it.each([
@@ -99,7 +99,7 @@ describe('public high scores', () => {
   });
 
   it('distinguishes rate limits from storage outages', async () => {
-    mocks.limit.mockRejectedValueOnce(new SignupRateLimitError('Too many scores'));
+    mocks.limit.mockRejectedValueOnce(new RateLimitError('Too many scores'));
     expect((await POST(request({ initials: 'ABC', score: 1 }), context)).status).toBe(429);
     expect(mocks.add).not.toHaveBeenCalled();
     mocks.add.mockRejectedValueOnce(new Error('Offline'));

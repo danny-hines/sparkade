@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import { GENERATED_GAME_ASSET_FILES, type GameSpec } from '@sparkade/shared';
 import { getSql } from './db';
 import type { FeedVisibility } from './kiosks';
-import { resolveCreditEnvironment } from './invites';
+import { siteEnvironment } from './environment';
 
 export const PUBLIC_GAME_ID_PATTERN = /^[2-9bcdfghjkmnpqrstvwxyz]{7}$/i;
 const PUBLIC_GAME_ALPHABET = '23456789bcdfghjkmnpqrstvwxyz';
@@ -340,7 +340,7 @@ export async function getPublicGame(id: string): Promise<PublicGame | null> {
     SELECT id, owner_id, kiosk_id, kiosk_name, feed_visibility, status, stage, message, title, spec_json, assets_json, created_at, updated_at, ready_at, failed_at
     FROM public_games
     WHERE id = ${normalized} AND deleted_at IS NULL AND moderation='approved'
-      AND (owner_id IS NULL OR environment=${resolveCreditEnvironment()})
+      AND (owner_id IS NULL OR environment=${siteEnvironment()})
     LIMIT 1
   `;
   return rows[0] ? mapRow(rows[0] as PublicGameRow) : null;
@@ -368,7 +368,7 @@ export async function listRecentPublicGames(
         FROM public_games
         WHERE status = 'ready'
           AND feed_visibility = 'listed' AND deleted_at IS NULL AND moderation='approved'
-          AND (owner_id IS NULL OR environment=${resolveCreditEnvironment()})
+          AND (owner_id IS NULL OR environment=${siteEnvironment()})
           AND spec_json IS NOT NULL
           AND ready_at IS NOT NULL
           AND (ready_at, id) < (${cursor.readyAt}::timestamptz, ${cursor.id})
@@ -385,7 +385,7 @@ export async function listRecentPublicGames(
         FROM public_games
         WHERE status = 'ready'
           AND feed_visibility = 'listed' AND deleted_at IS NULL AND moderation='approved'
-          AND (owner_id IS NULL OR environment=${resolveCreditEnvironment()})
+          AND (owner_id IS NULL OR environment=${siteEnvironment()})
           AND spec_json IS NOT NULL
           AND ready_at IS NOT NULL
         ORDER BY ready_at DESC, id DESC
@@ -453,7 +453,7 @@ export async function listManagedPublicGames(limit = 100): Promise<ManagedPublic
            created_at,
            ready_at
     FROM public_games
-    WHERE deleted_at IS NULL AND (owner_id IS NULL OR environment=${resolveCreditEnvironment()})
+    WHERE deleted_at IS NULL AND (owner_id IS NULL OR environment=${siteEnvironment()})
     ORDER BY created_at DESC, id DESC
     LIMIT ${Math.max(1, Math.min(250, Math.floor(limit)))}
   `;

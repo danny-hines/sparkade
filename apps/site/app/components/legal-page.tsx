@@ -10,7 +10,7 @@ export function LegalPage({ title, children }: { title: string; children: ReactN
         <article className={styles.article}>
           <p className="arc-kicker">Sparkade</p>
           <h1>{title}</h1>
-          <p className={styles.date}>Last updated: September 16, 2026</p>
+          <p className={styles.date}>Last updated: December 27, 2026</p>
           {children}
         </article>
       </main>

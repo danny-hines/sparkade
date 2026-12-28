@@ -25,7 +25,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       <section className="admin-hero">
         <span className="admin-kicker">Operator console · {env()}</span>
         <h1>Admin overview</h1>
-        <p>Manage your arcade, invite players, and keep game creation running smoothly.</p>
+        <p>Manage your arcade, share links, and keep game creation running smoothly.</p>
       </section>
       <AdminNotice query={query} />
       <section className="admin-tools" aria-label="Admin tools">
@@ -65,7 +65,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           </ul>
         ) : (
           <p className="admin-empty">
-            Admin actions will appear here as you manage invites, accounts, and creation.
+            Admin actions will appear here as you manage links, kiosks, and creation.
           </p>
         )}
       </section>

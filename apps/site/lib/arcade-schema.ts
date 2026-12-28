@@ -1,12 +1,12 @@
 import { getSql } from './db';
-import { ensureCreditSchema } from './invites';
+import { ensureAdminAuditSchema } from './admin-audit';
 import { ensurePublicGamesSchema } from './public-games';
 import { ensureGenerationSchema } from './generation/store';
 
 let schema: Promise<void> | undefined;
 export function ensureArcadeSchema() {
   return (schema ??= (async () => {
-    await ensureCreditSchema();
+    await ensureAdminAuditSchema();
     await ensurePublicGamesSchema();
     await ensureGenerationSchema();
     const sql = getSql();
@@ -21,17 +21,22 @@ export function ensureArcadeSchema() {
       FOREIGN KEY(environment,user_id) REFERENCES arcade_profiles(environment,user_id))`;
     await sql`INSERT INTO arcade_profile_handles(environment,handle,user_id)
       SELECT environment,handle,user_id FROM arcade_profiles ON CONFLICT DO NOTHING`;
-    // Website sign-in is invite-only: verified addresses listed here (plus admins).
-    await sql`CREATE TABLE IF NOT EXISTS site_access_emails (
-      environment TEXT NOT NULL, email TEXT NOT NULL CHECK(email=lower(email)),
-      invited_by_user_id TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-      PRIMARY KEY(environment,email))`;
+    // Share links that let people make games. Their games belong to user ID link:<id>.
+    await sql`CREATE TABLE IF NOT EXISTS friend_links (
+      id TEXT PRIMARY KEY, environment TEXT NOT NULL, label TEXT NOT NULL,
+      code_digest TEXT NOT NULL, code_cipher TEXT NOT NULL,
+      limit_usd NUMERIC NOT NULL CHECK(limit_usd>0), expires_at TIMESTAMPTZ, off_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(), opened_at TIMESTAMPTZ,
+      UNIQUE(environment,code_digest))`;
     await sql`CREATE TABLE IF NOT EXISTS arcade_settings (
       environment TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL DEFAULT FALSE,
       price INTEGER NOT NULL DEFAULT 10 CHECK(price>0),
       game_cap NUMERIC NOT NULL DEFAULT 0 CHECK(game_cap>=0),
       daily_cap NUMERIC NOT NULL DEFAULT 0 CHECK(daily_cap>=0),
       total_cap NUMERIC NOT NULL DEFAULT 0 CHECK(total_cap>=0))`;
+    // What a typical game costs. (`price`, here and on each game, was the credit
+    // price; it is no longer used, but the columns are required.)
+    await sql`ALTER TABLE arcade_settings ADD COLUMN IF NOT EXISTS game_estimate NUMERIC NOT NULL DEFAULT 1 CHECK(game_estimate>0)`;
     await sql`CREATE TABLE IF NOT EXISTS arcade_generations (
       job_id TEXT PRIMARY KEY REFERENCES generation_jobs(id), game_id TEXT NOT NULL UNIQUE REFERENCES public_games(id),
       environment TEXT NOT NULL, user_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, input_hash TEXT NOT NULL,
@@ -42,6 +47,8 @@ export function ensureArcadeSchema() {
     await sql`ALTER TABLE arcade_generations ADD COLUMN IF NOT EXISTS admin_bypass BOOLEAN NOT NULL DEFAULT FALSE`;
     await sql`ALTER TABLE arcade_generations ADD COLUMN IF NOT EXISTS review_policy TEXT NOT NULL DEFAULT 'legacy'`;
     await sql`ALTER TABLE arcade_generations ADD COLUMN IF NOT EXISTS runtime_checked_at TIMESTAMPTZ`;
+    // Spent on attempts that failed, so a later retry does not count it against a friend link.
+    await sql`ALTER TABLE arcade_generations ADD COLUMN IF NOT EXISTS uncounted_usd NUMERIC NOT NULL DEFAULT 0`;
     await sql`CREATE TABLE IF NOT EXISTS arcade_content_reviews (
       job_id TEXT NOT NULL REFERENCES arcade_generations(job_id), attempt INTEGER NOT NULL,
       phase TEXT NOT NULL CHECK(phase IN ('input','output')), policy TEXT NOT NULL, version_hash TEXT NOT NULL,
@@ -57,6 +64,7 @@ export function ensureArcadeSchema() {
       reserved NUMERIC NOT NULL CHECK(reserved>=0), charged NUMERIC,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now())`;
     await sql`CREATE INDEX IF NOT EXISTS arcade_spend_environment_time ON arcade_spend(environment,created_at)`;
+    await sql`CREATE INDEX IF NOT EXISTS arcade_spend_job ON arcade_spend(job_id)`;
     await sql`CREATE TABLE IF NOT EXISTS arcade_notifications (
       id BIGSERIAL PRIMARY KEY,environment TEXT NOT NULL,user_id TEXT NOT NULL,
       game_id TEXT NOT NULL REFERENCES public_games(id),job_id TEXT NOT NULL REFERENCES generation_jobs(id),

@@ -5,7 +5,7 @@ import { RetryableError } from 'workflow';
 import { signGenerationToken } from '@sparkade/generation/service-auth';
 import type { PassCheckpoint } from '@sparkade/server/pipeline/durable-pass';
 import { createLocalPgClient, randomTestSchema } from './pg-sql';
-import type { Sql } from '../lib/invites';
+import type { Sql } from '../lib/db';
 
 // Event kiosks: an attendee starts a game and walks away, so a failed first
 // attempt must retry by itself, and provider hiccups must back off instead of

@@ -39,14 +39,14 @@ export async function POST(request: NextRequest) {
       defaultFeedVisibility: kiosk.defaultFeedVisibility,
     };
   } else {
-    // Website generation is initially operator-only. Opening paid generation
-    // to all accounts also requires the product's billing/credit policy.
+    // Friends make games on the website, where their link's limit applies. This
+    // direct route has no such limit, so it is only for the admin.
     const identity = await getAdminIdentity();
-    if (!identity?.authorized) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+    if (!identity) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
     principal = {
       owner: `user:${identity.userId}`,
       kioskId: null,
-      name: identity.displayName.slice(0, 80),
+      name: 'Admin',
       defaultFeedVisibility: 'unlisted',
     };
   }

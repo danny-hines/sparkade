@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { redirect } from 'next/navigation';
-import { getActiveWebsiteGames, settings } from '@/lib/arcade';
+import { getActiveWebsiteGames, overallBudget, settings } from '@/lib/arcade';
+import { creationProblem } from '@/lib/creation-access';
+import { GamesLeft } from '../components/games-left';
 import { SiteFrame, viewer } from '../components/site-frame';
 import { JobRefresh } from '../me/games/[id]/refresh';
 import { MAX_ACTIVE_WEBSITE_GAMES } from '@/lib/website-creation-policy';
@@ -8,8 +10,13 @@ import { CreateForm } from './create-form';
 export const metadata = { title: 'Create a game', robots: { index: false, follow: false } };
 export default async function CreatePage() {
   const user = await viewer();
-  if (!user) redirect('/sign-in?redirect_url=/create');
-  const [config, activeGames] = await Promise.all([settings(), getActiveWebsiteGames(user.userId)]);
+  if (!user) redirect('/join?next=/create');
+  const [config, activeGames, budget] = await Promise.all([
+    settings(),
+    getActiveWebsiteGames(user.userId),
+    overallBudget(),
+  ]);
+  const problem = await creationProblem(user, config);
   return (
     <SiteFrame active="create">
       <section className="arc-hero">
@@ -21,26 +28,11 @@ export default async function CreatePage() {
       </section>
       <div className="arc-create-layout">
         <section className="arc-panel">
-          {!config.enabled && (
-            <p className="arc-message">
-              Creation is paused while we get the arcade ready. Your credits are safe.
-            </p>
-          )}
-          {user.suspended && (
-            <p className="arc-message">
-              Your account is paused. Please contact the person who invited you.
-            </p>
-          )}
-          {user.credits < config.price && (
-            <p className="arc-message">
-              You have {user.credits} credits. Creating a game costs {config.price} credits. Ask the
-              person who invited you for more.
-            </p>
-          )}
+          {problem && <p className="arc-message">{problem}</p>}
           <CreateForm
             activeGames={activeGames}
-            price={config.price}
-            disabled={!config.enabled || user.suspended || user.credits < config.price}
+            limited={user.gamesLeft !== null}
+            disabled={problem !== null}
             submissionKey={randomUUID()}
           />
           {activeGames.length > 0 && (
@@ -48,11 +40,7 @@ export default async function CreatePage() {
           )}
         </section>
         <aside className="arc-panel">
-          <span className="arc-kicker">Your balance</span>
-          <div className="arc-credit-number">
-            {user.credits}
-            <small>credits available</small>
-          </div>
+          <GamesLeft gamesLeft={user.gamesLeft} budget={budget} />
           <hr />
           <h2>From idea to arcade</h2>
           <ol className="arc-steps">

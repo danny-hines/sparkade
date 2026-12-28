@@ -8,7 +8,7 @@ import { withBodyLibrary } from '../website-platformer2';
 import {
   assertWebsiteRunnable,
   stageWebsiteResult,
-  releaseWebsiteCredits,
+  releaseWebsiteHold,
 } from '../website-generation';
 import { getWorkflowMetadata, RetryableError } from 'workflow';
 import { put } from '@vercel/blob';
@@ -179,7 +179,7 @@ export async function advanceGeneration(
       ON CONFLICT DO NOTHING`,
   ]);
   if (!retry) await syncPublicProgress(id, attempt);
-  if (result.stopped && row.owner.startsWith('website:')) await releaseWebsiteCredits(id);
+  if (result.stopped && row.owner.startsWith('website:')) await releaseWebsiteHold(id);
   return result;
 }
 
@@ -380,7 +380,7 @@ export async function failGeneration(
   await getSql()`UPDATE generation_jobs SET status='failed',state=${JSON.stringify(row.state)}::jsonb,updated_at=now()
     WHERE id=${id} AND attempt=${attempt} AND status NOT IN ('done','canceled')`;
   await syncPublicProgress(id, attempt);
-  if (row.owner.startsWith('website:')) await releaseWebsiteCredits(id);
+  if (row.owner.startsWith('website:')) await releaseWebsiteHold(id);
 }
 
 export async function cleanupGeneration(id: string) {

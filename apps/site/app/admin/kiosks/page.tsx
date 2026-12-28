@@ -1,4 +1,4 @@
-import { listManagedKiosks } from '@/lib/kiosks';
+import { countOtherKiosks, listManagedKiosks } from '@/lib/kiosks';
 import { listKioskMetaAssignments, listKioskMetaCredentials } from '@/lib/kiosk-meta-credentials';
 import { kioskMetaEncryptionConfigured } from '@/lib/kiosk-meta-secret';
 import { KioskBilling, MetaCredentials } from './billing';
@@ -32,11 +32,12 @@ function relativeTime(value: string | null): string {
 export default async function KiosksPage({ searchParams }: { searchParams: Promise<AdminQuery> }) {
   const identity = await getAdminPageIdentity('/admin/kiosks');
   if (!identity) return null;
-  const [kiosks, query, credentials, assignments] = await Promise.all([
+  const [kiosks, query, credentials, assignments, hidden] = await Promise.all([
     listManagedKiosks(identity.userId),
     searchParams,
     listKioskMetaCredentials(identity.userId),
     listKioskMetaAssignments(identity.userId),
+    countOtherKiosks(identity.userId),
   ]);
   const spending = await metaSpendSummaries([SHARED_META_KEY, ...credentials.map((c) => c.id)]);
   return (
@@ -47,6 +48,13 @@ export default async function KiosksPage({ searchParams }: { searchParams: Promi
         <p>Pair cabinets, customize their screens, and choose where their new games appear.</p>
       </section>
       <AdminNotice query={query} />
+      {hidden > 0 && (
+        <p className="admin-notice error" role="alert">
+          {hidden === 1 ? '1 paired kiosk is' : `${hidden} paired kiosks are`} filed under a
+          different admin ID, so you can’t manage {hidden === 1 ? 'it' : 'them'} here. Set
+          SPARKADE_ADMIN_USER_ID to the ID {hidden === 1 ? 'it was' : 'they were'} paired under.
+        </p>
+      )}
       <section className="admin-section" aria-labelledby="pair-title">
         <div className="admin-section-heading">
           <div>

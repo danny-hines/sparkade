@@ -12,12 +12,7 @@ const request = () =>
 beforeEach(() => vi.resetAllMocks());
 function session(userId: string | null, admin = false) {
   vi.mocked(getSiteMember).mockResolvedValue(
-    userId
-      ? ({
-          userId,
-          admin: { userId, email: '', displayName: 'Player', authorized: admin },
-        } as SiteMember)
-      : null,
+    userId ? ({ userId, admin, link: null } as SiteMember) : null,
   );
 }
 describe('source photo authorization', () => {

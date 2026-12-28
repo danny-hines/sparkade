@@ -93,92 +93,63 @@
   margin-top: 28px;
   color: var(--cyan);
 }
-.admin-account-picker {
+.admin-link-form {
+  grid-template-columns: minmax(180px, 1.4fr) repeat(2, minmax(0, 1fr)) auto;
+}
+.admin-link-card {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  scroll-margin-top: 90px;
+}
+.admin-link-card h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 24px;
+}
+.admin-link-card p,
+.admin-link-card .admin-card-topline,
+.admin-link-card .admin-danger-zone {
+  margin: 0;
+}
+.admin-link-card .admin-danger-zone form {
+  margin-block: 10px 16px;
+}
+.admin-link-spend strong {
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.admin-link-card progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--cyan);
+}
+.admin-link-card a {
+  color: var(--cyan);
+}
+.admin-link-card summary {
+  cursor: pointer;
+}
+.admin-link-edit form {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+}
+.admin-link-edit label {
+  display: grid;
+  gap: 8px;
+  color: var(--ink-dim);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.admin-link-card .admin-danger-zone p {
+  margin-top: 12px;
+}
+.admin-copy-link {
   display: grid;
   gap: 10px;
-  min-width: 0;
-}
-.admin-account-search {
-  position: relative;
-  min-width: 0;
-}
-.admin-account-search > input {
-  width: 100%;
-}
-.admin-account-dropdown {
-  position: absolute;
-  z-index: 10;
-  top: calc(100% + 6px);
-  inset-inline: 0;
-  max-height: 320px;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--night);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
-}
-.admin-account-dropdown ul {
-  list-style: none;
-  margin: 0;
-  padding: 4px;
-}
-.admin-account-option {
-  display: grid;
-  gap: 5px;
-  padding: 12px 14px;
-  border-radius: 6px;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.admin-account-option[aria-selected='true'] {
-  background: rgba(56, 229, 255, 0.12);
-  outline: 1px solid var(--cyan);
-  outline-offset: -1px;
-}
-.admin-account-option span,
-.admin-account-selected span {
-  color: var(--ink-soft);
-  font-size: 14px;
-}
-.admin-account-option small,
-.admin-account-selected small {
-  color: var(--cyan);
-  font-size: 13px;
-}
-.admin-account-help,
-.admin-account-status {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.admin-account-status {
-  padding: 10px 18px;
-}
-.admin-account-retry {
-  margin: 0 18px 12px;
-}
-.admin-account-selected {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 16px;
-  border: 1px solid rgba(56, 229, 255, 0.3);
-  border-radius: 8px;
-  background: rgba(56, 229, 255, 0.05);
-}
-.admin-account-selected > div {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.admin-account-selected button {
-  flex-shrink: 0;
-}
-.admin-invite-form {
-  grid-template-columns: minmax(180px, 1.4fr) repeat(3, minmax(0, 1fr)) auto;
 }
 .admin-credential-form {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
@@ -251,34 +222,6 @@
   color: var(--ink-soft);
   overflow-wrap: anywhere;
 }
-.admin-access-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.admin-access-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.admin-access-list li > div {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.admin-access-list strong {
-  overflow-wrap: anywhere;
-}
-.admin-access-list time {
-  color: var(--ink-soft);
-  font-size: 13px;
-}
 .admin-skip-link {
   position: fixed;
   top: 8px;
@@ -296,7 +239,7 @@
   .admin-tools {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .admin-invite-form,
+  .admin-link-form,
   .admin-credential-form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -320,7 +263,7 @@
     display: none;
   }
   .admin-tools,
-  .admin-invite-form,
+  .admin-link-form,
   .admin-credential-form {
     grid-template-columns: 1fr;
   }

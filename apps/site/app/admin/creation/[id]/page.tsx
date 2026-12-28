@@ -92,7 +92,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
               Approve this version
             </button>
             <button className="arc-button-secondary" name="decision" value="reject">
-              Reject & return credits
+              Reject
             </button>
           </div>
         </form>

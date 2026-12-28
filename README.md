@@ -182,9 +182,17 @@ register the cabinet again to issue a fresh credential.
 for already-configured cabinets.
 
 The Vercel portal uses Neon for games, kiosk registrations, and the waitlist; Vercel Blob for game
-assets; and Clerk for `/admin` authentication. `SPARKADE_ADMIN_EMAILS` is a comma-separated operator
-allowlist applied after sign-in. Keep `DATABASE_URL`, `BLOB_READ_WRITE_TOKEN`, `CLERK_SECRET_KEY`, and
-the admin allowlist server-only; only `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` belongs in browser code.
+assets. `/admin` asks for the password in `SPARKADE_ADMIN_PASSWORD` (at least 16 characters; make it
+long and random, though `next dev` accepts any length). Changing it signs out every device. Nothing on
+the site links to `/admin`. Kiosks and saved API keys are filed under `SPARKADE_ADMIN_USER_ID`, so keep
+that ID the same. Keep all of these server-only.
+
+There are no website accounts. Anyone can browse and play. To let someone make games, create a link
+for them at `/admin/links` with a dollar limit and, if you like, a last day. Opening it signs them in
+on that device, with their own library. The limit is checked when a game starts and counts what each
+finished game really cost, so the last game can run a little over; failed games do not count. A link
+can be topped up, replaced (the old one stops working everywhere), or turned off. Links need
+`SPARKADE_INVITE_CODE_SECRET`, and the caps at `/admin/creation` still apply to everyone together.
 
 ## Cloud generation
 

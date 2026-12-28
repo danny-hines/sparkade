@@ -1,9 +1,8 @@
 import { redirect } from 'next/navigation';
-import { cookies } from 'next/headers';
-import { browseGames } from '@/lib/arcade';
-import { getAccountSignup, SIGNUP_COOKIE } from '@/lib/signup';
+import { browseGames, overallBudget } from '@/lib/arcade';
 import { SiteFrame, viewer } from '../components/site-frame';
 import { GameGrid } from '../components/game-grid';
+import { GamesLeft } from '../components/games-left';
 export const metadata = { title: 'Your arcade', robots: { index: false, follow: false } };
 export default async function AccountPage({
   searchParams,
@@ -11,14 +10,13 @@ export default async function AccountPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const user = await viewer();
-  if (!user) redirect('/sign-in?redirect_url=/me');
+  if (!user) redirect('/join?next=/me');
   const params = await searchParams,
     favorites = params.tab === 'favorites',
     page = Math.max(1, Number(params.page) || 1);
-  const [result, signup, jar] = await Promise.all([
+  const [result, budget] = await Promise.all([
     browseGames({ viewer: user.userId, mine: !favorites, favorites, page }),
-    getAccountSignup(user.userId),
-    cookies(),
+    overallBudget(),
   ]);
   return (
     <SiteFrame active="profile">
@@ -35,20 +33,12 @@ export default async function AccountPage({
           </div>
         </div>
         <div className="arc-panel arc-balance">
-          <div className="arc-credit-number">
-            {user.credits}
-            <small>credits available</small>
-          </div>
+          <GamesLeft gamesLeft={user.gamesLeft} budget={budget} />
           <a className="arc-button" href="/create">
             Create a game →
           </a>
         </div>
       </section>
-      {(signup?.status === 'pending' || (!signup && jar.has(SIGNUP_COOKIE))) && (
-        <p className="arc-message">
-          Your signup still needs to be completed. <a href="/sign-up/complete">Finish signup →</a>
-        </p>
-      )}
       {params.notice && (
         <p className="arc-message" role="status">
           {params.notice}

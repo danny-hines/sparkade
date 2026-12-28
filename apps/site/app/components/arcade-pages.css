@@ -331,14 +331,14 @@
   color: var(--ink-soft);
   line-height: 1.6;
 }
-.arc-credit-number {
+.arc-games-left {
   font-size: 64px;
   line-height: 1;
   letter-spacing: -0.06em;
   margin-block: 20px;
   color: var(--cyan);
 }
-.arc-credit-number small {
+.arc-games-left small {
   display: block;
   font-size: 13px;
   letter-spacing: 0;

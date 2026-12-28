@@ -9,13 +9,15 @@ import {
   type ReactNode,
 } from 'react';
 import Link from 'next/link';
-import { useAuth } from '@clerk/nextjs';
 import { usePathname } from 'next/navigation';
 import {
   notificationMessage,
   type GameNotification,
   type NotificationSnapshot,
 } from '@/lib/notification-types';
+
+/** Set at sign-in; see SIGNED_IN_COOKIE in lib/site-access.ts, which cannot load in a browser. */
+const signedIn = () => /(?:^|; )sparkade_signed_in=1(?:;|$)/.test(document.cookie);
 
 type Toast = GameNotification & { expires: number };
 const NotificationContext = createContext<{
@@ -54,26 +56,24 @@ async function update(action: string, ids: string[], through = '0', signal?: Abo
 }
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { isLoaded, userId } = useAuth();
   const [snapshot, setSnapshot] = useState<NotificationSnapshot | null>(null),
     [error, setError] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const cursor = useRef<{ key: string; value: string } | null>(null),
     refresh = useRef<() => void>(() => {});
   useEffect(() => {
-    if (!isLoaded) return;
-    if (!userId) {
-      setSnapshot(null);
-      setToasts([]);
-      cursor.current = null;
-      setError(false);
-      return;
-    }
     const controller = new AbortController();
     let busy = false,
       signedOut = false,
       nextCheck = 0;
+    function clear() {
+      setSnapshot(null);
+      setToasts([]);
+      cursor.current = null;
+      setError(false);
+    }
     async function poll() {
+      if (!signedIn()) return clear();
       if (busy || document.visibilityState !== 'visible' || Date.now() < nextCheck) return;
       busy = true;
       try {
@@ -82,10 +82,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           signal: controller.signal,
         });
         if (response.status === 401) {
-          setSnapshot(null);
-          setToasts([]);
-          cursor.current = null;
-          setError(false);
+          clear();
           signedOut = true;
           nextCheck = Date.now() + 60_000;
           return;
@@ -151,7 +148,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('storage', wake);
       document.removeEventListener('visibilitychange', wake);
     };
-  }, [pathname, isLoaded, userId]);
+  }, [pathname]);
   useEffect(() => {
     if (!toasts.length) return;
     const timer = setTimeout(

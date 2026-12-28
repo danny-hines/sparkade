@@ -43,7 +43,7 @@ export function FavoriteButton({
     return (
       <a
         className="arc-heart"
-        href={`/sign-in?redirect_url=${encodeURIComponent(returnTo)}`}
+        href={`/join?next=${encodeURIComponent(returnTo)}`}
         aria-label="Sign in to like and save this game"
       >
         ♡ Save
@@ -134,7 +134,7 @@ export function RetryGameControl({
   return (
     <form action={retryGameAction}>
       <input type="hidden" name="jobId" value={retry.jobId} />
-      <SubmitButton className={className}>Retry · {retry.price} credits</SubmitButton>
+      <SubmitButton className={className}>Try again</SubmitButton>
     </form>
   );
 }

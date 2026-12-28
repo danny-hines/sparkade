@@ -8,7 +8,8 @@ export type ArcadeNavKey = 'home' | 'play' | 'create' | 'profile';
 
 export type ArcadeViewer = {
   handle: string;
-  credits: number;
+  /** How many more games their link covers; null when there is no limit to show. */
+  gamesLeft: number | null;
   admin: boolean;
   accountMenu?: ReactNode;
 } | null;
@@ -77,38 +78,29 @@ export function ArcadeHeader({ viewer, active }: { viewer: ArcadeViewer; active?
             </a>
           ))}
         </nav>
-        <div className="arc-header-account">
-          {viewer ? (
-            <>
-              <a
-                className="arc-account-link"
-                href="/me"
-                aria-current={active === 'profile' ? 'page' : undefined}
-              >
-                <span className="arc-account-handle">@{viewer.handle}</span>
+        {viewer && (
+          <div className="arc-header-account">
+            <a
+              className="arc-account-link"
+              href="/me"
+              aria-current={active === 'profile' ? 'page' : undefined}
+            >
+              <span className="arc-account-handle">@{viewer.handle}</span>
+              {viewer.gamesLeft !== null && (
                 <span className="arc-account-balance">
-                  {viewer.credits} {viewer.credits === 1 ? 'credit' : 'credits'}
+                  {viewer.gamesLeft} {viewer.gamesLeft === 1 ? 'game' : 'games'} left
                 </span>
+              )}
+            </a>
+            {viewer.admin ? (
+              <a className="arc-nav-link arc-admin-link" href="/admin">
+                Admin
               </a>
-              {viewer.admin ? (
-                <a className="arc-nav-link arc-admin-link" href="/admin">
-                  Admin
-                </a>
-              ) : null}
-              <NotificationBell />
-              {viewer.accountMenu}
-            </>
-          ) : (
-            <>
-              <a className="arc-nav-link" href="/sign-in">
-                Sign in
-              </a>
-              <a className="arc-button arc-button-small" href="/sign-up">
-                Sign up
-              </a>
-            </>
-          )}
-        </div>
+            ) : null}
+            <NotificationBell />
+            {viewer.accountMenu}
+          </div>
+        )}
       </div>
     </header>
   );

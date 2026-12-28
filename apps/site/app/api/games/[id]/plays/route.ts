@@ -2,8 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { getSiteMember } from '@/lib/site-access';
 import { startPlay, finishPlay } from '@/lib/plays';
-import { limitSignupRequests } from '@/lib/signup';
-import { env } from '@/lib/arcade';
+import { limitRequests, requestNetwork } from '@/lib/rate-limit';
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (request.headers.get('origin') !== new URL(request.url).origin)
     return new Response(null, { status: 403 });
@@ -26,10 +25,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   const viewer = member ? `user:${member.userId}` : `guest:${anon}`;
   try {
-    const network = process.env.VERCEL
-      ? (request.headers.get('x-vercel-forwarded-for') ?? 'anonymous')
-      : 'anonymous';
-    await limitSignupRequests(network, false, `${env()}:plays`);
+    await limitRequests('plays', requestNetwork(request.headers));
     const body = await request.json();
     if (body.ticket) {
       if (typeof body.ticket !== 'string' || body.ticket.length > 64)

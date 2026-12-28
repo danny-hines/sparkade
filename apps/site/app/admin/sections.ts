@@ -11,18 +11,13 @@ export const adminSections = [
     description: 'Browse the game library and manage cabinet feed visibility.',
   },
   {
-    href: '/admin/invites',
-    label: 'Invites',
-    description: 'Create signup codes that add starting credits, with usage limits.',
+    href: '/admin/links',
+    label: 'Friend links',
+    description: 'Give friends and family a link that makes games, up to a limit you set.',
   },
   {
     href: '/admin/creation',
     label: 'Creation',
     description: 'Review generated games and control provider spending.',
-  },
-  {
-    href: '/admin/accounts',
-    label: 'Accounts',
-    description: 'Invite emails, grant credits, and manage account access.',
   },
 ] as const;

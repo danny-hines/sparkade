@@ -8,7 +8,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!member) return new Response(null, { status: 404, headers });
   const { id } = await params;
   let photo = await readWebsitePhoto(id, member.userId);
-  if (!photo && member.admin.authorized) photo = await readWebsitePhoto(id, member.userId, true);
+  if (!photo && member.admin) photo = await readWebsitePhoto(id, member.userId, true);
   if (!photo) return new Response(null, { status: 404, headers });
   return new Response(new Uint8Array(photo), {
     headers: { ...headers, 'content-type': 'image/jpeg' },

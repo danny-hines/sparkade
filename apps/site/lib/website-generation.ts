@@ -22,6 +22,8 @@ import {
   settings,
   ensureArcadeSchema,
 } from './arcade';
+import { creationProblem } from './creation-access';
+import { linkAllowsGame, overallSpend } from './creation-budget';
 import { scope, prefix, getJob, type GenerationRow } from './generation/store';
 import { generationLimits } from './generation/limits';
 import { readPrivate, writePrivate } from './generation/storage';
@@ -42,7 +44,6 @@ export interface WebsiteGeneration {
   admin_bypass: boolean;
   review_policy: string;
   settlement: string;
-  price: number;
   game_cap: number;
 }
 export async function websiteGeneration(id: string): Promise<WebsiteGeneration | null> {
@@ -66,19 +67,6 @@ export function validateWebsiteInput(
   if (heroName.length > 48) throw new ArcadeError('Keep the hero name to 48 characters or fewer.');
   return { prompt, archetype: archetype as ArchetypeId, key, heroName: heroName || undefined };
 }
-function checkCreationAccount(
-  profile: Awaited<ReturnType<typeof ensureProfile>>,
-  config: Awaited<ReturnType<typeof settings>>,
-) {
-  if (profile.suspended) throw new ArcadeError('Your account is paused.');
-  if (!config.enabled || config.gameCap <= 0 || config.dailyCap <= 0 || config.totalCap <= 0)
-    throw new ArcadeError('Creation is paused. Your credits are safe.');
-  if (profile.credits < config.price)
-    throw new ArcadeError(
-      `You need ${config.price} credits to create a game. Ask the person who invited you for more.`,
-    );
-}
-
 /** A website game's job as it is first saved: its state (with the config and
  * prices every pass of it will use) and its files (the photo). No provider
  * work and no database. A Platformer request is made as a platformer2 game
@@ -135,7 +123,7 @@ export function newWebsiteJob(
   }
 }
 
-/** No provider work occurs here. Admission, credit hold and ownership commit together. */
+/** No provider work occurs here. Admission and ownership commit together. */
 export async function createWebsiteGame(
   userId: string,
   promptText: string,
@@ -143,12 +131,7 @@ export async function createWebsiteGame(
   key: string,
   heroName = '',
   photoUpload?: FormDataEntryValue | null,
-  // Server-verified identity only; never derive this from submitted form fields.
-  admin?: AdminIdentity | null,
 ) {
-  // New submissions, including admin submissions, use the same automated policy.
-  void admin;
-  const adminBypass = false;
   const input = validateWebsiteInput(promptText, type, key, heroName);
   const photo = await normalizeWebsitePhoto(photoUpload);
   const generationPrompt =
@@ -178,7 +161,8 @@ export async function createWebsiteGame(
   };
   const duplicate = await existingSubmission();
   if (duplicate) return duplicate;
-  checkCreationAccount(profile, config);
+  const problem = await creationProblem(profile, config);
+  if (problem) throw new ArcadeError(problem);
   const active = await getActiveWebsiteGames(userId);
   if (active.length >= MAX_ACTIVE_WEBSITE_GAMES) {
     // A duplicate request may have committed between the two reads.
@@ -209,44 +193,36 @@ export async function createWebsiteGame(
   };
   const results = await sql.transaction([
     sql`SELECT pg_advisory_xact_lock(hashtext(${`arcade-admission:${env()}`}))`,
-    sql`SELECT balance FROM credit_accounts WHERE environment=${env()} AND clerk_user_id=${userId} FOR UPDATE`,
     sql`INSERT INTO generation_jobs(id,scope,owner,idempotency_key,input_hash,principal,state,checkpoint)
       SELECT ${id},${scope()},${principal.owner},${key},${hash},${JSON.stringify(principal)}::jsonb,${JSON.stringify(db.state)}::jsonb,${checkpoint}
-      FROM arcade_settings s,credit_accounts a,arcade_profiles p
+      FROM arcade_settings s,arcade_profiles p,${overallSpend(sql)} spend
       WHERE s.environment=${env()} AND s.enabled AND s.game_cap>0 AND s.daily_cap>0 AND s.total_cap>0
-      AND a.environment=s.environment AND a.clerk_user_id=${userId} AND a.balance>=s.price
-      AND p.environment=s.environment AND p.user_id=a.clerk_user_id AND NOT p.suspended
+      AND spend.today+s.game_estimate<=s.daily_cap AND spend.total+s.game_estimate<=s.total_cap
+      AND p.environment=s.environment AND p.user_id=${userId} AND NOT p.suspended
+      AND ${linkAllowsGame(sql, userId)}
       AND (SELECT count(*) FROM arcade_generations g WHERE g.environment=s.environment AND g.user_id=${userId} AND g.settlement='held')<${MAX_ACTIVE_WEBSITE_GAMES}
       AND (SELECT count(*) FROM arcade_generations g WHERE g.environment=s.environment AND g.settlement='held')<${generationLimits().pendingJobs}
       ON CONFLICT DO NOTHING RETURNING id`,
     sql`INSERT INTO public_games(id,source_id,kiosk_name,feed_visibility,owner_id,environment,moderation,message)
       SELECT ${gameId},${`${scope()}:${id}`},${profile.handle},'unlisted',${userId},${env()},'pending',${'Checking your idea and photo'}
       WHERE EXISTS(SELECT 1 FROM generation_jobs WHERE id=${id})`,
-    sql`INSERT INTO arcade_generations(job_id,game_id,environment,user_id,idempotency_key,input_hash,prompt,archetype,price,game_cap,input_review,admin_bypass,review_policy)
-      SELECT ${id},${gameId},s.environment,${userId},${key},${hash},${generationPrompt},${input.archetype},s.price,s.game_cap,${'pending'},${adminBypass},${CONTENT_POLICY}
+    sql`INSERT INTO arcade_generations(job_id,game_id,environment,user_id,idempotency_key,input_hash,prompt,archetype,price,game_cap,input_review,review_policy)
+      SELECT ${id},${gameId},s.environment,${userId},${key},${hash},${generationPrompt},${input.archetype},s.price,s.game_cap,${'pending'},${CONTENT_POLICY}
       FROM arcade_settings s WHERE s.environment=${env()} AND EXISTS(SELECT 1 FROM generation_jobs WHERE id=${id})`,
-    sql`WITH debit AS (INSERT INTO credit_ledger(id,environment,clerk_user_id,amount,kind,reason,operation_id)
-      SELECT ${randomUUID()},environment,user_id,-price,'generation_hold','Credits reserved for game creation',${`hold:${id}`}
-      FROM arcade_generations WHERE job_id=${id} ON CONFLICT DO NOTHING RETURNING *)
-      UPDATE credit_accounts a SET balance=balance+d.amount,updated_at=now() FROM debit d
-      WHERE a.environment=d.environment AND a.clerk_user_id=d.clerk_user_id`,
     sql`UPDATE generation_jobs SET public_id=${gameId} WHERE id=${id}`,
-    sql`INSERT INTO admin_audit_events(id,environment,actor_user_id,action,target_type,target_id,details_json)
-      SELECT ${randomUUID()},environment,user_id,'admin-bypass-input','website-game',game_id,
-        '{"reason":"Creator is an authenticated allowlisted admin"}'::jsonb
-      FROM arcade_generations WHERE job_id=${id} AND admin_bypass`,
   ]);
-  if (!results[2]?.length) {
+  if (!results[1]?.length) {
     const raced = await existingSubmission();
     if (raced) return raced;
     // Admission can lose a race after the preflight check. Explain the current
-    // blocker without reserving another game's credits or exposing someone else's job.
+    // blocker without exposing someone else's job.
     const [currentProfile, currentConfig, currentGame] = await Promise.all([
       ensureProfile(userId),
       settings(),
       getActiveWebsiteGames(userId),
     ]);
-    checkCreationAccount(currentProfile, currentConfig);
+    const problem = await creationProblem(currentProfile, currentConfig);
+    if (problem) throw new ArcadeError(problem);
     if (currentGame.length >= MAX_ACTIVE_WEBSITE_GAMES) throw new ActiveGameError(currentGame);
     const [{ count }] =
       await sql`SELECT count(*) FROM arcade_generations WHERE environment=${env()} AND settlement='held'`;
@@ -259,7 +235,6 @@ export async function createWebsiteGame(
 
 /** Recover an admin's own pre-exemption submission or an interrupted dispatch. */
 export async function resumeAdminWebsiteGame(admin: AdminIdentity, gameId: string) {
-  if (!admin.authorized) throw new ArcadeError('Admin access required.');
   await ensureArcadeSchema();
   const sql = getSql();
   await sql.transaction([
@@ -310,18 +285,14 @@ export async function resumeWebsiteGame(userId: string, gameId: string) {
   return row;
 }
 
-/** Idempotent: every terminal failure/rejection returns the original held credits once. */
-export async function releaseWebsiteCredits(id: string) {
+/** Idempotent: a failed, rejected, or canceled attempt stops counting against its creator. */
+export async function releaseWebsiteHold(id: string) {
   await ensureArcadeSchema();
   const sql = getSql();
-  await sql`WITH released AS (UPDATE arcade_generations g SET settlement='released'
+  await sql`UPDATE arcade_generations g SET settlement='released',
+      uncounted_usd=COALESCE((SELECT sum(COALESCE(charged,reserved)) FROM arcade_spend WHERE job_id=g.job_id),0)
     FROM generation_jobs j WHERE g.job_id=${id} AND g.environment=${env()} AND g.settlement='held'
-    AND j.id=g.job_id AND j.status IN ('failed','canceled') RETURNING g.*,j.attempt),
-    receipt AS (INSERT INTO credit_ledger(id,environment,clerk_user_id,amount,kind,reason,operation_id)
-      SELECT ${randomUUID()},environment,user_id,price,'generation_release','Game did not complete; credits returned','release:'||job_id||':'||attempt
-      FROM released ON CONFLICT DO NOTHING RETURNING *)
-    UPDATE credit_accounts a SET balance=balance+r.amount,updated_at=now() FROM receipt r
-    WHERE a.environment=r.environment AND a.clerk_user_id=r.clerk_user_id`;
+    AND j.id=g.job_id AND j.status IN ('failed','canceled')`;
 }
 export async function assertWebsiteRunnable(row: GenerationRow, allowInputReview = false) {
   if (!row.owner.startsWith('website:')) return;
@@ -408,7 +379,7 @@ export async function cancelWebsiteGame(userId: string, id: string) {
   await sql`UPDATE generation_jobs j SET status='canceled',updated_at=now() FROM arcade_generations g
     WHERE j.id=${id} AND g.job_id=j.id AND g.environment=${env()} AND g.user_id=${userId}
       AND j.status='queued' AND j.run_id IS NULL AND g.input_review='pending'`;
-  await releaseWebsiteCredits(id);
+  await releaseWebsiteHold(id);
 }
 
 export async function reviewWebsiteGame(
@@ -454,7 +425,7 @@ export async function reviewWebsiteGame(
   ]);
   if (!result[1]?.length)
     throw new ArcadeError('The game changed or is no longer eligible for that decision.');
-  await releaseWebsiteCredits(id);
+  await releaseWebsiteHold(id);
   return decision === 'approve-input' ? await getJob(id) : null;
 }
 export async function readWebsiteFinal(gameId: string) {
@@ -468,7 +439,7 @@ export async function readWebsiteFinal(gameId: string) {
   return final;
 }
 
-/** One customer retry; same original credit price and the same cumulative provider cap. */
+/** One retry per game, within the same cap on what the game may cost in all. */
 export async function retryWebsiteGame(userId: string, id: string) {
   await ensureArcadeSchema();
   const sql = getSql(),
@@ -486,22 +457,18 @@ export async function retryWebsiteGame(userId: string, id: string) {
   const result = await sql.transaction([
     sql`SELECT pg_advisory_xact_lock(hashtext(${`arcade-admission:${env()}`}))`,
     sql`SELECT id FROM generation_jobs WHERE id=${id} FOR UPDATE`,
-    sql`SELECT balance FROM credit_accounts WHERE environment=${env()} AND clerk_user_id=${userId} FOR UPDATE`,
-    sql`UPDATE arcade_generations g SET settlement='held' FROM generation_jobs j,credit_accounts a,arcade_settings s,arcade_profiles u,public_games p
+    sql`UPDATE arcade_generations g SET settlement='held'
+      FROM generation_jobs j,arcade_settings s,arcade_profiles u,public_games p,${overallSpend(sql)} spend
       WHERE g.job_id=${id} AND g.environment=${env()} AND g.user_id=${userId} AND (g.input_review='approved' OR (g.input_review='pending' AND g.review_policy=${CONTENT_POLICY})) AND g.settlement='released'
       AND j.id=g.job_id AND j.status='failed' AND j.attempt=1 AND j.checkpoint<>'' AND NOT j.cleanup_pending
-      AND a.environment=g.environment AND a.clerk_user_id=g.user_id AND a.balance>=g.price
-      AND s.environment=g.environment AND s.enabled AND u.environment=g.environment AND u.user_id=g.user_id AND NOT u.suspended
+      AND ${linkAllowsGame(sql, userId)}
+      AND s.environment=g.environment AND spend.today+s.game_estimate<=s.daily_cap AND spend.total+s.game_estimate<=s.total_cap
+      AND s.enabled AND u.environment=g.environment AND u.user_id=g.user_id AND NOT u.suspended
       AND p.id=g.game_id AND p.deleted_at IS NULL AND p.moderation='pending'
       AND (SELECT count(*) FROM arcade_generations other WHERE other.environment=g.environment AND other.user_id=g.user_id AND other.settlement='held')<${MAX_ACTIVE_WEBSITE_GAMES}
       AND (SELECT count(*) FROM arcade_generations other WHERE other.environment=g.environment AND other.settlement='held')<${generationLimits().pendingJobs}
       AND COALESCE((SELECT sum(COALESCE(charged,reserved)) FROM arcade_spend WHERE job_id=g.job_id),0)<LEAST(g.game_cap,s.game_cap)
       RETURNING g.*`,
-    sql`WITH debit AS (INSERT INTO credit_ledger(id,environment,clerk_user_id,amount,kind,reason,operation_id)
-      SELECT ${randomUUID()},environment,user_id,-price,'generation_hold','One retry of game generation',${`retry-hold:${id}`}
-      FROM arcade_generations WHERE job_id=${id} AND environment=${env()} AND user_id=${userId} AND settlement='held'
-      AND EXISTS(SELECT 1 FROM generation_jobs WHERE id=${id} AND status='failed' AND attempt=1)
-      ON CONFLICT DO NOTHING RETURNING *) UPDATE credit_accounts a SET balance=balance+d.amount,updated_at=now() FROM debit d WHERE a.environment=d.environment AND a.clerk_user_id=d.clerk_user_id`,
     sql`UPDATE generation_jobs j SET attempt=2,status='queued',run_id=NULL,state=${JSON.stringify(state)}::jsonb,updated_at=now()
       FROM arcade_generations g WHERE j.id=${id} AND g.job_id=j.id AND g.user_id=${userId} AND g.environment=${env()}
       AND g.settlement='held' AND j.status='failed' AND j.attempt=1 RETURNING j.*`,
@@ -509,12 +476,14 @@ export async function retryWebsiteGame(userId: string, id: string) {
       FROM arcade_generations g,generation_jobs j WHERE g.job_id=${id} AND j.id=g.job_id AND p.id=g.game_id
       AND g.environment=${env()} AND g.user_id=${userId} AND j.status='queued' AND j.attempt=2 AND p.deleted_at IS NULL`,
   ]);
-  if (!result[3]?.length) {
+  if (!result[2]?.length) {
     const active = await getActiveWebsiteGames(userId);
     if (active.length >= MAX_ACTIVE_WEBSITE_GAMES) throw new ActiveGameError(active);
+    const problem = await creationProblem(await ensureProfile(userId), await settings());
+    if (problem) throw new ArcadeError(problem);
     throw new ArcadeError(
-      'This game cannot be retried: check your credits, remaining budget, or retry limit.',
+      'This game cannot be retried. It may have reached its cost limit or used its one retry.',
     );
   }
-  return result[5][0] as GenerationRow;
+  return result[3][0] as GenerationRow;
 }

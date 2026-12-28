@@ -1,7 +1,6 @@
 import { getPublicGame } from '@/lib/public-games';
 import { addScore, topScores } from '@/lib/scores';
-import { resolveCreditEnvironment } from '@/lib/invites';
-import { limitSignupRequests, SignupRateLimitError } from '@/lib/signup';
+import { limitRequests, RateLimitError, requestNetwork } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -46,13 +45,10 @@ export async function POST(request: Request, { params }: RouteContext) {
   if (!game || game.status !== 'ready')
     return Response.json({ error: 'Game not found' }, { status: 404, headers });
   try {
-    const network = process.env.VERCEL
-      ? (request.headers.get('x-vercel-forwarded-for') ?? 'anonymous')
-      : 'anonymous';
-    await limitSignupRequests(network, false, `${resolveCreditEnvironment()}:scores`);
+    await limitRequests('scores', requestNetwork(request.headers));
     return Response.json(await addScore(game.id, initials.toUpperCase(), score), { headers });
   } catch (error) {
-    if (error instanceof SignupRateLimitError)
+    if (error instanceof RateLimitError)
       return Response.json(
         { error: 'Too many scores. Try again in a minute.' },
         { status: 429, headers },

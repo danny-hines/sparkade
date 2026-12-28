@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import { Pool } from 'pg';
 import sharp from 'sharp';
-import type { Sql } from '../lib/invites';
+import type { Sql } from '../lib/db';
 import { createLocalPgClient, randomTestSchema } from './pg-sql';
 const context = vi.hoisted(() => ({
   sql: null as unknown as Sql,
@@ -31,7 +31,7 @@ import {
   createWebsiteGame,
   resumeAdminWebsiteGame,
   assertWebsiteRunnable,
-  releaseWebsiteCredits,
+  releaseWebsiteHold,
   reviewWebsiteGame,
   retryWebsiteGame,
   cancelWebsiteGame,
@@ -46,6 +46,8 @@ import { websiteProgress, websiteAssetPreview } from '../lib/website-progress';
 import { gameNotifications, updateGameNotifications } from '../lib/notifications';
 import { getJob } from '../lib/generation/store';
 import { websiteSpendPolicy } from '../lib/website-spend';
+import { friendLinkId } from '../lib/creation-budget';
+import { friendLinkFor } from '../lib/friend-links';
 import { ensureKioskBillingSchema } from '../lib/kiosk-billing-store';
 import { metaSpendSummaries, setMetaKeyLimits } from '../lib/kiosk-meta-spend';
 import {
@@ -93,18 +95,21 @@ beforeEach(async () => {
   if (!enabled) return;
   vi.stubEnv('SPARKADE_CLOUD_MAX_PENDING_JOBS', undefined);
   await pool.query(
-    'TRUNCATE arcade_generations,arcade_profiles,arcade_settings,arcade_spend,arcade_favorites,arcade_plays,arcade_play_tickets,public_games,generation_jobs,credit_accounts,credit_ledger,admin_audit_events,kiosk_meta_limits,kiosk_meta_spend CASCADE',
+    'TRUNCATE arcade_generations,arcade_profiles,arcade_settings,arcade_spend,arcade_favorites,arcade_plays,arcade_play_tickets,public_games,generation_jobs,friend_links,admin_audit_events,kiosk_meta_limits,kiosk_meta_spend CASCADE',
   );
   await settings();
   await context.sql`UPDATE arcade_settings SET enabled=TRUE,game_cap=5,daily_cap=10,total_cap=50 WHERE environment='arcade-test'`;
   context.blobs.clear();
   vi.restoreAllMocks();
 });
-async function account(user = 'user-a', balance = 30) {
+/** Someone whose friend link covers this many games at the default $1 estimate. */
+async function account(user = 'link:user-a', games = 3) {
   await ensureProfile(user);
-  await context.sql`INSERT INTO credit_accounts(environment,clerk_user_id,balance) VALUES('arcade-test',${user},${balance}) ON CONFLICT DO NOTHING`;
+  const id = friendLinkId(user)!;
+  await context.sql`INSERT INTO friend_links(id,environment,label,code_digest,code_cipher,limit_usd)
+    VALUES(${id},'arcade-test',${id},${id},'unused',${games})`;
 }
-async function create(user = 'user-a', key = randomUUID(), heroName = '', photo?: File) {
+async function create(user = 'link:user-a', key = randomUUID(), heroName = '', photo?: File) {
   const id = await createWebsiteGame(user, 'A friendly moon race', 'racing', key, heroName, photo);
   // Historical manual-review fixtures exercise backwards compatibility. New-policy cases below use createWebsiteGame directly.
   await context.sql`UPDATE arcade_generations SET review_policy='legacy' WHERE game_id=${id}`;
@@ -117,10 +122,12 @@ async function photoFile(background = '#38e5ff') {
     .toBuffer();
   return new File([new Uint8Array(bytes)], 'hero.png', { type: 'image/png' });
 }
-async function balance(user = 'user-a') {
-  const [a] =
-    await context.sql`SELECT balance FROM credit_accounts WHERE environment='arcade-test' AND clerk_user_id=${user}`;
-  return Number(a.balance);
+async function left(user = 'link:user-a') {
+  return (await friendLinkFor(user))!.gamesLeft;
+}
+async function spend(jobId: string, usd: number) {
+  await context.sql`INSERT INTO arcade_spend(id,environment,job_id,reserved,charged)
+    VALUES(${randomUUID()},'arcade-test',${jobId},${usd},${usd})`;
 }
 async function ready(id: string, jobId: string) {
   await reviewWebsiteGame('admin', jobId, 'approve-input', '', 'Friendly idea');
@@ -129,12 +136,7 @@ async function ready(id: string, jobId: string) {
   await reviewWebsiteGame('admin', jobId, 'approve-output', 'version-one', 'Reviewed all content');
 }
 
-const admin: AdminIdentity = {
-  userId: 'user-a',
-  email: 'admin@example.test',
-  displayName: 'Admin',
-  authorized: true,
-};
+const admin: AdminIdentity = { userId: 'link:user-a' };
 async function createAdminGame(key = randomUUID()) {
   const id = await createWebsiteGame(
     admin.userId,
@@ -143,7 +145,6 @@ async function createAdminGame(key = randomUUID()) {
     key,
     'Hero',
     await photoFile(),
-    admin,
   );
   const [g] = await context.sql`SELECT * FROM arcade_generations WHERE game_id=${id}`;
   return { id, jobId: String(g.job_id) };
@@ -185,7 +186,7 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     });
     await expect(assertWebsiteRunnable((await getJob(jobId))!)).rejects.toThrow();
     expect(await reviewWebsiteInput((await getJob(jobId))!)).toBe(true);
-    expect(await balance()).toBe(20);
+    expect(await left()).toBe(2);
     await assertWebsiteRunnable((await getJob(jobId))!);
     expect(await getPublicGame(id)).toBeNull();
     await context.sql`UPDATE generation_jobs SET status='publishing' WHERE id=${jobId}`;
@@ -198,7 +199,7 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
       (await context.sql`SELECT settlement FROM arcade_generations WHERE game_id=${id}`)[0]
         .settlement,
     ).toBe('captured');
-    expect(await readWebsitePhoto(id, 'user-a')).toBeNull();
+    expect(await readWebsitePhoto(id, 'link:user-a')).toBeNull();
     expect(Object.keys((await readWebsiteFinal(id))!.files)).toEqual(['key-art.png']);
     const audits =
       await context.sql`SELECT action,actor_user_id,details_json FROM admin_audit_events WHERE target_id=${id} ORDER BY action`;
@@ -212,21 +213,24 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     expect(reviews[1].version_hash).toBe(
       (await context.sql`SELECT version_hash FROM public_games WHERE id=${id}`)[0].version_hash,
     );
-    await releaseWebsiteCredits(jobId);
-    expect(await balance()).toBe(20);
-    await manageGame('user-a', id, 'publish');
+    // A finished game counts what it really cost.
+    expect(await left()).toBe(3);
+    await spend(jobId, 0.8);
+    await releaseWebsiteHold(jobId);
+    expect(await left()).toBe(2);
+    await manageGame('link:user-a', id, 'publish');
     expect((await browseGames()).games).toHaveLength(1);
     await reviewWebsiteGame('admin', jobId, 'takedown', '', 'Reported content');
     expect(await getPublicGame(id)).toBeNull();
     expect((await browseGames()).games).toHaveLength(0);
-    await expect(manageGame('user-a', id, 'publish')).rejects.toThrow();
+    await expect(manageGame('link:user-a', id, 'publish')).rejects.toThrow();
     await expect(stageFinishedGame(jobId)).rejects.toThrow();
     expect(await getPublicGame(id)).toBeNull();
   });
   it('dispatch recovery checks owner and environment, and input rejection refunds exactly once before generation', async () => {
     await account();
     const id = await createWebsiteGame(
-      'user-a',
+      'link:user-a',
       'A disallowed test fixture',
       'fighter',
       randomUUID(),
@@ -240,8 +244,8 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
       usage: { input: 12, output: 8 },
     });
     expect(await reviewWebsiteInput(row)).toBe(false);
-    await releaseWebsiteCredits(job_id);
-    expect(await balance()).toBe(30);
+    await releaseWebsiteHold(job_id);
+    expect(await left()).toBe(3);
     expect((await getJob(job_id))!.status).toBe('failed');
     expect(
       (
@@ -249,7 +253,7 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
       )[0],
     ).toMatchObject({ input_review: 'rejected', settlement: 'released' });
     expect(await getPublicGame(id)).toBeNull();
-    await expect(retryWebsiteGame('user-a', job_id)).rejects.toThrow();
+    await expect(retryWebsiteGame('link:user-a', job_id)).rejects.toThrow();
     expect(complete).toHaveBeenCalledTimes(1);
     expect(await context.sql`SELECT * FROM generation_requests WHERE job_id=${job_id}`).toEqual([]);
   });
@@ -267,11 +271,11 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     expect(complete).toHaveBeenCalledTimes(2);
     await expect(assertWebsiteRunnable(row)).rejects.toThrow();
     await context.sql`UPDATE generation_jobs SET status='failed' WHERE id=${jobId}`;
-    await releaseWebsiteCredits(jobId);
-    expect(await balance()).toBe(30);
-    const retried = await retryWebsiteGame('user-a', jobId);
+    await releaseWebsiteHold(jobId);
+    expect(await left()).toBe(3);
+    const retried = await retryWebsiteGame('link:user-a', jobId);
     expect(retried.attempt).toBe(2);
-    expect(await balance()).toBe(20);
+    expect(await left()).toBe(2);
     complete.mockResolvedValue({
       text: '{"decision":"allow","category":"none"}',
       usage: { input: 1, output: 1 },
@@ -300,10 +304,10 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     });
     await stageFinishedGame(jobId);
     expect((await getJob(jobId))!.status).toBe('failed');
-    expect(await balance()).toBe(30);
+    expect(await left()).toBe(3);
     expect(await getPublicGame(id)).toBeNull();
     expect(await readWebsiteFinal(id)).toBeNull();
-    await expect(manageGame('user-a', id, 'publish')).rejects.toThrow();
+    await expect(manageGame('link:user-a', id, 'publish')).rejects.toThrow();
   });
   it('allows review spending before approval but still blocks generator requests, stopped accounts and other environments', async () => {
     await account();
@@ -346,48 +350,51 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     checkpoint.files[`staging/${jobId}/assets/hero.png`] = 'aGVsbG8=';
     await context.sql`UPDATE generation_jobs SET state=${JSON.stringify(row.state)}::jsonb WHERE id=${jobId}`;
     expect(
-      (await websiteProgress('user-a', id))?.items.some((i) => i.image?.endsWith('/hero.png')),
+      (await websiteProgress('link:user-a', id))?.items.some((i) => i.image?.endsWith('/hero.png')),
     ).toBe(true);
-    expect((await websiteAssetPreview('user-a', id, 'hero.png'))?.toString()).toBe('hello');
+    expect((await websiteAssetPreview('link:user-a', id, 'hero.png'))?.toString()).toBe('hello');
     expect(await websiteProgress('other', id)).toBeNull();
     expect(await websiteAssetPreview('other', id, 'hero.png')).toBeNull();
-    expect(await websiteAssetPreview('user-a', id, 'photo.jpg')).toBeNull();
-    expect(await websiteAssetPreview('user-a', id, '../photo.jpg')).toBeNull();
-    expect(await websiteAssetPreview('user-a', id, 'not-announced.png')).toBeNull();
+    expect(await websiteAssetPreview('link:user-a', id, 'photo.jpg')).toBeNull();
+    expect(await websiteAssetPreview('link:user-a', id, '../photo.jpg')).toBeNull();
+    expect(await websiteAssetPreview('link:user-a', id, 'not-announced.png')).toBeNull();
     vi.stubEnv('SPARKADE_CREDIT_ENV', 'other');
-    expect(await websiteProgress('user-a', id)).toBeNull();
+    expect(await websiteProgress('link:user-a', id)).toBeNull();
     vi.stubEnv('SPARKADE_CREDIT_ENV', 'arcade-test');
     await context.sql`UPDATE public_games SET moderation='rejected' WHERE id=${id}`;
-    expect(await websiteAssetPreview('user-a', id, 'hero.png')).toBeNull();
-    expect((await websiteProgress('user-a', id))?.items.every((i) => !i.image)).toBe(true);
+    expect(await websiteAssetPreview('link:user-a', id, 'hero.png')).toBeNull();
+    expect((await websiteProgress('link:user-a', id))?.items.every((i) => !i.image)).toBe(true);
     await context.sql`UPDATE public_games SET deleted_at=now() WHERE id=${id}`;
-    expect(await websiteProgress('user-a', id)).toBeNull();
+    expect(await websiteProgress('link:user-a', id)).toBeNull();
   });
   it('persists terminal notifications once, isolates owners, and claims toasts atomically across tabs', async () => {
     await account();
     const { id, jobId } = await create();
-    expect((await gameNotifications('user-a')).items).toEqual([]);
+    expect((await gameNotifications('link:user-a')).items).toEqual([]);
     await ready(id, jobId);
-    const results = await Promise.all([gameNotifications('user-a'), gameNotifications('user-a')]);
+    const results = await Promise.all([
+      gameNotifications('link:user-a'),
+      gameNotifications('link:user-a'),
+    ]);
     const notificationId = results[0].items[0]!.id;
     expect(results.every((r) => r.unread === 1 && r.items.length === 1)).toBe(true);
     expect((await gameNotifications('other')).items).toEqual([]);
     expect(await updateGameNotifications('other', 'claim-toasts', [notificationId])).toEqual([]);
     const claims = await Promise.all([
-      updateGameNotifications('user-a', 'claim-toasts', [notificationId]),
-      updateGameNotifications('user-a', 'claim-toasts', [notificationId]),
+      updateGameNotifications('link:user-a', 'claim-toasts', [notificationId]),
+      updateGameNotifications('link:user-a', 'claim-toasts', [notificationId]),
     ]);
     expect(claims.flat()).toEqual([notificationId]);
     await updateGameNotifications('other', 'read-all', [], notificationId);
-    expect((await gameNotifications('user-a')).unread).toBe(1);
-    await updateGameNotifications('user-a', 'read', [notificationId]);
-    expect((await gameNotifications('user-a')).unread).toBe(0);
+    expect((await gameNotifications('link:user-a')).unread).toBe(1);
+    await updateGameNotifications('link:user-a', 'read', [notificationId]);
+    expect((await gameNotifications('link:user-a')).unread).toBe(0);
     await reviewWebsiteGame('admin', jobId, 'takedown', '', 'Policy issue');
-    expect((await gameNotifications('user-a')).items[0].kind).toBe('removed');
-    await updateGameNotifications('user-a', 'read-all', [], notificationId);
-    expect((await gameNotifications('user-a')).unread).toBe(1); // A new outcome is above the captured boundary.
+    expect((await gameNotifications('link:user-a')).items[0].kind).toBe('removed');
+    await updateGameNotifications('link:user-a', 'read-all', [], notificationId);
+    expect((await gameNotifications('link:user-a')).unread).toBe(1); // A new outcome is above the captured boundary.
     vi.stubEnv('SPARKADE_CREDIT_ENV', 'other');
-    expect((await gameNotifications('user-a')).items).toEqual([]);
+    expect((await gameNotifications('link:user-a')).items).toEqual([]);
     vi.stubEnv('SPARKADE_CREDIT_ENV', 'arcade-test');
   });
   it('recovers a crashed workflow through owner notifications while other accounts cannot trigger it', async () => {
@@ -396,50 +403,34 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     await context.sql`UPDATE generation_jobs SET status='running',run_id='failed-runtime',updated_at=now()-interval '2 minutes' WHERE id=${jobId}`;
     expect((await gameNotifications('other')).items).toHaveLength(0);
     expect((await getJob(jobId))?.status).toBe('running');
-    expect((await gameNotifications('user-a')).items[0].kind).toBe('failed');
+    expect((await gameNotifications('link:user-a')).items[0].kind).toBe('failed');
     expect((await getJob(jobId))?.status).toBe('failed');
-    expect(await balance()).toBe(30);
-    expect((await gameNotifications('user-a')).items).toHaveLength(1);
-    expect(await balance()).toBe(30);
+    expect(await left()).toBe(3);
+    expect((await gameNotifications('link:user-a')).items).toHaveLength(1);
+    expect(await left()).toBe(3);
   });
-  it('reports failed and rejected attempts only once credits are returned, newest first across ID digit boundaries', async () => {
+  it('reports failed and rejected attempts only once their attempt is released, newest first across ID digit boundaries', async () => {
     await context.sql`SELECT setval(pg_get_serial_sequence('arcade_notifications','id'),98,true)`;
     await account();
     const { jobId } = await createAdminGame();
     await context.sql`UPDATE generation_jobs SET status='failed' WHERE id=${jobId}`;
-    expect((await gameNotifications('user-a')).items).toHaveLength(0);
-    await releaseWebsiteCredits(jobId);
-    expect((await gameNotifications('user-a')).items[0].kind).toBe('failed');
-    const row = await retryWebsiteGame('user-a', jobId);
+    expect((await gameNotifications('link:user-a')).items).toHaveLength(0);
+    await releaseWebsiteHold(jobId);
+    expect((await gameNotifications('link:user-a')).items[0].kind).toBe('failed');
+    const row = await retryWebsiteGame('link:user-a', jobId);
     vi.spyOn(stageProvider(defaultConfig(), 'design').provider, 'complete').mockResolvedValue({
       text: '{"decision":"reject","category":"hate"}',
       usage: { input: 2, output: 2 },
     });
     await reviewWebsiteInput(row);
-    expect((await gameNotifications('user-a')).items.map((n) => n.kind)).toEqual([
+    expect((await gameNotifications('link:user-a')).items.map((n) => n.kind)).toEqual([
       'rejected',
       'failed',
     ]);
   });
-  it('does not exempt an unauthorized identity or another admin’s user ID', async () => {
-    await account();
-    for (const identity of [
-      { ...admin, authorized: false },
-      { ...admin, userId: 'someone-else' },
-    ]) {
-      const id = await createWebsiteGame('user-a', '', 'racing', randomUUID(), '', null, identity);
-      const [g] = await context.sql`SELECT * FROM arcade_generations WHERE game_id=${id}`;
-      expect(g).toMatchObject({ admin_bypass: false, input_review: 'pending' });
-      await expect(assertWebsiteRunnable((await getJob(g.job_id))!)).rejects.toThrow();
-      await cancelWebsiteGame('user-a', g.job_id);
-    }
-  });
   it('resumes only the authenticated admin’s own eligible legacy job, without another hold or duplicate audit', async () => {
     await account();
     const { id, jobId } = await create();
-    await expect(resumeAdminWebsiteGame({ ...admin, authorized: false }, id)).rejects.toThrow(
-      'Admin access',
-    );
     expect(await resumeAdminWebsiteGame({ ...admin, userId: 'other' }, id)).toBeNull();
     vi.stubEnv('SPARKADE_CREDIT_ENV', 'other-environment');
     expect(await resumeAdminWebsiteGame(admin, id)).toBeNull();
@@ -449,24 +440,24 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
       resumeAdminWebsiteGame(admin, id),
     ]);
     expect(rows.every((r) => r?.id === jobId)).toBe(true);
-    expect(await balance()).toBe(20);
+    expect(await left()).toBe(2);
     expect(await context.sql`SELECT id FROM admin_audit_events WHERE target_id=${id}`).toHaveLength(
       1,
     );
     await context.sql`UPDATE generation_jobs SET status='running',run_id='claimed' WHERE id=${jobId}`;
     expect(await resumeAdminWebsiteGame(admin, id)).toBeNull();
   });
-  it('keeps admin failures refundable and retries under the same price, budget and bypass policy', async () => {
+  it('counts a failed attempt for nothing and retries under the same budget and review policy', async () => {
     await account();
     const { id, jobId } = await createAdminGame();
     await context.sql`UPDATE generation_jobs SET status='failed' WHERE id=${jobId}`;
-    await releaseWebsiteCredits(jobId);
-    await releaseWebsiteCredits(jobId);
-    expect(await balance()).toBe(30);
-    await context.sql`UPDATE arcade_settings SET price=25`;
-    const row = await retryWebsiteGame('user-a', jobId);
+    await spend(jobId, 2);
+    await releaseWebsiteHold(jobId);
+    await releaseWebsiteHold(jobId);
+    expect(await left()).toBe(3);
+    const row = await retryWebsiteGame('link:user-a', jobId);
     expect(row.attempt).toBe(2);
-    expect(await balance()).toBe(20);
+    expect(await left()).toBe(2);
     expect(
       (await context.sql`SELECT admin_bypass FROM arcade_generations WHERE game_id=${id}`)[0]
         .admin_bypass,
@@ -483,7 +474,9 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     await context.sql`UPDATE generation_jobs SET status='publishing' WHERE id=${jobId}`;
     await stageFinishedGame(jobId);
     expect((await getPublicGame(id))?.status).toBe('ready');
-    expect(await balance()).toBe(20);
+    // Only the attempt that finished counts, not the $2 spent on the one that failed.
+    await spend(jobId, 1.1);
+    expect(await left()).toBe(2);
   });
   it('still stops admin creation and completion for paused, suspended, deleted or stale jobs', async () => {
     await account();
@@ -518,7 +511,7 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     await ready(id, jobId);
     let game = (await listManagedPublicGames()).find((game) => game.id === id);
     expect(game).toMatchObject({
-      ownerId: 'user-a',
+      ownerId: 'link:user-a',
       moderation: 'approved',
       keyArtUrl: `/api/games/${id}/assets/key-art.png`,
     });
@@ -530,30 +523,30 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     game = (await listManagedPublicGames())[0];
     expect(game.ownerId).toBeNull();
   });
-  it('renames creator identity without changing games, credits, or saved games', async () => {
+  it('renames creator identity without changing games, games left, or saved games', async () => {
     await account();
-    const initial = await ensureProfile('user-a');
+    const initial = await ensureProfile('link:user-a');
     const { id, jobId } = await create();
     await ready(id, jobId);
-    await manageGame('user-a', id, 'publish');
-    await setFavorite('user-a', id, true);
-    expect(await changeUsername('user-a', ' Moon_Racer ')).toBe('moon_racer');
-    expect(await ensureProfile('user-a')).toMatchObject({ handle: 'moon_racer', credits: 20 });
+    await manageGame('link:user-a', id, 'publish');
+    await setFavorite('link:user-a', id, true);
+    expect(await changeUsername('link:user-a', ' Moon_Racer ')).toBe('moon_racer');
+    expect(await ensureProfile('link:user-a')).toMatchObject({ handle: 'moon_racer' });
     expect(await findPublicProfile(initial.handle)).toEqual({
-      userId: 'user-a',
+      userId: 'link:user-a',
       handle: 'moon_racer',
     });
     expect(await findPublicProfile('MOON_RACER')).toEqual({
-      userId: 'user-a',
+      userId: 'link:user-a',
       handle: 'moon_racer',
     });
-    const result = await browseGames({ viewer: 'user-a', favorites: true });
+    const result = await browseGames({ viewer: 'link:user-a', favorites: true });
     expect(result.games[0]).toMatchObject({ id, creatorHandle: 'moon_racer', favorite: true });
     expect((await browseGames({ q: 'moon_racer' })).games).toHaveLength(1);
   });
   it('allows exactly one winner when users concurrently claim the same case-insensitive name', async () => {
     const users = ['one', 'two', 'three', 'four'];
-    await Promise.all(users.map((user) => account(user)));
+    await Promise.all(users.map((user) => ensureProfile(user)));
     const attempts = await Promise.allSettled(
       users.map((user, index) => changeUsername(user, index % 2 ? 'Moon-Racer' : 'moon-racer')),
     );
@@ -565,72 +558,69 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
   });
   it('keeps every alias with its owner across concurrent renames and reverting to a previous name', async () => {
     await account();
-    const initial = (await ensureProfile('user-a')).handle;
+    const initial = (await ensureProfile('link:user-a')).handle;
     await Promise.all(
-      ['moon-racer', 'star-pilot', 'space-ace'].map((name) => changeUsername('user-a', name)),
+      ['moon-racer', 'star-pilot', 'space-ace'].map((name) => changeUsername('link:user-a', name)),
     );
-    const current = (await ensureProfile('user-a')).handle;
+    const current = (await ensureProfile('link:user-a')).handle;
     for (const name of [initial, 'moon-racer', 'star-pilot', 'space-ace']) {
-      expect(await findPublicProfile(name)).toEqual({ userId: 'user-a', handle: current });
+      expect(await findPublicProfile(name)).toEqual({ userId: 'link:user-a', handle: current });
     }
     await expect(changeUsername('another', 'MOON-RACER')).rejects.toThrow('taken');
-    await changeUsername('user-a', 'moon-racer');
+    await changeUsername('link:user-a', 'moon-racer');
     expect(await findPublicProfile('star-pilot')).toEqual({
-      userId: 'user-a',
+      userId: 'link:user-a',
       handle: 'moon-racer',
     });
-    expect(await balance()).toBe(30);
+    expect(await left()).toBe(3);
   });
   it('rejects invalid and suspended edits without changing identity, and hides suspended aliases', async () => {
     await account();
-    const initial = (await ensureProfile('user-a')).handle;
-    expect(await changeUsername('user-a', initial)).toBe(initial);
-    await expect(changeUsername('user-a', 'admin')).rejects.toThrow('reserved');
-    await expect(changeUsername('user-a', 'f_u_c_k')).rejects.toThrow('offensive');
-    expect((await ensureProfile('user-a')).handle).toBe(initial);
-    await changeUsername('user-a', 'moon-racer');
-    await context.sql`UPDATE arcade_profiles SET suspended=TRUE WHERE user_id='user-a'`;
-    await expect(changeUsername('user-a', 'star-pilot')).rejects.toThrow('paused');
+    const initial = (await ensureProfile('link:user-a')).handle;
+    expect(await changeUsername('link:user-a', initial)).toBe(initial);
+    await expect(changeUsername('link:user-a', 'admin')).rejects.toThrow('reserved');
+    await expect(changeUsername('link:user-a', 'f_u_c_k')).rejects.toThrow('offensive');
+    expect((await ensureProfile('link:user-a')).handle).toBe(initial);
+    await changeUsername('link:user-a', 'moon-racer');
+    await context.sql`UPDATE arcade_profiles SET suspended=TRUE WHERE user_id='link:user-a'`;
+    await expect(changeUsername('link:user-a', 'star-pilot')).rejects.toThrow('paused');
     expect(await findPublicProfile(initial)).toBeNull();
     expect(await findPublicProfile('moon-racer')).toBeNull();
     expect(await findPublicProfile('../private')).toBeNull();
   });
-  it('scopes username claims and historical aliases to the credit environment', async () => {
+  it('scopes username claims and historical aliases to the environment', async () => {
     await account();
-    await changeUsername('user-a', 'moon-racer');
+    await changeUsername('link:user-a', 'moon-racer');
     vi.stubEnv('SPARKADE_CREDIT_ENV', 'arcade-test-other');
     try {
       expect(await findPublicProfile('moon-racer')).toBeNull();
-      await changeUsername('user-b', 'moon-racer');
+      await changeUsername('link:user-b', 'moon-racer');
       expect(await findPublicProfile('moon-racer')).toEqual({
-        userId: 'user-b',
+        userId: 'link:user-b',
         handle: 'moon-racer',
       });
     } finally {
       vi.stubEnv('SPARKADE_CREDIT_ENV', 'arcade-test');
     }
     expect(await findPublicProfile('moon-racer')).toEqual({
-      userId: 'user-a',
+      userId: 'link:user-a',
       handle: 'moon-racer',
     });
   });
-  it('serializes simultaneous submissions and reserves credits only once', async () => {
+  it('serializes simultaneous submissions and counts the game only once', async () => {
     await account();
     const key = randomUUID();
-    const results = await Promise.all(Array.from({ length: 8 }, () => create('user-a', key)));
+    const results = await Promise.all(Array.from({ length: 8 }, () => create('link:user-a', key)));
     expect(new Set(results.map((r) => r.id)).size).toBe(1);
-    expect(await balance()).toBe(20);
-    const [{ count }] =
-      await context.sql`SELECT count(*) FROM credit_ledger WHERE kind='generation_hold'`;
-    expect(Number(count)).toBe(1);
-    await expect(createWebsiteGame('user-a', 'Changed idea', 'racing', key)).rejects.toThrow(
+    expect(await left()).toBe(2);
+    await expect(createWebsiteGame('link:user-a', 'Changed idea', 'racing', key)).rejects.toThrow(
       'different game',
     );
   });
   it('saves the exact hero name in the checkpoint and generation prompt, and deduplicates the full brief', async () => {
     await account();
     const key = randomUUID();
-    const { id, jobId } = await create('user-a', key, '  Dr. Lúna  ');
+    const { id, jobId } = await create('link:user-a', key, '  Dr. Lúna  ');
     const row = (await getJob(jobId))!;
     const brief = {
       version: 1,
@@ -651,15 +641,15 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     });
     expect(prompt.user).toContain('HERO NAME: Dr. Lúna');
     expect(prompt.user).toContain('Preserve the supplied hero name exactly in story text.');
-    expect((await create('user-a', key, 'Dr. Lúna')).id).toBe(id);
-    await expect(create('user-a', key, 'Captain Pip')).rejects.toThrow('different game');
-    await expect(create('user-a', key)).rejects.toThrow('different game');
-    expect(await balance()).toBe(20);
+    expect((await create('link:user-a', key, 'Dr. Lúna')).id).toBe(id);
+    await expect(create('link:user-a', key, 'Captain Pip')).rejects.toThrow('different game');
+    await expect(create('link:user-a', key)).rejects.toThrow('different game');
+    expect(await left()).toBe(2);
   });
   it('lets Muse choose when the name is blank and preserves legacy unnamed submission fingerprints', async () => {
     await account();
     const key = randomUUID();
-    const { id, jobId } = await create('user-a', key, '   ');
+    const { id, jobId } = await create('link:user-a', key, '   ');
     const row = (await getJob(jobId))!;
     expect(row.state.job!.creationBrief!.heroName).toBeUndefined();
     const legacyHash = createHash('sha256')
@@ -667,15 +657,16 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
       .digest('hex');
     expect(row.input_hash).toBe(legacyHash);
     await context.sql`UPDATE generation_jobs SET state=state #- '{job,creationBrief}' WHERE id=${jobId}`;
-    expect((await create('user-a', key)).id).toBe(id);
-    expect(await balance()).toBe(20);
+    expect((await create('link:user-a', key)).id).toBe(id);
+    expect(await left()).toBe(2);
   });
-  it('rejects an oversized hero name before holding any credits', async () => {
+  it('rejects an oversized hero name before creating a job', async () => {
     await account();
-    await expect(create('user-a', randomUUID(), 'a'.repeat(49))).rejects.toThrow('48 characters');
-    expect(await balance()).toBe(30);
+    await expect(create('link:user-a', randomUUID(), 'a'.repeat(49))).rejects.toThrow(
+      '48 characters',
+    );
+    expect(await left()).toBe(3);
     expect(await context.sql`SELECT job_id FROM arcade_generations`).toEqual([]);
-    expect(await context.sql`SELECT id FROM credit_ledger`).toEqual([]);
   });
   it.each([false, true])(
     'lets Muse invent a blank idea, with personalization: %s',
@@ -684,7 +675,7 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
       const key = randomUUID();
       const name = personalized ? 'Captain Luna' : '';
       const photo = personalized ? await photoFile() : undefined;
-      const id = await createWebsiteGame('user-a', ' \n ', 'racing', key, name, photo);
+      const id = await createWebsiteGame('link:user-a', ' \n ', 'racing', key, name, photo);
       const [submission] = await context.sql`SELECT * FROM arcade_generations WHERE game_id=${id}`;
       const row = (await getJob(submission.job_id))!;
       const job = row.state.job!;
@@ -711,40 +702,40 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
       });
       expect(prompt.user).toContain('ADDITIONAL DETAILS: (Muse decides)');
       expect(prompt.user).toContain('Invent an original story, enemies, setting, and aesthetic.');
-      expect(await createWebsiteGame('user-a', '', 'racing', key, name, photo)).toBe(id);
+      expect(await createWebsiteGame('link:user-a', '', 'racing', key, name, photo)).toBe(id);
       await expect(
-        createWebsiteGame('user-a', 'A new plot', 'racing', key, name, photo),
+        createWebsiteGame('link:user-a', 'A new plot', 'racing', key, name, photo),
       ).rejects.toThrow('different game');
-      expect(await balance()).toBe(20);
+      expect(await left()).toBe(2);
     },
   );
-  it('still rejects overlong ideas before holding credits', async () => {
+  it('still rejects overlong ideas before creating a job', async () => {
     await account();
     await expect(
-      createWebsiteGame('user-a', 'a'.repeat(1201), 'racing', randomUUID()),
+      createWebsiteGame('link:user-a', 'a'.repeat(1201), 'racing', randomUUID()),
     ).rejects.toThrow('1,200 characters');
-    expect(await balance()).toBe(30);
+    expect(await left()).toBe(3);
     expect(await context.sql`SELECT job_id FROM arcade_generations`).toEqual([]);
   });
   it('persists a normalized private photo, deduplicates it, and rejects changed or removed photos', async () => {
     await account();
     const key = randomUUID(),
       photo = await photoFile();
-    const { id, jobId } = await create('user-a', key, 'Luna', photo);
+    const { id, jobId } = await create('link:user-a', key, 'Luna', photo);
     const row = (await getJob(jobId))!;
     expect(row.state.job!.hasPhoto).toBe(true);
     const initial = context.blobs.get(row.checkpoint) as PassCheckpoint;
     const saved = Buffer.from(initial.files[`staging/${jobId}/photo.jpg`], 'base64');
     expect(await sharp(saved).metadata()).toMatchObject({ format: 'jpeg', width: 48, height: 48 });
-    expect(await readWebsitePhoto(id, 'user-a')).toEqual(saved);
+    expect(await readWebsitePhoto(id, 'link:user-a')).toEqual(saved);
     expect(await readWebsitePhoto(id, 'other-user')).toBeNull();
     expect(await readWebsitePhoto(id, 'admin', true)).toEqual(saved);
-    expect((await create('user-a', key, 'Luna', photo)).id).toBe(id);
-    await expect(create('user-a', key, 'Luna', await photoFile('#ff8844'))).rejects.toThrow(
+    expect((await create('link:user-a', key, 'Luna', photo)).id).toBe(id);
+    await expect(create('link:user-a', key, 'Luna', await photoFile('#ff8844'))).rejects.toThrow(
       'different game',
     );
-    await expect(create('user-a', key, 'Luna')).rejects.toThrow('different game');
-    expect(await balance()).toBe(20);
+    await expect(create('link:user-a', key, 'Luna')).rejects.toThrow('different game');
+    expect(await left()).toBe(2);
     vi.stubEnv('SPARKADE_CREDIT_ENV', 'other-environment');
     try {
       expect(await readWebsitePhoto(id, 'admin', true)).toBeNull();
@@ -754,27 +745,27 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     await context.sql`UPDATE public_games SET deleted_at=now() WHERE id=${id}`;
     expect(await readWebsitePhoto(id, 'admin', true)).toBeNull();
     await context.sql`UPDATE public_games SET deleted_at=NULL WHERE id=${id}`;
-    await cancelWebsiteGame('user-a', jobId);
-    expect(await readWebsitePhoto(id, 'user-a')).toBeNull();
+    await cancelWebsiteGame('link:user-a', jobId);
+    expect(await readWebsitePhoto(id, 'link:user-a')).toBeNull();
   });
-  it('rejects malformed photo input before creating a job or holding credits', async () => {
+  it('rejects malformed photo input before creating a job', async () => {
     await account();
     await expect(
       create(
-        'user-a',
+        'link:user-a',
         randomUUID(),
         '',
         new File(['not a photo'], 'hero.jpg', { type: 'image/jpeg' }),
       ),
     ).rejects.toThrow('Could not read');
-    expect(await balance()).toBe(30);
+    expect(await left()).toBe(3);
     expect(await context.sql`SELECT job_id FROM arcade_generations`).toEqual([]);
     expect(context.blobs.size).toBe(0);
   });
   it.each([false, true])(
     'allows three active games under concurrent submissions (admin: %s)',
     async (isAdmin) => {
-      await account('user-a', 100);
+      await account('link:user-a', 10);
       const attempts = await Promise.allSettled(
         Array.from({ length: 8 }, () => (isAdmin ? createAdminGame() : create())),
       );
@@ -785,14 +776,11 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
           .filter((r) => r.status === 'rejected')
           .every((r) => r.reason instanceof ActiveGameError),
       ).toBe(true);
-      expect(await balance()).toBe(70);
-      expect(
-        await context.sql`SELECT id FROM credit_ledger WHERE kind='generation_hold'`,
-      ).toHaveLength(3);
-      expect(await getActiveWebsiteGames('user-a')).toHaveLength(3);
+      expect(await left()).toBe(7);
+      expect(await getActiveWebsiteGames('link:user-a')).toHaveLength(3);
       expect(await getActiveWebsiteGames('other')).toEqual([]);
       vi.stubEnv('SPARKADE_CREDIT_ENV', 'other-environment');
-      expect(await getActiveWebsiteGames('user-a')).toEqual([]);
+      expect(await getActiveWebsiteGames('link:user-a')).toEqual([]);
       vi.stubEnv('SPARKADE_CREDIT_ENV', 'arcade-test');
       expect(
         await context.sql`SELECT indexname FROM pg_indexes WHERE schemaname=${schema} AND indexname='arcade_one_active_per_user'`,
@@ -800,63 +788,60 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
       // A settled game frees a slot without changing the other active games.
       const first = accepted[0].value;
       await context.sql`UPDATE generation_jobs SET status='failed' WHERE id=${first.jobId}`;
-      await releaseWebsiteCredits(first.jobId);
-      expect(await getActiveWebsiteGames('user-a')).toHaveLength(2);
+      await releaseWebsiteHold(first.jobId);
+      expect(await getActiveWebsiteGames('link:user-a')).toHaveLength(2);
       await (isAdmin ? createAdminGame() : create());
-      expect(await getActiveWebsiteGames('user-a')).toHaveLength(3);
-      expect(await balance()).toBe(70);
+      expect(await getActiveWebsiteGames('link:user-a')).toHaveLength(3);
+      expect(await left()).toBe(7);
     },
   );
   it('deduplicates simultaneous requests for the last slot even once the queue becomes full', async () => {
-    await account('user-a', 100);
+    await account('link:user-a', 10);
     await Promise.all([create(), create()]);
     const key = randomUUID();
-    const results = await Promise.all(Array.from({ length: 8 }, () => create('user-a', key)));
+    const results = await Promise.all(Array.from({ length: 8 }, () => create('link:user-a', key)));
     expect(new Set(results.map((g) => g.id)).size).toBe(1);
-    expect(await create('user-a', key)).toEqual(results[0]);
-    expect(await getActiveWebsiteGames('user-a')).toHaveLength(3);
-    expect(await balance()).toBe(70);
+    expect(await create('link:user-a', key)).toEqual(results[0]);
+    expect(await getActiveWebsiteGames('link:user-a')).toHaveLength(3);
+    expect(await left()).toBe(7);
   });
-  it('applies configurable shared queue capacity to new submissions and retries without excess credit holds', async () => {
+  it('applies configurable shared queue capacity to new submissions and retries without counting refused games', async () => {
     vi.stubEnv('SPARKADE_CLOUD_MAX_PENDING_JOBS', '1');
-    await account('user-a');
-    await account('user-b');
-    const retry = await create('user-a');
+    await account('link:user-a');
+    await account('link:user-b');
+    const retry = await create('link:user-a');
     await reviewWebsiteGame('admin', retry.jobId, 'approve-input', '', 'Fine');
     await context.sql`UPDATE generation_jobs SET status='failed' WHERE id=${retry.jobId}`;
-    await releaseWebsiteCredits(retry.jobId);
-    await create('user-b');
+    await releaseWebsiteHold(retry.jobId);
+    await create('link:user-b');
 
-    await expect(create('user-a')).rejects.toThrow('queue is full');
-    await expect(retryWebsiteGame('user-a', retry.jobId)).rejects.toThrow('cannot be retried');
-    expect(await balance('user-a')).toBe(30);
+    await expect(create('link:user-a')).rejects.toThrow('queue is full');
+    await expect(retryWebsiteGame('link:user-a', retry.jobId)).rejects.toThrow('cannot be retried');
+    expect(await left('link:user-a')).toBe(3);
     expect((await getJob(retry.jobId))?.attempt).toBe(1);
 
     vi.stubEnv('SPARKADE_CLOUD_MAX_PENDING_JOBS', '2');
     const results = await Promise.allSettled([
-      create('user-a'),
-      retryWebsiteGame('user-a', retry.jobId),
+      create('link:user-a'),
+      retryWebsiteGame('link:user-a', retry.jobId),
     ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    expect(await balance('user-a')).toBe(20);
+    expect(await left('link:user-a')).toBe(2);
     expect(
       await context.sql`SELECT job_id FROM arcade_generations WHERE settlement='held'`,
     ).toHaveLength(2);
   });
-  it('limits concurrent credit holds to the available balance even with free game slots', async () => {
-    await account('user-a', 10);
+  it('limits concurrent games to what the link covers even with free game slots', async () => {
+    await account('link:user-a', 1);
     const attempts = await Promise.allSettled(Array.from({ length: 6 }, () => create()));
     expect(attempts.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    expect(await balance()).toBe(0);
-    expect(await getActiveWebsiteGames('user-a')).toHaveLength(1);
-    expect(
-      await context.sql`SELECT id FROM credit_ledger WHERE kind='generation_hold'`,
-    ).toHaveLength(1);
-    await account('poor', 0);
-    await expect(create('poor')).rejects.toThrow('need 10 credits');
+    expect(await left()).toBe(0);
+    expect(await getActiveWebsiteGames('link:user-a')).toHaveLength(1);
+    await account('link:poor', 0.1);
+    await expect(create('link:poor')).rejects.toThrow('all the games');
   });
   it('reports a full personal queue before uploading another private checkpoint', async () => {
-    await account('user-a', 100);
+    await account('link:user-a', 10);
     const games = await Promise.all([create(), create(), create()]);
     const blobs = context.blobs.size;
     await expect(create()).rejects.toMatchObject({
@@ -866,39 +851,44 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
       message: expect.stringContaining('3 games in progress'),
     });
     expect(context.blobs.size).toBe(blobs);
-    expect(await balance()).toBe(70);
+    expect(await left()).toBe(7);
   });
   it('serializes retries with new submissions competing for the third game slot', async () => {
-    await account('user-a', 100);
+    await account('link:user-a', 10);
     const retry = await create();
     await reviewWebsiteGame('admin', retry.jobId, 'approve-input', '', 'Fine');
     await context.sql`UPDATE generation_jobs SET status='failed' WHERE id=${retry.jobId}`;
-    await releaseWebsiteCredits(retry.jobId);
+    await releaseWebsiteHold(retry.jobId);
     await Promise.all([create(), create()]);
-    const attempts = await Promise.allSettled([retryWebsiteGame('user-a', retry.jobId), create()]);
+    const attempts = await Promise.allSettled([
+      retryWebsiteGame('link:user-a', retry.jobId),
+      create(),
+    ]);
     expect(attempts.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    expect(await getActiveWebsiteGames('user-a')).toHaveLength(3);
-    expect(await balance()).toBe(70);
+    expect(await getActiveWebsiteGames('link:user-a')).toHaveLength(3);
+    expect(await left()).toBe(7);
     expect((await getJob(retry.jobId))?.attempt).toBe(attempts[0].status === 'fulfilled' ? 2 : 1);
   });
   it('does not charge a retry when three other games are active', async () => {
-    await account('user-a', 100);
+    await account('link:user-a', 10);
     const retry = await create();
     await reviewWebsiteGame('admin', retry.jobId, 'approve-input', '', 'Fine');
     await context.sql`UPDATE generation_jobs SET status='failed' WHERE id=${retry.jobId}`;
-    await releaseWebsiteCredits(retry.jobId);
+    await releaseWebsiteHold(retry.jobId);
     await Promise.all([create(), create(), create()]);
-    await expect(retryWebsiteGame('user-a', retry.jobId)).rejects.toThrow('3 games in progress');
-    expect(await balance()).toBe(70);
+    await expect(retryWebsiteGame('link:user-a', retry.jobId)).rejects.toThrow(
+      '3 games in progress',
+    );
+    expect(await left()).toBe(7);
     expect((await getJob(retry.jobId))?.attempt).toBe(1);
   });
   it('cancels only the owner’s unreviewed queue entry and refunds once under replay', async () => {
     await account();
     const { id, jobId } = await create();
     await cancelWebsiteGame('other', jobId);
-    expect(await balance()).toBe(20);
-    await Promise.all(Array.from({ length: 6 }, () => cancelWebsiteGame('user-a', jobId)));
-    expect(await balance()).toBe(30);
+    expect(await left()).toBe(2);
+    await Promise.all(Array.from({ length: 6 }, () => cancelWebsiteGame('link:user-a', jobId)));
+    expect(await left()).toBe(3);
     expect(await getPublicGame(id)).toBeNull();
   });
   it('requires exact output version, keeps approved games unlisted, and honors owner publish/delete/restore', async () => {
@@ -916,28 +906,29 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     expect((await getPublicGame(id))?.status).toBe('ready');
     expect((await browseGames()).games).toHaveLength(0);
     await expect(manageGame('other', id, 'publish')).rejects.toThrow();
-    await manageGame('user-a', id, 'publish');
+    await manageGame('link:user-a', id, 'publish');
     expect((await browseGames({ q: 'moon', type: 'racing' })).games).toHaveLength(1);
-    await manageGame('user-a', id, 'unpublish');
+    await manageGame('link:user-a', id, 'unpublish');
     expect((await browseGames()).games).toHaveLength(0);
     expect(await getPublicGame(id)).not.toBeNull();
-    await manageGame('user-a', id, 'delete');
+    await manageGame('link:user-a', id, 'delete');
     expect(await getPublicGame(id)).toBeNull();
-    await manageGame('user-a', id, 'restore');
+    await manageGame('link:user-a', id, 'restore');
     expect(await getPublicGame(id)).not.toBeNull();
     expect((await browseGames()).games).toHaveLength(0);
-    expect(await balance()).toBe(20);
-    await releaseWebsiteCredits(jobId);
-    expect(await balance()).toBe(20);
+    await spend(jobId, 1);
+    expect(await left()).toBe(2);
+    await releaseWebsiteHold(jobId);
+    expect(await left()).toBe(2);
   });
-  it('rejects output once, returns credits, and never lists rejected content', async () => {
+  it('rejects output once, stops counting it, and never lists rejected content', async () => {
     await account();
     const { id, jobId } = await create();
     await reviewWebsiteGame('admin', jobId, 'reject', '', 'Not appropriate');
-    await Promise.all([releaseWebsiteCredits(jobId), releaseWebsiteCredits(jobId)]);
-    expect(await balance()).toBe(30);
+    await Promise.all([releaseWebsiteHold(jobId), releaseWebsiteHold(jobId)]);
+    expect(await left()).toBe(3);
     expect(await getPublicGame(id)).toBeNull();
-    await expect(manageGame('user-a', id, 'publish')).rejects.toThrow();
+    await expect(manageGame('link:user-a', id, 'publish')).rejects.toThrow();
   });
   it('explains failures in owner progress and library cards without exposing raw errors', async () => {
     await account();
@@ -950,17 +941,16 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
       message: 'Provider secret-token https://private.example/photo.jpg cost $5',
     };
     await context.sql`UPDATE generation_jobs SET status='failed',state=${JSON.stringify(row.state)}::jsonb WHERE id=${jobId}`;
-    const pending = (await websiteProgress('user-a', id))!;
-    expect(pending.summary).toContain('Your credits are being returned.');
-    await releaseWebsiteCredits(jobId);
-    const progress = (await websiteProgress('user-a', id))!;
-    const card = (await browseGames({ viewer: 'user-a', mine: true })).games[0];
+    const pending = (await websiteProgress('link:user-a', id))!;
+    expect(pending.summary).toContain('doesn’t count toward your games');
+    await releaseWebsiteHold(jobId);
+    const progress = (await websiteProgress('link:user-a', id))!;
+    const card = (await browseGames({ viewer: 'link:user-a', mine: true })).games[0];
     expect(progress.failure).toBe(
       'The image service blocked a requested image during its safety check.',
     );
     expect(card.failure).toBe(progress.failure);
-    expect(progress.summary).toContain('Your credits have been returned.');
-    expect(progress.summary).not.toContain('being returned');
+    expect(progress.summary).toBe(pending.summary);
     expect(progress.items.at(-1)?.message).toBe(progress.summary);
     expect(JSON.stringify({ card, progress })).not.toMatch(/secret-token|private\.example|\$5/);
     expect(await websiteProgress('other', id)).toBeNull();
@@ -969,78 +959,77 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
 
     // Some older records only saved the game's failure, with a JSON null job error.
     await context.sql`UPDATE generation_jobs SET state=jsonb_set(jsonb_set(state,'{game,failure}',state->'job'->'error'),'{job,error}','null'::jsonb) WHERE id=${jobId}`;
-    expect((await websiteProgress('user-a', id))?.failure).toBe(progress.failure);
-    expect((await browseGames({ viewer: 'user-a', mine: true })).games[0].failure).toBe(
+    expect((await websiteProgress('link:user-a', id))?.failure).toBe(progress.failure);
+    expect((await browseGames({ viewer: 'link:user-a', mine: true })).games[0].failure).toBe(
       progress.failure,
     );
 
-    await retryWebsiteGame('user-a', jobId);
-    expect((await websiteProgress('user-a', id))?.failure).toBeNull();
-    expect((await browseGames({ viewer: 'user-a', mine: true })).games[0].failure).toBeNull();
+    await retryWebsiteGame('link:user-a', jobId);
+    expect((await websiteProgress('link:user-a', id))?.failure).toBeNull();
+    expect((await browseGames({ viewer: 'link:user-a', mine: true })).games[0].failure).toBeNull();
   });
-  it('supports one retry at the original price and refunds its hold separately', async () => {
+  it('supports one retry, and neither failed attempt counts', async () => {
     await account();
-    const { id, jobId } = await create('user-a', randomUUID(), 'Dr. Lúna', await photoFile());
-    const photo = await readWebsitePhoto(id, 'user-a');
+    const { id, jobId } = await create('link:user-a', randomUUID(), 'Dr. Lúna', await photoFile());
+    const photo = await readWebsitePhoto(id, 'link:user-a');
     await reviewWebsiteGame('admin', jobId, 'approve-input', '', 'Fine');
     await context.sql`UPDATE generation_jobs SET status='failed' WHERE id=${jobId}`;
-    await releaseWebsiteCredits(jobId);
-    expect(await balance()).toBe(30);
-    expect((await browseGames({ viewer: 'user-a', mine: true })).games[0].retry).toEqual({
+    await releaseWebsiteHold(jobId);
+    expect(await left()).toBe(3);
+    expect((await browseGames({ viewer: 'link:user-a', mine: true })).games[0].retry).toEqual({
       available: true,
       jobId,
-      price: 10,
     });
     expect((await browseGames({ viewer: 'other', mine: true })).games).toHaveLength(0);
-    await context.sql`UPDATE arcade_settings SET price=25`;
-    const row = await retryWebsiteGame('user-a', jobId);
-    expect((await browseGames({ viewer: 'user-a', mine: true })).games[0].retry).toBeNull();
+    const row = await retryWebsiteGame('link:user-a', jobId);
+    expect((await browseGames({ viewer: 'link:user-a', mine: true })).games[0].retry).toBeNull();
     expect(row.attempt).toBe(2);
     expect(row.state.job!.creationBrief?.heroName).toBe('Dr. Lúna');
     expect(row.state.job!.hasPhoto).toBe(true);
-    expect(await readWebsitePhoto(id, 'user-a')).toEqual(photo);
+    expect(await readWebsitePhoto(id, 'link:user-a')).toEqual(photo);
     const checkpoint = context.blobs.get(row.checkpoint) as PassCheckpoint;
     expect(checkpoint.files[`staging/${jobId}/photo.jpg`]).toBe(photo!.toString('base64'));
-    expect(await balance()).toBe(20);
+    expect(await left()).toBe(2);
     await context.sql`UPDATE generation_jobs SET status='failed' WHERE id=${jobId}`;
-    await releaseWebsiteCredits(jobId);
-    expect(await balance()).toBe(30);
-    expect((await browseGames({ viewer: 'user-a', mine: true })).games[0].retry).toMatchObject({
-      available: false,
-      message: expect.stringContaining('one retry'),
-    });
-    await expect(retryWebsiteGame('user-a', jobId)).rejects.toThrow('cannot be retried');
+    await releaseWebsiteHold(jobId);
+    expect(await left()).toBe(3);
+    expect((await browseGames({ viewer: 'link:user-a', mine: true })).games[0].retry).toMatchObject(
+      {
+        available: false,
+        message: expect.stringContaining('one retry'),
+      },
+    );
+    await expect(retryWebsiteGame('link:user-a', jobId)).rejects.toThrow('cannot be retried');
   });
   it('does not offer or charge a retry when its saved checkpoint is being removed', async () => {
     await account();
     const { jobId } = await create();
     await reviewWebsiteGame('admin', jobId, 'approve-input', '', 'Fine');
     await context.sql`UPDATE generation_jobs SET status='failed',cleanup_pending=TRUE WHERE id=${jobId}`;
-    await releaseWebsiteCredits(jobId);
-    expect((await browseGames({ viewer: 'user-a', mine: true })).games[0].retry).toMatchObject({
-      available: false,
-      message: expect.stringContaining('no longer available'),
-    });
-    await expect(retryWebsiteGame('user-a', jobId)).rejects.toThrow('cannot be retried');
-    expect(await balance()).toBe(30);
+    await releaseWebsiteHold(jobId);
+    expect((await browseGames({ viewer: 'link:user-a', mine: true })).games[0].retry).toMatchObject(
+      {
+        available: false,
+        message: expect.stringContaining('no longer available'),
+      },
+    );
+    await expect(retryWebsiteGame('link:user-a', jobId)).rejects.toThrow('cannot be retried');
+    expect(await left()).toBe(3);
     expect((await getJob(jobId))?.attempt).toBe(1);
   });
-  it('accepts concurrent retry clicks once and holds the original credit price once', async () => {
+  it('accepts concurrent retry clicks once and counts the game once', async () => {
     await account();
     const { jobId } = await create();
     await reviewWebsiteGame('admin', jobId, 'approve-input', '', 'Fine');
     await context.sql`UPDATE generation_jobs SET status='failed' WHERE id=${jobId}`;
-    await releaseWebsiteCredits(jobId);
+    await releaseWebsiteHold(jobId);
     const results = await Promise.allSettled([
-      retryWebsiteGame('user-a', jobId),
-      retryWebsiteGame('user-a', jobId),
+      retryWebsiteGame('link:user-a', jobId),
+      retryWebsiteGame('link:user-a', jobId),
     ]);
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-    expect(await balance()).toBe(20);
+    expect(await left()).toBe(2);
     expect((await getJob(jobId))?.attempt).toBe(2);
-    expect(
-      await context.sql`SELECT id FROM credit_ledger WHERE operation_id=${`retry-hold:${jobId}`}`,
-    ).toHaveLength(1);
   });
   it('reserves spend atomically across requests, retains unknown charges and obeys the kill switch', async () => {
     await account();
@@ -1096,7 +1085,7 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
   });
   it('stores an immutable private version before approval and detects tampering', async () => {
     await account();
-    const { id, jobId } = await create('user-a', randomUUID(), '', await photoFile());
+    const { id, jobId } = await create('link:user-a', randomUUID(), '', await photoFile());
     await reviewWebsiteGame('admin', jobId, 'approve-input', '', 'Fine');
     await context.sql`UPDATE generation_jobs SET status='publishing' WHERE id=${jobId}`;
     const row = (await getJob(jobId))!,
@@ -1136,19 +1125,19 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
   });
   it('makes favorites idempotent and private, and removes inaccessible content from saved lists', async () => {
     await account();
-    await account('fan');
+    await account('link:fan');
     const { id, jobId } = await create();
     await ready(id, jobId);
-    await Promise.all(Array.from({ length: 6 }, () => setFavorite('fan', id, true)));
-    expect((await browseGames({ viewer: 'fan', favorites: true })).games[0].likes).toBe(1);
+    await Promise.all(Array.from({ length: 6 }, () => setFavorite('link:fan', id, true)));
+    expect((await browseGames({ viewer: 'link:fan', favorites: true })).games[0].likes).toBe(1);
     expect((await browseGames()).games).toHaveLength(0);
-    await manageGame('user-a', id, 'publish');
+    await manageGame('link:user-a', id, 'publish');
     expect((await browseGames({ sort: 'likes' })).games[0].likes).toBe(1);
     await reviewWebsiteGame('admin', jobId, 'takedown', '', 'Reported content');
-    expect((await browseGames({ viewer: 'fan', favorites: true })).games).toHaveLength(0);
+    expect((await browseGames({ viewer: 'link:fan', favorites: true })).games).toHaveLength(0);
     expect(await getPublicGame(id)).toBeNull();
   });
-  it.each(['guest:viewer', 'user:user-a'])(
+  it.each(['guest:viewer', 'user:link:user-a'])(
     'counts qualified plays and deduplicates replay for %s, including the creator',
     async (viewer) => {
       await account();
@@ -1163,13 +1152,13 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
         Array.from({ length: 6 }, () => finishPlay(id, viewer, ticket)),
       );
       expect(results.filter(Boolean)).toHaveLength(1);
-      expect((await browseGames({ viewer: 'user-a', mine: true })).games[0].plays).toBe(1);
+      expect((await browseGames({ viewer: 'link:user-a', mine: true })).games[0].plays).toBe(1);
       const next = (await startPlay(id, viewer))!;
       await context.sql`UPDATE arcade_play_tickets SET created_at=now()-interval '11 seconds' WHERE id=${next}`;
       expect(await finishPlay(id, viewer, next)).toBe(false);
       const beforeDelete = (await startPlay(id, viewer))!;
       await context.sql`UPDATE arcade_play_tickets SET created_at=now()-interval '11 seconds' WHERE id=${beforeDelete}`;
-      await manageGame('user-a', id, 'delete');
+      await manageGame('link:user-a', id, 'delete');
       expect(await startPlay(id, viewer)).toBeUndefined();
       expect(await finishPlay(id, viewer, beforeDelete)).toBe(false);
     },
@@ -1179,11 +1168,11 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     for (let i = 0; i < 3; i++) {
       const { id, jobId } = await create();
       await ready(id, jobId);
-      const ticket = (await startPlay(id, 'user:user-a'))!;
+      const ticket = (await startPlay(id, 'user:link:user-a'))!;
       await context.sql`UPDATE arcade_play_tickets SET created_at=now()-interval '11 seconds' WHERE id=${ticket}`;
-      expect(await finishPlay(id, 'user:user-a', ticket)).toBe(true);
+      expect(await finishPlay(id, 'user:link:user-a', ticket)).toBe(true);
     }
-    const { games } = await browseGames({ viewer: 'user-a', mine: true });
+    const { games } = await browseGames({ viewer: 'link:user-a', mine: true });
     expect(games).toHaveLength(3);
     expect(games.map((game) => game.plays)).toEqual([1, 1, 1]);
   });
@@ -1218,7 +1207,7 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     await reviewWebsiteGame('admin', jobId, 'approve-input', '', 'Fine');
     await context.sql`UPDATE generation_jobs SET status='running',run_id='test-failed-run',updated_at=now()-interval '2 minutes' WHERE id=${jobId}`;
     expect(await reconcileWebsiteJob(jobId)).toBe(true);
-    expect(await balance()).toBe(30);
+    expect(await left()).toBe(3);
     expect(await reconcileWebsiteJob(jobId)).toBe(false);
     expect((await getJob(jobId))?.status).toBe('failed');
   });

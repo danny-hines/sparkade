@@ -1,5 +1,5 @@
-// Local pg-backed client honoring the Neon tagged-template contract used by
-// lib/invites.ts: lazy query objects (execution starts on await, mirroring
+// Local pg-backed client honoring the Neon tagged-template contract the site
+// uses: queries that can be embedded in each other, lazy query objects (execution starts on await, mirroring
 // NeonQueryPromise), .query(text, params?) for raw SQL, .unsafe() for
 // interpolation-only fragments, and .transaction([...]) running the batch in
 // one BEGIN/COMMIT block. Test-only helper: never imported by app code.
@@ -21,11 +21,11 @@ export interface PgPoolLike {
 type RawFragment = { __neonRaw: string };
 
 function toParameterized(
-  strings: TemplateStringsArray,
+  strings: readonly string[],
   values: unknown[],
+  params: unknown[] = [],
 ): { text: string; params: unknown[] } {
   let text = '';
-  const params: unknown[] = [];
   strings.forEach((part, index) => {
     text += part;
     if (index < values.length) {
@@ -33,9 +33,9 @@ function toParameterized(
       if (value && typeof value === 'object' && '__neonRaw' in (value as Record<string, unknown>)) {
         text += (value as RawFragment).__neonRaw;
       } else if (value instanceof PgQuery) {
-        // Nested composition is not used by the invite domain; refusing
-        // keeps the adapter honest instead of silently mis-numbering $n.
-        throw new Error('pg-sql adapter: nested query composition is not supported');
+        // Renumbers the inner query's $n as part of this one.
+        if (!value.template) throw new Error('pg-sql adapter: only tagged templates can be nested');
+        text += toParameterized(value.template.strings, value.template.values, params).text;
       } else {
         params.push(value);
         text += `$${params.length}`;
@@ -52,8 +52,15 @@ class PgQuery {
   readonly params: unknown[];
   private executor: (text: string, params: unknown[]) => Promise<Row[]>;
   private started: Promise<Row[]> | null = null;
+  readonly template?: { strings: readonly string[]; values: unknown[] };
 
-  constructor(text: string, params: unknown[], executor: (text: string, params: unknown[]) => Promise<Row[]>) {
+  constructor(
+    text: string,
+    params: unknown[],
+    executor: (text: string, params: unknown[]) => Promise<Row[]>,
+    template?: { strings: readonly string[]; values: unknown[] },
+  ) {
+    this.template = template;
     this.text = text;
     this.params = params;
     this.executor = executor;
@@ -88,7 +95,7 @@ export function createLocalPgClient(pool: PgPoolLike): unknown {
 
   const tag = ((strings: TemplateStringsArray, ...values: unknown[]) => {
     const { text, params } = toParameterized(strings, values);
-    return new PgQuery(text, params, execute);
+    return new PgQuery(text, params, execute, { strings, values });
   }) as unknown as Record<string, unknown>;
 
   tag.query = (text: string, params: unknown[] = []) => new PgQuery(text, params, execute);
@@ -129,7 +136,7 @@ export function assertSafeSchemaName(name: string): void {
 }
 
 /** A unique, collision-free schema name per test run for full isolation. */
-export function randomTestSchema(prefix = 'invite_test'): string {
+export function randomTestSchema(prefix = 'site_test'): string {
   const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 0xffffffff).toString(36)}`;
   const name = `${prefix}_${suffix}`.toLowerCase().replace(/[^a-z0-9_]/g, '_');
   assertSafeSchemaName(name);

@@ -15,8 +15,8 @@ export interface NotificationSnapshot {
 export function notificationMessage(kind: GameNotification['kind']) {
   return {
     ready: 'Your game is ready to play',
-    rejected: 'Game rejected · credits returned',
-    failed: 'Generation failed · credits returned',
+    rejected: 'Your game did not pass the content check',
+    failed: 'Your game could not be finished',
     removed: 'Game removed from sharing',
   }[kind];
 }

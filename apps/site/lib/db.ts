@@ -1,8 +1,10 @@
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
 
-let sqlClient: NeonQueryFunction<false, false> | null = null;
+export type Sql = NeonQueryFunction<false, false>;
 
-export function getSql(): NeonQueryFunction<false, false> {
+let sqlClient: Sql | null = null;
+
+export function getSql(): Sql {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error('DATABASE_URL is not configured');
   if (!sqlClient) sqlClient = neon(databaseUrl);

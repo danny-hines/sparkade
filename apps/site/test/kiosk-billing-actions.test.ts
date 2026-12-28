@@ -39,12 +39,7 @@ function form() {
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(requireKioskBillingAdmin).mockResolvedValue({
-    userId: 'admin-a',
-    email: 'test@example.com',
-    displayName: 'Test',
-    authorized: true,
-  });
+  vi.mocked(requireKioskBillingAdmin).mockResolvedValue({ userId: 'admin-a' });
 });
 it('authorizes limit changes, including shared billing, using the signed-in actor', async () => {
   const data = form();

@@ -419,6 +419,14 @@ function mapKioskRow(row: KioskRow): ManagedKiosk {
   };
 }
 
+/** Paired kiosks this admin ID cannot see, because they were paired under another one. */
+export async function countOtherKiosks(ownerUserId: string): Promise<number> {
+  await ensureKioskSchema();
+  const [row] = await getSql()`SELECT count(*)::int AS kiosks FROM kiosks
+    WHERE owner_user_id<>${ownerUserId} AND revoked_at IS NULL`;
+  return Number(row.kiosks);
+}
+
 export async function listManagedKiosks(ownerUserId: string): Promise<ManagedKiosk[]> {
   await ensureKioskSchema();
   await import('./public-games').then((module) => module.ensurePublicGamesSchema());

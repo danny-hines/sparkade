@@ -9,7 +9,7 @@ import { UsernameError } from '@/lib/usernames';
 
 export async function changeUsernameAction(_previous: { error: string }, form: FormData) {
   const member = await getSiteMember();
-  if (!member) redirect('/sign-in?redirect_url=/me/profile');
+  if (!member) redirect('/join?next=/me/profile');
   const value = form.get('username');
   try {
     if (typeof value !== 'string') throw new UsernameError('Enter a username.');

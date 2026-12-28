@@ -1,7 +1,7 @@
 import { getRun } from 'workflow/api';
 import { getSql } from './db';
 import { ensureArcadeSchema, env } from './arcade';
-import { releaseWebsiteCredits } from './website-generation';
+import { releaseWebsiteHold } from './website-generation';
 
 /** Runtime-level failures (such as replay divergence) bypass the workflow's catch block. */
 export async function reconcileWebsiteJob(id: string): Promise<boolean> {
@@ -24,9 +24,9 @@ export async function reconcileWebsiteJob(id: string): Promise<boolean> {
   const changed = await sql`UPDATE generation_jobs SET status='failed',updated_at=now()
     WHERE id=${id} AND run_id=${row.run_id} AND status IN ('queued','running','waiting-network','publishing') RETURNING id`;
   if (!changed.length) return false;
-  await sql`UPDATE public_games p SET status='failed',stage='failed',message='Generation stopped. Your credits have been returned.',updated_at=now()
+  await sql`UPDATE public_games p SET status='failed',stage='failed',message='Generation stopped.',updated_at=now()
     FROM arcade_generations g WHERE g.job_id=${id} AND g.environment=${env()} AND g.game_id=p.id AND p.deleted_at IS NULL`;
-  await releaseWebsiteCredits(id);
+  await releaseWebsiteHold(id);
   return true;
 }
 

@@ -6,7 +6,7 @@ export const metadata = { title: 'Edit profile', robots: { index: false, follow:
 
 export default async function EditProfilePage() {
   const user = await viewer();
-  if (!user) redirect('/sign-in?redirect_url=/me/profile');
+  if (!user) redirect('/join?next=/me/profile');
   return (
     <SiteFrame active="profile">
       <section className="arc-hero">

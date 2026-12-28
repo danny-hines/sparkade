@@ -17,18 +17,16 @@ export async function saveCreationSettings(form: FormData) {
   const admin = await requireAdminIdentity();
   await ensureArcadeSchema();
   const enabled = form.get('enabled') === 'on',
-    price = Number(form.get('price'));
+    estimate = Number(form.get('gameEstimate'));
   const game = Number(form.get('gameCap')),
     daily = Number(form.get('dailyCap')),
     total = Number(form.get('totalCap'));
   if (
-    !Number.isInteger(price) ||
-    price < 1 ||
-    price > 10000 ||
+    !(estimate >= 0.01 && estimate <= 100) ||
     [game, daily, total].some((n) => !Number.isFinite(n) || n < 0 || n > 10000) ||
     (enabled && Math.min(game, daily, total) <= 0)
   )
-    settingsNotice('Set a positive credit price and valid dollar limits before enabling creation.');
+    settingsNotice('Set a typical game cost and valid dollar limits before enabling creation.');
   if (
     enabled &&
     (process.env.SPARKADE_GENERATION_BACKEND !== 'vercel' ||
@@ -44,10 +42,10 @@ export async function saveCreationSettings(form: FormData) {
   const sql = getSql();
   await sql.transaction([
     sql`SELECT pg_advisory_xact_lock(hashtext(${`arcade-spend:${env()}`}))`,
-    sql`INSERT INTO arcade_settings(environment,enabled,price,game_cap,daily_cap,total_cap) VALUES(${env()},${enabled},${price},${game},${daily},${total})
-      ON CONFLICT(environment) DO UPDATE SET enabled=EXCLUDED.enabled,price=EXCLUDED.price,game_cap=EXCLUDED.game_cap,daily_cap=EXCLUDED.daily_cap,total_cap=EXCLUDED.total_cap`,
+    sql`INSERT INTO arcade_settings(environment,enabled,game_estimate,game_cap,daily_cap,total_cap) VALUES(${env()},${enabled},${estimate},${game},${daily},${total})
+      ON CONFLICT(environment) DO UPDATE SET enabled=EXCLUDED.enabled,game_estimate=EXCLUDED.game_estimate,game_cap=EXCLUDED.game_cap,daily_cap=EXCLUDED.daily_cap,total_cap=EXCLUDED.total_cap`,
     sql`INSERT INTO admin_audit_events(id,environment,actor_user_id,action,target_type,target_id,details_json)
-      VALUES(${randomUUID()},${env()},${admin.userId},'creation-settings','environment',${env()},${JSON.stringify({ enabled, price, game, daily, total })}::jsonb)`,
+      VALUES(${randomUUID()},${env()},${admin.userId},'creation-settings','environment',${env()},${JSON.stringify({ enabled, estimate, game, daily, total })}::jsonb)`,
   ]);
   revalidatePath('/', 'layout');
   redirect('/admin/creation?notice=Settings+saved');

@@ -22,11 +22,11 @@ export default async function MyGame({
   searchParams: Promise<{ notice?: string }>;
 }) {
   const user = await viewer();
-  if (!user) redirect('/sign-in?redirect_url=/me');
+  if (!user) redirect('/join?next=/me');
   await ensureArcadeSchema();
   const { id } = await params;
   const [game] =
-    await getSql()`SELECT p.*,g.prompt,g.job_id,g.price,g.settlement,g.input_review,g.admin_bypass,g.review_policy,j.run_id,j.attempt,
+    await getSql()`SELECT p.*,g.prompt,g.job_id,g.settlement,g.input_review,g.admin_bypass,g.review_policy,j.run_id,j.attempt,
     j.checkpoint<>'' AS has_checkpoint,j.cleanup_pending,j.status AS job_status,
     j.state->'job'->'creationBrief'->>'heroName' AS hero_name,
     j.state->'job'->>'hasPhoto'='true' AND j.checkpoint<>'' AND NOT j.cleanup_pending
@@ -86,8 +86,7 @@ export default async function MyGame({
           {progress?.failure && <p>{progress.failure}</p>}
           {retry.available && (
             <p>
-              Retry with your saved idea, hero name, and photo. Each game gets one retry; credits
-              are returned if that attempt fails too.
+              Try again with your saved idea, hero name, and photo. Each game gets one more try.
             </p>
           )}
           <RetryGameControl retry={retry} className="arc-button" />
@@ -104,13 +103,6 @@ export default async function MyGame({
         )}
         <p className="arc-prompt">{game.prompt}</p>
         {game.has_photo && <SourcePhoto gameId={id} />}
-        <p>
-          {game.settlement === 'held'
-            ? `${game.price} credits reserved until your game is ready.`
-            : game.settlement === 'released'
-              ? `${game.price} credits returned to your balance.`
-              : `${game.price} credits spent.`}
-        </p>
         {!terminal && (
           <>
             <p>
@@ -137,7 +129,7 @@ export default async function MyGame({
         {game.input_review === 'pending' && game.job_status === 'queued' && !game.run_id && (
           <form action={cancelGameAction}>
             <input type="hidden" name="jobId" value={game.job_id} />
-            <SubmitButton className="arc-button-secondary">Cancel and return credits</SubmitButton>
+            <SubmitButton className="arc-button-secondary">Cancel</SubmitButton>
           </form>
         )}
         <OwnerControls

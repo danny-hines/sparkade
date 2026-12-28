@@ -15,13 +15,14 @@ export default async function CreationAdmin({
   const config = await settings(),
     sql = getSql();
   const [queue, spend] = await Promise.all([
-    sql`SELECT g.*,j.status,j.attempt,j.updated_at,p.title,p.version_hash,p.moderation,u.handle,
+    sql`SELECT g.*,l.label AS link_label,j.status,j.attempt,j.updated_at,p.title,p.version_hash,p.moderation,u.handle,
       j.state->'job'->'creationBrief'->>'heroName' AS hero_name,
       j.state->'job'->>'hasPhoto'='true' AND j.checkpoint<>'' AND NOT j.cleanup_pending
         AND j.status NOT IN ('done','canceled') AND g.input_review<>'rejected' AND p.deleted_at IS NULL AS has_photo,
       (SELECT COALESCE(sum(COALESCE(charged,reserved)),0) FROM arcade_spend s WHERE s.job_id=g.job_id) AS cost
       FROM arcade_generations g JOIN generation_jobs j ON j.id=g.job_id JOIN public_games p ON p.id=g.game_id
       JOIN arcade_profiles u ON u.environment=g.environment AND u.user_id=g.user_id
+      LEFT JOIN friend_links l ON l.environment=g.environment AND g.user_id='link:'||l.id
       WHERE g.environment=${env()} ORDER BY (g.settlement='held') DESC,g.created_at DESC LIMIT 100`,
     sql`SELECT COALESCE(sum(COALESCE(charged,reserved)),0) AS total,
       COALESCE(sum(COALESCE(charged,reserved)) FILTER(WHERE created_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),0) AS today,
@@ -68,15 +69,16 @@ export default async function CreationAdmin({
             </span>
           </label>
           <label>
-            Credits per game
+            Typical cost of a game (USD), used to count games left on a link
             <input
               className="arc-input"
               type="number"
-              name="price"
-              min={1}
-              max={10000}
+              name="gameEstimate"
+              min={0.01}
+              max={100}
+              step="0.01"
               required
-              defaultValue={config.price}
+              defaultValue={config.gameEstimate}
             />
           </label>
           {[
@@ -132,8 +134,8 @@ export default async function CreationAdmin({
               <p>{g.prompt}</p>
               {g.has_photo && <SourcePhoto gameId={g.game_id} />}
               <p>
-                {g.price} credits {g.settlement} · ${Number(g.cost).toFixed(2)} provider exposure ·
-                attempt {g.attempt}
+                {g.link_label ? `Link: ${g.link_label}` : 'Admin'} · ${Number(g.cost).toFixed(2)}{' '}
+                provider exposure · attempt {g.attempt}
               </p>
               {g.status === 'review' ? (
                 <a className="arc-button" href={`/admin/creation/${g.game_id}`}>
@@ -159,7 +161,7 @@ export default async function CreationAdmin({
                       Approve idea & generate
                     </button>
                     <button className="arc-button-secondary" name="decision" value="reject">
-                      Reject & refund
+                      Reject
                     </button>
                   </div>
                 </form>

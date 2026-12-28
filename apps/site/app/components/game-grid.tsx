@@ -58,9 +58,9 @@ export function GameGrid({
                         : game.jobStatus === 'review'
                           ? 'Waiting for game review'
                           : game.jobStatus === 'canceled'
-                            ? 'Canceled · credits returned'
+                            ? 'Canceled'
                             : game.jobStatus === 'failed'
-                              ? 'Failed · credits returned'
+                              ? 'Couldn’t be finished'
                               : `Creating · ${game.stage.replaceAll('-', ' ')}`}
               </p>
               {game.failure && <p className="arc-fine-print">{game.failure}</p>}

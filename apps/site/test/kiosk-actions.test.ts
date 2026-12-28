@@ -25,12 +25,7 @@ function form(title = 'Event Arcade', tagline = 'Welcome!') {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(requireAdminIdentity).mockResolvedValue({
-    userId: 'admin-1',
-    email: 'admin@example.com',
-    displayName: 'Admin',
-    authorized: true,
-  });
+  vi.mocked(requireAdminIdentity).mockResolvedValue({ userId: 'admin-1' });
   vi.mocked(updateManagedKiosk).mockResolvedValue(true);
 });
 

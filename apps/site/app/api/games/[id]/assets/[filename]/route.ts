@@ -14,7 +14,7 @@ export async function GET(
     await getSql()`SELECT owner_id,moderation,deleted_at FROM public_games WHERE id=${id} AND environment=${env()}`;
   if (!game || game.deleted_at) return new Response(null, { status: 404 });
   if (game.moderation !== 'approved') {
-    if (!(await getAdminIdentity())?.authorized) return new Response(null, { status: 404 });
+    if (!(await getAdminIdentity())) return new Response(null, { status: 404 });
   }
   const final = await readWebsiteFinal(id),
     asset = final?.bundle.manifest.assets.find((a) => a.filename === filename);

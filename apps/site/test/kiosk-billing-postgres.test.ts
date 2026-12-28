@@ -6,7 +6,7 @@ import { metaApiKeyFor } from '@sparkade/server/providers/base';
 import { MetaImageAdapter } from '@sparkade/server/providers/meta-image';
 import { MetaProvider } from '@sparkade/server/providers/meta';
 import { createLocalPgClient, randomTestSchema } from './pg-sql';
-import type { Sql } from '../lib/invites';
+import type { Sql } from '../lib/db';
 
 const context = vi.hoisted(() => ({
   sql: null as unknown as Sql,

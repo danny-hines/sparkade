@@ -26,10 +26,10 @@ function signedIn() {
   >);
 }
 describe('username action authorization', () => {
-  it('requires an invited session before mutating', async () => {
+  it('requires someone signed in before mutating', async () => {
     vi.mocked(getSiteMember).mockResolvedValue(null);
     await expect(changeUsernameAction({ error: '' }, form())).rejects.toThrow(
-      'REDIRECT:/sign-in?redirect_url=/me/profile',
+      'REDIRECT:/join?next=/me/profile',
     );
     expect(changeUsername).not.toHaveBeenCalled();
   });

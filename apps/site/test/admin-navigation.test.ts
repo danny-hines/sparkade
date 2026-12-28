@@ -25,12 +25,7 @@ import {
 } from '../app/admin/actions';
 import { claimKioskPairing, updateManagedKiosk, revokeManagedKiosk } from '../lib/kiosks';
 import { setPublicGameFeedVisibility } from '../lib/public-games';
-const identity = {
-  userId: 'admin-one',
-  email: 'test@example.com',
-  displayName: 'Admin',
-  authorized: true,
-};
+const identity = { userId: 'admin-one' };
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(requireAdminIdentity).mockResolvedValue(identity);
@@ -58,12 +53,8 @@ describe('admin page access', () => {
   it('preserves the requested page through guest sign-in', async () => {
     vi.mocked(getAdminIdentity).mockResolvedValue(null);
     await expect(getAdminPageIdentity('/admin/creation/bcd2345')).rejects.toThrow(
-      'REDIRECT:/sign-in?redirect_url=%2Fadmin%2Fcreation%2Fbcd2345',
+      'REDIRECT:/admin/sign-in?next=%2Fadmin%2Fcreation%2Fbcd2345',
     );
-  });
-  it('does not admit a signed-in non-admin', async () => {
-    vi.mocked(getAdminIdentity).mockResolvedValue({ ...identity, authorized: false });
-    expect(await getAdminPageIdentity('/admin/invites')).toBeNull();
   });
   it('returns the verified admin identity for data scoping', async () => {
     vi.mocked(getAdminIdentity).mockResolvedValue(identity);

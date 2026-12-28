@@ -17,12 +17,12 @@ export default function TermsPage() {
         how we handle your information.
       </p>
 
-      <h2>Your account and use of the service</h2>
+      <h2>Your link and use of the service</h2>
       <p>
-        Provide accurate account information, protect your sign-in credentials, and use Sparkade
-        only where you are legally permitted to do so. If you need a parent or guardian&apos;s
-        permission to use the service, obtain it before using Sparkade. Tell us if you believe
-        someone has accessed your account without permission.
+        Making games needs a personal link. Keep yours private: anyone who has it can use it as you.
+        Use Sparkade only where you are legally permitted to do so. If you need a parent or
+        guardian&apos;s permission to use the service, obtain it before using Sparkade. Tell us if
+        you believe someone is using your link without permission.
       </p>
 
       <h2>Your ideas, photos, and games</h2>
@@ -48,19 +48,19 @@ export default function TermsPage() {
       <p>
         Do not submit unlawful content, infringe someone else&apos;s rights, impersonate others,
         upload harmful software, harass people, or attempt to bypass access controls, content
-        review, credit limits, or other protections. We may restrict accounts or remove content to
+        review, usage limits, or other protections. We may turn off links or remove content to
         address misuse, security issues, legal requirements, or violations of these terms.
       </p>
 
-      <h2>Credits and availability</h2>
+      <h2>Limits and availability</h2>
       <p>
-        Credits are used for game creation according to the price shown before submission. Invite
-        offers may have eligibility conditions, expiration dates, and limited availability. Credits
-        are service credits, not money, and cannot be redeemed for cash.
+        Making games with a link is free for you, up to that link&apos;s limit. The number of games
+        left is an estimate, because some games cost more to make than others. A link may expire or
+        be turned off, and what is left on it is not money and cannot be redeemed for cash.
       </p>
       <p>
-        Sparkade is in beta. Features may change, creation may be paused, and games or accounts may
-        be temporarily unavailable. We do not guarantee uninterrupted availability or that every
+        Sparkade is in beta. Features may change, creation may be paused, and games may be
+        temporarily unavailable. We do not guarantee uninterrupted availability or that every
         generation request will produce a usable game. Nothing in these terms limits rights that
         applicable law does not allow us to limit.
       </p>
@@ -69,7 +69,7 @@ export default function TermsPage() {
       <p>
         We may update these terms as the service changes and will provide notice of material
         changes. Contact <a href="mailto:dannyhines@gmail.com">dannyhines@gmail.com</a> for support,
-        questions about these terms, or account and content requests.
+        questions about these terms, or content requests.
       </p>
     </LegalPage>
   );

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('@clerk/nextjs/server', () => ({ auth: vi.fn() }));
-vi.mock('../lib/signup-auth', () => ({ getSignupIdentity: vi.fn() }));
-vi.mock('../lib/admin-auth', () => ({ getAdminIdentity: vi.fn(), requireAdminIdentity: vi.fn() }));
+vi.mock('../lib/site-access', () => ({ getSiteMember: vi.fn() }));
+vi.mock('../lib/admin-auth', () => ({ requireAdminIdentity: vi.fn() }));
 vi.mock('../lib/website-generation', () => ({
   createWebsiteGame: vi.fn(),
   resumeAdminWebsiteGame: vi.fn(),
@@ -17,8 +16,8 @@ vi.mock('next/navigation', () => ({
     throw new Error(`REDIRECT:${url}`);
   },
 }));
-import { getSignupIdentity } from '../lib/signup-auth';
-import { getAdminIdentity, requireAdminIdentity } from '../lib/admin-auth';
+import { getSiteMember } from '../lib/site-access';
+import { requireAdminIdentity } from '../lib/admin-auth';
 import {
   createWebsiteGame,
   resumeAdminWebsiteGame,
@@ -34,12 +33,7 @@ import { generateGameWorkflow } from '../workflows/generate-game';
 import { start } from 'workflow/api';
 import { ArcadeError, ActiveGameError } from '../lib/arcade';
 
-const admin = {
-  userId: 'session-owner',
-  authorized: true,
-  email: 'admin@example.test',
-  displayName: 'Admin',
-};
+const admin = { userId: 'session-owner' };
 function form() {
   const f = new FormData();
   Object.entries({
@@ -57,12 +51,7 @@ function form() {
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(getSignupIdentity).mockResolvedValue({
-    userId: admin.userId,
-    emailVerified: true,
-    createdAt: Date.now(),
-  });
-  vi.mocked(getAdminIdentity).mockResolvedValue({ ...admin, authorized: false });
+  vi.mocked(getSiteMember).mockResolvedValue({ userId: 'session-owner', admin: false, link: null });
   vi.mocked(createWebsiteGame).mockResolvedValue('game-id');
   vi.mocked(resumeWebsiteGame).mockResolvedValue({ id: 'job-id', attempt: 1 } as NonNullable<
     Awaited<ReturnType<typeof resumeWebsiteGame>>
@@ -92,9 +81,9 @@ describe('website retry action', () => {
     expect(retryWebsiteGame).toHaveBeenCalledTimes(1);
   });
   it('shows admission errors without dispatching or claiming the retry was saved', async () => {
-    vi.mocked(retryWebsiteGame).mockRejectedValue(new ArcadeError('You need more credits.'));
+    vi.mocked(retryWebsiteGame).mockRejectedValue(new ArcadeError('Your link has expired.'));
     await expect(retryGameAction(form())).rejects.toThrow(
-      'REDIRECT:/me?notice=You%20need%20more%20credits.',
+      'REDIRECT:/me?notice=Your%20link%20has%20expired.',
     );
     vi.mocked(retryWebsiteGame).mockRejectedValue(new Error('private database error'));
     await expect(retryGameAction(form())).rejects.toThrow(
@@ -102,13 +91,9 @@ describe('website retry action', () => {
     );
     expect(start).not.toHaveBeenCalled();
   });
-  it('requires a verified account before holding credits or dispatching a retry', async () => {
-    vi.mocked(getSignupIdentity).mockResolvedValue({
-      userId: 'session-owner',
-      emailVerified: false,
-      createdAt: Date.now(),
-    });
-    await expect(retryGameAction(form())).rejects.toThrow('REDIRECT:/sign-in');
+  it('requires someone signed in before dispatching a retry', async () => {
+    vi.mocked(getSiteMember).mockResolvedValue(null);
+    await expect(retryGameAction(form())).rejects.toThrow('REDIRECT:/join?next=/me');
     expect(retryWebsiteGame).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
   });
@@ -124,7 +109,7 @@ describe('website creation authorization and dispatch', () => {
     });
     expect(start).not.toHaveBeenCalled();
   });
-  it('ignores forged form roles and owner; ordinary users dispatch into automated review', async () => {
+  it('takes the owner from the session, not the form, and dispatches into automated review', async () => {
     await expect(createGameAction({ error: '' }, form())).rejects.toThrow(
       'REDIRECT:/me/games/game-id',
     );
@@ -135,58 +120,28 @@ describe('website creation authorization and dispatch', () => {
       'submission-key-123',
       'Hero',
       null,
-      { ...admin, authorized: false },
     );
     expect(resumeAdminWebsiteGame).not.toHaveBeenCalled();
     expect(resumeWebsiteGame).toHaveBeenCalledWith(admin.userId, 'game-id');
     expect(start).toHaveBeenCalledWith(generateGameWorkflow, ['job-id', 1]);
   });
-  it('uses the server admin identity and dispatches accepted games immediately', async () => {
-    vi.mocked(getAdminIdentity).mockResolvedValue(admin);
-    await expect(createGameAction({ error: '' }, form())).rejects.toThrow(
-      'REDIRECT:/me/games/game-id',
-    );
-    expect(createWebsiteGame).toHaveBeenLastCalledWith(
-      'session-owner',
-      'Moon race',
-      'racing',
-      'submission-key-123',
-      'Hero',
-      null,
-      admin,
-    );
-    expect(resumeWebsiteGame).toHaveBeenCalledWith(admin.userId, 'game-id');
-    expect(start).toHaveBeenCalledWith(generateGameWorkflow, ['job-id', 1]);
-  });
-  it('uses the authenticated owner regardless of admin identity and does not redispatch a running game', async () => {
-    vi.mocked(getAdminIdentity).mockResolvedValue({ ...admin, userId: 'different-admin' });
-    await expect(createGameAction({ error: '' }, form())).rejects.toThrow('REDIRECT:');
-    expect(start).toHaveBeenCalledTimes(1);
-    vi.mocked(start).mockClear();
-    vi.mocked(getAdminIdentity).mockResolvedValue(admin);
+  it('does not redispatch a running game', async () => {
     vi.mocked(resumeWebsiteGame).mockResolvedValue(null);
     await expect(createGameAction({ error: '' }, form())).rejects.toThrow('REDIRECT:');
     expect(start).not.toHaveBeenCalled();
   });
   it('keeps accepted games recoverable after dispatch failure', async () => {
-    vi.mocked(getAdminIdentity).mockResolvedValue(admin);
     vi.mocked(start).mockRejectedValue(new Error('private provider failure'));
     await expect(createGameAction({ error: '' }, form())).rejects.toThrow(
       'REDIRECT:/me/games/game-id?notice=Your%20game%20is%20saved.',
     );
     expect(createWebsiteGame).toHaveBeenCalledTimes(1);
   });
-  it('requires verified signup before admission or dispatch', async () => {
-    vi.mocked(getSignupIdentity).mockResolvedValue(null);
-    await expect(createGameAction({ error: '' }, form())).rejects.toThrow('REDIRECT:/sign-in');
-    vi.mocked(getSignupIdentity).mockResolvedValue({
-      userId: admin.userId,
-      emailVerified: false,
-      createdAt: Date.now(),
-    });
-    expect(await createGameAction({ error: '' }, form())).toEqual({
-      error: 'Verify your email before creating a game.',
-    });
+  it('requires someone signed in before admission or dispatch', async () => {
+    vi.mocked(getSiteMember).mockResolvedValue(null);
+    await expect(createGameAction({ error: '' }, form())).rejects.toThrow(
+      'REDIRECT:/join?next=/create',
+    );
     expect(createWebsiteGame).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
   });

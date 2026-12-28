@@ -1,5 +1,7 @@
 import { rejectionMessage } from './content-policy';
 
+export const CONTENT_CHECK_FAILED = 'The content check could not finish.';
+
 interface FailureContext {
   status: string | null;
   moderation: string;
@@ -31,7 +33,11 @@ export function generationFailureCopy(failure: unknown): string {
     error.message === 'Provider usage exceeded its reservation; creation has been paused.'
   )
     return 'Creation was paused or reached a generation limit before this game could finish.';
-  if (error.message === 'The content check could not finish. Your credits will be returned.')
+  // The second form is on games that failed before credits were removed.
+  if (
+    error.message === CONTENT_CHECK_FAILED ||
+    error.message === 'The content check could not finish. Your credits will be returned.'
+  )
     return 'The content-check service couldn’t finish checking this game.';
   if (error.message === 'Source photo unavailable for content check.')
     return 'Your saved photo couldn’t be loaded for the content check.';

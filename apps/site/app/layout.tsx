@@ -1,4 +1,3 @@
-import { ClerkProvider } from '@clerk/nextjs';
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
@@ -49,9 +48,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
   return (
     <html lang="en" className={pressStart.variable} data-scroll-behavior="smooth">
       <body>
-        <ClerkProvider signInUrl="/sign-in" signUpUrl="/sign-up">
-          <NotificationProvider>{children}</NotificationProvider>
-        </ClerkProvider>
+        <NotificationProvider>{children}</NotificationProvider>
       </body>
     </html>
   );

@@ -1,8 +1,8 @@
-import { UserButton } from '@clerk/nextjs';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { NotificationBell } from '../components/notifications';
+import { SignOutButton } from '../components/sign-out-button';
 import { AdminNav } from './admin-nav';
 import { adminPageIdentity } from './page-access';
 import './admin.css';
@@ -13,21 +13,6 @@ export default async function AdminLayout({ children }: Readonly<{ children: Rea
   const identity = await adminPageIdentity();
   // Anonymous page guards redirect to sign-in with their exact return URL.
   if (!identity) return <>{children}</>;
-  if (!identity.authorized)
-    return (
-      <>
-        <main className="admin-page admin-access-page">
-          <section className="admin-access-card">
-            <span className="admin-kicker">Operator access</span>
-            <h1>Signed in, but not cleared.</h1>
-            <p>{identity.reason}</p>
-            <p className="admin-muted">Signed in as {identity.email || identity.userId}</p>
-            <Link href="/">Back to the arcade</Link>
-            <UserButton />
-          </section>
-        </main>
-      </>
-    );
   return (
     <>
       <div className="admin-page">
@@ -45,9 +30,8 @@ export default async function AdminLayout({ children }: Readonly<{ children: Rea
           </Link>
           <div className="admin-account">
             <Link href="/">View site ↗</Link>
-            <span>{identity.displayName}</span>
             <NotificationBell />
-            <UserButton />
+            <SignOutButton />
           </div>
         </header>
         <div className="admin-nav-bar">

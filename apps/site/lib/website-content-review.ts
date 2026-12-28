@@ -8,17 +8,14 @@ import { providerUsageEvent } from '@sparkade/server/pipeline/durable-provider';
 import type { PassCheckpoint, ProviderTask } from '@sparkade/server/pipeline/durable-pass';
 import type { CloudGameBundle, CompleteRequest } from '@sparkade/shared';
 import { getSql } from './db';
+import { CONTENT_CHECK_FAILED } from './website-failure';
 import { ArcadeError, env } from './arcade';
 import { readPrivate } from './generation/storage';
 import { readCheckpointFile } from './generation/checkpoints';
 import { acquireSlot, releaseSlot, type GenerationRow } from './generation/store';
 import { websiteSpendPolicy } from './website-spend';
 import { MetaBudgetError, MetaCapacityError } from './kiosk-meta-spend';
-import {
-  assertWebsiteRunnable,
-  releaseWebsiteCredits,
-  websiteGeneration,
-} from './website-generation';
+import { assertWebsiteRunnable, releaseWebsiteHold, websiteGeneration } from './website-generation';
 import {
   CONTENT_POLICY,
   CONTENT_REVIEW_PROMPT,
@@ -64,7 +61,7 @@ export async function reviewContent(
         );
       if (current?.lease_until && new Date(current.lease_until).getTime() > Date.now())
         throw new RetryableError('Content check in progress', { retryAfter: '15s' });
-      throw new FatalError('The content check could not finish. Your credits will be returned.');
+      throw new FatalError(CONTENT_CHECK_FAILED);
     }
     try {
       await assertWebsiteRunnable(row, phase === 'input');
@@ -121,7 +118,7 @@ export async function reviewContent(
       }
       if (Number(claimed[0]!.provider_attempts) < 2 && !(error instanceof ArcadeError))
         throw new RetryableError('Content check temporarily unavailable', { retryAfter: '15s' });
-      throw new FatalError('The content check could not finish. Your credits will be returned.');
+      throw new FatalError(CONTENT_CHECK_FAILED);
     }
   } finally {
     await releaseSlot(slot);
@@ -142,7 +139,7 @@ async function rejectGame(row: GenerationRow, verdict: ContentVerdict) {
       WHERE g.job_id=${row.id} AND g.environment=${env()} AND g.game_id=p.id AND g.input_review='rejected'
       AND j.id=g.job_id AND j.attempt=${row.attempt} AND j.status='failed'`,
   ]);
-  await releaseWebsiteCredits(row.id);
+  await releaseWebsiteHold(row.id);
 }
 export async function reviewWebsiteInput(row: GenerationRow): Promise<boolean> {
   if (!row.owner.startsWith('website:')) return true;

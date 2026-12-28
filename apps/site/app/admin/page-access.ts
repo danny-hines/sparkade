@@ -8,6 +8,6 @@ export const adminPageIdentity = cache(getAdminIdentity);
 // reading privileged data; server actions retain their independent auth checks.
 export async function getAdminPageIdentity(returnTo: string) {
   const identity = await adminPageIdentity();
-  if (!identity) redirect(`/sign-in?redirect_url=${encodeURIComponent(returnTo)}`);
-  return identity.authorized ? identity : null;
+  if (!identity) redirect(`/admin/sign-in?next=${encodeURIComponent(returnTo)}`);
+  return identity;
 }

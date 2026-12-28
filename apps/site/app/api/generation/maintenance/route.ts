@@ -2,7 +2,7 @@ import { reconcileWebsiteJob } from '@/lib/website-recovery';
 import { start } from 'workflow/api';
 import { generateGameWorkflow } from '@/workflows/generate-game';
 import { ensureArcadeSchema, env } from '@/lib/arcade';
-import { releaseWebsiteCredits } from '@/lib/website-generation';
+import { releaseWebsiteHold } from '@/lib/website-generation';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { getSql } from '@/lib/db';
 import { ensureGenerationSchema, prefix, scope } from '@/lib/generation/store';
@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   const unsettled =
     await sql`SELECT g.job_id FROM arcade_generations g JOIN generation_jobs j ON j.id=g.job_id
     WHERE g.environment=${env()} AND g.settlement='held' AND j.status IN ('failed','canceled') LIMIT 100`;
-  for (const row of unsettled) await releaseWebsiteCredits(String(row.job_id));
+  for (const row of unsettled) await releaseWebsiteHold(String(row.job_id));
   const queued =
     await sql`SELECT j.id,j.attempt FROM generation_jobs j JOIN arcade_generations g ON g.job_id=j.id
     JOIN arcade_settings s ON s.environment=g.environment WHERE g.environment=${env()} AND g.settlement='held'

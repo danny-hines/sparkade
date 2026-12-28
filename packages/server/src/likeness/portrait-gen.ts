@@ -9,6 +9,7 @@ import type {
   MetaImageEditRequest,
   MetaImageResult,
 } from '../providers/meta-image';
+import { PAINTED_PICTURE_LOOK, type SpriteStyle } from '../assets/sprite-style';
 import type { FaceFeatures } from './features';
 
 /** Runner-injectable seam around MetaImageAdapter.edit(). */
@@ -32,7 +33,15 @@ export interface LikenessImageGenerationOptions {
   /** Boards anchor likeness to the photo and rendering style to key art.
    * Adventure additionally supplies its approved gameplay hero. */
   referenceLayout?: 'photo' | 'game-hero-board' | 'adventure-hero-board';
+  /** `painted`: in the painted look of a V2 game's cover, and kept at
+   * PAINTED_PORTRAIT_SIZE. `pixel` (the default): the older games' pixel art. */
+  style?: SpriteStyle;
 }
+
+/** The story card's portrait box is PORTRAIT_SIZE units wide and the screen has
+ * two pixels to the unit, so a painted portrait is seen pixel for pixel. Any
+ * kiosk draws one of this size: it scales whatever it is given to the box. */
+export const PAINTED_PORTRAIT_SIZE = PORTRAIT_SIZE * 2;
 
 export const GENERATED_PORTRAIT_PROMPT_VERSION = 'generated-portrait-v6';
 export const GENERATED_DEFEAT_PORTRAIT_PROMPT_VERSION = 'generated-defeat-portrait-v6';
@@ -47,8 +56,13 @@ function boardInstruction(layout: LikenessImageGenerationOptions['referenceLayou
   return '';
 }
 
-const BOARD_STYLE_INSTRUCTION =
-  "Match the key art's pixel technique, outline weight, color ramps, shading, and level of facial detail. The source photo remains authoritative for apparent age, head proportions, likeness, and accessories even if the key art simplifies them. Change composition for a portrait, never change the character into a younger, cuter, or more cartoonish interpretation.";
+const boardStyleInstruction = (style: SpriteStyle | undefined) =>
+  `Match the key art's ${style === 'painted' ? 'painting technique' : 'pixel technique'}, outline weight, color ramps, shading, and level of facial detail. The source photo remains authoritative for apparent age, head proportions, likeness, and accessories even if the key art simplifies them. Change composition for a portrait, never change the character into a younger, cuter, or more cartoonish interpretation.`;
+/** The picture in the size the story card draws it at. */
+const portraitPicture = (image: Buffer, style: SpriteStyle | undefined): Promise<Buffer> => {
+  const side = style === 'painted' ? PAINTED_PORTRAIT_SIZE : PORTRAIT_SIZE;
+  return sharp(image).resize(side, side, { fit: 'cover', kernel: 'lanczos3' }).png().toBuffer();
+};
 
 export function describeVisibleTraits(feat: FaceFeatures | null): string {
   if (!feat) {
@@ -108,7 +122,12 @@ async function requestImageEdit(
   );
 }
 
-/** Generate one stylised portrait from the photo; returns a PORTRAIT_SIZE PNG. */
+/** It is seen small, on a card, where the happy and the sad one take turns. */
+const CLOSE_CROP =
+  'The head, with all that is worn on it, is whole and fills about two thirds of the height, centred. The shoulders run off the bottom edge of the picture, with no ragged or faded paint edge. The clothes are exactly those the hero wears in the key art when it is attached: the same garments, colours and collar, nothing added or changed.';
+
+/** Generate one stylised portrait from the photo; returns a PNG of
+ * PORTRAIT_SIZE, or of PAINTED_PORTRAIT_SIZE in the painted style. */
 export async function generatePortrait(
   photo: Buffer,
   feat: FaceFeatures | null,
@@ -118,27 +137,27 @@ export async function generatePortrait(
   const adventureBoard = options.referenceLayout === 'adventure-hero-board';
   const board = boardInstruction(options.referenceLayout);
   const prompt = [
-    board || 'Redraw the person in this photo as a 16-bit pixel-art arcade video-game character —',
+    board ||
+      `Redraw the person in this photo as a ${options.style === 'painted' ? 'hand-painted' : '16-bit pixel-art arcade'} video-game character —`,
     'a front-facing head-and-shoulders portrait bust.',
     adventureBoard
       ? `Preserve the TOP-LEFT person's recognizable likeness from the neck up: ${describeVisibleTraits(feat)}, their skin tone, face shape, facial proportions, and expression. Match the TOP-RIGHT key art's high-density pixel technique, natural heroic adult proportions, outline weight, color ramps, and level of facial detail.`
       : `Preserve their exact adult likeness from the neck up: ${describeVisibleTraits(feat)}, their apparent age, face and head shape, jaw, cheek structure, eye size and spacing, nose, mouth, skin tone, hairline, and expression.`,
     'Preserve visible glasses, headwear, hair, facial hair, and other head accessories exactly. Never remove or replace an accessory that is present, and never invent one that is absent.',
-    board ? BOARD_STYLE_INSTRUCTION : '',
+    board ? boardStyleInstruction(options.style) : '',
     wardrobeInstruction(options.heroConcept),
     'The portrait must look like the same adult person—not a younger or generic mascot interpretation. Use normal adult head-to-shoulder proportions. No chibi, super-deformed, oversized head, oversized anime eyes, tiny shoulders, rounded baby-like face, doll proportions, childlike anatomy, de-aging, or cute caricature.',
     board
       ? "Use a simple plain dark background; preserve the game's rendering style."
       : 'Clean flat colours, a bold dark outline, a simple plain dark background.',
-    'Retro SNES game art, stylised and characterful, NOT photorealistic.',
+    options.style === 'painted'
+      ? `${PAINTED_PICTURE_LOOK} NOT photorealistic. ${CLOSE_CROP}`
+      : 'Retro SNES game art, stylised and characterful, NOT photorealistic.',
   ].join(' ');
 
   const generated = await requestImageEdit(photo, prompt, edit, options);
   // Into the retro portrait slot the story card already renders (pixelated).
-  return sharp(generated.image)
-    .resize(PORTRAIT_SIZE, PORTRAIT_SIZE, { fit: 'cover', kernel: 'lanczos3' })
-    .png()
-    .toBuffer();
+  return portraitPicture(generated.image, options.style);
 }
 
 /** Generate a story-aware losing expression without changing the player's identity. */
@@ -159,7 +178,7 @@ export async function generateDefeatPortrait(
   const board = boardInstruction(options.referenceLayout);
   const prompt = [
     board ||
-      'Redraw the exact person in this photo as a 16-bit pixel-art arcade video-game character —',
+      `Redraw the exact person in this photo as a ${options.style === 'painted' ? 'hand-painted' : '16-bit pixel-art arcade'} video-game character —`,
     'a front-facing head-and-shoulders portrait bust for a game defeat story card.',
     `Defeat context: ${context || 'The hero has lost this round.'}`,
     'Give them a clearly readable, natural expression of disappointment, worry, sadness, or concern that best fits this specific setback. Keep the emotion sympathetic and resilient, not comedic or exaggerated.',
@@ -167,20 +186,17 @@ export async function generateDefeatPortrait(
       ? `Preserve the TOP-LEFT person's recognizable likeness: ${describeVisibleTraits(feat)}, their skin tone, hair, face shape, facial proportions, and all visible identity cues. Match the TOP-RIGHT key art's high-density pixel technique, natural heroic adult proportions, outline weight, color ramps, and facial detail. ${accessoryInstruction}`
       : `Preserve their exact adult likeness: ${describeVisibleTraits(feat)}, their apparent age, face and head shape, jaw, cheek structure, eye size and spacing, nose, mouth, skin tone, hairline, hair, facial proportions, and all visible identity cues. ${accessoryInstruction}`,
     wardrobeInstruction(options.heroConcept),
-    board ? BOARD_STYLE_INSTRUCTION : '',
+    board ? boardStyleInstruction(options.style) : '',
     'The portrait must look like an alternate expression of the same adult person—not a younger or generic mascot interpretation. Use normal adult head-to-shoulder proportions. No chibi, super-deformed, oversized head, oversized anime eyes, tiny shoulders, rounded baby-like face, doll proportions, childlike anatomy, de-aging, or cute caricature.',
     'Change only the expression; do not add injuries, wounds, bruises, gore, tears streaming down the face, or signs of death.',
     board
       ? "Use a simple plain dark background; preserve the game's rendering style."
       : 'Clean flat colours, a bold dark outline, a simple plain dark background.',
-    'Polished retro SNES game art, stylised and characterful, NOT photorealistic. No text, caption, border, or watermark.',
+    `${options.style === 'painted' ? `${PAINTED_PICTURE_LOOK} NOT photorealistic. ${CLOSE_CROP}` : 'Polished retro SNES game art, stylised and characterful, NOT photorealistic.'} No text, caption, border, or watermark.`,
   ].join(' ');
 
   const generated = await requestImageEdit(photo, prompt, edit, options);
-  return sharp(generated.image)
-    .resize(PORTRAIT_SIZE, PORTRAIT_SIZE, { fit: 'cover', kernel: 'lanczos3' })
-    .png()
-    .toBuffer();
+  return portraitPicture(generated.image, options.style);
 }
 
 export const GENERATED_HEAD_SIZES = [12, 16, 20, 24, 28] as const;

@@ -8,6 +8,7 @@ import {
   generateDefeatPortrait,
   generateHeadSprites,
   generatePortrait,
+  PAINTED_PORTRAIT_SIZE,
   type LikenessImageEdit,
 } from '../src/likeness/portrait-gen';
 import type { FaceFeatures } from '../src/likeness/features';
@@ -15,6 +16,37 @@ import type { MetaImageCallOptions, MetaImageEditRequest } from '../src/provider
 import { buildPortraitIdentityReference } from '../src/likeness/portrait-reference';
 
 describe('generated likeness heads', () => {
+  it('paints both expressions for a painted game, at every pixel the card shows', async () => {
+    const photo = await sharp({
+      create: { width: 300, height: 300, channels: 3, background: '#ac7654' },
+    })
+      .png()
+      .toBuffer();
+    const prompts: string[] = [];
+    const edit: LikenessImageEdit = async ({ prompt }) => {
+      prompts.push(prompt);
+      return { image: photo, outputFormat: 'png', imageCount: 1, usage: undefined };
+    };
+    for (const referenceLayout of ['game-hero-board', 'photo'] as const) {
+      const options = { referenceLayout, style: 'painted' as const };
+      for (const portrait of [
+        await generatePortrait(photo, null, edit, options),
+        await generateDefeatPortrait(photo, null, 'Try the race again', edit, options),
+      ])
+        await expect(sharp(portrait).metadata()).resolves.toMatchObject({
+          width: PAINTED_PORTRAIT_SIZE,
+          height: PAINTED_PORTRAIT_SIZE,
+        });
+    }
+    // The card's box is 64 units, and the screen has two pixels to the unit.
+    expect(PAINTED_PORTRAIT_SIZE).toBe(128);
+    expect(prompts).toHaveLength(4);
+    for (const prompt of prompts) {
+      expect(prompt).toContain('This is NOT pixel art');
+      expect(prompt).not.toMatch(/SNES|16-bit|pixel-art|pixel technique/);
+    }
+  });
+
   it('gives both portrait expressions the same photo and key-art style without cropping either', async () => {
     const image = (width: number, height: number, background: string) =>
       sharp({ create: { width, height, channels: 3, background } })

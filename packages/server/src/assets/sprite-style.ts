@@ -17,6 +17,11 @@ export const PAINTED_SPRITE_SCALE = 2;
 export const PAINTED_SPRITE_LOOK =
   'Polished hand-painted 2D game art, like a modern hand-drawn platformer: clean confident shapes, a thin dark outline around the whole silhouette, smooth cel shading with three or four tones per colour, and sharp fine detail at the full resolution of this picture. This is NOT pixel art: no visible square pixels, no blocky clusters, no retro game look. No photorealism, 3D rendering, blur, or soft glow beyond the outline.';
 
+/** The painted look of a whole picture (a cover, a story scene, a portrait),
+ * for a game whose own art is painted. */
+export const PAINTED_PICTURE_LOOK =
+  'Polished hand-painted game illustration, like the art of a modern hand-drawn game: clean confident shapes, bold dark outlines, smooth cel shading, rich colour, and sharp fine detail at the full resolution of this picture. This is NOT pixel art: no visible square pixels, no blocky clusters, no retro game look.';
+
 /** A prompt version (or cache key part) that tells the styles apart. */
 export function styledPromptVersion(version: string, style: SpriteStyle): string {
   return style === 'painted' ? `${version}+painted` : version;

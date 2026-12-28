@@ -9,7 +9,7 @@ import type { Shooter2Fleet, Shooter2Place } from './shooter2-world';
 import type { HShooter2World } from './hshooter2-world';
 import { GREEN, PAINTED, said } from './shooter2-prompts';
 
-export const HSHOOTER2_ART_VERSION = 'hshooter2-art-v2';
+export const HSHOOTER2_ART_VERSION = 'hshooter2-art-v3';
 
 const FROM_THE_SIDE =
   'in strict SIDE PROFILE (seen exactly from the side, no perspective, no tilt), level, its front pointing to the LEFT edge of the picture and its engines at the RIGHT, because it flies to the left toward the player';

@@ -5,7 +5,7 @@
 //
 //   ship ----> guide board -> roll sheets -> roll
 //    |                                                    boss -> wreck -> wreck
-//    +---------------- story cards ------------------------+
+//    +----------- cover -> story cards --------------------+
 //   three fleets, pickups, shots, blast, mine, lightning, cloud -> cast
 //   each level's ground, strip by strip; the boss's, and the piece that loops it
 //
@@ -13,7 +13,7 @@
 // there is none. Everything else has something to fall back on.
 import sharp from 'sharp';
 import type { Shooter2ArtManifest } from '@sparkade/shared';
-import type { StoryArtRole } from '../assets/game-art';
+import { normalizeKeyArt, prepareImageReference, type StoryArtRole } from '../assets/game-art';
 import {
   SHEET_SIZES,
   cutBlast,
@@ -64,6 +64,7 @@ import {
   WISPS_PROMPT,
   bossPrompt,
   cardPrompt,
+  coverPrompt,
   fleetPrompt,
   glowsPrompt,
   loopPrompt,
@@ -87,7 +88,7 @@ export type Shooter2Kit = PaintKit<Shooter2World>;
 const PREFIX = 'shooter2-';
 /** Paintings in a game when each is right at the first try, and a few more for
  * the ones that are not: what an estimate counts. */
-export const SHOOTER2_PAINTINGS = 36;
+export const SHOOTER2_PAINTINGS = 37;
 interface Ship {
   /** As it was painted, on its green ground (PNG): what the painters of the
    * roll and of the story cards look at. */
@@ -373,6 +374,8 @@ export interface Shooter2Paintings {
   flagship: Promise<Buffer>;
   boss: Promise<BossPack>;
   grounds: Record<Shooter2Place, Promise<Ground | null>>;
+  /** The game's cover, or null. */
+  cover(): Promise<Buffer | null>;
   /** A story card, at the size the game draws it, or null. `pilot`: the
    * game's cover, for a game whose pilot is the player. */
   card(role: StoryArtRole, pilot: Buffer | null): Promise<Buffer | null>;
@@ -382,6 +385,7 @@ export interface Shooter2Paintings {
  * pixel of the 420 by 180 units the game gives it. */
 const CARD = { width: 1792, height: 768 } as const;
 const CARD_DRAWN = { width: 840, height: 360 } as const;
+const COVER = { width: 1792, height: 1024 } as const;
 
 /** Whoever asks for a picture hears why there is none; until then nobody
  * listens, and that must not count as an error nobody handled. */
@@ -406,6 +410,12 @@ export function paintShooter2(kit: Shooter2Kit): Shooter2Paintings {
       level3: started(paintGround(kit, 'level3')),
       boss: started(paintGround(kit, 'boss')),
     },
+    cover: () =>
+      paintCover(kit, PREFIX, {
+        prompt: (photo) => coverPrompt(kit.world, photo),
+        ship: ship.then(({ painting }) => painting),
+        flagship,
+      }),
     card: (role, pilot) =>
       paintCard(kit, PREFIX, role, {
         prompt: cardPrompt(kit.world, role, role !== 'boss' && !!pilot),
@@ -414,6 +424,34 @@ export function paintShooter2(kit: Shooter2Kit): Shooter2Paintings {
         pilot,
       }),
   };
+}
+
+/** The cover, painted while looking at the ship, the flagship and the player's
+ * photo; null when it could not be. */
+export async function paintCover(
+  kit: PaintKit,
+  prefix: string,
+  seen: { prompt(photo: boolean): string; ship: Promise<Buffer>; flagship: Promise<Buffer> },
+): Promise<Buffer | null> {
+  const { photo } = kit;
+  const [ship, flagship, face] = await settleAll([
+    seen.ship,
+    seen.flagship,
+    photo ? kept(kit, 'photo', [photo], () => prepareImageReference(photo)) : Promise.resolve(null),
+  ] as const);
+  return painted(
+    kit,
+    {
+      role: `${prefix}cover`,
+      label: 'The cover',
+      prompt: seen.prompt(!!face),
+      ...COVER,
+      image: ship,
+      references: [flagship, ...(face ? [face] : [])],
+    },
+    TRIES.other,
+    normalizeKeyArt,
+  );
 }
 
 /** A story card, painted while looking at what is flown; null when it could
@@ -481,7 +519,7 @@ export async function mockShooter2Painting(role: string, image?: Buffer): Promis
     [/^ground-/, 'ground'],
     [/^roll-/, 'roll'],
     [/^wreck-/, 'wreck'],
-    [/^card-/, 'card'],
+    [/^(card-|cover$)/, 'card'],
   ];
   return standInPainting(kinds.find(([is]) => is.test(name))?.[1] ?? (name as StandIn), image);
 }

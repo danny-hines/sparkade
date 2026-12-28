@@ -16,7 +16,7 @@ import {
 } from '@sparkade/shared';
 import type { Shooter2Newcomer } from '../assets/shooter2-cast';
 
-export const SHOOTER2_WORLD_VERSION = 'shooter2-world-v1';
+export const SHOOTER2_WORLD_VERSION = 'shooter2-world-v2';
 
 export type Shooter2Level = 'level1' | 'level2' | 'level3';
 const LEVELS = ['level1', 'level2', 'level3'] as const;
@@ -162,7 +162,15 @@ export const SHOOTER2_WORLD_SCHEMA: Record<string, unknown> = object({
 
 // ------------------------------------------------------------------ prompt
 
-const SYSTEM = `You are the art director of a painted vertical arcade shooter. The game is already designed; you write what every picture shows and how the music sounds. Painters who know nothing of the game work from each of your descriptions ALONE, so every one is concrete and complete: shapes, materials, colours. Never write "the same as", "see above", a level's name or a plot point where a look belongs.
+/** What is asked of the pilot, in both kinds of shooter. */
+export const pilotLines = (photo: boolean): string =>
+  photo
+    ? "the player, in what they wear below the neck, with its colours. The head is painted after the player's photo, which you do not see: name no hair, no face, no age and nothing worn on the head, here or in the scenes, also where the design does."
+    : 'who they are, with their hair, their face and what they wear, each with its colours.';
+
+const systemFor = (
+  photo: boolean,
+) => `You are the art director of a painted vertical arcade shooter. The game is already designed; you write what every picture shows and how the music sounds. Painters who know nothing of the game work from each of your descriptions ALONE, so every one is concrete and complete: shapes, materials, colours. Never write "the same as", "see above", a level's name or a plot point where a look belongs.
 
 Everything in play is seen from STRAIGHT ABOVE. The player's ship flies up the screen, the enemies come down it.
 
@@ -187,11 +195,16 @@ SIZES: small ship and enemies for swarms and close dodging, large for heavy craf
 
 MUSIC: one instrumental track each. The mood in a dozen words, for a composer; each level faster and more urgent than the last (about 130, 142, 154, boss 166 beats a minute).
 
-SCENES: four story pictures, each one moment with its light and place. Write {pilot} where the pilot appears (intro, victory and defeat; not boss). The ship is whole and large in every one. boss: the flagship looms at the upper right, the ship small at the lower left. defeat: sad but hopeful, nobody is hurt.
+PILOT: ${pilotLines(photo)}
+
+SCENES: four story pictures, each one moment with its light and place. Write {pilot} where the pilot appears (intro, victory and defeat; not boss). The ship is whole and large in every one, and always shut: nobody is ever seen in it, so {pilot} is outside it, close by, while it waits where such a craft would (a landing pad, a deck, a dock, a ledge). boss: the flagship looms at the upper right, the ship small at the lower left. defeat: sad but hopeful, nobody is hurt.
 
 Every string is plain ASCII. No brand names, no real people, no living artists.`;
 
-export function shooter2WorldPrompt(design: DesignDoc): { system: string; user: string } {
+export function shooter2WorldPrompt(
+  design: DesignDoc,
+  photo = false,
+): { system: string; user: string } {
   const [first, second, third, boss] = design.levelPlan;
   const brief = {
     title: design.title,
@@ -206,7 +219,7 @@ export function shooter2WorldPrompt(design: DesignDoc): { system: string; user: 
     difficulty: design.difficulty,
   };
   return {
-    system: SYSTEM,
+    system: systemFor(photo),
     user: `THE GAME'S DESIGN:\n${JSON.stringify(brief, null, 1)}\n\nWrite its world. Reply with only the JSON.`,
   };
 }
@@ -355,7 +368,7 @@ export function worldFromDesign(design: DesignDoc): Shooter2World {
         'dawn. The ship stands ready in the foreground, seen from the front and slightly above, turned three quarters to the right, its lamp just lit. {pilot} stands beside its wing looking up at the sky.',
       boss: 'a storm. The colossal flagship comes out of torn cloud at the upper right, facing us and filling more than half of the picture. The small ship flies toward it from the lower left, seen from behind and above, banking, dwarfed by it.',
       victory:
-        'clear bright sunrise. The ship flies toward us and to the left in the foreground, seen from the front and slightly above in a gentle bank, {pilot} waving from its open canopy. Warm, joyful light.',
+        'clear bright sunrise. The ship has just landed in the foreground, seen from the front and slightly above, turned three quarters to the left. {pilot} stands beside its wing with one arm raised high, waving. Warm, joyful light.',
       defeat:
         'blue night with low mist. The ship sits dark and tired on the ground, seen from the front and slightly above, turned three quarters to the left, thin smoke from one engine. {pilot} sits beside it, resting by one small lantern. A thin line of dawn far away: sad but hopeful, nobody is hurt.',
     },

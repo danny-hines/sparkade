@@ -13,6 +13,7 @@ import {
   each,
   object,
   overlay,
+  pilotLines,
   plain,
   shooter2Newcomers,
   sizeWord,
@@ -24,7 +25,7 @@ import {
   type Shooter2World,
 } from './shooter2-world';
 
-export const HSHOOTER2_WORLD_VERSION = 'hshooter2-world-v2';
+export const HSHOOTER2_WORLD_VERSION = 'hshooter2-world-v3';
 
 /** How many strips each place's walls are painted in. */
 export const CAVE_STRIPS: Readonly<Record<Shooter2Place, number>> = {
@@ -132,7 +133,9 @@ export const HSHOOTER2_WORLD_SCHEMA: Record<string, unknown> = object({
 
 // ------------------------------------------------------------------ prompt
 
-const SYSTEM = `You are the art director of a painted horizontal arcade shooter. The game is already designed; you write what every picture shows and how the music sounds. Painters who know nothing of the game work from each of your descriptions ALONE, so every one is concrete and complete: shapes, materials, colours. Never write "the same as", "see above", a level's name or a plot point where a look belongs.
+const systemFor = (
+  photo: boolean,
+) => `You are the art director of a painted horizontal arcade shooter. The game is already designed; you write what every picture shows and how the music sounds. Painters who know nothing of the game work from each of your descriptions ALONE, so every one is concrete and complete: shapes, materials, colours. Never write "the same as", "see above", a level's name or a plot point where a look belongs.
 
 Everything in play is seen EXACTLY FROM THE SIDE. The player's ship flies to the right through a long winding passage with a roof and a floor; the enemies come from the right and face left.
 
@@ -157,11 +160,16 @@ SIZES: small ship and enemies for swarms and close dodging, large for heavy craf
 
 MUSIC: one instrumental track each. The mood in a dozen words, for a composer; each level faster and more urgent than the last (about 130, 142, 154, boss 166 beats a minute).
 
-SCENES: four story pictures, each one moment with its light and place. Write {pilot} where the pilot appears (intro, victory and defeat; not boss). The ship is whole and large in every one. boss: the flagship looms at the upper right, the ship small at the lower left. defeat: sad but hopeful, nobody is hurt.
+PILOT: ${pilotLines(photo)}
+
+SCENES: four story pictures, each one moment with its light and place. Write {pilot} where the pilot appears (intro, victory and defeat; not boss). The ship is whole and large in every one, and always shut: nobody is ever seen in it, so {pilot} is outside it, close by, while it waits where such a craft would (a landing pad, a deck, a dock, a ledge). boss: the flagship looms at the upper right, the ship small at the lower left. defeat: sad but hopeful, nobody is hurt.
 
 Every string is plain ASCII. No brand names, no real people, no living artists.`;
 
-export function hshooter2WorldPrompt(design: DesignDoc): { system: string; user: string } {
+export function hshooter2WorldPrompt(
+  design: DesignDoc,
+  photo = false,
+): { system: string; user: string } {
   const [first, second, third, boss] = design.levelPlan;
   const brief = {
     title: design.title,
@@ -176,7 +184,7 @@ export function hshooter2WorldPrompt(design: DesignDoc): { system: string; user:
     difficulty: design.difficulty,
   };
   return {
-    system: SYSTEM,
+    system: systemFor(photo),
     user: `THE GAME'S DESIGN:\n${JSON.stringify(brief, null, 1)}\n\nWrite its world. Reply with only the JSON.`,
   };
 }

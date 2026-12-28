@@ -126,6 +126,15 @@ describe('a shooter2 job on a local server (mock)', () => {
     expect(new Set(names).size).toBe(names.length);
     expect(names.filter((name) => name.startsWith('shooter2-ground-'))).toHaveLength(12);
     expect(names).toContain('shooter2-card-boss');
+    // The cover is one of its own paintings, and the portraits fill the box of a
+    // story card pixel for pixel.
+    expect(names).toContain('shooter2-cover');
+    expect(names).not.toContain('keyArt');
+    for (const role of ['generatedPortrait', 'generatedPortraitDefeat'])
+      expect(assets.find((asset) => asset.role === role)).toMatchObject({
+        width: 128,
+        height: 128,
+      });
     expect(names.filter((name) => /^shooter-|backdrop|enemy/.test(name))).toEqual([]);
     expect(db.usageForJob(jobId).filter(({ stage }) => stage === 'world')).toHaveLength(1);
   }, 90_000);

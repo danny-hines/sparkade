@@ -293,6 +293,14 @@ describe('a platformer2 job (mock)', () => {
     expect(all(widths.pickup!, 96)).toBe(true);
     expect(all(widths.projectile!, 64)).toBe(true);
     expect(all(widths.boss!, 384)).toBe(true);
+    // The scenes are painted too, at every pixel the card shows.
+    const { assets } = readGameAssetManifest(join(h.files.gameDir(gameId), 'assets'))!;
+    const story = assets.filter(({ role }) => role.startsWith('story'));
+    expect(story).toHaveLength(4);
+    for (const scene of story) {
+      expect(scene).toMatchObject({ width: 840, height: 360 });
+      expect(scene.promptVersion).toMatch(/\+painted$/);
+    }
   }, 180_000);
 
   it("leaves today's platformer on pixel sprites whatever the setting says", async () => {

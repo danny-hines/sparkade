@@ -176,8 +176,7 @@ interface PaintedCosts {
   paintings: number;
   checks?: number;
   music: boolean;
-  /** Its levels and cast are not asked of a text model, nor its cover of the
-   * server's own image model. */
+  /** Its levels and cast are not asked of a text model. */
   madeRooms?: boolean;
 }
 
@@ -274,8 +273,9 @@ export const adventure2GenerationEstimate = (
   );
 
 /** The estimate for a painted V2 game: its type's text passes and the one
- * that describes its world, its cover (and portraits, with a photo) by the
- * server's own image model, every painting by its own painter, and its music.
+ * that describes its world, the portraits (with a photo) by the server's own
+ * image model, every painting, the cover among them, by its own painter, and
+ * its music.
  * Same shape as `generationEstimate`. */
 function paintedGenerationEstimate(
   { painter, paintings: count, checks, music, madeRooms }: PaintedCosts,
@@ -307,8 +307,7 @@ function paintedGenerationEstimate(
       ? null
       : textUsd +
         paintings * count +
-        ((hasPhoto ? 2 : 0) + (madeRooms ? 0 : 1)) *
-          Math.max(0, c.imageGeneration.pricePerImageUsd) +
+        (hasPhoto ? 2 : 0) * Math.max(0, c.imageGeneration.pricePerImageUsd) +
         musicUsd;
   return {
     usd,

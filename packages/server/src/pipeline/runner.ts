@@ -3031,11 +3031,13 @@ export class GenerationRunner {
               ? {
                   painter: shooter2ImageModel(config, settingsEnv),
                   music: shooter2Music(config, settingsEnv) === 'generated',
+                  ...(photo ? { photo } : {}),
                 }
               : paintedAs === 'hshooter2'
                 ? {
                     painter: hshooter2ImageModel(config, settingsEnv),
                     music: hshooter2Music(config, settingsEnv) === 'generated',
+                    ...(photo ? { photo } : {}),
                   }
                 : paintedAs === 'fighter2'
                   ? {
@@ -3170,6 +3172,9 @@ export class GenerationRunner {
       const paintedWork =
         shooter2Work ?? hshooter2Work ?? fighter2Work ?? racing2Work ?? adventure2Work;
       if (paintedWork) alongside.push(paintedWork.painted, paintedWork.music);
+      // The cover, the portraits and the story scenes look as the game itself
+      // does: painted in a game whose own art is, pixel art in the others.
+      const artStyle: SpriteStyle = paintedWork ? 'painted' : spriteStyle;
 
       // ---- platformer2 recorded music (platformer2.music: generated) -------
       // A level theme and a boss theme from a music model, asked for now, from
@@ -3823,20 +3828,28 @@ export class GenerationRunner {
           const heroConcept = art.heroConcept;
           const reference = art.reference?.image ?? photoReference;
           const kind = art.reference?.kind;
-          const prompt = buildKeyArtPrompt(provisional, !!photo, heroConcept, undefined, kind);
+          const prompt = buildKeyArtPrompt(
+            provisional,
+            !!photo,
+            heroConcept,
+            undefined,
+            kind,
+            artStyle,
+          );
           const fallbackPrompt = buildKeyArtPolicyFallbackPrompt(
             provisional,
             !!photo,
             heroConcept,
             undefined,
             kind,
+            artStyle,
           );
           feed('progress', 'Painting the key art alongside the spec passes', undefined, {
             keyArt: 'early-start',
           });
           const image = cachedGeneratedAsset({
             role: 'keyArt',
-            promptVersion: KEY_ART_PROMPT_VERSION,
+            promptVersion: styledPromptVersion(KEY_ART_PROMPT_VERSION, artStyle),
             prompt,
             policyFallbackPrompt: fallbackPrompt,
             label: 'Key art',
@@ -5183,14 +5196,22 @@ export class GenerationRunner {
       const paintKeyArt = (reference: Buffer | undefined, craftBrief?: { visualConcept: string }) =>
         cachedGeneratedAsset({
           role: 'keyArt',
-          promptVersion: KEY_ART_PROMPT_VERSION,
-          prompt: buildKeyArtPrompt(spec, !!photo, artHeroConcept, craftBrief, libraryKeyArtKind),
+          promptVersion: styledPromptVersion(KEY_ART_PROMPT_VERSION, artStyle),
+          prompt: buildKeyArtPrompt(
+            spec,
+            !!photo,
+            artHeroConcept,
+            craftBrief,
+            libraryKeyArtKind,
+            artStyle,
+          ),
           policyFallbackPrompt: buildKeyArtPolicyFallbackPrompt(
             spec,
             !!photo,
             artHeroConcept,
             craftBrief,
             libraryKeyArtKind,
+            artStyle,
           ),
           label: 'Key art',
           ...(reference ? { reference } : {}),
@@ -5642,6 +5663,7 @@ export class GenerationRunner {
                       artHeroConcept,
                       undefined,
                       libraryKeyArtKind,
+                      artStyle,
                     ) &&
                   early.fallbackPrompt ===
                     buildKeyArtPolicyFallbackPrompt(
@@ -5650,6 +5672,7 @@ export class GenerationRunner {
                       artHeroConcept,
                       undefined,
                       libraryKeyArtKind,
+                      artStyle,
                     ) &&
                   (early.reference && keyArtReference
                     ? early.reference.equals(keyArtReference)
@@ -5670,6 +5693,24 @@ export class GenerationRunner {
               () => null,
             )
           : null;
+      /** The cover of a painted game that made none itself, or of an older one. */
+      const paintKeyArtOfCraft = async (): Promise<Buffer> => {
+        const [craftAssets, racingCraft] = await settleAll([
+          playerCraftTask,
+          racingPlayerStripTask,
+        ] as const);
+        const craftBrief = craftAssets
+          ? playerCraftIdentity
+          : racingCraft && racingIdentity
+            ? { visualConcept: racingIdentity.playerCraftConcept }
+            : undefined;
+        const reference = craftAssets
+          ? await buildHShooterIdentityReference(photoReference, craftAssets.presentationReference)
+          : racingCraft
+            ? await buildRacingIdentityReference(photoReference, racingCraft.presentationReference)
+            : keyArtReference;
+        return paintKeyArt(reference, craftBrief);
+      };
       const keyArtTask: Promise<Buffer> = visibleRacingPlayer
         ? racingCharacterArtTask.then((keyArt) => keyArt!)
         : earlyKeyArtCheck
@@ -5680,36 +5721,10 @@ export class GenerationRunner {
               if (check) await check.early.image.catch(() => {});
               return paintKeyArt(keyArtReference);
             })
-          : fighter2Work
-            ? // Painted from the player's and the boss's model sheets.
-              fighter2Work.cover().then((cover) => cover ?? paintKeyArt(keyArtReference))
-            : racing2Work
-              ? // Painted from the player's model sheet and the racers themselves.
-                racing2Work.cover().then((cover) => cover ?? paintKeyArt(keyArtReference))
-              : adventure2Work
-                ? // Painted from the hero's own sheet and the guardian.
-                  adventure2Work.cover().then((cover) => cover ?? paintKeyArt(keyArtReference))
-                : settleAll([playerCraftTask, racingPlayerStripTask]).then(
-                    async ([craftAssets, racingCraft]) => {
-                      const craftBrief = craftAssets
-                        ? playerCraftIdentity
-                        : racingCraft && racingIdentity
-                          ? { visualConcept: racingIdentity.playerCraftConcept }
-                          : undefined;
-                      const reference = craftAssets
-                        ? await buildHShooterIdentityReference(
-                            photoReference,
-                            craftAssets.presentationReference,
-                          )
-                        : racingCraft
-                          ? await buildRacingIdentityReference(
-                              photoReference,
-                              racingCraft.presentationReference,
-                            )
-                          : keyArtReference;
-                      return paintKeyArt(reference, craftBrief);
-                    },
-                  );
+          : paintedWork
+            ? // Painted from the game's own figures or ship, and the player's photo.
+              paintedWork.cover().then((cover) => cover ?? paintKeyArtOfCraft())
+            : paintKeyArtOfCraft();
 
       // One visual identity feeds gameplay foundations and both portrait expressions.
       // Racing establishes this before its gameplay work; other genres share keyArtTask.
@@ -5739,9 +5754,14 @@ export class GenerationRunner {
           ? adventurePortraitReferenceTask
           : characterArtReferenceTask
         : Promise.resolve(null);
+      const portraitVersion = styledPromptVersion(GENERATED_PORTRAIT_PROMPT_VERSION, artStyle);
+      const defeatPortraitVersion = styledPromptVersion(
+        GENERATED_DEFEAT_PORTRAIT_PROMPT_VERSION,
+        artStyle,
+      );
       const identityKey = JSON.stringify({
-        portraitVersion: GENERATED_PORTRAIT_PROMPT_VERSION,
-        defeatPortraitVersion: GENERATED_DEFEAT_PORTRAIT_PROMPT_VERSION,
+        portraitVersion,
+        defeatPortraitVersion,
         features: feat,
         heroConcept: artHeroConcept,
       });
@@ -5749,14 +5769,10 @@ export class GenerationRunner {
         ? (async () => {
             const reference = (await portraitReferenceTask)!;
             const portraitSha = imagePromptHash(
-              `${GENERATED_PORTRAIT_PROMPT_VERSION}:${identityKey}:${portraitReferenceLayout}`,
+              `${portraitVersion}:${identityKey}:${portraitReferenceLayout}`,
               reference,
             );
-            let portrait = assetWorkspace.load(
-              'generatedPortrait',
-              GENERATED_PORTRAIT_PROMPT_VERSION,
-              portraitSha,
-            );
+            let portrait = assetWorkspace.load('generatedPortrait', portraitVersion, portraitSha);
             if (!portrait) {
               let lastError: unknown;
               for (let pass = 0; pass < 2 && !portrait; pass++) {
@@ -5770,6 +5786,7 @@ export class GenerationRunner {
                       user: gameId,
                       heroConcept: artHeroConcept,
                       referenceLayout: portraitReferenceLayout,
+                      style: artStyle,
                     },
                   );
                 } catch (error) {
@@ -5790,7 +5807,7 @@ export class GenerationRunner {
               await assetWorkspace.store(
                 'generatedPortrait',
                 portrait,
-                GENERATED_PORTRAIT_PROMPT_VERSION,
+                portraitVersion,
                 portraitSha,
               );
             }
@@ -5806,12 +5823,12 @@ export class GenerationRunner {
               spec.story.defeat.join(' '),
             ].join(' ');
             const defeatPortraitSha = imagePromptHash(
-              `${GENERATED_DEFEAT_PORTRAIT_PROMPT_VERSION}:${identityKey}:${defeatContext}`,
+              `${defeatPortraitVersion}:${identityKey}:${defeatContext}`,
               reference,
             );
             let portraitDefeat = assetWorkspace.load(
               'generatedPortraitDefeat',
-              GENERATED_DEFEAT_PORTRAIT_PROMPT_VERSION,
+              defeatPortraitVersion,
               defeatPortraitSha,
             );
             if (!portraitDefeat) {
@@ -5828,6 +5845,7 @@ export class GenerationRunner {
                       user: gameId,
                       heroConcept: artHeroConcept,
                       referenceLayout: portraitReferenceLayout,
+                      style: artStyle,
                     },
                   );
                 } catch (error) {
@@ -5848,7 +5866,7 @@ export class GenerationRunner {
               await assetWorkspace.store(
                 'generatedPortraitDefeat',
                 portraitDefeat,
-                GENERATED_DEFEAT_PORTRAIT_PROMPT_VERSION,
+                defeatPortraitVersion,
                 defeatPortraitSha,
               );
             }
@@ -6661,13 +6679,14 @@ export class GenerationRunner {
             const reference = storyReference;
             return cachedGeneratedAsset({
               role: assetRole,
-              promptVersion: STORY_ART_PROMPT_VERSION,
+              promptVersion: styledPromptVersion(STORY_ART_PROMPT_VERSION, artStyle),
               prompt: buildStoryArtPrompt(
                 spec,
                 role,
                 artHeroConcept,
                 craftBrief,
                 !!adventureReference,
+                artStyle,
               ),
               policyFallbackPrompt: buildStoryArtPolicyFallbackPrompt(
                 spec,
@@ -6675,11 +6694,12 @@ export class GenerationRunner {
                 artHeroConcept,
                 craftBrief,
                 !!adventureReference,
+                artStyle,
               ),
               label: `${role} scene`,
               reference,
               size: STORY_ART_ASPECT_HINT,
-              normalize: normalizeStoryArt,
+              normalize: (image) => normalizeStoryArt(image, artStyle),
             });
           },
         );

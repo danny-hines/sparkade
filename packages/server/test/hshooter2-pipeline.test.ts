@@ -139,6 +139,15 @@ describe('an hshooter2 job on a local server (mock)', () => {
     // Two tries at each strip of wall: four strips a level, one for the boss.
     expect(names.filter((name) => name.startsWith('hshooter2-walls-'))).toHaveLength(26);
     expect(names).toContain('hshooter2-card-boss');
+    // The cover is one of its own paintings, and the portraits fill the box of a
+    // story card pixel for pixel.
+    expect(names).toContain('hshooter2-cover');
+    expect(names).not.toContain('keyArt');
+    for (const role of ['generatedPortrait', 'generatedPortraitDefeat'])
+      expect(assets.find((asset) => asset.role === role)).toMatchObject({
+        width: 128,
+        height: 128,
+      });
     expect(names.filter((name) => /^hshooter-|backdrop|enemy/.test(name))).toEqual([]);
     expect(db.usageForJob(jobId).filter(({ stage }) => stage === 'world')).toHaveLength(1);
   }, 90_000);

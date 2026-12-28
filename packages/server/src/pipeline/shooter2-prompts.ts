@@ -2,10 +2,11 @@
 // worked out with Muse Image 2.0 in the trial of 2026-12-22 (its profile: exact
 // sizes, no pixel-art words, pictures named in the order they are attached);
 // a game's own part of it comes from its world (shooter2-world.ts).
+import { NECK_UP } from '../assets/character-pipelines/prompts';
 import type { StoryArtRole } from '../assets/game-art';
 import type { Shooter2Fleet, Shooter2Ground, Shooter2World } from './shooter2-world';
 
-export const SHOOTER2_ART_VERSION = 'shooter2-art-v1';
+export const SHOOTER2_ART_VERSION = 'shooter2-art-v2';
 
 export const PAINTED =
   'Polished hand-painted 2D game art, like a modern hand-drawn arcade shooter: clean confident shapes, a thin dark outline around the whole silhouette, smooth cel shading with three or four tones per colour, and sharp fine detail at the full resolution of this picture. This is NOT pixel art: no visible square pixels, no blocky clusters, no retro game look. No photorealism, 3D rendering or blur.';
@@ -114,19 +115,57 @@ export const stripPrompt = (ground: Shooter2Ground, n: number, boss = false) =>
 export const loopPrompt = (ground: Shooter2Ground) =>
   `This tall picture is part of one long scrolling background. Its BOTTOM fifth and its TOP fifth are already painted. The middle is still blank flat grey. Keep both painted ends EXACTLY as they are, unchanged in place, scale, colour and light, and paint the whole blank grey middle so that one continuous place runs from the bottom end to the top end: every shape that is cut off at the edge of either painted end carries on into the middle without any visible line, step or change of brightness. No grey remains. ${aboutGround(ground, `It shows: ${said(ground.strips[0]!)}.`, true)}`;
 
+/** The game shows a closed ship with nobody in it, so no picture of the game
+ * opens it up to seat the pilot. */
+const SHUT =
+  'Its cockpit is shut, as in the game: any canopy is closed, its glass showing only reflections, and nobody is seen in it or on it. No open cockpit, no seat, no hatch, no window with a face, no second craft like it.';
+/** What the painter of a scene is told of the pictures of the ship and the
+ * flagship: how each is seen there. */
+export interface SeenFrom {
+  ship: string;
+  boss: string;
+  view: string;
+}
+const SEEN_FROM_ABOVE: SeenFrom = {
+  ship: 'from straight above, nose up',
+  boss: 'from straight above with its prow down',
+  view: 'their straight-from-above view',
+};
+type SceneWorld = Pick<Shooter2World, 'scenes' | 'pilot' | 'place' | 'boss'> & {
+  ship: { look: string };
+};
+const paintedLike = (view: string, only: string) =>
+  `Style: the finished painted look of @Image1, with bold dark outlines, rich colour and clear shapes, on a fully painted background. Not pixel art, not a photograph. ${only} that fills the frame from edge to edge. The attached pictures are design references only: do not copy their flat backgrounds, their layout or ${view}. No words, letters, numbers, logos, frames, panels or user interface.`;
+
+/** The game's cover, painted while looking at the finished ship (@Image1), the
+ * finished flagship (@Image2) and the player's photo (@Image3) when there is
+ * one. The pilot stands beside the ship: large enough to be recognised, and
+ * the ship stays the closed machine the game flies. */
+export function coverPrompt(
+  world: SceneWorld,
+  photo: boolean,
+  seen: SeenFrom = SEEN_FROM_ABOVE,
+): string {
+  return [
+    `Paint the cover picture of an arcade flying game. The world: ${said(world.place)}.`,
+    photo
+      ? `THE PILOT is the person in the photo @Image3, painted in the style of this picture and recognisable at a glance. ${NECK_UP} Below the neck they wear what the pilot of this game wears, not the clothes of the photo: ${said(world.pilot)}. Take nothing else from @Image3: not its background, its light or its look of a photograph.`
+      : `THE PILOT: ${said(world.pilot)}.`,
+    `THE SHIP (@Image1, seen there ${seen.ship}) must be recognisably that exact machine: ${said(world.ship.look)}. Show it from the front and slightly above, turned three quarters, and keep every one of those parts, colours and proportions; add no part the attached picture does not show. It is a real craft that one person fits inside, so it is much larger than the pilot. ${SHUT}`,
+    `THE ENEMY FLAGSHIP (@Image2, seen there ${seen.boss}) must be recognisably that exact machine: ${said(world.boss.look)}, with one huge round glowing core in its middle.`,
+    'Composition: a landscape picture. The pilot stands OUTSIDE the ship, in the foreground a little left of the middle, seen from the knees up and facing us, large, with a determined, joyful face and one hand resting on the hull. The ship stands right behind them and fills the middle and the right, whole, with no part cut off. They stand where such a ship would wait in this world: a landing pad, a deck, a dock or a ledge. The flagship hangs far away in the upper right, small and hazy with distance, but menacing. The whole head of the pilot, with whatever is worn on it, is inside the middle 60% of the height; the outer fifth at the top and at the bottom holds only scenery.',
+    paintedLike(seen.view, 'One single landscape picture'),
+  ].join('\n\n');
+}
+
 /** A story card, painted while looking at the finished ship (and, for the
  * boss's, the finished flagship; for the others, the game's own cover, which
  * shows the pilot), so the cards show what is really flown. */
 export function cardPrompt(
-  world: Pick<Shooter2World, 'scenes' | 'pilot' | 'place' | 'boss'> & { ship: { look: string } },
+  world: SceneWorld,
   role: StoryArtRole,
   showsPilot: boolean,
-  /** How the attached ship and flagship are seen there. */
-  seen: { ship: string; boss: string; view: string } = {
-    ship: 'from straight above, nose up',
-    boss: 'from straight above with its prow down',
-    view: 'their straight-from-above view',
-  },
+  seen: SeenFrom = SEEN_FROM_ABOVE,
 ): string {
   const boss = role === 'boss';
   const scene = said(world.scenes[role]);
@@ -134,14 +173,14 @@ export function cardPrompt(
   return [
     `Paint a wide story illustration for an arcade flying game. The world: ${said(world.place)}.`,
     `The scene: ${upper(scene.replaceAll('{pilot}', pilot)).replace(/([.!?] )the pilot/g, '$1The pilot')}.`,
-    `THE SHIP (@Image1, seen there ${seen.ship}) is the most important thing in this picture and must be recognisably that exact machine: ${said(world.ship.look)}. Turn it to the angle this scene asks for, and keep every one of those parts, colours and proportions; add no part the attached picture does not show.`,
+    `THE SHIP (@Image1, seen there ${seen.ship}) is the most important thing in this picture and must be recognisably that exact machine: ${said(world.ship.look)}. Turn it to the angle this scene asks for, and keep every one of those parts, colours and proportions; add no part the attached picture does not show. ${SHUT}`,
     ...(boss
       ? [
           `THE FLAGSHIP (@Image2, seen there ${seen.boss}) must be recognisably that exact machine: ${said(world.boss.look)}, with one huge round glowing core in its middle.`,
         ]
       : showsPilot
         ? [
-            `THE PILOT is the person in @Image2: the same face, hair, headwear if any, skin and clothes, now standing small in this scene. Take nothing else from @Image2: not its composition, background, craft or drawing style.`,
+            `THE PILOT is the person in @Image2: the same face, hair, headwear if any, skin and clothes, now small in this scene, outside the ship. Take nothing else from @Image2: not its composition, background, craft or drawing style.`,
           ]
         : []),
     `Composition: ${
@@ -149,6 +188,6 @@ export function cardPrompt(
         ? 'the flagship stays in the right half, the ship in the lower middle, and the upper left quarter is calm dark sky, because words go there.'
         : 'the ship sits in the lower right two thirds of this wide low picture, whole, with no part cut off; the upper left quarter is calm with little in it, because words go there.'
     }`,
-    'Style: the finished painted look of @Image1, with bold dark outlines, rich colour and clear shapes, on a fully painted background. Not pixel art, not a photograph. One single wide picture that fills the frame from edge to edge. The attached pictures are design references only: do not copy their flat backgrounds, their layout or ${seen.view}. No words, letters, numbers, logos, frames, panels or user interface.',
+    paintedLike(seen.view, 'One single wide picture'),
   ].join('\n\n');
 }

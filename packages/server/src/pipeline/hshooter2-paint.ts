@@ -4,7 +4,7 @@
 // the flagship and the effects are painted and cut as the vertical shooter's
 // are (shooter2-paint.ts), only seen from the side.
 //
-//   ship ---------- story cards ---------- boss -> wreck -> wreck
+//   ship ------ cover -> story cards ----- boss -> wreck -> wreck
 //   three fleets, pickups, shots, blast, mine, lightning, mist -> cast
 //   each cave's walls, strip by strip over its outline; what lies far behind
 //
@@ -60,6 +60,7 @@ import { CAVE_STRIPS, type HShooter2World } from './hshooter2-world';
 import {
   paintCard,
   paintCast,
+  paintCover,
   paintFlagship,
   paintWrecks,
   started,
@@ -67,7 +68,7 @@ import {
   type Cast,
   type CastLook,
 } from './shooter2-paint';
-import { cardPrompt } from './shooter2-prompts';
+import { cardPrompt, coverPrompt } from './shooter2-prompts';
 import type { Shooter2Place } from './shooter2-world';
 
 type Kit = PaintKit<HShooter2World>;
@@ -75,7 +76,7 @@ type Kit = PaintKit<HShooter2World>;
 const PREFIX = 'hshooter2-';
 /** Paintings in a game when most are right at the first try, and a few more
  * for the ones that are not: what an estimate counts. */
-export const HSHOOTER2_PAINTINGS = 52;
+export const HSHOOTER2_PAINTINGS = 53;
 
 interface Ship {
   /** As it was painted, on its green ground (PNG): what the story cards'
@@ -192,6 +193,7 @@ export interface HShooter2Paintings {
   boss: Promise<BossPack>;
   caves: Record<Shooter2Place, Promise<Cave>>;
   far: Record<Shooter2Place, Promise<FarView | null>>;
+  cover(): Promise<Buffer | null>;
   card(role: StoryArtRole, pilot: Buffer | null): Promise<Buffer | null>;
 }
 
@@ -220,6 +222,12 @@ export function paintHShooter2(kit: Kit): HShooter2Paintings {
     boss: started(flagship.then((made) => paintWrecks(kit, made, look))),
     caves: everywhere(paintCave),
     far: everywhere(paintFar),
+    cover: () =>
+      paintCover(kit, PREFIX, {
+        prompt: (photo) => coverPrompt(world, photo, CARD_VIEWS),
+        ship: ship.then(({ painting }) => painting),
+        flagship,
+      }),
     card: (role, pilot) =>
       paintCard(kit, PREFIX, role, {
         prompt: cardPrompt(world, role, role !== 'boss' && !!pilot, CARD_VIEWS),
@@ -269,6 +277,6 @@ export async function mockHShooter2Painting(role: string, image?: Buffer): Promi
   const name = role.slice(PREFIX.length).replace(/-try\d+$/, '');
   if (name.startsWith('walls-')) return image ? drawnWalls(image) : null;
   if (name.startsWith('far-')) return farStandIn();
-  const kind = name.replace(/^(wreck|card)-.*/, '$1') as StandIn;
+  const kind = name.replace(/^(wreck|card)-.*/, '$1').replace(/^cover$/, 'card') as StandIn;
   return standInFromTheSide(kind, image);
 }

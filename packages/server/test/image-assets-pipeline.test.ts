@@ -372,6 +372,32 @@ describe('story art prompts', () => {
     expect(fallback).toContain('BOTTOM PANEL as the exact selected gameplay hero');
   });
 
+  it('asks for painted pictures in a painted game, and for pixel art in the others', () => {
+    const spec = JSON.parse(
+      readFileSync(
+        join(process.cwd(), 'packages/generation/golden/golden-platformer.json'),
+        'utf8',
+      ),
+    ) as GameSpec;
+    const prompts = (style?: 'pixel' | 'painted') => [
+      buildKeyArtPrompt(spec, true, undefined, undefined, undefined, style),
+      buildKeyArtPolicyFallbackPrompt(spec, true, undefined, undefined, undefined, style),
+      ...(['intro', 'boss', 'victory', 'defeat'] as const).flatMap((role) => [
+        buildStoryArtPrompt(spec, role, undefined, undefined, false, style),
+        buildStoryArtPolicyFallbackPrompt(spec, role, undefined, undefined, false, style),
+      ]),
+    ];
+    for (const prompt of prompts('painted')) {
+      expect(prompt).toContain('This is NOT pixel art');
+      expect(prompt).not.toMatch(/SNES|16-bit|pixel-art|deliberate pixel/);
+    }
+    for (const prompt of prompts()) {
+      expect(prompt).toMatch(/16-bit/);
+      expect(prompt).not.toMatch(/hand-painted/i);
+    }
+    expect(prompts('pixel')).toEqual(prompts());
+  });
+
   it('provides policy-safe presentation prompts without replaying authored danger text', () => {
     const spec = JSON.parse(
       readFileSync(

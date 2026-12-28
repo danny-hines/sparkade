@@ -11,6 +11,7 @@ export const SHARED_SOUNDS: Partial<Record<SimSound, string>> = {
   dead: 'die',
   heart: 'pickup',
   item: 'powerup',
+  gem: 'pickup',
   deny: 'uiBack',
 };
 

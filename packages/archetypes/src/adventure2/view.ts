@@ -201,6 +201,10 @@ export class RoomView {
       case 'heart':
         this.burst(x, y, 9, '#ff6f91', 70);
         break;
+      case 'gem':
+        this.burst(x, y - 4, 10, '#ffd75e', 90);
+        scene.ring(x, y - 4, 16, '#fff3b8', 0.25);
+        break;
       case 'pop':
         this.burst(x, y, 4, '#ff9b7a', 50, 0.2);
         break;

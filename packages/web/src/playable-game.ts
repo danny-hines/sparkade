@@ -10,14 +10,14 @@ import { loadLikenessAssets } from './likeness-assets';
 import { loadRecordedMusic, type RecordedMusic } from './recorded-music';
 import { storedPlatformer2 } from './stored-platformer2';
 import { storedFighter2Archetype } from './stored-fighter2';
-import { storedAdventure2Archetype } from './stored-adventure2';
+import { storedAdventure2 } from './stored-adventure2';
 import { storedHShooter2 } from './stored-hshooter2';
 import { storedRacing2 } from './stored-racing2';
 import { storedShooter2 } from './stored-shooter2';
 
 type GameLateArt = ReturnType<typeof createLateArt<GameDetail['assets']>>;
 /** How long a V2 level waits to be painted, while the player has something to
- * do: a bonus lap, or bonus waves. */
+ * do: a bonus lap, bonus waves, or a hunt for gems. */
 const PAINTED_MAX_WAIT_MS = 120_000;
 
 export interface PlayableGame {
@@ -66,7 +66,8 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
     spec.archetype === 'platformer2'
       ? await storedPlatformer2(id, spec, firstUrlFor, detail.assets)
       : null;
-  // racing2, shooter2 and hshooter2: a later level may still be on its way.
+  // racing2, shooter2, hshooter2 and adventure2: a later level may still be on
+  // its way.
   const cup = spec.archetype === 'racing2' ? await storedRacing2(id, firstUrlFor) : null;
   const flight =
     spec.archetype === 'shooter2'
@@ -74,9 +75,11 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
       : spec.archetype === 'hshooter2'
         ? await storedHShooter2(id, firstUrlFor)
         : null;
+  const quest = spec.archetype === 'adventure2' ? await storedAdventure2(id, firstUrlFor) : null;
+  const inLevels = flight ?? quest;
   const levels = cup
     ? { has: cup.hasRace, reload: cup.reload }
-    : flight && { has: flight.hasLevel, reload: flight.reload };
+    : inLevels && { has: inLevels.hasLevel, reload: inLevels.reload };
   const tracks = new Set(Object.keys(recordedMusic));
   const archetype =
     spec.archetype === 'platformer2'
@@ -88,7 +91,7 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
           : spec.archetype === 'racing2'
             ? cup!.archetype
             : spec.archetype === 'adventure2'
-              ? await storedAdventure2Archetype(id)
+              ? quest!.archetype
               : archetypes[spec.archetype];
   return {
     spec,

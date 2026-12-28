@@ -1,10 +1,10 @@
 // Art that is still being made while a game is played.
 //
 // A server with `openEarly` on for a type (platformer2, shooter2, hshooter2,
-// racing2) marks such a game ready as soon as its first level can be played and
-// keeps painting the rest. GET /api/games/:id then carries `lateArt`: whether
-// work is still going, the asset roles still on the way, and a short content
-// version per stored role.
+// racing2, adventure2) marks such a game ready as soon as its first level can be
+// played and keeps painting the rest. GET /api/games/:id then carries `lateArt`:
+// whether work is still going, the asset roles still on the way, and a short
+// content version per stored role.
 //
 // This module keeps a running game up to date with that: it asks the server
 // every few seconds, loads whatever is new (past the browser's image cache,

@@ -130,7 +130,7 @@ const TYPES = [
       SPARKADE_ADVENTURE2_IDEA: 'worlds',
     },
     /** Which kind it makes: without this setting, either. */
-    more: { idea: 'worlds' },
+    more: { idea: 'worlds', openEarly: false },
     website: {
       ...KEYS,
       SPARKADE_ADVENTURE2_GENERATION: '1',
@@ -205,6 +205,7 @@ describe.each([
   ['racing', 'racing2'],
   ['shooter', 'shooter2'],
   ['hshooter', 'hshooter2'],
+  ['adventure', 'adventure2'],
 ] as const)('a %s that can be played from its first level on', (of, type) => {
   const name = type.toUpperCase();
   const on: Record<string, string> = {
@@ -253,6 +254,8 @@ describe.each([
         {
           dir,
           watch: {
+            // Where all is painted at the same time, the other songs come later.
+            hold: (task) => task.kind === 'music' && task.request.role !== 'level1',
             onPass: ({ files, state }) => {
               if (!state.early) return;
               const { gameId } = state.job!;

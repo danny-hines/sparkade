@@ -170,9 +170,11 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
 - adventure2 (optional, absent by default): experimental painted adventure built around one idea,
   with the same settings: generation (env SPARKADE_ADVENTURE2_GENERATION), replaceAdventure (makes an
   Adventure request one; env SPARKADE_ADVENTURE2_REPLACE_ADVENTURE), imageModel (about 39 pictures
-  a game; env SPARKADE_ADVENTURE2_IMAGE_MODEL) music (env SPARKADE_ADVENTURE2_MUSIC) and
+  a game; env SPARKADE_ADVENTURE2_IMAGE_MODEL), music (env SPARKADE_ADVENTURE2_MUSIC) and
   idea (default "auto"; also "worlds", "hook"; env SPARKADE_ADVENTURE2_IDEA): two worlds the hero
   crosses between, or a hook that pulls them across drops; "auto" goes by the player's words.
+  openEarly (default false; env SPARKADE_ADVENTURE2_OPEN_EARLY) marks the game ready once area 1 can
+  be played and makes the rest while it is played.
   See README "adventure2 generation".
 `;
 

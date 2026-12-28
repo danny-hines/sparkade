@@ -1,9 +1,10 @@
 // Storing the pictures of a painted game that is played before all of them are
-// painted (`shooter2.openEarly`, `hshooter2.openEarly`). The file the game reads
-// them by is written as soon as its first level can be flown, and again with
-// everything that comes after that. Some parts are there in a first version for
-// the time being; a better one takes its place together with what the file says
-// of it, so that the game never reads the one with the other's measures.
+// painted (`shooter2.openEarly`, `hshooter2.openEarly`, `adventure2.openEarly`).
+// The file the game reads them by is written as soon as its first level can be
+// played, and again with everything that comes after that. Some parts are there
+// in a first version for the time being; a better one takes its place together
+// with what the file says of it, so that the game never reads the one with the
+// other's measures.
 import type { GeneratedGameAssetRole } from '@sparkade/shared';
 import type { PaintedStore } from './painted-job';
 import type { ShowSoFar } from './painting';

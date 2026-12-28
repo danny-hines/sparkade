@@ -11,33 +11,23 @@ import {
 import {
   ADVENTURE2_ART_ROLE,
   ADVENTURE2_FIGURE_ROLES,
-  GENERATED_GAME_ASSET_FILES,
   adventure2GroundRole,
   type Adventure2ArtManifest,
   type Adventure2Figure,
   type Adventure2Prop,
   type GeneratedGameAssetRole,
 } from '@sparkade/shared';
-import { api, type AssetFileName } from './api';
-import { loadPicture } from './load-picture';
+import { api } from './api';
+import { KeptPictures, loadArtList, samePictures, type UrlFor } from './kept-pictures';
 
-type UrlFor = (filename: AssetFileName) => string;
+type Load = (role: GeneratedGameAssetRole) => Promise<HTMLImageElement | null>;
 
-async function loadArt(urlFor: UrlFor): Promise<Adventure2Art> {
-  const url = (role: GeneratedGameAssetRole) => urlFor(GENERATED_GAME_ASSET_FILES[role]);
-  // The game draws plainly whatever is not there, one thing at a time.
-  const picture = async (role: GeneratedGameAssetRole): Promise<HTMLImageElement | null> => {
-    try {
-      return await loadPicture(url(role));
-    } catch (error) {
-      console.error(`${role} could not be loaded:`, error);
-      return null;
-    }
-  };
-  const response = await fetch(url(ADVENTURE2_ART_ROLE));
-  if (!response.ok) throw new Error(`the list of its art: HTTP ${response.status}`);
-  const about = (await response.json()) as Adventure2ArtManifest;
-  if (about.version !== 1) throw new Error('its art is of a later version');
+/** `coming`: the areas something is still being painted for. */
+async function loadArt(
+  urlFor: UrlFor,
+  picture: Load,
+): Promise<{ art: Adventure2Art; coming: ReadonlySet<number> }> {
+  const about = await loadArtList<Adventure2ArtManifest>(urlFor, ADVENTURE2_ART_ROLE);
   const names = Object.keys(about.figures) as Adventure2Figure[];
   const [figures, props, grounds] = await Promise.all([
     Promise.all(names.map((name) => picture(ADVENTURE2_FIGURE_ROLES[name]))),
@@ -54,36 +44,97 @@ async function loadArt(urlFor: UrlFor): Promise<Adventure2Art> {
     ),
   ]);
   return {
-    glow: about.glow,
-    figures: Object.fromEntries(
-      names.flatMap((name, n) =>
-        figures[n] ? [[name, { ...about.figures[name]!, image: figures[n] }]] : [],
+    art: {
+      glow: about.glow,
+      figures: Object.fromEntries(
+        names.flatMap((name, n) =>
+          figures[n] ? [[name, { ...about.figures[name]!, image: figures[n] }]] : [],
+        ),
       ),
-    ),
-    props: props
-      ? Object.fromEntries(
-          (Object.keys(about.props) as Adventure2Prop[]).map((name) => [
-            name,
-            { ...about.props[name]!, image: props },
-          ]),
-        )
-      : {},
-    grounds,
+      props: props
+        ? Object.fromEntries(
+            (Object.keys(about.props) as Adventure2Prop[]).map((name) => [
+              name,
+              { ...about.props[name]!, image: props },
+            ]),
+          )
+        : {},
+      grounds,
+    },
+    coming: new Set(about.coming ?? []),
   };
 }
 
-/** The archetype for a stored adventure2 game, drawing its own art. When that
- * cannot be loaded the game is still played, drawn plainly. `startAt` opens it
- * at a later area (the number of areas: at the guardian). */
-export async function storedAdventure2Archetype(
+/** Takes what `now` has in another picture into the record the game shares, and
+ * leaves the rest as it is: by that the game knows what is new. */
+function takeOver<Name extends string>(
+  had: Partial<Record<Name, { image: unknown }>>,
+  now: Partial<Record<Name, { image: unknown }>>,
+): void {
+  for (const name of Object.keys(now) as Name[])
+    if (had[name]?.image !== now[name]!.image) had[name] = now[name]!;
+}
+
+/** A stored adventure2 game that may still be in the making
+ * (`adventure2.openEarly`). */
+export interface StoredAdventure2 {
+  /** Draws the game's own art. Whatever of it cannot be loaded is drawn plainly,
+   * all of it when the list of it cannot. */
+  archetype: Archetype;
+  /** Whether an area (0-based) has all that is painted for it, or never will
+   * here. */
+  hasLevel(level: number): boolean;
+  /** Load what was painted since. A game being played wears it from the next
+   * room on. */
+  reload(urlFor: UrlFor): Promise<void>;
+}
+
+/** `startAt` opens it at a later area (the number of areas: at the guardian). */
+export async function storedAdventure2(
   gameId: string,
   urlFor: UrlFor = (filename) => api.assetUrl(gameId, filename),
   startAt = 0,
-): Promise<Archetype> {
+): Promise<StoredAdventure2> {
+  const pictures = new KeptPictures();
   try {
-    return adventure2Archetype({ ...(await loadArt(urlFor)), startAt });
+    // The game draws plainly whatever is not there, one thing at a time.
+    const loaded = await loadArt(urlFor, async (role) => {
+      try {
+        return await pictures.load(urlFor, role);
+      } catch (error) {
+        console.error(`${role} could not be loaded:`, error);
+        return null;
+      }
+    });
+    let { coming } = loaded;
+    const grounds = [...loaded.art.grounds];
+    // The game shares these records and looks into them from room to room.
+    const art = { ...loaded.art, grounds, startAt };
+    return {
+      archetype: adventure2Archetype(art),
+      hasLevel: (level) => !coming.has(level),
+      reload: async (newUrlFor) => {
+        // What does not arrive now is asked for again the next time.
+        const next = await loadArt(newUrlFor, (role) => pictures.load(newUrlFor, role));
+        takeOver(art.figures, next.art.figures);
+        takeOver(art.props, next.art.props);
+        next.art.grounds.forEach((sides, area) => {
+          if (!samePictures(grounds[area] ?? [], sides)) grounds[area] = sides;
+        });
+        ({ coming } = next);
+      },
+    };
   } catch (error) {
     console.error(`the painted art of ${gameId} could not be loaded:`, error);
-    return runtimeArchetypes.adventure2;
+    return {
+      archetype: runtimeArchetypes.adventure2,
+      hasLevel: () => true,
+      reload: () => Promise.resolve(),
+    };
   }
 }
+
+/** The same for a game that is only shown as it stands. */
+export const storedAdventure2Archetype = async (
+  ...game: Parameters<typeof storedAdventure2>
+): Promise<Archetype> => (await storedAdventure2(...game)).archetype;

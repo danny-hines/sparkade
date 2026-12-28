@@ -976,6 +976,9 @@ export interface Adventure2ArtManifest {
   props: Partial<Record<Adventure2Prop, { x: number; y: number; w: number; h: number }>>;
   /** For each area, whether each of the worlds there are is painted. */
   grounds: readonly (readonly boolean[])[];
+  /** The areas (from 0) something is still being painted for: of a game that is
+   * played meanwhile (`adventure2.openEarly`). A finished game has none. */
+  coming?: readonly number[];
 }
 
 /** What the engine can run: every stored game, plus dev-only archetypes. */
@@ -1890,6 +1893,9 @@ export interface SparkadeConfig {
     /** What its games are built around: `worlds`, `hook`, or `auto` (the
      * default): what the player's words ask for, else either one. */
     idea?: Adventure2Idea | 'auto';
+    /** Mark the game ready once level 1 can be played, and make the rest while
+     * it is. Default false. */
+    openEarly?: boolean;
   };
 }
 

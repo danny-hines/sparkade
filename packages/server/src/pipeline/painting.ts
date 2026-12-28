@@ -172,6 +172,26 @@ export const kept = <T>(
  * that is played before the last one is there. */
 export type ShowSoFar<T> = (soFar: T) => Promise<void>;
 
+/** Shows what there is of a picture already while `paint` makes a better one;
+ * in a cloud job's pass, when the pass ends on that. */
+export async function shownMeanwhile<T>(
+  kit: Pick<PaintKit, 'inPasses'>,
+  show: (() => Promise<void>) | undefined,
+  paint: () => Promise<T>,
+): Promise<T> {
+  const shown = kit.inPasses ? undefined : show?.();
+  shown?.catch(() => {});
+  let made: T;
+  try {
+    made = await paint();
+  } catch (error) {
+    if (kit.inPasses) await show?.();
+    throw error;
+  }
+  await shown;
+  return made;
+}
+
 /** Strips painted one over the end of the other, up to `count` of them: fewer
  * when `paint` has none (null). With `show`, what there is of them is shown
  * once there are `least`, and again with each one after that but the last; in a

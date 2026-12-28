@@ -72,6 +72,7 @@ export type SimSound =
   | 'item'
   | 'back'
   | 'heart'
+  | 'gem'
   | 'wind'
   | 'lunge'
   | 'shot'
@@ -193,6 +194,12 @@ export interface Guardian {
   /** Its armour is off for the moment. */
   bare: boolean;
 }
+/** Something to gather while the next area is painted (./treasure.ts). */
+export interface Gem {
+  x: number;
+  y: number;
+  w: Adventure2World;
+}
 export const BURN_S = 5;
 /** A burn is only a warning for its first moments. */
 export const BURN_HOT = 4.6;
@@ -257,6 +264,10 @@ export class Adventure2Sim {
   won = false;
   /** Set when the hero walks out of an area, till `nextArea`. */
   leftArea = false;
+  /** The area is done but the next one is not there yet (`shutIn`): no door leads
+   * out while it is `shut`, then only the one on. Nothing hurts, and there are
+   * gems to take. */
+  hunt: { gems: Gem[]; shut: boolean } | null = null;
   /** Set when a fallen hero is to be put back, till `retry`. */
   over = false;
   /** Seconds everything holds still, for a blow to be felt. */
@@ -306,6 +317,7 @@ export class Adventure2Sim {
 
   private enterArea(room = 0): void {
     this.leftArea = false;
+    this.hunt = null;
     this.shards = 0;
     this.shardsWanted = this.rooms.filter((r) => r.item?.what === 'shard').length;
     this.enter(room, null);
@@ -324,6 +336,26 @@ export class Adventure2Sim {
     this.remember();
     this.area++;
     this.enterArea();
+  }
+
+  /** The hero, on the way out of the area, is kept in its last room for now. */
+  shutIn(): void {
+    const door = this.room.doors.find(({ to }) => to < 0)!;
+    this.leftArea = false;
+    this.hunt = { gems: [], shut: true };
+    this.foes = [];
+    this.turrets = [];
+    this.shots = [];
+    this.burns = [];
+    this.air = BREATH_S;
+    this.putInside(door, door);
+    this.say('bars');
+  }
+  /** The door on opens. */
+  letOut(): void {
+    if (!this.hunt) return;
+    this.hunt = { gems: [], shut: false };
+    this.say('bars');
   }
 
   /** The room as it was made, with the hero back at its start, whole again. */
@@ -384,9 +416,13 @@ export class Adventure2Sim {
       this.putHero({ x: at(this.room.start.x), y: at(this.room.start.y) }, [1, 0]);
       return;
     }
-    const [dx, dy] = WAYS[doorHere.side];
-    const [first] = doorTiles(doorHere);
-    const by = typeof from === 'object' ? from : null;
+    this.putInside(doorHere, typeof from === 'object' ? from : null);
+  }
+
+  /** Just inside a door; `by`: the one the hero went through. */
+  private putInside(door: Adventure2Door, by: Adventure2Door | null): void {
+    const [dx, dy] = WAYS[door.side];
+    const [first] = doorTiles(door);
     const middle = { x: first!.x * T + (dy ? T : T / 2), y: first!.y * T + (dx ? T : T / 2) };
     // Keep to the side of the doorway one came through.
     if (by && dx) middle.y += this.hero.y - (by.at + 1) * T;
@@ -429,7 +465,9 @@ export class Adventure2Sim {
     this.item = room.item && !memory?.taken ? { ...room.item } : null;
     this.foes = memory?.done ? [] : room.foes.map((foe) => this.makeFoe(foe));
     this.hearts = (memory?.hearts ?? room.hearts).map((h) => ({ x: at(h.x), y: at(h.y), w: h.w }));
-    this.turrets = room.turrets.map((q) => ({ ...q, t: q.every - 0.5 - q.offset }));
+    this.turrets = this.hunt
+      ? []
+      : room.turrets.map((q) => ({ ...q, t: q.every - 0.5 - q.offset }));
     this.shots = [];
     this.burns = [];
     this.routes.clear();
@@ -511,6 +549,12 @@ export class Adventure2Sim {
     return plates.every((q) => this.stones.some((s) => s.x === q.x && s.y === q.y));
   }
 
+  /** Whether bars are across a door. */
+  isShut(door: Adventure2Door): boolean {
+    if (this.hunt) return this.hunt.shut || door.to >= 0;
+    return !!door.barred && !this.open();
+  }
+
   isDrop(w: Adventure2World, x: number, y: number): boolean {
     return tileAt(this.room, w, x, y) === '~' && !this.filled.has(tileId(x, y));
   }
@@ -520,7 +564,7 @@ export class Adventure2Sim {
     if (isRim(x, y)) {
       if (who !== 'hero') return true;
       const door = doorAt(this.room, x, y);
-      if (!door || (door.barred && !this.open())) return true;
+      if (!door || this.isShut(door)) return true;
     }
     if (who !== 'thrown' && who !== 'shot' && this.isDrop(w, x, y)) return true;
     const here = (q: Adventure2Spot) => q.x === x && q.y === y;
@@ -650,7 +694,7 @@ export class Adventure2Sim {
     this.burn(theirs);
     this.pickUp();
     const open = this.open();
-    if (open && !this.wasOpen) {
+    if (open && !this.wasOpen && !this.hunt) {
       this.say('bars');
       this.remember(true);
     }
@@ -800,7 +844,7 @@ export class Adventure2Sim {
   }
 
   private breathe(dt: number): void {
-    if (this.law !== 'breath') return;
+    if (this.law !== 'breath' || this.hunt) return;
     if (this.w === 0) {
       this.air = Math.min(BREATH_S, this.air + dt * 5);
       this.gasp = 0;
@@ -824,6 +868,12 @@ export class Adventure2Sim {
       this.say('heart', h.x, h.y);
       return false;
     });
+    if (this.hunt)
+      this.hunt.gems = this.hunt.gems.filter((gem) => {
+        if (gem.w !== this.w || Math.hypot(gem.x - p.x, gem.y - p.y) > 14) return true;
+        this.say('gem', gem.x, gem.y);
+        return false;
+      });
     const { back } = this.room;
     if (back && !this.item && Math.hypot(at(back.x) - p.x, at(back.y) - p.y) < 8) {
       this.say('back');
@@ -956,7 +1006,7 @@ export class Adventure2Sim {
 
   protected hurt(x: number, y: number): void {
     const p = this.hero;
-    if (p.safe > 0 || p.fallen > 0) return;
+    if (p.safe > 0 || p.fallen > 0 || this.hunt) return;
     const a = Math.atan2(p.y - y, p.x - x);
     p.safe = HURT_AGAIN_S;
     p.knock = 0.16;
@@ -970,7 +1020,7 @@ export class Adventure2Sim {
   }
 
   private lose(amount: number): void {
-    if (this.setup.practice) return;
+    if (this.setup.practice || this.hunt) return;
     this.health = Math.max(0, this.health - amount);
     if (this.health > 0) return;
     this.falls++;

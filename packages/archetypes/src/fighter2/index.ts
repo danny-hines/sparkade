@@ -49,6 +49,7 @@ export function fighter2Archetype(art?: PaintedFightArt): Archetype {
 export const fighter2: Archetype = /* @__PURE__ */ fighter2Archetype();
 
 export type { PaintedArena, PaintedFightArt, PaintedFighter } from './painted-fight';
+export { standingAs, statureOf, type Stature } from './stature';
 export { FIGHT_SOUND_MARK_S, type FightBlow, type FightCry, type FightSoundBank } from './sounds';
 export {
   castMoves,

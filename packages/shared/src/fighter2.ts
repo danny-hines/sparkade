@@ -16,7 +16,7 @@ export type FighterMoveName =
   'punchHigh' | 'punchLow' | 'kickHigh' | 'kickLow' | 'airPunch' | 'airKick' | 'pulse';
 
 export interface FighterFrame {
-  /** Where it is in the sheet, and its size: screen pixels, drawn as they are. */
+  /** Where it is in the sheet, and its size there, in pixels. */
   sx: number;
   sy: number;
   w: number;
@@ -64,7 +64,8 @@ export interface Fighter2Art {
   /** Its voice; a game made before there were voices has none. */
   voice?: FighterVoice;
   /** The version of each move it was dealt, by id, and its body: what the
-   * frames were made from. Not read by the game. */
+   * frames were made from. The game reads only the body, for how tall the
+   * fighter stands. */
   mix: Record<string, string>;
 }
 

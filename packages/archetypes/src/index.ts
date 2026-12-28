@@ -76,6 +76,8 @@ export {
   type FightSoundBank,
   movesOf,
   MOVE_SLOTS,
+  standingAs,
+  statureOf,
   toFighter2Spec,
   temperOf,
   versionName,

@@ -22,14 +22,20 @@ import {
   type FighterMoves,
 } from './frames';
 
+/** A frame drawn larger or smaller than it is in the sheet, where it is `sw` by
+ * `sh`; without those it is drawn as it is. */
+export type SizedFrame = FighterFrame & { sw?: number; sh?: number };
+
 export interface PaintedFighter {
   sheet: CanvasImageSource;
-  frames: Readonly<Record<string, FighterFrame>>;
+  frames: Readonly<Record<string, SizedFrame>>;
   moves: FighterMoves;
   /** A square head and shoulders, see-through around it, for the bars. */
   face: { image: CanvasImageSource; x: number; y: number; size: number } | null;
   /** Whose grunts and shouts it has. A robot also rings when it is struck. */
   voice?: FighterVoice;
+  /** How much larger it is drawn than it was painted (./stature.ts). */
+  size?: number;
 }
 
 export interface PaintedArena {
@@ -67,6 +73,9 @@ export const SPREAD = 150;
  * and leans back from one that would go through it. */
 const LUNGE = 55;
 const LEAN = 80;
+/** A blow meets a standing body no higher than this share of its height: a
+ * large fighter's fist lands in a small one's face, never above it. */
+const HIGHEST_HIT = 0.88;
 export const STAGE = { min: 26, max: 514, startGap: 150, maxGap: 220 } as const;
 /** How far past a fighter in the corner the arena still shows. */
 const CORNER = 140;
@@ -185,23 +194,34 @@ export class PaintedFight implements FighterLook {
     return name;
   }
 
+  /** `SPREAD` for these two: larger bodies need more room. */
+  private get spread(): number {
+    const size = (side: FighterSide) => this.fighter(side).size ?? 1;
+    return (SPREAD * (size('p') + size('o'))) / 2;
+  }
+
+  /** The highest a blow meets this fighter, from the floor under it. */
+  private reachable(side: FighterSide): number {
+    return this.frame(side, 'idle0').y * HIGHEST_HIT;
+  }
+
   /** Where a place in the rules' stage is along the arena. */
   protected along(x: number, scene: FighterScene): number {
     const middle = (scene.p.x + scene.o.x) / 2;
     const half = Math.abs(scene.o.x - scene.p.x) / 2;
     const off = x - middle;
-    const spread = (SPREAD / 2) * Math.min(1, half / 10);
+    const spread = (this.spread / 2) * Math.min(1, half / 10);
     const share = half > 0 ? Math.min(1, Math.abs(off) / half) : 0;
     return x * ALONG + Math.sign(off) * spread * share;
   }
 
   protected cameraFor(scene: FighterScene): number {
     const middle = this.watched(scene);
-    const edge = SPREAD / 2 + CORNER - W / 2;
+    const edge = this.spread / 2 + CORNER - W / 2;
     return Math.max(STAGE.min * ALONG - edge, Math.min(STAGE.max * ALONG + edge, middle));
   }
 
-  protected frame(side: FighterSide, name: string): FighterFrame {
+  protected frame(side: FighterSide, name: string): SizedFrame {
     const { frames } = this.fighter(side);
     return frames[name] ?? frames['idle0']!;
   }
@@ -376,7 +396,10 @@ export class PaintedFight implements FighterLook {
     let y = (hit.y - FLOOR_Y) * UP;
     if (f) {
       x = mine + a.facing * Math.min(f.tip.x + LUNGE, Math.abs(theirs - mine) - 44);
-      y = (a.y - FLOOR_Y) * UP + f.tip.y;
+      y = Math.max(
+        (a.y - FLOOR_Y) * UP + f.tip.y,
+        (scene[other].y - FLOOR_Y) * UP + this.reachable(other),
+      );
     } else if (hit.move === 'pulse') {
       x = theirs + Math.sign(mine - theirs) * 40;
       y = this.thrownAt(side);
@@ -449,11 +472,12 @@ export class PaintedFight implements FighterLook {
    * arena, on the floor line. */
   protected drawOver(_ctx: CanvasRenderingContext2D, _scene: FighterScene): void {}
 
-  /** How high above the floor a fighter throws: at the fist of its punch, and
-   * always clear of a crouching head. */
+  /** How high above the floor a fighter throws: at the fist of its punch, where
+   * it meets the other, and always clear of a crouching head. */
   private thrownAt(side: FighterSide): number {
     const blow = this.fighter(side).moves.attacks.punchHigh?.active[0]?.[0];
-    return Math.min(-212, blow ? this.frame(side, blow).tip.y : -220);
+    const fist = blow ? this.frame(side, blow).tip.y : -220;
+    return Math.min(-212, Math.max(fist, this.reachable(side === 'p' ? 'o' : 'p')));
   }
 
   private drawThrown(ctx: CanvasRenderingContext2D, scene: FighterScene): void {
@@ -474,7 +498,7 @@ export class PaintedFight implements FighterLook {
       this.effects.drawGathering(
         ctx,
         a.projectile.kind,
-        x + a.facing * 74,
+        x + a.facing * 74 * (this.fighter(side).size ?? 1),
         this.thrownAt(side) + 24,
         a.moveT / move.startup,
       );
@@ -556,21 +580,23 @@ export class PaintedFight implements FighterLook {
 
   private copy(ctx: CanvasRenderingContext2D, side: FighterSide, name: string): void {
     const f = this.frame(side, name);
-    ctx.drawImage(this.fighter(side).sheet, f.sx, f.sy, f.w, f.h, f.x, f.y, f.w, f.h);
+    const { sw = f.w, sh = f.h } = f;
+    ctx.drawImage(this.fighter(side).sheet, f.sx, f.sy, sw, sh, f.x, f.y, f.w, f.h);
   }
 
   protected copyLit(ctx: CanvasRenderingContext2D, side: FighterSide, name: string, white: number) {
     const f = this.frame(side, name);
+    const { sw = f.w, sh = f.h } = f;
     const lit = this.scratch.getContext('2d')!;
     lit.globalCompositeOperation = 'source-over';
     lit.globalAlpha = 1;
-    lit.clearRect(0, 0, f.w, f.h);
-    lit.drawImage(this.fighter(side).sheet, f.sx, f.sy, f.w, f.h, 0, 0, f.w, f.h);
+    lit.clearRect(0, 0, sw, sh);
+    lit.drawImage(this.fighter(side).sheet, f.sx, f.sy, sw, sh, 0, 0, sw, sh);
     lit.globalCompositeOperation = 'source-atop';
     lit.globalAlpha = white;
     lit.fillStyle = '#fff6e0';
-    lit.fillRect(0, 0, f.w, f.h);
-    ctx.drawImage(this.scratch, 0, 0, f.w, f.h, f.x, f.y, f.w, f.h);
+    lit.fillRect(0, 0, sw, sh);
+    ctx.drawImage(this.scratch, 0, 0, sw, sh, f.x, f.y, f.w, f.h);
   }
 
   // ---------------------------------------------------------------- bars

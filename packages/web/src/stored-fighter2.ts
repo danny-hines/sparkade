@@ -4,6 +4,8 @@
 // it).
 import {
   fighter2Archetype,
+  standingAs,
+  statureOf,
   type Archetype,
   type PaintedArena,
   type PaintedFightArt,
@@ -42,8 +44,9 @@ async function loadArt(urlFor: UrlFor): Promise<PaintedFightArt> {
   if (about.version !== 1) throw new Error('its art is of a later version');
   const fighter = async (slot: Fighter2Slot): Promise<PaintedFighter> => {
     const sheet = await picture(FIGHTER2_SHEET_ROLES[slot]);
-    const { frames, moves, face, voice } = about.fighters[slot];
-    return { sheet, frames, moves, face: { image: sheet, ...face }, ...(voice ? { voice } : {}) };
+    const { frames, moves, face, voice, mix } = about.fighters[slot];
+    const painted = { sheet, frames, moves, face: { image: sheet, ...face } };
+    return standingAs({ ...painted, ...(voice ? { voice } : {}) }, statureOf(slot, mix?.body));
   };
   const arena = async (place: Fighter2Place): Promise<PaintedArena> => ({
     image: await picture(FIGHTER2_ARENA_ROLES[place]),

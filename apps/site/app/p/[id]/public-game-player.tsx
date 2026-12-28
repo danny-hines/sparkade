@@ -11,10 +11,8 @@ import {
   type LogicalButton,
   type Platformer2Spec,
 } from '@sparkade/shared';
-import type {
-  RuntimeGameAssetAvailability,
-  RuntimeGameAssetFilename,
-} from '@sparkade/web/likeness-assets';
+import type { RuntimeGameAssetFilename } from '@sparkade/web/likeness-assets';
+import { assetAvailability } from './asset-availability';
 import { dpadKeysAtPoint, type DpadKey } from './dpad-direction';
 import { fetchHighScores, submitHighScore } from '@/lib/score-client';
 import { useInputMode, type InputMode } from './use-input-mode';
@@ -170,25 +168,6 @@ function TouchDpad() {
   );
 }
 
-function assetAvailability(assets: Record<string, string>): RuntimeGameAssetAvailability {
-  const generated = Object.fromEntries(
-    Object.entries(GENERATED_GAME_ASSET_FILES).map(([role, filename]) => [
-      role,
-      Boolean(assets[filename]),
-    ]),
-  ) as Record<keyof typeof GENERATED_GAME_ASSET_FILES, boolean>;
-  return {
-    head12: Boolean(assets['head12.png']),
-    head12Side: Boolean(assets['head12-side.png']),
-    head12Back: Boolean(assets['head12-back.png']),
-    head16: Boolean(assets['head16.png']),
-    head16Side: Boolean(assets['head16-side.png']),
-    head16Back: Boolean(assets['head16-back.png']),
-    portrait: Boolean(assets['portrait.png']),
-    ...generated,
-  };
-}
-
 export function PublicGamePlayer({
   id,
   spec,
@@ -272,7 +251,12 @@ export function PublicGamePlayer({
           import('@sparkade/web/likeness-assets'),
           platformer2
             ? import('@sparkade/web/stored-platformer2').then(({ storedPlatformer2 }) =>
-                storedPlatformer2(id, spec as unknown as Platformer2Spec, assetUrl),
+                storedPlatformer2(
+                  id,
+                  spec as unknown as Platformer2Spec,
+                  assetUrl,
+                  assetAvailability(assets),
+                ),
               )
             : null,
           shooter2

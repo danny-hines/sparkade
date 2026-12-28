@@ -23,8 +23,12 @@ let about: { status: number; body: string };
 
 class StubImage {
   src = '';
+  crossOrigin = '';
   naturalHeight = 1024;
   decode(): Promise<void> {
+    // Stored on another host, as on the website, it can be shown but not read.
+    if (this.crossOrigin !== 'anonymous')
+      return Promise.reject(new Error('its pixels may not be read'));
     asked.push(this.src);
     return this.src === broken ? Promise.reject(new Error('cannot be decoded')) : Promise.resolve();
   }

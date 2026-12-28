@@ -19,17 +19,13 @@ import {
   type Racing2Race,
 } from '@sparkade/shared';
 import { api, type AssetFileName } from './api';
+import { loadPicture } from './load-picture';
 
 type UrlFor = (filename: AssetFileName) => string;
 
 async function loadArt(urlFor: UrlFor): Promise<Racing2Art> {
   const url = (role: GeneratedGameAssetRole) => urlFor(GENERATED_GAME_ASSET_FILES[role]);
-  const load = async (role: GeneratedGameAssetRole): Promise<HTMLImageElement> => {
-    const image = new Image();
-    image.src = url(role);
-    await image.decode();
-    return image;
-  };
+  const load = (role: GeneratedGameAssetRole) => loadPicture(url(role));
   const picture = (what: Racing2Picture) => load(RACING2_PICTURE_ROLES[what]);
   const response = await fetch(url(RACING2_ART_ROLE));
   if (!response.ok) throw new Error(`the list of its art: HTTP ${response.status}`);

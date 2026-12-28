@@ -16,10 +16,14 @@ const fetched: string[] = [];
 
 class StubImage {
   src = '';
+  crossOrigin = '';
   width = 100_000;
   height = 100_000;
   /** The real browser message for both a 404 and a damaged file. */
   decode(): Promise<void> {
+    // Stored on another host, as on the website, it can be shown but not read.
+    if (this.crossOrigin !== 'anonymous')
+      return Promise.reject(new Error('its pixels may not be read'));
     const file = this.src.split('/').pop() ?? '';
     return served[file]?.body === 'png'
       ? Promise.resolve()

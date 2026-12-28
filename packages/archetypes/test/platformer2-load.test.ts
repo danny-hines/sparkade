@@ -35,9 +35,13 @@ const FULL = { width: 320, height: 250 };
 let sizes: Record<string, { width: number; height: number }> = {};
 class StubImage {
   src = '';
+  crossOrigin = '';
   width = 0;
   height = 0;
   decode(): Promise<void> {
+    // Stored on another host, as on the website, it can be shown but not read.
+    if (this.crossOrigin !== 'anonymous')
+      return Promise.reject(new Error('its pixels may not be read'));
     const size = sizes[this.src];
     if (!size) return Promise.reject(new Error('The source image cannot be decoded.'));
     this.width = size.width;

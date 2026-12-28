@@ -25,6 +25,9 @@ const reason = (cause: unknown): string =>
  * a message that names it. */
 export function loadHeroImage(src: string): Promise<HTMLImageElement> {
   const image = new Image();
+  // The website stores a game's pictures on another host: without this the
+  // browser would not let the hero's stride be measured.
+  image.crossOrigin = 'anonymous';
   image.src = src;
   return image.decode().then(
     () => image,

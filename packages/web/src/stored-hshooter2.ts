@@ -19,17 +19,13 @@ import {
   type HShooter2Place,
 } from '@sparkade/shared';
 import { api, type AssetFileName } from './api';
+import { loadPicture } from './load-picture';
 
 type UrlFor = (filename: AssetFileName) => string;
 
 async function loadArt(urlFor: UrlFor): Promise<HShooter2Art> {
   const url = (role: GeneratedGameAssetRole) => urlFor(GENERATED_GAME_ASSET_FILES[role]);
-  const picture = async (role: GeneratedGameAssetRole): Promise<HTMLImageElement> => {
-    const image = new Image();
-    image.src = url(role);
-    await image.decode();
-    return image;
-  };
+  const picture = (role: GeneratedGameAssetRole) => loadPicture(url(role));
   const response = await fetch(url(HSHOOTER2_ART_ROLE));
   if (!response.ok) throw new Error(`the list of its art: HTTP ${response.status}`);
   const about = (await response.json()) as HShooter2ArtManifest;

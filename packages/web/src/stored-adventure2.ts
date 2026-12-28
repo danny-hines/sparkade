@@ -19,6 +19,7 @@ import {
   type GeneratedGameAssetRole,
 } from '@sparkade/shared';
 import { api, type AssetFileName } from './api';
+import { loadPicture } from './load-picture';
 
 type UrlFor = (filename: AssetFileName) => string;
 
@@ -26,11 +27,8 @@ async function loadArt(urlFor: UrlFor): Promise<Adventure2Art> {
   const url = (role: GeneratedGameAssetRole) => urlFor(GENERATED_GAME_ASSET_FILES[role]);
   // The game draws plainly whatever is not there, one thing at a time.
   const picture = async (role: GeneratedGameAssetRole): Promise<HTMLImageElement | null> => {
-    const image = new Image();
-    image.src = url(role);
     try {
-      await image.decode();
-      return image;
+      return await loadPicture(url(role));
     } catch (error) {
       console.error(`${role} could not be loaded:`, error);
       return null;

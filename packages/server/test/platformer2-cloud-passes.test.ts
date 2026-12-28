@@ -297,6 +297,16 @@ describe('a platformer2 job as cloud passes (mock)', () => {
     ).toEqual(paints.map(() => 'gemini-nano-banana-3'));
   }, 240_000);
 
+  it('orders the cover once, however long it takes', async () => {
+    // It is asked for beside the text passes; by the time it is in, the game is
+    // validated and a pass asks for it at the asset stage instead.
+    const run = await runAsCloudPasses(await hostConfig(), undefined, true, {
+      hold: (task) => roleOf(task) === 'keyArt',
+    });
+    expect(run.checkpoint.state.job?.status).toBe('done');
+    expect(run.tasks.filter((task) => roleOf(task) === 'keyArt')).toHaveLength(1);
+  }, 240_000);
+
   it('without a photo draws the hero from the key art, still as the host’s steps', async () => {
     const config = await hostConfig();
     const run = await runAsCloudPasses(config, undefined, false);

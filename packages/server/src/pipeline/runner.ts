@@ -2421,8 +2421,12 @@ export class GenerationRunner {
                     }),
               this.openedJobs.has(jobId) ? 'later' : opts.lane === 'hero' ? 'hero' : 'shared',
             );
+          // A step is known by what it asks for (durable-pass.ts). How this job
+          // shows the call is no part of that: the platformer2 key art is asked
+          // for quietly at first and openly in a later pass, and is one picture.
+          const { quiet: _quiet, lane: _lane, ...asked } = opts;
           const result = this.durable
-            ? await this.durable.image({ ...opts, size: opts.size ?? imageConfig.size })
+            ? await this.durable.image({ ...asked, size: opts.size ?? imageConfig.size })
             : await localImageCall();
           this.db.insertUsage({
             jobId,

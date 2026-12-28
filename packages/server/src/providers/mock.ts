@@ -466,6 +466,15 @@ export class MockProvider implements Provider {
           ...(archetype === 'racing'
             ? { racingIdentity: mockRacingIdentity(golden, requestText, req.user) }
             : {}),
+          storyPlan: {
+            kind: 'as asked',
+            hero: 'Somebody with a quiet life.',
+            want: 'One thing, for a reason of their own.',
+            against: 'Somebody who wants it too.',
+            turns: ['Something is found.', 'Something is lost.', 'Something is learned.'],
+            ending: 'It goes home with the hero.',
+            retold: 'The ending.',
+          },
           story: structuredClone(golden.story),
           levelPlan:
             archetype === 'racing'

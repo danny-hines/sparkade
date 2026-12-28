@@ -86,6 +86,17 @@ export interface StoryBlock {
   defeat: string[];
 }
 
+/** A story in plain sentences, settled before its cards are written. */
+export interface StoryPlan {
+  kind: string;
+  hero: string;
+  want: string;
+  against: string;
+  turns: string[];
+  ending: string;
+  retold: string;
+}
+
 export interface ScoringBlock {
   events: {
     enemyKill: number;
@@ -988,6 +999,9 @@ export interface DesignDoc {
   /** Racing-only authored identity contract. Required for new racing
    *  generation; absent on legacy designs and every other archetype. */
   racingIdentity?: RacingIdentity;
+  /** What the story is made from, for the passes after this one; no game stores
+   * it. Absent on older designs. */
+  storyPlan?: StoryPlan;
   story: StoryBlock;
   /** `look` (platformer): what the level's ground and platforms are made of,
    * for the painter of its terrain. Absent on older designs. */

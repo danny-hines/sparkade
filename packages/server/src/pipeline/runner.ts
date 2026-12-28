@@ -134,6 +134,7 @@ import { SHOOTER2_GAME } from './shooter2-job';
 import { makesShooter2, shooter2ImageModel, shooter2Music } from './shooter2-settings';
 import { shooter2Flight } from './shooter2-stages';
 import type { Shooter2World } from './shooter2-world';
+import { storyOpening, withoutFaultyPlan, wornWords } from './story-plan';
 import {
   DEFAULT_CHARACTER_PIPELINE,
   characterPipeline,
@@ -2671,9 +2672,8 @@ export class GenerationRunner {
         (g) => designArchetypeFor(g.archetype as RuntimeArchetypeId),
       );
       const recentGames = historyGames.slice(0, GENERATION.antiCollisionGames);
-      const existingGames: { title: string; tagline: string; boss?: string }[] = recentGames.map(
-        (g) => ({ title: g.title, tagline: g.tagline }),
-      );
+      const existingGames: { title: string; tagline: string; boss?: string; opening?: string }[] =
+        recentGames.map((g) => ({ title: g.title, tagline: g.tagline }));
 
       // Body-level anti-collision for the entities stage: premise variety comes
       // from titles/taglines above; cast + palette variety needs the actual picks.
@@ -2685,12 +2685,16 @@ export class GenerationRunner {
       };
       const recentMoods: string[] = [];
       const recentMechanics: MechanicalFingerprint[] = [];
+      const told: GameSpec[] = [];
       for (const [i, g] of historyGames.entries()) {
         const s = designedSpecForHistory(this.files.readSpec(g.id));
         if (!s) continue;
         recentMechanics.push(mechanicalFingerprint(s));
+        told.push(s);
         if (i >= recentGames.length) continue;
         if (s.boss?.name) existingGames[i]!.boss = s.boss.name;
+        const opening = storyOpening(s);
+        if (opening) existingGames[i]!.opening = opening;
         const assign = (s.sprites?.assign ?? {}) as Record<string, string>;
         if (assign['hero']?.startsWith('lib:')) recentUse.heroes.push(assign['hero']);
         if (assign['boss']?.startsWith('lib:')) recentUse.bosses.push(assign['boss']);
@@ -2699,6 +2703,7 @@ export class GenerationRunner {
         if (Array.isArray(s.palette) && s.palette.length === 16)
           recentMoods.push(nearestMood(s.palette).name);
       }
+      const storyAsk = { seed: job.seed, wornWords: wornWords(told) };
 
       // A V2 job is designed and generated as the type it is a version of (the
       // design model never sees `platformer2` or any other V2 id); `wantsLibraryHero(job)`
@@ -2779,6 +2784,7 @@ export class GenerationRunner {
             hasPhoto: !!photo,
             describeInStory,
             antiCollision: existingGames,
+            ...storyAsk,
             recentMoods,
             recentMechanics,
             photo: describeInStory ? photo : undefined,
@@ -2793,6 +2799,7 @@ export class GenerationRunner {
           hasPhoto: !!photo,
           describeInStory,
           antiCollision: existingGames,
+          ...storyAsk,
           recentMoods,
           recentMechanics,
           photo: describeInStory ? photo : undefined,
@@ -2823,6 +2830,7 @@ export class GenerationRunner {
           hasPhoto: !!photo,
           describeInStory,
           antiCollision: existingGames,
+          ...storyAsk,
           recentMoods,
           recentMechanics,
           photo: describeInStory ? photo : undefined,
@@ -12854,9 +12862,11 @@ export class GenerationRunner {
       promptText: string;
       hasPhoto: boolean;
       describeInStory: boolean;
-      antiCollision: { title: string; tagline: string }[];
+      antiCollision: { title: string; tagline: string; boss?: string; opening?: string }[];
       recentMoods?: string[];
       recentMechanics?: MechanicalFingerprint[];
+      seed?: number;
+      wornWords?: readonly string[];
       photo?: Buffer;
       creationBrief?: CreationBrief;
       extraNote?: string;
@@ -12878,6 +12888,7 @@ export class GenerationRunner {
       }),
       opts,
     );
+    raw = withoutFaultyPlan(raw, designOutputDiagnostics);
     let errors = designOutputDiagnostics(raw);
     if (errors.length) {
       const before = errors;
@@ -12904,6 +12915,7 @@ export class GenerationRunner {
         }),
         opts,
       );
+      raw = withoutFaultyPlan(raw, designOutputDiagnostics);
       errors = designOutputDiagnostics(raw);
       opts.onRepair?.(before, errors, repairStarted);
       if (errors.length) {

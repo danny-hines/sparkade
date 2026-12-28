@@ -128,8 +128,8 @@ export function goldenExcerpt(archetype: ArchetypeId, stage: SpecStage | 'design
     case 'design': {
       return JSON.stringify(
         {
-          title: g.meta.title,
-          tagline: g.meta.tagline,
+          // Its story and names are left out: shown as an example, they were
+          // copied (137 of 157 games had its three level intros' very shape).
           archetype: g.archetype,
           palette: g.palette,
           ...(g.archetype === 'platformer'
@@ -145,11 +145,6 @@ export function goldenExcerpt(archetype: ArchetypeId, stage: SpecStage | 'design
           ...(g.archetype === 'shooter' || g.archetype === 'hshooter'
             ? { vehicleConcept: g.playerCraft.visualConcept }
             : {}),
-          story: {
-            intro: g.story.intro.slice(0, 1),
-            levelIntros: g.story.levelIntros,
-            bossIntro: g.story.bossIntro,
-          },
           scoring: g.scoring,
         },
         null,

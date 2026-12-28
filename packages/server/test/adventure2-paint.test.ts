@@ -748,4 +748,19 @@ describe('the world of a design', () => {
       }
     expect(proven.size).toBe(ADVENTURE2_IDEAS.length);
   }, 60_000);
+
+  it('says the lines of its own story on arrival, except one this game cannot keep', () => {
+    const levelIntros = [
+      'Somebody has set the missing kettle by a cold stove.',
+      'Press A to open the gate.',
+      'She is running out of house.',
+    ];
+    const spec = { ...golden, story: { ...golden.story, levelIntros } } as AdventureSpec;
+    const world = worldFromDesign(design, 'worlds');
+    expect(adventure2SpecOf(spec, world).quest.areas.map(({ line }) => line)).toEqual([
+      levelIntros[0],
+      world.areas[ADVENTURE2_AREA_KEYS[1]!].line,
+      levelIntros[2],
+    ]);
+  });
 });

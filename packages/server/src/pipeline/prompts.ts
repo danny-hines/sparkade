@@ -42,6 +42,7 @@ import type { LintError } from '@sparkade/shared';
 import { compactLevelsStageSchema } from './tile-runs';
 import { encounterGuidance } from './encounter-guidance';
 import { plainGroundInstructions, withoutSurfaceModifiers } from './platformer2-plain-ground';
+import { DESIGN_ASK_SCHEMA, PLOT_KINDS, dealPlots } from './story-plan';
 
 export interface BuiltPrompt {
   system: string;
@@ -68,11 +69,22 @@ export function buildDesignPrompt(opts: {
   promptText: string;
   hasPhoto: boolean;
   describeInStory: boolean;
-  antiCollision: { title: string; tagline: string; boss?: string; key?: string }[];
+  antiCollision: {
+    title: string;
+    tagline: string;
+    boss?: string;
+    key?: string;
+    /** How its story opens. */
+    opening?: string;
+  }[];
   recentMoods?: string[];
   recentMechanics?: MechanicalFingerprint[];
   creationBrief?: CreationBrief;
   extraNote?: string;
+  /** The job's: which kinds of plot are dealt to it. */
+  seed?: number;
+  /** Words this library's names lean on (`wornWords`). */
+  wornWords?: readonly string[];
 }): BuiltPrompt {
   const anti = opts.antiCollision.length
     ? opts.antiCollision
@@ -90,8 +102,29 @@ export function buildDesignPrompt(opts: {
   const system = renderTemplate(loadTemplate('design'), {
     GOLDEN_EXCERPT: safeExcerpt('platformer', 'design'),
     PALETTE_COOKBOOK,
-    SCHEMA: JSON.stringify(DESIGN_SCHEMA, null, 1),
+    SCHEMA: JSON.stringify(DESIGN_ASK_SCHEMA, null, 1),
   });
+  const openings = opts.antiCollision.flatMap(({ opening }) => (opening ? [opening] : []));
+  const storyNotes = [
+    `KINDS OF PLOT DEALT TO THIS GAME (take the one that suits the request best; a request that brings its own story comes first):\n${dealPlots(
+      opts.seed ?? 0,
+    )
+      .map((kind) => `- ${kind}: ${PLOT_KINDS[kind]}`)
+      .join('\n')}`,
+    ...(openings.length
+      ? [
+          `HOW THE STORIES OF RECENT GAMES HERE OPENED (tell a different one; their style is no example either):\n${openings
+            .slice(0, RECENT_OPENINGS)
+            .map((opening) => `- ${opening}`)
+            .join('\n')}`,
+        ]
+      : []),
+    ...(opts.wornWords?.length
+      ? [
+          `WORDS THIS CABINET'S GAMES HAVE WORN OUT (keep them, and what they stand for, out of the title, the names and the story, unless the request uses them): ${opts.wornWords.join(', ')}.`,
+        ]
+      : []),
+  ];
   const moodNote = opts.recentMoods?.length
     ? `RECENT PALETTE MOODS on this cabinet (choose a clearly different hue family): ${[...new Set(opts.recentMoods)].join(', ')}.`
     : '';
@@ -119,6 +152,7 @@ export function buildDesignPrompt(opts: {
     ...(creationBrief ? [creationBrief] : []),
     `PHOTO FOR LIKENESS: ${opts.hasPhoto ? 'yes' : 'no'}. ${likenessNotes}`,
     `GAMES ALREADY ON THIS CABINET (be clearly different):\n${anti}`,
+    ...storyNotes,
     ...(opts.recentMechanics?.length
       ? [
           `RECENT GAME MECHANICS (newest first; prioritize different decisions, objectives and topology over cosmetic differences):\n${JSON.stringify(opts.recentMechanics.slice(0, GENERATION.antiCollisionGames))}`,
@@ -137,9 +171,12 @@ export function buildDesignPrompt(opts: {
     'Design the game now.',
   ].join('\n\n');
   const jsonSchema =
-    opts.creationBrief?.archetype === 'racing' ? RACING_DESIGN_SCHEMA : DESIGN_SCHEMA;
+    opts.creationBrief?.archetype === 'racing' ? RACING_DESIGN_SCHEMA : DESIGN_ASK_SCHEMA;
   return { system, user, jsonSchema, maxTokens: 4000 };
 }
+
+/** Enough to steer clear of, and few enough not to set the tone. */
+const RECENT_OPENINGS = 6;
 
 const { racingIdentity: racingIdentitySchema } = (
   DESIGN_SCHEMA as { properties: { racingIdentity: { required: string[] } } }
@@ -154,12 +191,9 @@ const RACING_IDENTITY_SCHEMA = {
  * schema names as required and skips the rest, conditions or not: 2 of 2 racing
  * designs came without `racingIdentity` (2026-12-26). */
 const RACING_DESIGN_SCHEMA = {
-  ...DESIGN_SCHEMA,
-  properties: {
-    ...(DESIGN_SCHEMA as { properties: Record<string, unknown> }).properties,
-    racingIdentity: RACING_IDENTITY_SCHEMA,
-  },
-  required: [...(DESIGN_SCHEMA as { required: string[] }).required, 'racingIdentity'],
+  ...DESIGN_ASK_SCHEMA,
+  properties: { ...DESIGN_ASK_SCHEMA.properties, racingIdentity: RACING_IDENTITY_SCHEMA },
+  required: [...DESIGN_ASK_SCHEMA.required, 'racingIdentity'],
 };
 
 const RACING_IDENTITY_COMPLETION_SCHEMA = {

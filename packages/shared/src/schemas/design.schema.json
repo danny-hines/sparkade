@@ -408,6 +408,62 @@
       ],
       "additionalProperties": false
     },
+    "storyPlan": {
+      "description": "The story in plain sentences, settled before anything else is written. Nobody sees it but the makers of the game: the title, the names and every story card come out of it. Each field is one or two short sentences.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "The kind of plot you took of those dealt to this game, or 'as asked' when the request brings its own.",
+          "type": "string",
+          "maxLength": 60
+        },
+        "hero": {
+          "description": "Who the hero is, and what was ordinary in their life until today.",
+          "type": "string",
+          "maxLength": 400
+        },
+        "want": {
+          "description": "The one thing the hero wants, and why it matters to them in particular.",
+          "type": "string",
+          "maxLength": 400
+        },
+        "against": {
+          "description": "Who stands in the way (the boss), what they want, and why they think they are right.",
+          "type": "string",
+          "maxLength": 400
+        },
+        "turns": {
+          "description": "For each of the three levels, in order: what happens there, and what the hero knows, has or has lost by its end. Each follows from the one before.",
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "ending": {
+          "description": "What becomes of the thing the hero wanted, and of the one who stood in the way.",
+          "type": "string",
+          "maxLength": 400
+        },
+        "retold": {
+          "description": "The one detail a player will tell a friend about afterwards.",
+          "type": "string",
+          "maxLength": 400
+        }
+      },
+      "required": [
+        "kind",
+        "hero",
+        "want",
+        "against",
+        "turns",
+        "ending",
+        "retold"
+      ],
+      "additionalProperties": false
+    },
     "story": {
       "type": "object",
       "properties": {

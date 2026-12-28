@@ -157,7 +157,8 @@ export function adventure2SpecOf(spec: AdventureSpec, world: Adventure2WorldLook
       temper,
       areas: ADVENTURE2_AREA_KEYS.map((key, n) => ({
         name: areas[key].name,
-        line: areas[key].line,
+        // The story's own card for this level; its middle is told nowhere else.
+        line: holding(spec.story.levelIntros.slice(n, n + 1), areas[key].line)[0]!,
         weather: sides.map((side) => areas[key][side].weather),
         rooms: rooms[n]!,
       })),

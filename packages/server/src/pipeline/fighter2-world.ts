@@ -28,7 +28,7 @@ import { FIGHTER2_LOOKS, FIGHTER2_LOOK_NAMES, looksFor, type Fighter2Look } from
 import { sha256 } from './painting';
 import { each, object, overlay, plain, text, track } from './shooter2-world';
 
-export const FIGHTER2_WORLD_VERSION = 'fighter2-world-v3';
+export const FIGHTER2_WORLD_VERSION = 'fighter2-world-v4';
 
 export const RIVALS = FIGHTER2_SLOTS.filter((slot) => slot !== 'player') as Exclude<
   Fighter2Slot,
@@ -104,7 +104,7 @@ PAINTABLE FIGHTERS. Each fighter is drawn about fifty times in different poses b
 - Everyone is an adult of ordinary proportions, fully and practically dressed. Robots, golems, ghosts, animal people and masked champions are welcome, but they too have one head no larger than a person's, two arms with hands and two legs with feet.
 - Hands are EMPTY: no weapon, tool, shield, staff, lantern or instrument. Turn a weapon the design mentions into clothing, a colour or a badge.
 - Nothing long hangs loose or floats: no cape, cloak, long scarf, wings, tail, chains or stilts. A short collar, a sash tied tight, a waistcoat are fine. Long hair is tied back or cut short.
-- Nothing sits high on the head: no hat, tall crown, plume or big horns. A close-fitting mask or helmet, a headband or short stubby horns are fine for a rival. The player is bare-headed.
+- Nothing sits high on the head: no hat, tall crown, plume or big horns. A close-fitting mask or helmet, a headband or short stubby horns are fine for a rival. The player's head is painted after a photo you do not see: their "outfit" names nothing worn on it.
 - The outfit has few, large, plain pieces: name each with its colour. No lettering, no tiny ornaments. Say what the arms wear ("bare arms with a red band on each wrist"): both arms are dressed alike, and both legs.
 - The player's outfit follows the design's hero concept as closely as these rules allow.
 
@@ -120,7 +120,7 @@ ARENAS: four different places, one a level and one for the boss, each following 
 
 MUSIC: one instrumental track each, and every one is music to fight to, the first level's too, however warm or funny the story is: a minor key, hard driving drums, a heavy bass line, tension and danger. The mood in a dozen words, for a composer: how hard it hits first, then the one or two instruments that carry it. The place only decides those instruments (war drums and low strings, distorted guitar, congas and brass stabs, a growling bass synth): never whether it is a fight. Each is more dangerous than the last (about 125, 135, 145, boss 155 beats a minute), and the four differ plainly in their instruments. No light, playful, festive, cheerful, sweet or heroic melody, and no flute, whistle or bells in the lead. Each is one steady groove on a firm drum beat that stays the same from the first second to the last, so that it can loop: never one that builds, swells, slows or ends.
 
-SCENES: four story pictures, each one moment with its light and place. Write {hero} where the player appears (in all four) and {boss} where the boss appears (in boss; not in intro). boss: the two face each other. victory: warm and joyful. defeat: sad but hopeful, nobody is hurt. No blood, wounds or weapons anywhere.
+SCENES: four story pictures, each one moment with its light and place. Write {hero} where the player appears (in all four) and {boss} where the boss appears (in boss; not in intro). boss: the two face each other. victory: warm and joyful. defeat: sad but hopeful, nobody is hurt. Never mention the player's hair, or anything on their head. No blood, wounds or weapons anywhere.
 
 Every string is plain ASCII. No brand names, no real people, no living artists, no fighter of an existing game.`;
 

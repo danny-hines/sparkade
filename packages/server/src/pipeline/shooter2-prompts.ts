@@ -141,7 +141,7 @@ export function cardPrompt(
         ]
       : showsPilot
         ? [
-            `THE PILOT is the person in @Image2: the same face, hair, skin and clothes, now standing small in this scene. Take nothing else from @Image2: not its composition, background, craft or drawing style.`,
+            `THE PILOT is the person in @Image2: the same face, hair, headwear if any, skin and clothes, now standing small in this scene. Take nothing else from @Image2: not its composition, background, craft or drawing style.`,
           ]
         : []),
     `Composition: ${

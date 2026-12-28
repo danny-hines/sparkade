@@ -8,12 +8,13 @@
 // What each game looks like comes from its world (adventure2-world.ts).
 import type { Adventure2Weapon } from '@sparkade/shared';
 import type { BoardName } from '../assets/adventure2-boards';
+import { NECK_UP } from '../assets/character-pipelines/prompts';
 import type { StoryArtRole } from '../assets/game-art';
 import type { Adventure2Face, Adventure2WorldLook } from './adventure2-world';
 import { said, upper } from './shooter2-prompts';
 
 /** Bump when the wording or the cutting changes: a retry then pays again. */
-export const ADVENTURE2_ART_VERSION = 'adventure2-art-v5';
+export const ADVENTURE2_ART_VERSION = 'adventure2-art-v6';
 
 // ----------------------------------------------------------------- grounds
 
@@ -91,10 +92,10 @@ export function heroSheetPrompt(hero: string, weapon: HeldWeapon, photo: boolean
     `${photo ? '@Image1' : 'The attached picture'} shows one mannequin three times on flat green, for a top-down action adventure game. ${TEMPLATE}. ${SEEN}. LEFT: facing the viewer. MIDDLE: turned to the right, a profile. RIGHT: seen from behind (no cyan patch: no face shows).`,
     ...(photo
       ? [
-          '@Image2 is a photo of the PLAYER, and the hero is this very person, drawn as a game character: the same face and head shape, skin tone, hair colour, length and texture, facial hair, glasses and headwear if there are any, and the same apparent age and build. Take nothing else from the photo: not its clothes, pose, background, light or look.',
+          `@Image2 is a photo of the PLAYER, and the hero is this very person, drawn as a game character, of the same build. ${NECK_UP} Take nothing else from the photo: not its clothes from the neck down, pose, background, light or look.`,
         ]
       : []),
-    `Repaint all three as the same single character: ${said(hero)}.${photo ? ' Where these words and the photo disagree about face, hair or skin, the photo is right.' : ''} Adult proportions with a slightly large head, exactly as large as the ball it replaces. Every piece of the outfit shows in every view where it would be visible, and both arms and both legs match. Each figure keeps its place, size, pose and viewing angle.`,
+    `Repaint all three as the same single character: ${said(hero)}.${photo ? ' Where these words and the photo disagree about face, hair, skin or what is on the head, the photo is right.' : ''} Adult proportions with a slightly large head, exactly as large as the ball it replaces; what is worn on it may reach a little beyond. Every piece of the outfit shows in every view where it would be visible, and both arms and both legs match. Each figure keeps its place, size, pose and viewing angle.`,
     `${holding(weapon)}.`,
     `Art style: ${LOOK}. ${GREEN_LEFT}, with no floor, shadow, text or labels. ${REPLACED}, and no plain yellow or orange stand-in.`,
   ].join('\n\n');
@@ -219,7 +220,7 @@ export function boardPrompt(name: MoveBoard, who: string, weapon?: HeldWeapon): 
     : 'from the front, from the side and from behind, seen by the same camera';
   return [
     `@Image1 is a sprite sheet for a top-down action adventure game: ${count} frames of one animated character on a flat green background, ${three ? 'three' : 'two'} rows of four, read from left to right and from top to bottom. ${view}. ${TEMPLATE}. ${SEEN}. @Image2 is the CHARACTER SHEET of this character: ${sheet}.`,
-    `Redraw the figure in every frame of @Image1 as the character of @Image2: ${said(who)}. It is the same character in all ${count} frames and the very one of @Image2: same head and face, colours, materials, markings, proportions, outline weight and shading, and whatever it wears or grows sits in the same place and has the same size in every frame. The whole mannequin is replaced, hands, feet and the darker limbs included, and the left arm and leg have exactly the colours of the right ones. ${
+    `Redraw the figure in every frame of @Image1 as the character of @Image2: ${said(who)}. It is the same character in all ${count} frames and the very one of @Image2: same head and face, colours, materials, markings, proportions, outline weight and shading, and whatever it wears or grows sits in the same place and has the same size in every frame.${weapon ? ' Where these words and @Image2 disagree about the head, @Image2 is right.' : ''} The whole mannequin is replaced, hands, feet and the darker limbs included, and the left arm and leg have exactly the colours of the right ones. ${
       weapon
         ? 'Clothes hang and swing with the body but never hide the lower legs or the feet.'
         : `Its build is that of @Image1: ${BUILD[foe ? 'foe' : 'guardian']}. The arms and the legs are always in full view: nothing that it wears or that grows on it covers a fist or a foot. It has exactly two arms, and both hands are empty.`
@@ -263,7 +264,7 @@ export function propsPrompt(world: Adventure2WorldLook): string {
 const PICTURE =
   'Not pixel art, not a photograph. One single picture that fills the frame from edge to edge. The attached pictures are design references only: do not copy their flat backgrounds or their view from above. No words, letters, numbers, logos, frames, panels or user interface.';
 const hero = (world: Adventure2WorldLook, photo: number) =>
-  `THE HERO (@Image1, seen there from above) is recognisably that exact character: ${said(world.hero)}. Keep the face, hair, skin tone, every piece of clothing and all its colours; turn the figure and give it the pose this scene asks for.${photo ? ` @Image${photo} is a photo of the person the hero is: take the likeness of face and hair from it and nothing else.` : ''} In the hero's ${world.idea === 'hook' ? 'right hand' : 'hand, where a hand is free'}: ${said(world.weapon.look)}.${world.idea === 'hook' ? ` In the left hand: a long thin line, and at its far end the hero's hook, ${said(world.tool.look)}.` : ''}`;
+  `THE HERO (@Image1, seen there from above) is recognisably that exact character: ${said(world.hero)}. Keep the face, hair, skin tone, what is worn on the head, every piece of clothing and all its colours; turn the figure and give it the pose this scene asks for.${photo ? ` @Image${photo} is a photo of the person the hero is: take the head from it, just as it is, and nothing else: headwear stays on, and no hair is invented under it.` : ''} In the hero's ${world.idea === 'hook' ? 'right hand' : 'hand, where a hand is free'}: ${said(world.weapon.look)}.${world.idea === 'hook' ? ` In the left hand: a long thin line, and at its far end the hero's hook, ${said(world.tool.look)}.` : ''}`;
 const guardian = (world: Adventure2WorldLook, n: number) =>
   `THE GUARDIAN (@Image${n}, seen there from above) is recognisably that exact figure: ${said(world.guardian.look)}. It towers over the hero.`;
 const both = ({ idea, names, areas }: Adventure2WorldLook, area: 'area1' | 'area3') =>
@@ -299,7 +300,7 @@ const hookCover = (world: Adventure2WorldLook, photo: boolean): string =>
   [
     'Paint the cover picture of a top-down action adventure game about a hero who flies across deep drops on a hook and line.',
     both(world, 'area1'),
-    'The hero is in the very middle, large, seen from the front and a little from below, FLYING through the air toward the viewer over a bottomless drop: the left arm stretched ahead and up along the taut line that pulls them, the legs trailing behind, coat and hair blown back, determined and full of life. The line runs out of the picture past the viewer, and the ledges and walls of the place rush by on both sides. Far behind, dim and huge between the walls, looms the guardian.',
+    'The hero is in the very middle, large, seen from the front and a little from below, FLYING through the air toward the viewer over a bottomless drop: the left arm stretched ahead and up along the taut line that pulls them, the legs trailing behind, coat blown back, determined and full of life. The line runs out of the picture past the viewer, and the ledges and walls of the place rush by on both sides. Far behind, dim and huge between the walls, looms the guardian.',
     hero(world, photo ? 3 : 0),
     guardian(world, 2),
     COVER_STYLE,

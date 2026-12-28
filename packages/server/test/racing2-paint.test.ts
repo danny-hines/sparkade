@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
 import { RACING2_PLACES, RACING2_RIDES, type DesignDoc } from '@sparkade/shared';
+import { NECK_UP } from '../src/assets/character-pipelines/prompts';
 import { boardPicture, racerBoard } from '../src/assets/racing2-boards';
 import type { PaintAsk, PaintKit } from '../src/pipeline/painting';
 import {
@@ -200,6 +201,21 @@ describe('the world of a V2 racer', () => {
           expect(prompt, `${ride} ${place}`).not.toMatch(/undefined|\[object|\{(hero|boss)\}/);
         }
       }
+  });
+
+  it('races the player in what they wear on their head', () => {
+    const { player } = settledWorld({}, design);
+    const mine = sheetPrompt(player, true);
+    expect(mine).toContain(NECK_UP);
+    expect(mine).not.toMatch(/bare-headed|no hat/i);
+    expect(sheetPrompt(player, false)).toContain('Bare-headed: no hat');
+    for (const ride of RACING2_RIDES)
+      expect(racerPrompt(ride, racerBoard(ride, 'player'), player, 'green', true), ride).toMatch(
+        /headwear that @Image2 shows is on the head in every view.*never replaced by hair/,
+      );
+    // Who writes the world never sees the photo.
+    expect(racing2WorldPrompt(design).system).toMatch(/names nothing worn on the head/);
+    expect(coverPrompt(settledWorld({}, design))).toMatch(/same headwear .* never taken off/);
   });
 
   it('paints on the background the thing itself is not', () => {

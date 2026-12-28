@@ -56,7 +56,8 @@ export interface PaintedGame<World extends PaintedWorld, Paintings extends Paint
   artVersion: string;
   worldVersion: string;
   worldSchema: Record<string, unknown>;
-  worldPrompt(design: DesignDoc): { system: string; user: string };
+  /** `photo`: the player's is there, and says what is above the neck. */
+  worldPrompt(design: DesignDoc, photo: boolean): { system: string; user: string };
   /** The text model's answer, with whatever it lacks filled from the design. */
   settledWorld(answer: unknown, design: DesignDoc): World;
   worldFromDesign(design: DesignDoc): World;
@@ -222,7 +223,7 @@ function describeWorld<World extends PaintedWorld>(
     .getOrCompute<World | null>(JSON.stringify([game.worldVersion, design]), async () => {
       try {
         const answer = await job.describe({
-          ...game.worldPrompt(design),
+          ...game.worldPrompt(design, !!job.photo),
           jsonSchema: game.worldSchema,
         });
         return game.settledWorld(answer, design);

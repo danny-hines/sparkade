@@ -34,7 +34,7 @@ import {
 import { PLACES, RIDES, WATER } from './racing2-templates';
 import { each, object, overlay, plain, text, track } from './shooter2-world';
 
-export const RACING2_WORLD_VERSION = 'racing2-world-v2';
+export const RACING2_WORLD_VERSION = 'racing2-world-v3';
 
 export const RIVALS = ['rival1', 'rival2', 'rival3', 'rival4'] as const;
 export type Racing2Rival = (typeof RIVALS)[number];
@@ -158,7 +158,7 @@ RACERS: the player and four rivals, rival1 to rival4 in the order the design lis
 - Who the design calls an animal, an insect, a robot or a monster is painted as one, and it must show from behind: "who" starts with it ("an adult wasp woman") and gives its own head from the back, bare, never under human hair or a helmet: a black-and-yellow striped insect head with two short feelers, long grey ears, a steel dome with a row of rivets.
 - They are seen from BEHIND only: "who" and "outfit" say what shows from there, such as hair, a stripe down the spine, shoulder patches, a belt, gloves and boots. No faces, no lettering.
 - Clothes are roomy sportswear or workwear with natural folds, never skin-tight. From the waist to the middle of the thigh everyone is covered by something loose: a long jacket, a coat tail, a tunic or wide trousers.
-- The player is bare-headed, so the hair shows, and is never the huge one. Follow the design's hero concept as closely as these rules allow.
+- The player's head is painted after a photo you do not see: their "outfit" names nothing worn on the head, no hat, cap, helmet, hood or goggles, and says nothing of hair. The player is never the huge one. Follow the design's hero concept as closely as these rules allow.
 - Nothing long hangs loose or streams behind: no cape, long scarf, wings or tail.
 - The five have five clearly different main colours, and the player's stands out most from the track and the place.
 
@@ -176,7 +176,7 @@ ${EXAMPLE}
 
 MUSIC: one instrumental track for each race and one, "boss", for the last lap of the last race. The mood in a dozen words, for a composer; each more urgent than the last (about 125, 135, 145, boss 155 beats a minute). Each is one steady groove on a firm drum beat that stays the same from the first second to the last, so that it can loop: never one that builds, swells, slows or ends.
 
-SCENES: four story pictures, each one moment with its light and place. Write {hero} where the player appears (in all four) and {boss} where the champion appears (in boss; not in intro). They are friendly rivals: boss is the two side by side at the start of the last race, sizing each other up. victory: warm and joyful. defeat: sad but hopeful, nobody is hurt. No crashes, blood or weapons anywhere.
+SCENES: four story pictures, each one moment with its light and place. Write {hero} where the player appears (in all four) and {boss} where the champion appears (in boss; not in intro). Never mention the player's hair, or anything on their head. They are friendly rivals: boss is the two side by side at the start of the last race, sizing each other up. victory: warm and joyful. defeat: sad but hopeful, nobody is hurt. No crashes, blood or weapons anywhere.
 
 Every string is plain ASCII. No brand names, no real people, no living artists, no character or vehicle of an existing game or film.`;
 

@@ -82,7 +82,7 @@ export function libraryHeroArtConcept(input: {
     input.artDescription.trim(),
     LIBRARY_HERO_OUTFIT_RULE,
     input.hasPhoto
-      ? "Head bare, face clearly visible: no helmet, visor, mask, hood or hat beyond the player's photo."
+      ? 'Head as in the photo: headwear stays on, no hair guessed under it; no other hat, helmet, mask or hood.'
       : 'Head bare, face clearly visible: no helmet (it is off and out of sight), visor, mask, hood or hat.',
     handsRule(input.playStyle),
   ]
@@ -94,14 +94,14 @@ export function libraryHeroArtConcept(input: {
 /** The lead of a platformer2 key-art prompt, naming what its reference is. */
 export function libraryHeroKeyArtLead(kind: LibraryHeroReferenceKind): string {
   return kind === 'photo-board'
-    ? "The reference board has two panels. LEFT: the player's photo, the player's face and hair: immutable identity from the neck up (face and head shape, skin tone, hair, facial hair, glasses); keep their apparent adult age and never replace them with a generic character. RIGHT: the game's pixel-art hero body, the outfit to draw, exactly: same garments, colours, sleeves, trim and footwear, and nothing added; its head is an empty dashed circle, only a placeholder. Paint the person on the LEFT as the PLAYER HERO wearing exactly the RIGHT outfit. Do not copy the board layout, its plain backgrounds, the labels or the reference pose."
+    ? "The reference board has two panels. LEFT: the player's photo: immutable identity from the neck up (face and head shape, skin tone, hair, facial hair, glasses, headwear); headwear stays on and no hair is invented under it; keep their apparent adult age and never replace them with a generic character. RIGHT: the game's pixel-art hero body, the outfit to draw, exactly: same garments, colours, sleeves, trim and footwear, and nothing added; its head is an empty dashed circle, only a placeholder. Paint the person on the LEFT as the PLAYER HERO wearing exactly the RIGHT outfit. Do not copy the board layout, its plain backgrounds, the labels or the reference pose."
     : "The reference image is the game's pixel-art hero body, the outfit to draw, exactly: same garments, colours, sleeves, trim and footwear, and nothing added. Its head is an empty dashed circle, only a placeholder: give the hero a real, distinctive adult face and hair. Create the PLAYER HERO of this game wearing exactly this outfit. Do not copy the plain background or the reference pose.";
 }
 
 /** The conservative (policy fallback) form of `libraryHeroKeyArtLead`. */
 export function libraryHeroKeyArtFallbackLead(kind: LibraryHeroReferenceKind): string {
   return kind === 'photo-board'
-    ? 'Render the adult person in the LEFT panel of the reference board as the friendly player character, preserving their face, skin tone and hair, dressed exactly in the outfit of the pixel-art figure in the RIGHT panel (its empty dashed head is a placeholder). Do not copy the board layout.'
+    ? 'Render the adult person in the LEFT panel of the reference board as the friendly player character, preserving their face, skin tone, hair and headwear, dressed exactly in the outfit of the pixel-art figure in the RIGHT panel (its empty dashed head is a placeholder). Do not copy the board layout.'
     : 'Create one friendly adult player character dressed exactly in the outfit of the pixel-art figure in the reference image; its empty dashed head is a placeholder, so give the character a real face and hair. Do not copy the plain background.';
 }
 
@@ -218,7 +218,7 @@ export async function libraryHeroKeyArtReference(
     panel(bodyFrame, 'nearest'),
   ]);
   const labels = Buffer.from(
-    '<svg width="1024" height="1024" xmlns="http://www.w3.org/2000/svg"><text x="256" y="48" text-anchor="middle" fill="#f5f7ff" font-family="monospace" font-size="22" font-weight="bold">LEFT · PHOTO · FACE AND HAIR</text><text x="768" y="48" text-anchor="middle" fill="#f5f7ff" font-family="monospace" font-size="22" font-weight="bold">RIGHT · OUTFIT TO DRAW, EXACTLY</text></svg>',
+    '<svg width="1024" height="1024" xmlns="http://www.w3.org/2000/svg"><text x="256" y="48" text-anchor="middle" fill="#f5f7ff" font-family="monospace" font-size="22" font-weight="bold">LEFT · PHOTO · FROM THE NECK UP</text><text x="768" y="48" text-anchor="middle" fill="#f5f7ff" font-family="monospace" font-size="22" font-weight="bold">RIGHT · OUTFIT TO DRAW, EXACTLY</text></svg>',
   );
   const image = await sharp({ create: { width: 1024, height: 1024, channels: 3, background } })
     .composite([

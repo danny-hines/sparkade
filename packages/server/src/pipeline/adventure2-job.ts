@@ -53,7 +53,7 @@ export const adventure2Game = (
   artVersion: ADVENTURE2_ART_VERSION,
   worldVersion: ADVENTURE2_WORLD_VERSION,
   worldSchema: adventure2WorldSchema(idea),
-  worldPrompt: (design) => adventure2WorldPrompt(design, idea),
+  worldPrompt: (design, photo) => adventure2WorldPrompt(design, idea, photo),
   settledWorld: (answer, design) => settledWorld(answer, design, idea),
   worldFromDesign: (design) => worldFromDesign(design, idea),
   paint: paintAdventure2,

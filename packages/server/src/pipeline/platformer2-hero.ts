@@ -127,7 +127,7 @@ export const HERO_IMAGE_SLOTS = 4;
 export const PLATFORMER2_HERO_PROMPT_VERSIONS = {
   generated: 'platformer2-hero-generated-v4',
   /** A generated hero redrawn whole from a model sheet (`sheet-repaint`). */
-  repainted: 'platformer2-hero-sheet-repaint-v2',
+  repainted: 'platformer2-hero-sheet-repaint-v3',
   'plain-head': 'platformer2-hero-plain-head-v2',
   'builtin-plain': 'platformer2-hero-builtin-plain-v1',
 } as const;

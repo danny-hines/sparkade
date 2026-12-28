@@ -216,7 +216,7 @@ describe('a platformer2 job as cloud passes (mock)', () => {
     );
     expect(hero.length).toBeGreaterThan(0);
     for (const asset of hero)
-      expect(asset.promptVersion).toBe('platformer2-hero-sheet-repaint-v2+painted+references');
+      expect(asset.promptVersion).toBe('platformer2-hero-sheet-repaint-v3+painted+references');
   }, 240_000);
 
   it('draws the hero with the host image model and keeps the composed music when the two new steps fail', async () => {

@@ -14,6 +14,7 @@ import {
   type AdventureSpec,
   type DesignDoc,
 } from '@sparkade/shared';
+import { NECK_UP } from '../src/assets/character-pipelines/prompts';
 import {
   WAYS,
   boardOf,
@@ -632,6 +633,14 @@ describe('the world of a design', () => {
       /@Image2 is a photo of the PLAYER/,
     );
     expect(heroSheetPrompt(world.hero, world.weapon, false)).not.toMatch(/photo of/);
+    // Their hat stays on, and who writes the world, who never sees the photo,
+    // makes up no hair for them.
+    expect(heroSheetPrompt(world.hero, world.weapon, true)).toContain(NECK_UP);
+    expect(cardPrompt(world, 'intro', true)).toMatch(/headwear stays on/);
+    for (const idea of ['worlds', 'hook'] as const) {
+      expect(adventure2WorldPrompt(design, idea, true).system).toMatch(/name no hair, no face/);
+      expect(adventure2WorldPrompt(design, idea).system).toMatch(/Say what the hair is like/);
+    }
     const run = boardPrompt('hero-run-up', world.hero, {
       kind: 'staff',
       look: 'a long bread peel',

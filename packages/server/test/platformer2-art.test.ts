@@ -1,6 +1,6 @@
 // platformer2 presentation art draws the hero the game plays: the key art,
 // the player portraits and every story scene are told the chosen body's
-// outfit (in place of the design's costume) with a bare head, and the key art
+// outfit (in place of the design's costume) under the player's own head, or a bare one, and the key art
 // is shown the body's idle frame (beside the photo when there is one). Mock
 // mode; every image call's prompt and reference is read back through
 // SPARKADE_MOCK_IMAGE_DUMP.
@@ -177,7 +177,7 @@ describe('platformer2 art words', () => {
     expect(libraryHeroPersonWords(PHOTO_CONCEPT, false)).toBe('');
   });
 
-  it('describes the body’s outfit, the exact-outfit rule and the bare head, under 500 characters', () => {
+  it('describes the body’s outfit, the exact-outfit rule and the head, under 500 characters', () => {
     const artDescription = describeBodyForArt({
       outfit:
         'an astronaut in a bulky white space suit with light gray ribbed joints at the elbows and knees, an orange stripe down each arm and each leg, an orange chest panel, white gloves and white boots with dark gray soles',
@@ -191,7 +191,11 @@ describe('platformer2 art words', () => {
       });
       expect(concept).toContain(artDescription.replace(/\.$/, ''));
       expect(concept).toMatch(/Exactly this outfit in every picture, nothing added/);
-      expect(concept).toMatch(/Head bare, face clearly visible: no helmet/);
+      // A player keeps what they wear on their head; a made-up hero wears nothing there.
+      if (hasPhoto) {
+        expect(concept).toMatch(/Head as in the photo: headwear stays on/);
+        expect(concept).not.toMatch(/Head bare/);
+      } else expect(concept).toMatch(/Head bare, face clearly visible: no helmet/);
       expect(concept).toMatch(/shots fire from an open hand/);
       expect(concept).not.toMatch(COSTUME);
       // The portrait prompts keep the first 500 characters of a hero concept.
@@ -240,7 +244,7 @@ describe('the body reference frame', () => {
 });
 
 describe('platformer2 art prompts and references (mock)', () => {
-  it('with a photo: the body’s outfit and a bare head everywhere; the key art sees photo and body', async () => {
+  it('with a photo: the body’s outfit and the player’s own head everywhere; the key art sees photo and body', async () => {
     designHeroConcept(PHOTO_CONCEPT);
     const { job, gameId, h, dump, catalogue } = await run({
       photo: true,
@@ -266,7 +270,8 @@ describe('platformer2 art prompts and references (mock)', () => {
     ]);
     for (const call of calls) {
       expect(call.prompt, call.role).toContain(outfit.replace(/\.$/, ''));
-      expect(call.prompt, call.role).toMatch(/Head bare, face clearly visible/);
+      expect(call.prompt, call.role).toMatch(/headwear stays on, no hair guessed under it/);
+      expect(call.prompt, call.role).not.toMatch(/Head bare/);
       expect(call.prompt, call.role).toMatch(/Exactly this outfit in every picture, nothing added/);
       expect(call.prompt, call.role).not.toMatch(COSTUME);
     }

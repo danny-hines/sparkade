@@ -4,14 +4,14 @@
 // places (2026-12-26); what each odd sentence is there for is said beside it.
 import type { Racing2Race, Racing2Ride } from '@sparkade/shared';
 import type { StoryArtRole } from '../assets/game-art';
-import { characterSheetPrompt } from '../assets/character-pipelines/prompts';
+import { characterSheetPrompt, headWorn } from '../assets/character-pipelines/prompts';
 import type { Back, RacerBoard } from '../assets/racing2-boards';
 import { PROP_CELLS, propCells, type PlacePicture, type PropCell } from '../assets/racing2-places';
 import { PLACES, RIDES, WATER, type SurfaceTemplate } from './racing2-templates';
 import type { Racing2Person, Racing2Surface, Racing2World } from './racing2-world';
 
 /** Of the wording and the cutting: other versions' paintings are not reused. */
-export const RACING2_ART_VERSION = 'racing2-art-v2';
+export const RACING2_ART_VERSION = 'racing2-art-v3';
 
 const said = (words: string) => words.trim().replace(/[.\s]+$/, '');
 
@@ -45,7 +45,7 @@ const notIn = (back: Back) => (back === 'green' ? 'bright green' : 'pink, magent
 /** The player from the front, the side and behind, which the board, the cover
  * and the story scenes are painted from. */
 export function sheetPrompt({ who, outfit }: Racing2Person, photo: boolean): string {
-  const clothes = `${said(outfit)}. Bare-headed: no hat, helmet, hood or mask, so the face and hair show. The clothes are roomy and practical, with something loose that covers the hips to the middle of the thigh. Hands empty.`;
+  const clothes = `${said(outfit)}. ${headWorn(photo)} The clothes are roomy and practical, with something loose that covers the hips to the middle of the thigh. Hands empty.`;
   // The wording that keeps a likeness is the platformer hero's.
   if (photo)
     return `${characterSheetPrompt({ source: 'photo', outfit: clothes, style: 'painted' })}\n\nThe whole sheet is painted in this look, whatever was said of style above: ${FIGURE}.`;
@@ -95,11 +95,11 @@ export function racerPrompt(
   const ground = `The background stays the same ${colour} everywhere, right up to the outline`;
   const sheet = player ? ' @Image2 shows the person: front, side and back.' : '';
   const person = player
-    ? `the person of @Image2, seen from behind: the same skin, build, hair and hairstyle, and the same clothes: ${said(racer.outfit)}`
+    ? `the person of @Image2, seen from behind: the same skin and build, the same head as in the back view there, with the same headwear or the same hair, and the same clothes: ${said(racer.outfit)}`
     : `${said(racer.who)}, seen from behind, wearing ${said(racer.outfit)}`;
   // The models have no hair and are bare or helmeted as their shapes demand.
   const head = player
-    ? " In a view from exactly behind we see only the back of the head, symmetrical: no cheek, no face. Hair that is tied up or stands high rises above the model's bare head and stays in the middle of it."
+    ? " In a view from exactly behind we see only the back of the head, symmetrical: no cheek, no face. The model's head is bare only because it is a model: a cap, hat or other headwear that @Image2 shows is on the head in every view, seen from its back, just as in the back view there, and is never replaced by hair. Headwear, and hair that is tied up or stands high, rises above the model's head and stays in the middle of it."
     : '';
   // The only colours are the words': a grey model came back as grey metal.
   const clay =
@@ -107,7 +107,7 @@ export function racerPrompt(
   if (ride === 'runner')
     return [
       `@Image1 is an animation sheet for an arcade running game: ${n} poses of one runner, ${COUNT[rows]} rows of ${cols}, on a ${colour} background, as a plain smooth grey model. The camera is always BEHIND the runner, who runs away from us. In every row, columns 1 to 8 are the eight steps of one running stride, in order; column 9 is a leap in the air${player ? '; column 10 is a stumble, bent forward with the arms thrown out' : ''}. The top row is seen from exactly behind; ${player ? 'in the bottom row the same poses are turned a very little to the right' : 'in the middle row the same poses are turned a little to the right; in the bottom row they are turned further to the right'}.${sheet}`,
-      `Repaint the runner in every pose of @Image1 as finished art: ${person}. It is exactly the same runner in all ${n} poses: the same head, hair, build, clothes, colours, stripes and shoes, the same size, lit the same way. Only the arms and legs move.`,
+      `Repaint the runner in every pose of @Image1 as finished art: ${person}. It is exactly the same runner in all ${n} poses: the same head, hair, headwear if any, build, clothes, colours, stripes and shoes, the same size, lit the same way. Only the arms and legs move.`,
       'This will be played as an animation, so each pose must match the template exactly: the head, shoulders, hips, elbows, hands, knees and feet stay where they are and as large as they are, and no pose is swapped, repeated, evened out or left out. Look closely at each leg. Where the template shows a long pale oval, that foot is kicked up behind and we look straight at the sole of the shoe. Where it shows the back of a shoe low down, that foot is planted or swinging forward and we see its heel. A leg that looks short points towards or away from us: keep it just as short. The hands are loose fists.',
       `The runner always faces away from us and looks straight ahead.${head} ${clay} Give the runner a natural neck, shoulders and back. The clothes are loose sportswear with natural folds, never skin-tight, and what covers the hips hangs straight to the middle of the thigh in every pose. The figure stays the template's slightly cartoonish build.`,
       `No shadow, ground, scenery, dust, motion lines, text, numbers or logos. No ${notIn(back)} in the runner. ${ground} and also in every gap between arms, legs and body.`,
@@ -203,7 +203,7 @@ const END =
 const rides = ({ ride }: Racing2World) => ride !== 'runner';
 
 const hero = (world: Racing2World) =>
-  `THE HERO is the person of the character model sheet @Image1, seen there from the front, the side and behind: exactly the same face, hair, skin tone and clothes (${said(world.player.outfit)}).${rides(world) ? ` @Image2 shows the hero from behind on their own ${RIDES[world.ride].called}: ${said(world.player.vehicle)}.` : ' @Image2 shows the hero running, seen from behind.'}`;
+  `THE HERO is the person of the character model sheet @Image1, seen there from the front, the side and behind: exactly the same face, hair, skin tone and clothes (${said(world.player.outfit)}), and the same headwear if the sheet shows any, never taken off.${rides(world) ? ` @Image2 shows the hero from behind on their own ${RIDES[world.ride].called}: ${said(world.player.vehicle)}.` : ' @Image2 shows the hero running, seen from behind.'}`;
 function rival(world: Racing2World): string {
   const { outfit, vehicle, who } = world.rivals[world.champion];
   return `THE RIVAL, seen from behind in @Image3, is ${said(who)}, wearing ${said(outfit)}.${rides(world) ? ` The rival's ${RIDES[world.ride].called}: ${said(vehicle)}.` : ''}`;

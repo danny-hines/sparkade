@@ -28,7 +28,7 @@ import type { GroundColours, GroundEdges } from '../assets/adventure2-grounds';
 import { sha256 } from './painting';
 import { each, object, overlay, plain, text, track } from './shooter2-world';
 
-export const ADVENTURE2_WORLD_VERSION = 'adventure2-world-v4';
+export const ADVENTURE2_WORLD_VERSION = 'adventure2-world-v5';
 
 const WORLDS = ['here', 'there'] as const;
 /** World 0 of the rules, and world 1, which a game of the hook has not. */
@@ -117,7 +117,7 @@ const cast = {
     kind: { enum: [...ADVENTURE2_WEAPONS] },
     look: text(200, 'the one thing the hero swings: its shape, materials and colours'),
   }),
-  hero: text(420, 'build, hair, every piece of clothing with its colour'),
+  hero: text(420, 'build, head as asked for above, every piece of clothing with its colour'),
   guardian: thing('what it is made of, the colour of each part, its glowing eyes', 24, 520),
   shard: thing('a small precious thing; several of them open a gate'),
 };
@@ -222,8 +222,14 @@ const COLOURS = (idea: Adventure2Idea) => {
 
 const FIGURES = (
   idea: Adventure2Idea,
+  /** The hero's head is painted after the player's photo. */
+  photo: boolean,
 ) => `THE FIGURES are painted over fixed poses, so their build is given and you choose the rest:
-- HERO: an adult or young person of ordinary build who runs and swings with the right hand${idea === 'hook' ? ' and throws the hook with the left' : ''}. Follow the design. Clothes that let the legs be seen: at most a knee-length coat, no long cloak, no gown, no wings, nothing on the back that is wider than the body. Never describe anything in the hands here: the weapon is described apart.
+- HERO: an adult or young person of ordinary build who runs and swings with the right hand${idea === 'hook' ? ' and throws the hook with the left' : ''}. Follow the design. Clothes that let the legs be seen: at most a knee-length coat, no long cloak, no gown, no wings, nothing on the back that is wider than the body. Never describe anything in the hands here: the weapon is described apart. ${
+  photo
+    ? "The head is painted after the player's photo, which you do not see: name no hair, no face and nothing worn on the head, here or in the scenes, also where the design does."
+    : 'Say what the hair is like.'
+}
 - FOES: ${
   idea === 'hook'
     ? 'two kinds, "brawlers" that come close and hit, and "throwers" that stay on a ledge and hurl things,'
@@ -258,7 +264,7 @@ SCENES: four story pictures, each one moment with its light and place, showing t
 
 Names on screen are short: ${idea === 'hook' ? 'the place' : 'a world'} one or two words, an area up to four. Every string is plain ASCII. No brand names, no real people, no living artists.`;
 
-const systemFor = (idea: Adventure2Idea) =>
+const systemFor = (idea: Adventure2Idea, photo: boolean) =>
   [
     FIRST(
       idea === 'hook'
@@ -267,7 +273,7 @@ const systemFor = (idea: Adventure2Idea) =>
     ),
     idea === 'hook' ? THE_HOOK : TWO_WORLDS,
     COLOURS(idea),
-    FIGURES(idea),
+    FIGURES(idea, photo),
     OBJECTS[idea],
     REST(idea),
   ].join('\n\n');
@@ -275,6 +281,7 @@ const systemFor = (idea: Adventure2Idea) =>
 export function adventure2WorldPrompt(
   design: DesignDoc,
   idea: Adventure2Idea,
+  photo = false,
 ): { system: string; user: string } {
   const brief = {
     title: design.title,
@@ -288,7 +295,7 @@ export function adventure2WorldPrompt(
     difficulty: design.difficulty,
   };
   return {
-    system: systemFor(idea),
+    system: systemFor(idea, photo),
     user: `THE GAME'S DESIGN:\n${JSON.stringify(brief, null, 1)}\n\nWrite ${idea === 'hook' ? 'its place' : 'its two worlds'}. Reply with only the JSON.`,
   };
 }

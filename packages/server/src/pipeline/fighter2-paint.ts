@@ -312,7 +312,7 @@ function paintFighter(
   sheet: Promise<ModelSheet>,
   photo: Promise<Buffer | undefined>,
 ): FighterWork {
-  const brief = briefOf(kit.world, slot);
+  const brief = briefOf(kit.world, slot, slot === 'player' && !!kit.photo);
   const boards = started(
     settleAll([sheet, photo] as const).then(([model, face]) =>
       boardsFor(mix).map((board) => paintBoard(kit, slot, board, brief, model, face)),
@@ -400,9 +400,10 @@ export function paintFighter2(kit: Kit): Fighter2Paintings {
     byName(FIGHTER2_SLOTS, (slot) => started(make(slot)));
   const photoOf = async (slot: Fighter2Slot) =>
     slot === 'player' && photo ? await photo : undefined;
-  const sheets = forSlots(async (slot) =>
-    paintSheet(kit, slot, briefOf(world, slot), await photoOf(slot)),
-  );
+  const sheets = forSlots(async (slot) => {
+    const shown = await photoOf(slot);
+    return paintSheet(kit, slot, briefOf(world, slot, !!shown), shown);
+  });
   const scene = async <T>(
     role: string,
     label: string,

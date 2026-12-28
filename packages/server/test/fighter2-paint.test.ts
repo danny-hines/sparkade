@@ -2,6 +2,7 @@
 // the painter here is a function.
 import { describe, expect, it } from 'vitest';
 import type { DesignDoc } from '@sparkade/shared';
+import { NECK_UP } from '../src/assets/character-pipelines/prompts';
 import { boardStandIn, sheetStandIn } from '../src/assets/fighter2-standins';
 import type { Fighter2World } from '../src/pipeline/fighter2-world';
 import {
@@ -143,6 +144,20 @@ describe('the world of a V2 fighter', () => {
     ).toBe(5);
   });
 
+  it('sends the player to fight in what they wear on their head', () => {
+    const world = worldFromDesign(design);
+    const brief = briefOf(world, 'player', true);
+    const [board] = boardsFor(mixesOf(world).player);
+    expect(sheetPrompt(brief, true)).toContain(NECK_UP);
+    for (const prompt of [sheetPrompt(brief, true), boardPrompt(board!, brief, true, [])]) {
+      expect(prompt).toMatch(/headwear they are shown in stays on/);
+      expect(prompt).not.toMatch(/bare-headed|no hat/i);
+    }
+    expect(boardPrompt(board!, brief, true, [])).toMatch(/headwear in the photo stays on/);
+    expect(sheetPrompt(briefOf(world, 'player'), false)).toContain('Bare-headed: no hat');
+    expect(briefOf(world, 'boss').outfit).not.toMatch(/head/i);
+  });
+
   it('paints everything in a game in its one look', () => {
     for (const look of FIGHTER2_LOOK_NAMES) {
       const world: Fighter2World = { ...worldFromDesign(design), look };
@@ -150,7 +165,7 @@ describe('the world of a V2 fighter', () => {
       const brief = briefOf(world, 'boss');
       const [board] = boardsFor(mixesOf(world).boss);
       expect(sheetPrompt(brief, false)).toContain(figure);
-      expect(sheetPrompt(briefOf(world, 'player'), true)).toContain(figure);
+      expect(sheetPrompt(briefOf(world, 'player', true), true)).toContain(figure);
       expect(boardPrompt(board!, brief, false, [])).toContain(figure);
       for (const prompt of [
         arenaPrompt(world, 'boss'),

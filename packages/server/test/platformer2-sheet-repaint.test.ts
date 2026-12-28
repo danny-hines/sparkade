@@ -12,8 +12,10 @@ import {
   characterSheetPrompt,
   characterSheetReference,
   repaintOutfitWords,
+  sheetRepaintReferenceWords,
   type ImageEditRequest,
 } from '../src/assets/character-pipelines/index';
+import { NECK_UP } from '../src/assets/character-pipelines/prompts';
 import {
   PLATFORMER2_HERO_PROMPT_VERSIONS,
   PLATFORMER2_SHEET_IMAGE_BUDGET,
@@ -139,12 +141,36 @@ describe('sheet-repaint prompts and reference', () => {
     const outfit = repaintOutfitWords(concept, { headFromPhoto: true });
     expect(outfit).toContain('A moss-green apron over a mustard sweater, brown work trousers.');
     expect(outfit).not.toMatch(/tied-back|sun hat/);
+    // Hair or none, what the design puts on the head goes; a boot's toe cap and
+    // a coat's hood are no headwear.
+    const capped = repaintOutfitWords(
+      'A hooded red coat, a brass diving helmet, black boots with a steel toe cap, and a wool cap',
+      { headFromPhoto: true },
+    );
+    expect(capped).toContain('A hooded red coat, black boots with a steel toe cap.');
     // A hero drawn from the key art keeps what the design says of the head.
     expect(repaintOutfitWords(concept)).toContain('tied-back hair');
     // A concept that is all head words is left alone rather than emptied.
     expect(repaintOutfitWords('Long silver hair', { headFromPhoto: true })).toContain(
       'Long silver hair',
     );
+  });
+
+  it('leaves a player what they wear on their head, and guesses at nothing under it', () => {
+    const own = repaintOutfitWords(CONCEPT, { headFromPhoto: true });
+    const sheet = characterSheetPrompt({ source: 'photo', outfit: own });
+    expect(sheet).toContain(NECK_UP);
+    expect(sheet).toMatch(/headwear they are shown in stays on/);
+    // What took a bald player's cap off and invented a head of hair (2026-12-27).
+    expect(sheet).not.toMatch(/bare-headed|no hat/i);
+    expect(sheetRepaintReferenceWords(true)).toMatch(/headwear in the photo stays on/);
+    // Someone who was made up still has nothing on their head.
+    const madeUp = characterSheetPrompt({
+      source: 'picture',
+      outfit: repaintOutfitWords(CONCEPT),
+    });
+    expect(madeUp).toContain('Bare-headed: no hat');
+    expect(madeUp).not.toContain(NECK_UP);
   });
 
   it('tells each board what its frames show', async () => {

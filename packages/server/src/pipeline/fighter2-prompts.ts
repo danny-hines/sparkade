@@ -8,13 +8,14 @@ import type { FighterBoard } from '../assets/fighter2-boards';
 import {
   FACING,
   characterSheetPrompt,
+  headWorn,
   sheetRepaintReferenceWords,
 } from '../assets/character-pipelines/prompts';
 import { FIGHTER2_LOOKS } from './fighter2-looks';
 import type { Fighter2World } from './fighter2-world';
 
 /** Of the wording and the cutting: other versions' paintings are not reused. */
-export const FIGHTER2_ART_VERSION = 'fighter2-art-v1';
+export const FIGHTER2_ART_VERSION = 'fighter2-art-v2';
 
 const said = (words: string) => words.trim().replace(/[.\s]+$/, '');
 
@@ -25,12 +26,17 @@ export interface FighterBrief {
   look: string;
 }
 
-export function briefOf(world: Fighter2World, slot: Fighter2Slot): FighterBrief {
+export function briefOf(
+  world: Fighter2World,
+  slot: Fighter2Slot,
+  /** The fighter is the player, whose photo is there. */
+  photo = false,
+): FighterBrief {
   const { who, outfit } = slot === 'player' ? world.player : world.rivals[slot];
   const heavy = slot !== 'player' && world.rivals[slot].body === 'heavy';
   return {
     who: `${said(who)}. The body is ${heavy ? 'very big, broad and heavy, with a round belly and thick arms and legs' : 'healthy, athletic and of ordinary build'}`,
-    outfit: `${said(outfit)}. ${slot === 'player' ? 'Bare-headed: no hat, helmet, hood or mask, so the face and hair show. ' : ''}The outfit is practical and modest. Hands empty: nothing is held.`,
+    outfit: `${said(outfit)}. ${slot === 'player' ? `${headWorn(photo)} ` : ''}The outfit is practical and modest. Hands empty: nothing is held.`,
     look: FIGHTER2_LOOKS[world.look].figure,
   };
 }
@@ -82,8 +88,8 @@ export function boardPrompt(
   return [
     `@Image1 is a sprite sheet for a 2D side-on fighting game: ${frames.length} frames of one animated character, ${rows}, on a flat green background. The character is a pose template: its head is a plain magenta ball and its body is a blank grey mannequin. Its arm and leg farther from the viewer are drawn darker only so that the two sides can be told apart. @Image2 is the CHARACTER MODEL SHEET of the fighter: front, side and back.`,
     // "Both arms the same": a dark far arm was painted as a dark-skinned one.
-    `Redraw the character in every frame of @Image1 as the fighter of @Image2${photo ? '' : `: ${who}`}. Outfit: ${outfit} Every figure is this exact character: the same face, hair, head, skin tone, the same outfit pieces in the same colours and places, and the same rendering, outline weight and shading. Replace the magenta ball with the fighter's head and the whole mannequin, hands, feet, the darker far arm and the darker far leg included, with the fighter in their outfit: both arms are dressed alike and have the same skin tone, both legs are dressed alike, the far arm and leg are no darker than the near ones, and none of the grey surface is left. Nothing is added or removed between frames, and nothing new appears: no effects, motion lines, trails, impact marks or props. Every figure has exactly one head, two arms and two legs.`,
-    `Each frame keeps exactly its pose: every limb, hand and foot stays where it is, at the same angle, the same length and the same size. Do not move, resize, rotate or re-pose any figure, and keep each figure in the same place in the image; the poses come from @Image1, never from the model sheet. The frames show: ${frames.map(({ words }, n) => `${placeOf(board, n)}: ${words}`).join('; ')}. A stretched arm or leg stays stretched, exactly as long and exactly as high. An open hand stays open and a fist stays a fist. The hand that is near the viewer in @Image1 stays the near one. Every one of the ${frames.length} frames is redrawn. Each head is the same size as the ball it replaces. ${facing}${board.turns ? '' : ' The chest and the front of the outfit are seen in every frame, never the back.'}`,
+    `Redraw the character in every frame of @Image1 as the fighter of @Image2${photo ? '' : `: ${who}`}. Outfit: ${outfit} Every figure is this exact character: the same face, hair, head, headwear if any, skin tone, the same outfit pieces in the same colours and places, and the same rendering, outline weight and shading. Replace the magenta ball with the fighter's head and the whole mannequin, hands, feet, the darker far arm and the darker far leg included, with the fighter in their outfit: both arms are dressed alike and have the same skin tone, both legs are dressed alike, the far arm and leg are no darker than the near ones, and none of the grey surface is left. Nothing is added or removed between frames, and nothing new appears: no effects, motion lines, trails, impact marks or props. Every figure has exactly one head, two arms and two legs.`,
+    `Each frame keeps exactly its pose: every limb, hand and foot stays where it is, at the same angle, the same length and the same size. Do not move, resize, rotate or re-pose any figure, and keep each figure in the same place in the image; the poses come from @Image1, never from the model sheet. The frames show: ${frames.map(({ words }, n) => `${placeOf(board, n)}: ${words}`).join('; ')}. A stretched arm or leg stays stretched, exactly as long and exactly as high. An open hand stays open and a fist stays a fist. The hand that is near the viewer in @Image1 stays the near one. Every one of the ${frames.length} frames is redrawn. Each head is the same size as the ball it replaces; what is worn on it may reach a little beyond. ${facing}${board.turns ? '' : ' The chest and the front of the outfit are seen in every frame, never the back.'}`,
     ...(photo ? [sheetRepaintReferenceWords(true)] : []),
     ...(wrong.length
       ? [`An earlier try got these frames wrong; paint them right this time: ${wrong.join(' ')}`]
@@ -133,7 +139,7 @@ export const CHECK_SCHEMA: Record<string, unknown> = {
 export function checkPrompt(board: FighterBoard): { system: string; user: string } {
   return {
     system:
-      'You check hand-painted animation frames against the posed mannequins they were painted over. You report only plain mistakes a player would notice: a wrong pose, a body seen from behind that should not be, a limb too many or missing, near and far hand swapped, one arm darker than the other, leftover mannequin. Loose clothes, hair and small differences are fine, and most boards have no mistake at all: then the list is empty.',
+      'You check hand-painted animation frames against the posed mannequins they were painted over. You report only plain mistakes a player would notice: a wrong pose, a body seen from behind that should not be, a limb too many or missing, near and far hand swapped, one arm darker than the other, leftover mannequin. Loose clothes, hair, headwear and small differences are fine, and most boards have no mistake at all: then the list is empty.',
     user: `The upper half of the picture is the board of mannequins, the lower half the same board as it was painted. Figures are numbered along the first row and then the second, the same in both halves. They should show:\n${board.frames
       .map(({ words }, n) => `${n + 1}. (${placeOf(board, n)}) ${words}`)
       .join(
@@ -161,7 +167,7 @@ const STYLE_END =
   'One single wide picture that fills the frame from edge to edge. The attached pictures are design references only: do not copy their green backgrounds, their layout of three figures or their neutral pose. No words, letters, numbers, logos, frames, panels or user interface. No blood, wounds or weapons.';
 
 const hero = (world: Fighter2World) =>
-  `THE HERO is the fighter of the character model sheet @Image1, seen there from the front, the side and behind: exactly the same face, hair, skin tone and outfit (${said(world.player.outfit)}).`;
+  `THE HERO is the fighter of the character model sheet @Image1, seen there from the front, the side and behind: exactly the same face, hair, skin tone and outfit (${said(world.player.outfit)}), and the same headwear if the sheet shows any, never taken off.`;
 const champion = (world: Fighter2World) =>
   `THE CHAMPION is the fighter of the character model sheet @Image2: exactly the same face, head, skin and outfit (${said(world.rivals.boss.outfit)}).`;
 

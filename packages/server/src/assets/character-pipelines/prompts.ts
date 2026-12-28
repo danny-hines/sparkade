@@ -24,8 +24,27 @@
 // 2026-12-04, key-art picture: the facial-hair words for a photo ("exactly as
 // light and as full as in the reference") drew a full beard on a clean-shaven
 // key-art face (no-photo w6); a picture's words keep a clean-shaven face so.
+//
+// 2026-12-27, headwear: every V2 painter was told "bare-headed", also with a
+// photo, so a bald player photographed in a cap raced with no cap and a full
+// head of invented hair. What headwear covers cannot be known, so a photo is
+// kept as it is from the neck up (`NECK_UP`), and only a hero who was made up
+// is bare-headed.
 import type { PhotoWords } from './head-tones';
 import type { HeadReference } from './types';
+
+/** What of a player's photo a painter keeps: all there is above the neck. */
+export const NECK_UP =
+  'Keep everything from the neck up exactly as the photo shows it: apparent adult age, face shape, skin tone, eye colour, hair colour, hair texture, hairstyle and hair length, facial hair, glasses, and whatever is worn on the head. A hat, cap, beanie, headband, headscarf or turban in the photo belongs to the person: the same one, in the same shape and colours and worn the same way round, stays on the head in every picture of them, also from the side and from behind. Never take it off, and never guess at what it covers: the only hair that shows is hair that can be seen in the photo, so where none is seen below the headwear, none is painted. A bald or shaved head stays bald. Nothing is put on a head that is bare in the photo.';
+/** What an outfit says of the head. No picture is named, so that it can stand
+ * in any prompt the outfit goes into. */
+export const headWorn = (fromPhoto: boolean): string =>
+  fromPhoto
+    ? "The head is the player's own: headwear they are shown in stays on, with no hair invented under or around it, and nothing else is put on the head."
+    : 'Bare-headed: no hat, helmet, hood or mask, so the face and hair show.';
+/** Of a head painted over the template's ball. */
+const HEAD_SIZE =
+  'Each head is the same size as the ball it replaces; what is worn on it may reach a little beyond.';
 
 export const STYLE =
   'clean 2D game sprite, flat cel shading with two or three tones per colour, a bold dark outline';
@@ -88,7 +107,7 @@ export function headEditPrompt(
       : '';
   return [
     `This image is a sprite sheet for a 2D video game. ${w.intro}${withReference ? ` BELOW THE ${w.upper} is the same person already drawn as this character, in the art style of the game.` : ''} The rest shows ${count} frames of one animated character on a flat green background. In every frame the character's head is a plain magenta ball: a placeholder.`,
-    `Replace each magenta ball with the head of ${w.who}, drawn in the same art style as the body: ${STYLE}. Keep their likeness: hair colour, hairstyle and hair length, skin tone, facial hair, face shape and apparent age.${withReference ? ` Every head matches the drawn reference below the ${w.lower} exactly: the same hair colour, hairstyle, skin tone and face.` : ''} Each head is the same size as the ball it replaces and joins the neck naturally. ${FACING} Long hair falls naturally over the shoulders and back.${small} The head and hair look the same in every frame: same face, same hairstyle, same size, nothing added.`,
+    `Replace each magenta ball with the head of ${w.who}, drawn in the same art style as the body: ${STYLE}. Keep their likeness: hair colour, hairstyle and hair length, skin tone, facial hair, face shape and apparent age.${head.kind === 'photo' ? ` ${headWorn(true)}` : ''}${withReference ? ` Every head matches the drawn reference below the ${w.lower} exactly: the same hair colour, hairstyle, headwear if any, skin tone and face.` : ''} ${HEAD_SIZE} It joins the neck naturally. ${FACING} Long hair falls naturally over the shoulders and back.${small} The head and hair look the same in every frame: same face, same hairstyle, same size, nothing added.`,
     `Change nothing else. Every body keeps exactly its pose, position, size, outfit, gloves, colours and outline. A hand or arm that passes in front of the ball stays in front of the head. The background stays the same flat pure green. No magenta remains. The ${w.lower} stays where it is. No text.`,
   ].join('\n\n');
 }
@@ -102,8 +121,8 @@ export function fullEditPrompt(
   const w = words(head);
   return [
     `This image is a sprite sheet for a 2D video game. ${w.intro}${withReference ? ` BELOW THE ${w.upper} is the finished hero, already drawn in the art style of the game.` : ''} The rest shows ${count} frames of one animated character on a flat green background. The character is a pose template: its head is a plain magenta ball and its body is a placeholder, a blank mannequin or a stand-in outfit. Its arm and leg farther from the viewer are drawn darker only so that the two sides can be told apart.`,
-    `Redraw the character in every frame as this hero: ${character}. Replace the magenta ball with the head of ${w.who}, keeping their likeness: hair colour, hairstyle and hair length, skin tone, facial hair, face shape and apparent age. Replace the whole placeholder body, hands, feet, the darker far arm and the darker far leg included, with the hero in their outfit: both arms are dressed alike and both legs are dressed alike, and none of the placeholder's own surface is left in any frame.${withReference ? ` Every frame shows exactly the hero drawn below the ${w.lower}: the same head, the same outfit, the same colours and the same accessories, with nothing added and nothing left off.` : ''} The hero looks identical in every frame: same outfit, same colours, same accessories, same head, same proportions. Nothing is added or removed between frames, and nothing new appears: no effects, flames, trails or props.`,
-    `Each frame keeps exactly its pose: every limb, hand and foot stays where it is, at the same angle and the same size. Do not move, resize, rotate or re-pose any figure, and keep each figure in the same place in the image. Each head is the same size as the ball it replaces. ${FACING}`,
+    `Redraw the character in every frame as this hero: ${character}. Replace the magenta ball with the head of ${w.who}, keeping their likeness: hair colour, hairstyle and hair length, skin tone, facial hair, face shape and apparent age.${head.kind === 'photo' ? ` ${headWorn(true)}` : ''} Replace the whole placeholder body, hands, feet, the darker far arm and the darker far leg included, with the hero in their outfit: both arms are dressed alike and both legs are dressed alike, and none of the placeholder's own surface is left in any frame.${withReference ? ` Every frame shows exactly the hero drawn below the ${w.lower}: the same head, the same outfit, the same colours and the same accessories, with nothing added and nothing left off.` : ''} The hero looks identical in every frame: same outfit, same colours, same accessories, same head, same proportions. Nothing is added or removed between frames, and nothing new appears: no effects, flames, trails or props.`,
+    `Each frame keeps exactly its pose: every limb, hand and foot stays where it is, at the same angle and the same size. Do not move, resize, rotate or re-pose any figure, and keep each figure in the same place in the image. ${HEAD_SIZE} ${FACING}`,
     `Art style: ${STYLE}. The background stays the same flat pure green. No magenta remains. The ${w.lower} stays where it is. No text.`,
   ].join('\n\n');
 }
@@ -146,16 +165,21 @@ const HERO_STYLE_WORDS: Record<HeroStyle, { look: string; rendering: string; lik
 /** Words in a design's hero concept that describe the head, not the outfit. */
 const HEAD_WORDS =
   /\b(hair|haired|ponytail|pigtails?|braids?|braided|bun|bangs|fringe|beard|bearded|moustache|mustache|stubble|goatee)\b/i;
+/** And what it puts on the head. A hood is not here: it hangs from a coat that
+ * must stay. */
+const HEADWEAR_WORDS =
+  /\b((?<!toe[ -])cap(?! sleeves?)|hats?|helmets?|beanies?|berets?|bonnets?|bandanas?|headbands?|headscar(f|ves)|headdress|headgear|turbans?|tiaras?|goggles|visors?|masks?)\b/i;
 
 /** The hero's outfit as the model sheet and the repaint are told it, from the
  * design's hero concept (a photo job's is written to the player: "You wear a
- * crimson captain coat…"). The head stays bare and the hands empty: the game
- * draws shots and swings itself, and a hat or a held blade changes from frame
- * to frame. */
+ * crimson captain coat…"). The hands stay empty: the game draws shots and
+ * swings itself, and a held blade changes from frame to frame. So would a hat
+ * the painter made up, and a hero from the key art has none; a player's own
+ * stays on. */
 export function repaintOutfitWords(
   heroConcept: string,
   /** `headFromPhoto`: the head is the player's own, so the parts of the
-   * concept that describe hair or a beard are dropped. A gardener's concept
+   * concept that describe hair, a beard or headwear are dropped. A gardener's concept
    * ended "a straw sun hat worn over tied-back hair", and a player with short
    * hair was drawn with a ponytail in every frame. */
   options: { headFromPhoto?: boolean } = {},
@@ -169,11 +193,11 @@ export function repaintOutfitWords(
     .replace(/[.\s]+$/, '');
   if (options.headFromPhoto) {
     const parts = concept.split(/,\s*(?:and\s+)?/);
-    const kept = parts.filter((part) => !HEAD_WORDS.test(part));
+    const kept = parts.filter((part) => !HEAD_WORDS.test(part) && !HEADWEAR_WORDS.test(part));
     // Nothing but head words would leave no outfit at all: keep the text then.
     if (kept.length && kept.length < parts.length) concept = kept.join(', ');
   }
-  return `${concept ? `${concept}. ` : ''}Bare-headed: no hat, helmet, hood or mask, so the face and hair show. Hands empty: any weapon stays sheathed or holstered at the body and nothing is held.`;
+  return `${concept ? `${concept}. ` : ''}${headWorn(!!options.headFromPhoto)} Hands empty: any weapon stays sheathed or holstered at the body and nothing is held.`;
 }
 
 /** The one image call that draws the hero's model sheet: front, side and back
@@ -186,18 +210,18 @@ export function characterSheetPrompt(input: {
   /** Default `pixel`. */
   style?: HeroStyle;
 }): string {
-  const who =
-    input.source === 'photo'
-      ? 'The character is the person in the attached photo as the hero of a video game. Keep their likeness from the neck up exactly as the photo shows it: apparent adult age, face shape, skin tone, eye colour, hair colour, hair texture, hairstyle and hair length, and facial hair. Short hair stays just as short and cut the same way, and is not lengthened, tied back or restyled; long hair stays as long and falls over the shoulders and down the back. A beard, moustache or stubble in the photo stays; none is added when the photo has none. The head comes only from the photo: where the outfit text below mentions hair, a face or anything worn on the head, ignore that part. The clothes in the photo are not the outfit. Adult proportions, not chibi.'
-      : 'The character is the PLAYER HERO of the attached picture, the key art of a video game: its large central figure, not the villain or anyone else in it. Keep that hero from the neck up exactly as painted: apparent age, face shape, skin tone, hair colour, hairstyle and hair length, and facial hair only if the picture shows it. Adult proportions, not chibi.';
+  const photo = input.source === 'photo';
+  const who = photo
+    ? `The character is the person in the attached photo as the hero of a video game. ${NECK_UP} Short hair stays just as short and cut the same way, and is not lengthened, tied back or restyled; long hair stays as long and falls over the shoulders and down the back. A beard, moustache or stubble in the photo stays; none is added when the photo has none. The head comes only from the photo: where the outfit text below mentions hair, a face or anything worn on the head, ignore that part. The clothes in the photo from the neck down are not the outfit. Adult proportions, not chibi.`
+    : 'The character is the PLAYER HERO of the attached picture, the key art of a video game: its large central figure, not the villain or anyone else in it. Keep that hero from the neck up exactly as painted: apparent age, face shape, skin tone, hair colour, hairstyle and hair length, and facial hair only if the picture shows it. Adult proportions, not chibi.';
   return [
-    'Create a CHARACTER MODEL SHEET (turnaround) for a 2D side-scrolling platform game: the same single character drawn three times, side by side in one row, full body from the top of the hair to the soles of the feet, each figure the same height and standing on the same ground line, evenly spaced with a wide gap between them.',
+    'Create a CHARACTER MODEL SHEET (turnaround) for a 2D side-scrolling platform game: the same single character drawn three times, side by side in one row, full body from the top of the hair or headwear to the soles of the feet, each figure the same height and standing on the same ground line, evenly spaced with a wide gap between them.',
     'LEFT: FRONT view, facing the viewer. MIDDLE: SIDE view in strict profile facing RIGHT (this is the view used in the game; draw it largest in detail and clearest). RIGHT: BACK view, seen from behind.',
     'All three in the same neutral standing pose: feet slightly apart, arms relaxed at the sides, hands empty.',
     who,
     `Outfit, identical in all three views: ${input.outfit} Every piece shows in every view where it would be visible: each garment's length, cut, collar, cuffs and trim, belts and what hangs from them, and the footwear.`,
     `Art style: ${HERO_STYLE_WORDS[input.style ?? 'pixel'].look}.`,
-    'Background: perfectly flat solid #00ff00 green everywhere, no floor, shadow, scenery, frame, labels, text, letters, arrows or colour swatches. Do not use bright green in the character.',
+    `Background: perfectly flat solid #00ff00 green everywhere, no floor, shadow, scenery, frame, labels, text, letters, arrows or colour swatches. Do not use bright green in the character${photo ? '; headwear that is bright green in the photo becomes a dark, dull green' : ''}.`,
   ].join('\n\n');
 }
 
@@ -242,8 +266,8 @@ export function sheetRepaintPrompt(
   const words = HERO_STYLE_WORDS[style];
   return [
     `This image is a sprite sheet for a 2D video game. TOP LEFT is the CHARACTER MODEL SHEET of the hero: ${layout}.${withReference ? ' BELOW IT is the finished hero already drawn in a running pose in the art style of the game.' : ''} The rest shows ${count} frames of one animated character on a flat green background. The character is a pose template: its head is a plain magenta ball and its body is a blank grey mannequin. Its arm and leg farther from the viewer are drawn darker only so that the two sides can be told apart.`,
-    `Redraw the character in every frame as this hero: ${character} Draw exactly the hero of the model sheet in every frame: the same face, hair colour, hairstyle and hair length, skin tone, the same outfit pieces in the same colours and the same places (each garment's length, cut, collar, cuffs and trim; belts and what hangs from them; the footwear), the same proportions and the same ${words.rendering}, outline weight and shading. Copy the side view for the way the hero looks from the side. Replace the whole mannequin, hands, feet, the darker far arm and the darker far leg included, with the hero in their outfit: both arms are dressed alike and both legs are dressed alike, and none of the mannequin's own grey surface is left in any frame.${withReference ? ' Every frame matches the hero drawn below the model sheet exactly.' : ''} The hero looks identical in every frame: same outfit, same colours, same accessories, same head, same proportions. Nothing is added or removed between frames, and nothing new appears: no effects, flames, trails or props.`,
-    `Each frame keeps exactly its pose: every limb, hand and foot stays where it is, at the same angle and the same size. Do not move, resize, rotate or re-pose any figure, and keep each figure in the same place in the image: the poses come from the templates, never from the model sheet or the hero drawn below it.${boardActionWords(animations)} Every one of the ${count} frames is redrawn; none is left out or left as a mannequin. Each head is the same size as the ball it replaces. ${FACING}`,
+    `Redraw the character in every frame as this hero: ${character} Draw exactly the hero of the model sheet in every frame: the same face, hair colour, hairstyle and hair length, the same headwear if the sheet shows any, skin tone, the same outfit pieces in the same colours and the same places (each garment's length, cut, collar, cuffs and trim; belts and what hangs from them; the footwear), the same proportions and the same ${words.rendering}, outline weight and shading. Copy the side view for the way the hero looks from the side. Replace the whole mannequin, hands, feet, the darker far arm and the darker far leg included, with the hero in their outfit: both arms are dressed alike and both legs are dressed alike, and none of the mannequin's own grey surface is left in any frame.${withReference ? ' Every frame matches the hero drawn below the model sheet exactly.' : ''} The hero looks identical in every frame: same outfit, same colours, same accessories, same head, same proportions. Nothing is added or removed between frames, and nothing new appears: no effects, flames, trails or props.`,
+    `Each frame keeps exactly its pose: every limb, hand and foot stays where it is, at the same angle and the same size. Do not move, resize, rotate or re-pose any figure, and keep each figure in the same place in the image: the poses come from the templates, never from the model sheet or the hero drawn below it.${boardActionWords(animations)} Every one of the ${count} frames is redrawn; none is left out or left as a mannequin. ${HEAD_SIZE} ${FACING}`,
     `Art style: ${words.look}. Every frame is drawn in this same ${words.rendering}, with the same outline weight and the same shading, like the frames of ${words.like}. The background stays the same flat pure green. No magenta remains. The model sheet at the top left stays where it is. No text.`,
   ].join('\n\n');
 }
@@ -256,9 +280,9 @@ export function sheetRepaintPrompt(
 export function sheetRepaintReferenceWords(withPhoto: boolean): string {
   return [
     'Further pictures are attached as references only: @Image1 is the sprite sheet to repaint, as described above.',
-    '@Image2 is the full-size character model sheet of the hero (front, side and back): every figure is this exact character, with the same face, hair, skin tone, outfit and colours.',
+    '@Image2 is the full-size character model sheet of the hero (front, side and back): every figure is this exact character, with the same face, hair, headwear if any, skin tone, outfit and colours.',
     withPhoto
-      ? '@Image3 is a photo of the real person the hero is: in every frame the head stays recognisably this person (same face shape, hairstyle, hair colour and facial hair), drawn in the style of the model sheet. Do not invent a different or generic face.'
+      ? '@Image3 is a photo of the real person the hero is: in every frame the head stays recognisably this person (same face shape, hairstyle, hair colour, facial hair and glasses), drawn in the style of the model sheet. A hat, cap or other headwear in the photo stays on in every frame, and no hair is invented under it. Do not invent a different or generic face.'
       : '',
     'Do not copy the layout or background of the reference pictures; only the sprite sheet is repainted.',
   ]

@@ -33,6 +33,9 @@ export interface PaintKit<World = unknown> {
   /** One paid painting. Throws when there is none. */
   paint(ask: PaintAsk): Promise<Buffer>;
   cache: Pick<ArtifactCache, 'getOrCompute'>;
+  /** Why a try was not used, for a cloud job's next pass, which would fetch and
+   * cut it again to find out. Only this attempt's: another one may ask again. */
+  refusals?: Pick<ArtifactCache, 'read' | 'write'>;
   /** The player's photo, for a game whose player is seen. */
   photo?: Buffer;
   /** Asks a text model about a picture (JPEG); null when it has no answer. */
@@ -57,14 +60,9 @@ export const TRIES = { needed: 3, other: 2 } as const;
 
 export const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 
-/** A painting that passed its checks, as `cut` left it; null when no try did. */
-export async function painted<T>(
-  kit: PaintKit,
-  ask: PaintAsk,
-  tries: number,
-  cut: (painting: Buffer) => Promise<T>,
-): Promise<T | null> {
-  const key = JSON.stringify([
+/** Everything a painting is asked for with. */
+const askKey = (kit: PaintKit, ask: PaintAsk): string =>
+  JSON.stringify([
     kit.version,
     kit.model,
     ask.role,
@@ -73,24 +71,61 @@ export async function painted<T>(
     sha256(ask.prompt),
     ...[ask.image, ...(ask.references ?? [])].map((picture) => (picture ? sha256(picture) : '')),
   ]);
-  return kit.cache.getOrCompute<T | null>(key, async () => {
+
+/** One try at a painting, as `cut` left it; null when there is none, or it
+ * cannot be used, which `refused` hears the reason of. */
+async function tried<T>(
+  kit: PaintKit,
+  ask: PaintAsk,
+  cut: (painting: Buffer) => Promise<T>,
+  refused: (reason: string) => void = () => {},
+): Promise<T | null> {
+  const key = askKey(kit, ask);
+  const before = kit.refusals?.read<string>(key);
+  if (before !== undefined) {
+    refused(before);
+    return null;
+  }
+  let painting: Buffer;
+  try {
+    painting = await kit.paint(ask);
+  } catch (error) {
+    kit.rethrow(error);
+    return null;
+  }
+  try {
+    return await cut(painting);
+  } catch (error) {
+    kit.rethrow(error);
+    if (!(error instanceof UnusablePaintingError)) throw error;
+    kit.refused?.(ask, painting, error.message);
+    kit.refusals?.write(key, error.message);
+    refused(error.message);
+    return null;
+  }
+}
+
+/** One try, kept when it can be used: for a picture chosen from several. */
+export const oneTry = <T>(
+  kit: PaintKit,
+  ask: PaintAsk,
+  cut: (painting: Buffer) => Promise<T>,
+): Promise<T | null> => kit.cache.getOrCompute(askKey(kit, ask), () => tried(kit, ask, cut));
+
+/** A painting that passed its checks, as `cut` left it; null when no try did. */
+export async function painted<T>(
+  kit: PaintKit,
+  ask: PaintAsk,
+  tries: number,
+  cut: (painting: Buffer) => Promise<T>,
+): Promise<T | null> {
+  return kit.cache.getOrCompute<T | null>(askKey(kit, ask), async () => {
     for (let n = 1; n <= tries; n++) {
       const again = n === 1 ? ask : { ...ask, role: `${ask.role}-try${n}` };
-      let painting: Buffer;
-      try {
-        painting = await kit.paint(again);
-      } catch (error) {
-        kit.rethrow(error);
-        continue;
-      }
-      try {
-        return await cut(painting);
-      } catch (error) {
-        kit.rethrow(error);
-        if (!(error instanceof UnusablePaintingError)) throw error;
-        kit.refused?.(again, painting, error.message);
-        kit.note(`${ask.label}: ${error.message}${n < tries ? '; painting it again' : ''}`);
-      }
+      const made = await tried(kit, again, cut, (reason) =>
+        kit.note(`${ask.label}: ${reason}${n < tries ? '; painting it again' : ''}`),
+      );
+      if (made !== null) return made;
     }
     return null;
   });
@@ -119,8 +154,10 @@ export async function orPlain<T>(
   return cut(await plain());
 }
 
-/** `make`'s result, kept: these take seconds of drawing, and a cloud job goes
- * over all of it again in every pass. `from` is what it is made of. */
+/** `make`'s result, kept: a cloud job goes over all of it again in every pass.
+ * Carrying a picture along costs that job about a tenth of a second a megabyte,
+ * once, and drawing even a plain template costs it more than that every time.
+ * `from` is what it is made of, with whatever `what` says. */
 export const kept = <T>(
   kit: PaintKit,
   what: string,

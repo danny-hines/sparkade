@@ -17,7 +17,9 @@ export interface StoredCheckpoint extends PassCheckpoint {
 type FilePack = Record<string, string>;
 const INLINE_LIMIT = 16 * 1024;
 const PACK_LIMIT = 4 * 1024 * 1024;
-const CACHE_LIMIT = 64 * 1024 * 1024;
+/** Room for all of a painted game's packs, which come to 85 MB as they are held
+ * here. With less, a pass that reads them in turn finds none of them left. */
+const CACHE_LIMIT = 128 * 1024 * 1024;
 const packs = new Map<string, { value: FilePack; bytes: number }>();
 let cacheBytes = 0;
 const digest = (data: string) => createHash('sha256').update(data).digest('hex');

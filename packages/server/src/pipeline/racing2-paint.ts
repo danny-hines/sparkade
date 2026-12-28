@@ -27,7 +27,13 @@ import {
   type Racing2Sky,
 } from '@sparkade/shared';
 import { normalizeKeyArt, prepareImageReference, type StoryArtRole } from '../assets/game-art';
-import { boardPicture, boardSize, racerBoard, type RacerBody } from '../assets/racing2-boards';
+import {
+  boardPicture,
+  boardSize,
+  racerBoard,
+  type Back,
+  type RacerBody,
+} from '../assets/racing2-boards';
 import {
   PAINTED_FOR,
   STANDS_IN,
@@ -123,11 +129,17 @@ const pictureName = (name: Surface): Racing2Picture => (name === 'trail' ? 'road
 
 const wordsOf = ({ who, outfit, vehicle }: Racing2Person) => [who, outfit, vehicle] as const;
 
+/** A racer's board as its painter is given it. */
+const boardFor = (kit: Kit, body: RacerBody, back: Back): Promise<Buffer> =>
+  kept(kit, `board ${kit.world.ride} ${body} ${back}`, [], () =>
+    boardPicture(kit.world.ride, body, back),
+  );
+
 async function paintPlayer(kit: Kit, sheet: Promise<Buffer>): Promise<CutRacer> {
   const { ride, player } = kit.world;
   const back = backFor(...wordsOf(player));
   const board = racerBoard(ride, 'player');
-  const [image, model] = await Promise.all([boardPicture(ride, 'player', back), sheet]);
+  const [image, model] = await Promise.all([boardFor(kit, 'player', back), sheet]);
   return needed(
     kit,
     {
@@ -155,7 +167,7 @@ async function paintRival(kit: Kit, slot: Racing2Rival): Promise<CutRacer> {
       label: RIVAL_LABELS[slot],
       prompt: racerPrompt(ride, board, rival, back, false),
       ...boardSize(board),
-      image: await boardPicture(ride, body, back),
+      image: await boardFor(kit, body, back),
     },
     (painting) => cutRacer(painting, ride, body, back),
     () => boardPicture(ride, body, back, rival.colour),
@@ -174,7 +186,10 @@ export interface RacersPicture {
 async function paintSurface(kit: Kit, name: Surface): Promise<Buffer> {
   const { world } = kit;
   const { place } = world;
-  const image = await placeGuide(place, name, surfaceOf(world, name));
+  const tones = surfaceOf(world, name);
+  const image = await kept(kit, `guide ${JSON.stringify([place, name, tones])}`, [], () =>
+    placeGuide(place, name, tones),
+  );
   return orPlain(
     kit,
     {
@@ -196,7 +211,7 @@ async function paintProps(kit: Kit): Promise<Buffer> {
   const { world } = kit;
   const { place } = world;
   const back = backFor(...Object.values(world.objects));
-  const image = await propsGuide(place, back);
+  const image = await kept(kit, `props ${place} ${back}`, [], () => propsGuide(place, back));
   // The glow is drawn round the first object of a street, the lamp itself.
   const lamp = place === 'city' ? lampOf(world) : null;
   return orPlain(
@@ -221,7 +236,10 @@ async function paintSky(kit: Kit, race: Racing2Race): Promise<SkyMade> {
   const { world } = kit;
   const { place } = world;
   const turn = SKY_TURNS[race];
-  const image = await skyGuide(place, world.skies[race], turn);
+  const tones = world.skies[race];
+  const image = await kept(kit, `sky ${JSON.stringify([place, tones, turn])}`, [], () =>
+    skyGuide(place, tones, turn),
+  );
   return orPlain(
     kit,
     {
@@ -257,7 +275,8 @@ export function paintRacing2(kit: Kit): Racing2Paintings {
   const { ride, place, player, champion } = world;
   const sheet = started(
     (async () => {
-      const photo = kit.photo ? await prepareImageReference(kit.photo) : null;
+      const face = kit.photo;
+      const photo = face && (await kept(kit, 'photo', [face], () => prepareImageReference(face)));
       return needed(
         kit,
         {
@@ -300,11 +319,20 @@ export function paintRacing2(kit: Kit): Racing2Paintings {
     withChampion: boolean,
     cut: (painting: Buffer) => Promise<T>,
   ): Promise<T | null> => {
+    const portrait = async (racer: Promise<CutRacer>, body: RacerBody) => {
+      const { views } = await racer;
+      return kept(
+        kit,
+        `portrait ${ride} ${body}`,
+        views.map(({ picture }) => picture),
+        () => racerPortrait(ride, body, { views }),
+      );
+    };
     const [model, hero, other] = await settleAll([
       sheet,
-      you.then((made) => racerPortrait(ride, 'player', made)),
+      portrait(you, 'player'),
       withChampion
-        ? rivals[champion].then((made) => racerPortrait(ride, world.rivals[champion].body, made))
+        ? portrait(rivals[champion], world.rivals[champion].body)
         : Promise.resolve(null),
     ] as const);
     return painted(

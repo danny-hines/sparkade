@@ -13,6 +13,29 @@ import { defaultConfig } from '../src/storage/config';
 import { runCloudPasses } from '../testing/cloud-passes';
 import { spoiled } from '../testing/fighter2-boards';
 
+/** How often each was done, over all of a job's passes. */
+const done = vi.hoisted(() => ({ drawn: 0, cut: 0 }));
+vi.mock('../src/assets/fighter2-boards', async (original) => {
+  const boards = await original<typeof import('../src/assets/fighter2-boards')>();
+  return {
+    ...boards,
+    boardPicture: (...board: Parameters<typeof boards.boardPicture>) => {
+      done.drawn++;
+      return boards.boardPicture(...board);
+    },
+  };
+});
+vi.mock('../src/assets/fighter2-frames', async (original) => {
+  const frames = await original<typeof import('../src/assets/fighter2-frames')>();
+  return {
+    ...frames,
+    cutBoard: (...board: Parameters<typeof frames.cutBoard>) => {
+      done.cut++;
+      return frames.cutBoard(...board);
+    },
+  };
+});
+
 const cleanup: (() => void)[] = [];
 afterEach(() => {
   while (cleanup.length) cleanup.pop()!();
@@ -82,6 +105,14 @@ describe('a fighter2 job as cloud passes (mock)', () => {
     expect(names).toContain('fighter2-boss-fall');
     expect(names).toContain('fighter2-cover');
     expect(new Set(names).size).toBe(names.length);
+    // However many passes there were: each board is drawn once, and each
+    // painting of one is cut once.
+    const boards = names.filter((name) =>
+      /^fighter2-(player|opponent\d|boss)-(?!sheet)/.test(name),
+    );
+    const again = boards.filter((name) => /-(again|last)$/.test(name));
+    expect(again.length).toBeGreaterThan(0);
+    expect(done).toEqual({ drawn: boards.length - again.length, cut: boards.length });
     expect(run.tasks.filter((task) => task.kind === 'music')).toHaveLength(4);
     const roles = run
       .read<{ assets: { role: string }[] }>('assets/manifest.json')

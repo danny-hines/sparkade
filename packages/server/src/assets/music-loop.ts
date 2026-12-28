@@ -124,6 +124,8 @@ export function toMono(pcm: Pcm): Float32Array {
   return out;
 }
 
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+
 /** Band-limited resampling (Hann-windowed sinc, 16 zero crossings a side). */
 export function resample(samples: Float32Array, from: number, to: number): Float32Array {
   if (from === to) return samples;
@@ -132,18 +134,29 @@ export function resample(samples: Float32Array, from: number, to: number): Float
   const cutoff = Math.min(1, ratio) * 0.94;
   const half = Math.ceil(16 / cutoff);
   const out = new Float32Array(Math.floor(samples.length * ratio));
-  for (let n = 0; n < out.length; n++) {
-    const center = n / ratio;
-    const first = Math.max(0, Math.ceil(center - half));
-    const last = Math.min(samples.length - 1, Math.floor(center + half));
-    let sum = 0;
-    for (let k = first; k <= last; k++) {
-      const x = k - center;
+  // An output sample falls at one of `up` places between two input samples, so
+  // the filter is worked out once for each of them, not once for each sample.
+  const shared = gcd(from, to);
+  const [up, down] = [to / shared, from / shared];
+  const taps = 2 * half + 1;
+  const filters = new Float64Array(up * taps);
+  for (let place = 0; place < up; place++)
+    for (let tap = 0; tap < taps; tap++) {
+      const x = tap - half - place / up;
+      if (Math.abs(x) > half) continue;
       const phase = Math.PI * cutoff * x;
       const sinc = Math.abs(x) < 1e-9 ? 1 : Math.sin(phase) / phase;
-      sum += samples[k]! * sinc * (0.5 + 0.5 * Math.cos((Math.PI * x) / half));
+      filters[place * taps + tap] = sinc * (0.5 + 0.5 * Math.cos((Math.PI * x) / half)) * cutoff;
     }
-    out[n] = sum * cutoff;
+  for (let n = 0; n < out.length; n++) {
+    const at = n * down;
+    const first = Math.floor(at / up) - half;
+    const filter = (at % up) * taps;
+    const end = Math.min(taps, samples.length - first);
+    let sum = 0;
+    for (let tap = Math.max(0, -first); tap < end; tap++)
+      sum += samples[first + tap]! * filters[filter + tap]!;
+    out[n] = sum;
   }
   return out;
 }

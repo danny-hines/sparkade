@@ -66,6 +66,7 @@ import {
   mockHeadEdit,
   type BoardReport,
   type CharacterBodyInput,
+  type CharacterPipelineDeps,
   type CharacterResult,
   type FaceMask,
   type FaceSegmentFn,
@@ -210,6 +211,8 @@ export interface Platformer2HeroDeps {
   onBoard?: (board: BoardReport) => void;
   /** Called with the hero's model sheet when one is drawn (`sheet-repaint`). */
   onSheet?: (sheet: Buffer) => void;
+  /** Where a cloud job keeps the step's own work (`CharacterPipelineDeps.keep`). */
+  keep?: CharacterPipelineDeps['keep'];
 }
 
 /** What the design says about the hero, for the body choice and the animation plan. */
@@ -883,6 +886,7 @@ export async function makePlatformer2Hero(
                   }
                 : {}),
               ...(deps.onBoard ? { onBoard: deps.onBoard } : {}),
+              ...(deps.keep ? { keep: deps.keep } : {}),
             },
           ),
         ),

@@ -106,6 +106,10 @@ export interface CharacterPipelineDeps {
   usage?: () => { imageCalls: number; segmentCalls: number; costUsd: number };
   /** Called as each board is settled (its kept attempt chosen). */
   onBoard?: (board: BoardReport) => void;
+  /** `make`'s result, or the one kept under `key`: a cloud job runs the step
+   * again from the start each time one of its calls is answered. A key names
+   * every picture and number its result comes from. Absent: always made. */
+  keep?: <T>(key: string, make: () => Promise<T>) => Promise<T>;
 }
 
 export interface CharacterPipelineInput {

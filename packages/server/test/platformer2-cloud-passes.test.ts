@@ -162,10 +162,15 @@ describe('a platformer2 job as cloud passes (mock)', () => {
     ).toEqual(edits.map(() => 'gemini-nano-banana-3'));
 
     // What a pass carries forward: the finished hero (so later passes do not
-    // rebuild it), and none of the answered calls, which are the host's.
+    // rebuild it) with the slow parts of making it, and none of the answered
+    // calls, which are the host's.
     const carried = Object.keys(run.checkpoint.files);
     expect(carried.filter((path) => path.includes('platformer2-candidates'))).toEqual([]);
     expect(carried.filter((path) => path.includes('/platformer2-hero/'))).toHaveLength(1);
+    const work = carried.filter((path) => path.includes('/platformer2-hero-work/'));
+    expect(work.length).toBeGreaterThan(0);
+    // The frames' bounds, then a board and its line-up for each board painted.
+    expect(work.length).toBeLessThanOrEqual(1 + 2 * edits.length);
     console.log(
       `platformer2 cloud job: ${run.passes + 1} passes, ${run.tasks.length} steps, slowest pass ${Math.round(Math.max(...run.passMs))} ms`,
     );

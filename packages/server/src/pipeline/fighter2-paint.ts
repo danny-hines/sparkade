@@ -132,28 +132,31 @@ async function sideBySide(over: Buffer, painting: Buffer): Promise<Buffer> {
 /** By how much one try's frame must beat the other's to be lent. */
 const PLAINLY = 0.1;
 
+interface BoardCut {
+  frames: PaintedFrame[];
+  /** The board and its painting, for a text model to look at. */
+  shown: Buffer | null;
+}
 interface BoardTry {
   frames: PaintedFrame[];
   /** By figure: what is wrong with it, or null. */
   faults: (string | null)[];
 }
 
-/** What the text model finds wrong, by figure. A board it cannot be asked
- * about, or an answer that makes no sense, counts as nothing found. */
+/** What the text model finds wrong, by figure; null when it cannot be asked,
+ * or its answer makes no sense, which counts as nothing found. */
 async function lookedAt(
   kit: Kit,
   board: FighterBoard,
-  over: Buffer,
-  painting: Buffer,
-): Promise<(string | null)[]> {
+  shown: Buffer,
+): Promise<(string | null)[] | null> {
   const found: (string | null)[] = board.frames.map(() => null);
-  if (!kit.look) return found;
-  const answer = (await kit.look({
+  const answer = (await kit.look?.({
     ...checkPrompt(board),
     jsonSchema: CHECK_SCHEMA,
-    image: await sideBySide(over, painting),
-  })) as { wrong?: unknown } | null;
-  if (!Array.isArray(answer?.wrong)) return found;
+    image: shown,
+  })) as { wrong?: unknown } | null | undefined;
+  if (!Array.isArray(answer?.wrong)) return null;
   for (const entry of answer.wrong as { figure?: unknown; problem?: unknown; words?: unknown }[]) {
     const n = Number(entry?.figure) - 1;
     const problem = PROBLEMS[entry?.problem as Problem];
@@ -201,36 +204,40 @@ async function paintTries(
   ...[kit, slot, board, brief, sheet, photo]: BoardAsk
 ): Promise<PaintedBoard> {
   const label = `${CALLED[slot]}: ${board.name.replace(/\d$/, '')}`;
-  // Not kept: it is drawn again sooner than a cloud job could carry it along.
-  const over = await boardPicture(board);
-  const attempt = (which: string, wrong: readonly string[]) =>
-    painted(
-      kit,
-      {
-        role: `${PREFIX}${slot}-${board.name}${which}`,
-        label,
-        prompt: boardPrompt(board, brief, !!photo, wrong),
-        ...BOARD_SIZE,
-        image: over,
-        references: photo ? [sheet.painting, photo] : [sheet.painting],
-      },
-      1,
-      async (painting): Promise<BoardTry> => {
-        const frames = await cutBoard(painting, board, over);
-        const seen = await lookedAt(kit, board, over, painting);
-        const faults = frames.map(({ fault }, n) => seen[n] ?? fault);
-        if (faults.some(Boolean))
-          kit.refused?.(
-            { role: `${PREFIX}${slot}-${board.name}${which}`, label, prompt: '', ...BOARD_SIZE },
-            painting,
-            faults
-              .map((fault, n) => (fault ? `${placeOf(board, n)}: ${fault}` : ''))
-              .filter(Boolean)
-              .join('\n'),
-          );
-        return { frames, faults };
-      },
-    );
+  const over = await kept(kit, `board ${JSON.stringify(board)}`, [], () => boardPicture(board));
+  const attempt = async (which: string, wrong: readonly string[]): Promise<BoardTry | null> => {
+    const ask = {
+      role: `${PREFIX}${slot}-${board.name}${which}`,
+      label,
+      prompt: boardPrompt(board, brief, !!photo, wrong),
+      ...BOARD_SIZE,
+      image: over,
+      references: photo ? [sheet.painting, photo] : [sheet.painting],
+    };
+    let painting: Buffer | undefined;
+    // Kept as it was cut: looking at it takes a cloud job another pass.
+    const cut = await painted(kit, ask, 1, async (made): Promise<BoardCut> => {
+      painting = made;
+      const frames = await cutBoard(made, board, over);
+      return { frames, shown: kit.look ? await sideBySide(over, made) : null };
+    });
+    if (!cut) return null;
+    const { frames, shown } = cut;
+    const seen =
+      shown &&
+      (await kept(kit, `looked at ${ask.role}`, [shown], () => lookedAt(kit, board, shown)));
+    const faults = frames.map(({ fault }, n) => seen?.[n] ?? fault);
+    if (painting && faults.some(Boolean))
+      kit.refused?.(
+        ask,
+        painting,
+        faults
+          .map((fault, n) => (fault ? `${placeOf(board, n)}: ${fault}` : ''))
+          .filter(Boolean)
+          .join('\n'),
+      );
+    return { frames, faults };
+  };
   const wrongIn = (made: BoardTry | null) =>
     (made?.faults ?? []).flatMap((fault, n) => (fault ? [`${placeOf(board, n)}: ${fault}.`] : []));
   const tries: BoardTry[] = [];
@@ -385,7 +392,10 @@ export interface Fighter2Paintings {
 export function paintFighter2(kit: Kit): Fighter2Paintings {
   const { world } = kit;
   const mixes = mixesOf(world);
-  const photo = kit.photo ? started(prepareImageReference(kit.photo)) : null;
+  const face = kit.photo;
+  const photo = face
+    ? started(kept(kit, 'photo', [face], () => prepareImageReference(face)))
+    : null;
   const forSlots = <T>(make: (slot: Fighter2Slot) => Promise<T>) =>
     byName(FIGHTER2_SLOTS, (slot) => started(make(slot)));
   const photoOf = async (slot: Fighter2Slot) =>

@@ -64,6 +64,47 @@ describe('a shooter2 job as cloud passes (mock)', () => {
     expect(roles.filter((role) => OLD_ART.test(role))).toEqual([]);
   }, 90_000);
 
+  it('shows and goes on with what is painted while one painting is still to come', async () => {
+    /** What was asked for and stored by the time the slow one was answered. */
+    const asked: string[] = [];
+    const stored = new Set<string>();
+    let waiting = true;
+    type Task = Parameters<typeof executeProviderTask>[0];
+    // The paintings are asked for before the levels are written, as they are
+    // in most jobs, so one is still unanswered when the last text comes in.
+    const levels = (task: Task) => task.kind === 'text' && task.stage === 'levels';
+    const slow = (task: Task) =>
+      task.kind === 'image-edit' && task.request.role === 'shooter2-fleet-level1';
+    const run = await runCloudPasses(
+      config(),
+      { ...inputs, photo: await photo(), idempotencyKey: 'shooter2-slow' },
+      {
+        dir: tempDir(),
+        answer: (task, gameId) => {
+          if (slow(task)) waiting = false;
+          if (waiting && task.kind === 'image-edit') asked.push(task.request.role);
+          return executeProviderTask(task, config(), gameId);
+        },
+        watch: {
+          hold: (task) => levels(task) || slow(task),
+          onPass: ({ files }) => {
+            if (!waiting) return;
+            for (const name of Object.keys(files))
+              if (name.includes('/assets/')) stored.add(name.split('/').pop()!);
+          },
+        },
+      },
+    );
+    expect(run.checkpoint.state.job?.status).toBe('done');
+    // What is painted from the first paintings, and what is painted from those.
+    for (const role of ['roll-1', 'wreck-1', 'wreck-2', 'ground-level1-2', 'ground-level1-3'])
+      expect(asked).toContain(`shooter2-${role}`);
+    // The player sees the ship: it does not wait for the enemies.
+    const assets = GENERATED_GAME_ASSET_FILES as Readonly<Record<string, string>>;
+    expect([...stored]).toContain(assets.shooter2Ship);
+    expect([...stored]).toContain(assets.shooter2GroundLevel1Piece1);
+  }, 90_000);
+
   it('does without what cannot be painted, and fails without the ship', async () => {
     const refuse =
       (pattern: RegExp) =>

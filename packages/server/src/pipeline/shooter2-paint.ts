@@ -239,7 +239,15 @@ export async function paintCast(kit: PaintKit<CastWorld>, look: CastLook): Promi
       : []),
     ...(cloudy ? [sheet('wisps', 'The low cloud', WISPS_PROMPT, cutWisps)] : []),
   ]);
-  return packCast(Object.assign({}, ...parts) as CastPictures);
+  const cast = Object.assign({}, ...parts) as CastPictures;
+  return kept(
+    kit,
+    `cast ${Object.entries(cast)
+      .map(([name, { w, h }]) => `${name} ${w}x${h}`)
+      .join(', ')}`,
+    Object.values(cast).map(({ data }) => data),
+    () => packCast(cast),
+  );
 }
 
 /** The flagship whole, as it was painted (PNG). */
@@ -309,7 +317,8 @@ async function paintGround(kit: Shooter2Kit, place: Shooter2Place): Promise<Grou
   const label = boss ? 'The ground of the boss' : `The ground of level ${place.slice(-1)}`;
   const strips: Buffer[] = [];
   for (let n = 0; n < ground.strips.length; n++) {
-    const image = n > 0 ? await nextStripInput(strips[n - 1]!) : undefined;
+    const last = strips[n - 1];
+    const image = last && (await kept(kit, 'next-strip', [last], () => nextStripInput(last)));
     const strip = await painted(
       kit,
       {
@@ -334,7 +343,7 @@ async function paintGround(kit: Shooter2Kit, place: Shooter2Place): Promise<Grou
     return null;
   }
   if (!boss) return kept(kit, 'ground', strips, () => joinStrips(strips));
-  const input = await loopInput(strips[0]!);
+  const input = await kept(kit, 'loop-input', [strips[0]!], () => loopInput(strips[0]!));
   const closing = await painted(
     kit,
     {

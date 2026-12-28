@@ -86,7 +86,16 @@ import {
   type Adventure2WorldLook,
 } from './adventure2-world';
 import type { Painted } from './painted-job';
-import { TRIES, kept, needed, orPlain, painted, type PaintAsk, type PaintKit } from './painting';
+import {
+  TRIES,
+  kept,
+  needed,
+  oneTry,
+  orPlain,
+  painted,
+  type PaintAsk,
+  type PaintKit,
+} from './painting';
 import { settleAll } from './parallel';
 import { started } from './shooter2-paint';
 
@@ -162,7 +171,9 @@ export async function paintMoves(
         kit.rethrow(error);
         continue;
       }
-      const frames = await framesKept(name, painting, template);
+      const frames = await kept(kit, `frames ${name}`, [painting, template], () =>
+        framesKept(name, painting, template),
+      );
       tries.push({ painting, frames });
       const fault = boardFault(frames);
       if (!fault) break;
@@ -262,28 +273,19 @@ async function paintGround(
     `${ask.role}:${kit.model}:${prompt}`,
     [picture, ...(detail ? [detail] : [])],
     async () => {
-      const mine = plans()[world]!;
+      const mine = () => plans()[world]!;
       // The first world's painter never sees the other one.
-      const other = world ? plans()[0]! : null;
-      type Try = CutGround & { painting: Buffer };
-      const attempt = async (n: number): Promise<Try | null> => {
-        const one = n === 1 ? ask : { ...ask, role: `${ask.role}-try${n}` };
-        let painting: Buffer;
-        try {
-          painting = await kit.paint(one);
-        } catch (error) {
-          kit.rethrow(error);
-          return null;
-        }
-        try {
-          return await straightGround(painting, mine, other);
-        } catch (error) {
-          kit.rethrow(error);
-          if (!(error instanceof UnusablePaintingError)) throw error;
-          kit.refused?.(one, painting, error.message);
-          return null;
-        }
-      };
+      const other = () => (world ? plans()[0]! : null);
+      type Try = Pick<CutGround, 'webp' | 'cost'> & { detail: Buffer };
+      const attempt = (n: number): Promise<Try | null> =>
+        oneTry(
+          kit,
+          n === 1 ? ask : { ...ask, role: `${ask.role}-try${n}` },
+          async (asPainted): Promise<Try> => {
+            const { webp, cost, painting } = await straightGround(asPainted, mine(), other());
+            return { webp, cost, detail: await groundDetail(painting, mine()) };
+          },
+        );
       const truest = (tries: readonly (Try | null)[]) =>
         tries.reduce((best, one) => (one && (!best || one.cost < best.cost) ? one : best), null);
       let best = truest(await settleAll([attempt(1), attempt(2)]));
@@ -291,9 +293,9 @@ async function paintGround(
         kit.note(`${ask.label}: a wall stands in the wrong place; painting it again`);
         best = truest([best, await attempt(3)]);
       }
-      if (best) return { webp: best.webp, detail: await groundDetail(best.painting, mine) };
+      if (best) return { webp: best.webp, detail: best.detail };
       kit.note(`${ask.label}: drawn plainly instead`);
-      return { webp: await storedGround(await drawnGround(mine, face.colours)), detail: null };
+      return { webp: await storedGround(await drawnGround(mine(), face.colours)), detail: null };
     },
   );
 }
@@ -307,7 +309,10 @@ function paintWaitingRoom(kit: Kit, world: Adventure2World): Promise<Buffer | nu
   const side = world ? 'there' : 'here';
   return started(
     (async () => {
-      const plan = groundPlan(testDungeonRooms(idea), world, edges);
+      const rooms = testDungeonRooms(idea);
+      const picture = await kept(kit, `room plan ${[idea, edges, world].join('-')}`, [], () =>
+        planPicture(groundPlan(rooms, world, edges)),
+      );
       return painted(
         kit,
         {
@@ -315,10 +320,13 @@ function paintWaitingRoom(kit: Kit, world: Adventure2World): Promise<Buffer | nu
           label: `The test dungeon${idea === 'hook' ? '' : `, ${names[side]}`}`,
           prompt: groundPrompt(area[side], false),
           ...GROUND_SIZE,
-          image: await planPicture(plan),
+          image: picture,
         },
         TRIES.other,
-        async (painting) => (await straightGround(painting, plan, null, TEST_DUNGEON_ROWS)).webp,
+        async (painting) => {
+          const plan = groundPlan(rooms, world, edges);
+          return (await straightGround(painting, plan, null, TEST_DUNGEON_ROWS)).webp;
+        },
       );
     })(),
   );
@@ -326,7 +334,9 @@ function paintWaitingRoom(kit: Kit, world: Adventure2World): Promise<Buffer | nu
 
 export function paintAdventure2(kit: Kit): Adventure2Paintings {
   const { world, photo } = kit;
-  const player = photo ? started(prepareImageReference(photo)) : null;
+  const player = photo
+    ? started(kept(kit, 'photo', [photo], () => prepareImageReference(photo)))
+    : null;
   const { idea, weapon } = world;
   const sheet = started(
     (async () => {

@@ -123,11 +123,19 @@ async function paintCave(kit: Kit, place: Shooter2Place): Promise<Cave> {
   const { world } = kit;
   const boss = place === 'boss';
   const label = boss ? "The boss's chamber" : `The walls of level ${place.slice(-1)}`;
-  const shape = shapeOf(world, place);
+  const drawn = JSON.stringify([world.ship.name, world.place, place]);
+  const shape = await kept(kit, `cave shape ${drawn}`, [], async () => shapeOf(world, place));
+  const askFor = (n: number, last: WallStrip | null) =>
+    kept(
+      kit,
+      `wall ask ${drawn} ${n} ${JSON.stringify(last?.end ?? null)}`,
+      last ? [last.tail] : [],
+      () => wallAsk(shape, n, last),
+    );
   const count = CAVE_STRIPS[place];
   const strips: WallStrip[] = [];
   for (let n = 0; n < count; n++) {
-    const ask = await wallAsk(shape, n, strips.at(-1) ?? null);
+    const ask = await askFor(n, strips.at(-1) ?? null);
     const candidate = (which: string) =>
       painted(
         kit,
@@ -151,7 +159,7 @@ async function paintCave(kit: Kit, place: Shooter2Place): Promise<Cave> {
   if (!strips.length) {
     kit.note(`${label}: drawn plainly instead`);
     for (let n = 0; n < count; n++) {
-      const ask = await wallAsk(shape, n, strips.at(-1) ?? null);
+      const ask = await askFor(n, strips.at(-1) ?? null);
       const drawing = await drawnWalls(ask.input, world.caves[place].colour);
       strips.push((await cutWalls(drawing, ask, { checked: false })).strip);
     }

@@ -14,7 +14,7 @@
 // calls it; with a photo and the body's source frames it sends the same boards
 // and prompts as before.
 import { createHash } from 'node:crypto';
-import sharp, { type OverlayOptions } from 'sharp';
+import sharp, { type OverlayOptions, type Region } from 'sharp';
 import { heroLayerPaths, heroManifestFromBody } from '@sparkade/archetypes';
 import type {
   AttemptReport,
@@ -240,11 +240,15 @@ function wantedFrames(body: BodyJson): { animation: string; column: BodyFrame }[
   return out;
 }
 
+type Keep = NonNullable<CharacterPipelineDeps['keep']>;
+const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+
 async function framesFromSource(
   body: BodyJson,
   sourceFrame: (animation: string, source: number) => Buffer,
+  keep: Keep,
 ): Promise<Frame[]> {
-  const frames: Frame[] = [];
+  const frames: Omit<Frame, 'box'>[] = [];
   for (const { animation, column } of wantedFrames(body)) {
     const image = sourceFrame(animation, column.sourceFrame);
     if (!Buffer.isBuffer(image) || !image.length)
@@ -260,11 +264,18 @@ async function framesFromSource(
         r: head.r / native.scale,
       },
       image,
-      box: await figureBox(image),
       nativeFor: (other) => other.native,
     });
   }
-  return frames;
+  const boxes = await keep(
+    JSON.stringify(['frame-bounds', ...frames.map(({ image }) => sha256(image))]),
+    async () => {
+      const found: Frame['box'][] = [];
+      for (const { image } of frames) found.push(await figureBox(image));
+      return found;
+    },
+  );
+  return frames.map((frame, i) => ({ ...frame, box: boxes[i]! }));
 }
 
 /** Frames cut from the body sheet at its largest scale, on green with a margin,
@@ -346,7 +357,8 @@ interface Board {
   index: number;
   label: string;
   cells: Cell[];
-  layers: OverlayOptions[];
+  /** What is laid on the board: a part of a frame, and where it goes. */
+  pieces: { image: Buffer; from: Region; x: number; y: number; w: number; h: number }[];
 }
 
 interface Harvest {
@@ -465,18 +477,14 @@ function neckOffset(
   return Math.hypot(found.dx - best.dx, found.dy - best.dy) / r;
 }
 
-function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
-  // The returned board's background at byte offset `q`.
+/** What a cell's checks look at. `background`: the returned board's
+ * background at a byte offset. `neck`: the row the body begins at. `outline`:
+ * how well the figure below the head matches the one sent, moved by so much. */
+function lookAt(input: Raw, output: Raw, cell: Cell, whole: boolean) {
   const screen = whole ? screenOf(output) : null;
   const background = (q: number) => (screen ? !!screen[q / 3] : isGreen(output.data, q));
   const { x: hx, y: hy, r } = cell.ball;
-  // Long hair streams well clear of the figure, so the window is generous.
-  const x0 = Math.max(PANEL, Math.floor(Math.min(cell.x, hx - r * 6)));
-  const y0 = Math.max(0, Math.floor(Math.min(cell.y, hy - r * 3)));
-  const x1 = Math.min(W, Math.ceil(Math.max(cell.x + cell.w, hx + r * 6)));
-  const y1 = Math.min(H, cell.y + cell.h + 6);
   const nearHead = (x: number, y: number) => (x - hx) ** 2 + (y - hy) ** 2 < (r * 1.7) ** 2;
-  // How well the figure's outline below the head matches the one sent.
   const neck = Math.round(hy + r * 1.6);
   const outline = (dx: number, dy: number) => {
     let both = 0;
@@ -492,6 +500,19 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
       }
     return either ? both / either : 0;
   };
+  return { background, nearHead, neck, outline };
+}
+
+interface Shift {
+  dx: number;
+  dy: number;
+  /** How badly it still fits there. */
+  value: number;
+}
+
+/** How far the model moved a cell's figure from where it was sent. */
+function lineUp(input: Raw, output: Raw, cell: Cell, whole: boolean): Shift {
+  const { nearHead, outline } = lookAt(input, output, cell, whole);
   // The model redraws the whole board, a few pixels off. Line its body up with
   // the one sent, judged away from the head: by color when the body is meant
   // to stay as it is, by outline when it is being redressed.
@@ -511,7 +532,7 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
       }
     return n ? sum / n : Infinity;
   };
-  let best = { dx: 0, dy: 0, value: Infinity };
+  let best: Shift = { dx: 0, dy: 0, value: Infinity };
   const search = (cx: number, cy: number, reach: number, step: number) => {
     for (let dy = cy - reach; dy <= cy + reach; dy += step)
       for (let dx = cx - reach; dx <= cx + reach; dx += step) {
@@ -530,6 +551,17 @@ function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean): Harvest {
   )
     search(best.dx, best.dy, 12, 3);
   search(best.dx, best.dy, 2, 1);
+  return best;
+}
+
+function harvest(input: Raw, output: Raw, cell: Cell, whole: boolean, best: Shift): Harvest {
+  const { background, nearHead, neck, outline } = lookAt(input, output, cell, whole);
+  const { x: hx, y: hy, r } = cell.ball;
+  // Long hair streams well clear of the figure, so the window is generous.
+  const x0 = Math.max(PANEL, Math.floor(Math.min(cell.x, hx - r * 6)));
+  const y0 = Math.max(0, Math.floor(Math.min(cell.y, hy - r * 3)));
+  const x1 = Math.min(W, Math.ceil(Math.max(cell.x + cell.w, hx + r * 6)));
+  const y1 = Math.min(H, cell.y + cell.h + 6);
   const at = (x: number, y: number) =>
     (Math.min(H - 1, Math.max(0, y + best.dy)) * W + Math.min(W - 1, Math.max(0, x + best.dx))) * 3;
   // A body that does not line up as a whole (the model redrew a boot or an
@@ -1235,6 +1267,7 @@ export async function runCharacterPipeline(
   if (!input.name) bad('character name is missing');
   if (typeof deps?.edit !== 'function' || typeof deps.segment !== 'function')
     bad('edit and segment functions are required');
+  const keep: Keep = deps.keep ?? ((_key, make) => make());
   const whole = pipeline.keeps === 'figure';
   const character = (input.character ?? '').trim();
   if (whole && !character) bad(`${pipeline.id} needs a character description`);
@@ -1247,7 +1280,7 @@ export async function runCharacterPipeline(
     bad('scales must be positive integers');
 
   const frames = input.body.sourceFrame
-    ? await framesFromSource(body, input.body.sourceFrame)
+    ? await framesFromSource(body, input.body.sourceFrame, keep)
     : await framesFromSheet(body, input.body.layers ?? {});
   if (!frames.length) bad(`${bodyId} has no frames with a head anchor`);
   /** How many pixels across a head is on the game's sprite at scale 1. */
@@ -1323,7 +1356,7 @@ export async function runCharacterPipeline(
     const seen = labelsUsed.get(label) ?? 0;
     labelsUsed.set(label, seen + 1);
     if (seen) label += `#${seen + 1}`;
-    const board: Board = { index: boards.length, label, cells: [], layers: [] };
+    const board: Board = { index: boards.length, label, cells: [], pieces: [] };
     for (const [i, frame] of group.entries()) {
       const meta = await sharp(frame.image).metadata();
       const left = Math.max(0, frame.box.left - margin);
@@ -1334,27 +1367,7 @@ export async function runCharacterPipeline(
       const h = Math.round(height * scale);
       const x = Math.round(PANEL + (i % COLUMNS) * CELL_W + (CELL_W - w) / 2);
       const y = Math.round(Math.floor(i / COLUMNS) * CELL_H + CELL_H - pad - h);
-      // The clip's green is not quite the board's. Left as it is, each frame
-      // sits in a faint rectangle, and the model cuts long hair off at its edge.
-      const piece = await sharp(frame.image)
-        .extract({ left, top, width, height })
-        .resize(w, h, { fit: 'fill', kernel: 'lanczos3' })
-        .removeAlpha()
-        .raw()
-        .toBuffer();
-      for (let p = 0; p < piece.length; p += 3)
-        if (isGreen(piece, p)) {
-          piece[p] = background.r;
-          piece[p + 1] = background.g;
-          piece[p + 2] = background.b;
-        }
-      board.layers.push({
-        input: await sharp(piece, { raw: { width: w, height: h, channels: 3 } })
-          .png()
-          .toBuffer(),
-        left: x,
-        top: y,
-      });
+      board.pieces.push({ image: frame.image, from: { left, top, width, height }, x, y, w, h });
       board.cells.push({
         frame,
         x,
@@ -1374,20 +1387,52 @@ export async function runCharacterPipeline(
     boards.push(board);
   }
 
-  const photo = await sharp(input.head.image)
-    .rotate()
-    .resize(PANEL - 16, 340, { fit: 'cover', position: 'attention' })
-    .png()
-    .toBuffer();
-  const boardPng = (board: Board, reference?: Buffer) =>
-    sharp({ create: { width: W, height: H, channels: 3, background } })
-      .composite([
-        ...board.layers,
-        { input: photo, left: 8, top: 8 },
-        ...(reference ? [{ input: reference, left: 8, top: 364 }] : []),
-      ])
-      .png()
+  let photo: Promise<Buffer> | undefined;
+  const layerOf = async ({ image, from, x, y, w, h }: Board['pieces'][number]) => {
+    // The clip's green is not quite the board's. Left as it is, each frame
+    // sits in a faint rectangle, and the model cuts long hair off at its edge.
+    const piece = await sharp(image)
+      .extract(from)
+      .resize(w, h, { fit: 'fill', kernel: 'lanczos3' })
+      .removeAlpha()
+      .raw()
       .toBuffer();
+    for (let p = 0; p < piece.length; p += 3)
+      if (isGreen(piece, p)) {
+        piece[p] = background.r;
+        piece[p + 1] = background.g;
+        piece[p + 2] = background.b;
+      }
+    const layer = sharp(piece, { raw: { width: w, height: h, channels: 3 } }).png();
+    return { input: await layer.toBuffer(), left: x, top: y };
+  };
+  const boardPng = (board: Board, reference?: Buffer) =>
+    keep(
+      JSON.stringify([
+        'board',
+        background,
+        sha256(input.head.image),
+        reference ? sha256(reference) : null,
+        ...board.pieces.map(({ image, ...place }) => [sha256(image), place]),
+      ]),
+      async () => {
+        photo ??= sharp(input.head.image)
+          .rotate()
+          .resize(PANEL - 16, 340, { fit: 'cover', position: 'attention' })
+          .png()
+          .toBuffer();
+        const layers: OverlayOptions[] = [];
+        for (const piece of board.pieces) layers.push(await layerOf(piece));
+        return sharp({ create: { width: W, height: H, channels: 3, background } })
+          .composite([
+            ...layers,
+            { input: await photo, left: 8, top: 8 },
+            ...(reference ? [{ input: reference, left: 8, top: 364 }] : []),
+          ])
+          .png()
+          .toBuffer();
+      },
+    );
 
   // ---- Checks
   let outfitReference: Float32Array | null = null;
@@ -1570,9 +1615,19 @@ export async function runCharacterPipeline(
         attempt,
       });
     });
-    const hash = createHash('sha256').update(png).digest('hex');
+    const hash = sha256(png);
     const output = await load(png, [W, H]);
-    const kept = board.cells.map((cell) => harvest(state.sent, output, cell, whole));
+    const shifts = await keep(
+      JSON.stringify([
+        'line-up',
+        whole,
+        sha256(state.image),
+        hash,
+        board.cells.map(({ x, y, w, h, ball }) => [x, y, w, h, ball]),
+      ]),
+      async () => board.cells.map((cell) => lineUp(state.sent, output, cell, whole)),
+    );
+    const kept = board.cells.map((cell, i) => harvest(state.sent, output, cell, whole, shifts[i]!));
     for (const h of kept) h.fitLimit = state.fitLimit;
     // The very buffer this board was given before: the caller's time limit
     // answered the retry with the board's last answer, so it is not tried

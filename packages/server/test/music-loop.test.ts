@@ -57,6 +57,37 @@ describe('WAV reading and writing', () => {
   });
 });
 
+describe('the resampling filter', () => {
+  /** The filter written out for one output sample. */
+  const direct = (samples: Float32Array, from: number, to: number, n: number) => {
+    const cutoff = Math.min(1, to / from) * 0.94;
+    const half = Math.ceil(16 / cutoff);
+    const center = (n * from) / to;
+    let sum = 0;
+    for (let k = 0; k < samples.length; k++) {
+      const x = k - center;
+      if (Math.abs(x) > half) continue;
+      const phase = Math.PI * cutoff * x;
+      const sinc = Math.abs(x) < 1e-9 ? 1 : Math.sin(phase) / phase;
+      sum += samples[k]! * sinc * (0.5 + 0.5 * Math.cos((Math.PI * x) / half));
+    }
+    return sum * cutoff;
+  };
+  for (const [from, to] of [
+    [44100, 32000],
+    [48000, 32000],
+    [22050, 32000],
+  ] as const)
+    it(`gives the filter's own values from ${from} to ${to}, ends included`, () => {
+      const noise = Float32Array.from({ length: 600 }, (_, i) => Math.sin(i * i * 0.37) * 0.8);
+      const out = resample(noise, from, to);
+      expect(out).toHaveLength(Math.floor((600 * to) / from));
+      out.forEach((value, n) =>
+        expect(Math.abs(value - direct(noise, from, to, n))).toBeLessThan(1e-6),
+      );
+    });
+});
+
 describe('cutting a loop', () => {
   for (const bpm of [96, 126, 138, 172]) {
     it(`cuts a steady ${bpm} BPM track on a bar line`, () => {

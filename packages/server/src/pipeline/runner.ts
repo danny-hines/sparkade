@@ -2085,6 +2085,9 @@ export class GenerationRunner {
       slow = true;
     }, GENERATION.softBudgetMs);
     const hardTimer = setTimeout(() => abort.abort(), GENERATION.hardBudgetMs);
+    /** Art and music made beside the text passes. A cloud pass can end with a
+     * text step still unanswered, before anything here has joined them. */
+    const alongside: Promise<unknown>[] = [];
     const throwIfSuspended = (error?: unknown) => {
       if (error instanceof PipelineSuspended) throw error;
       if (this.durable?.suspended() && abort.signal.aborted)
@@ -3064,6 +3067,16 @@ export class GenerationRunner {
             maxRetries: GENERATION.maxTransientRetriesPerCall,
             workspace: assetWorkspace,
             cacheDir: join(this.files.checkpointsDir, jobId, paintedAs),
+            // By attempt: a retried job asks for what was refused once more.
+            ...(this.durable
+              ? {
+                  refusalsDir: join(
+                    this.files.checkpointsDir,
+                    jobId,
+                    `${paintedAs}-refused-${job.attempt}`,
+                  ),
+                }
+              : {}),
             // Not on a cloud host, whose passes carry their files with them.
             ...(this.durable || mockImages
               ? {}
@@ -3148,6 +3161,7 @@ export class GenerationRunner {
           : null;
       const paintedWork =
         shooter2Work ?? hshooter2Work ?? fighter2Work ?? racing2Work ?? adventure2Work;
+      if (paintedWork) alongside.push(paintedWork.painted, paintedWork.music);
 
       // ---- platformer2 recorded music (platformer2.music: generated) -------
       // A level theme and a boss theme from a music model, asked for now, from
@@ -3254,6 +3268,7 @@ export class GenerationRunner {
           // Read at the end of the job; a cloud pass that is still waiting
           // for a clip may never get there.
           recordedMusicTask.catch(() => {});
+          alongside.push(recordedMusicTask);
         }
       }
       const validationFailure = (role: string): void => {
@@ -3370,6 +3385,10 @@ export class GenerationRunner {
         // later passes neither read those answers again nor rebuild it.
         const heroCacheFiles = new ArtifactCache(
           join(this.files.checkpointsDir, jobId, 'platformer2-hero'),
+        );
+        // What takes longest in making one, for the passes until it is whole.
+        const heroWork = new ArtifactCache(
+          join(this.files.checkpointsDir, jobId, 'platformer2-hero-work'),
         );
         const heroCache: Pick<ArtifactCache, 'read' | 'write'> = this.durable
           ? { read: () => undefined, write: () => {} }
@@ -3696,7 +3715,16 @@ export class GenerationRunner {
             head,
             heroKit,
             pass === 'first' ? { ...heroOptions, deadlineMs: 0 } : heroOptions,
-            { edit, segment, usage },
+            {
+              edit,
+              segment,
+              usage,
+              // Right whatever else is still waiting: it comes from the
+              // pictures its key names and nothing else.
+              ...(this.durable
+                ? { keep: (key, make) => heroWork.getOrCompute(`v1 ${key}`, make) }
+                : {}),
+            },
           );
           // Made while one of its calls was still waiting: not this job's hero.
           if (heroCallWaiting) throw new PipelineSuspended();
@@ -3724,6 +3752,7 @@ export class GenerationRunner {
           // Read at the asset stage; a cloud pass still waiting for one of the
           // hero's calls may never get there.
           heroFromPhotoTask.catch(() => {});
+          alongside.push(heroFromPhotoTask);
         }
       }
 
@@ -3830,6 +3859,9 @@ export class GenerationRunner {
           return { provisional, heroConcept, prompt, fallbackPrompt, reference, image, hero };
         })();
         void earlyKeyArtTask.catch(() => {});
+        alongside.push(
+          earlyKeyArtTask.then(({ image, hero }) => Promise.allSettled([image, hero])),
+        );
       };
 
       let resumedValidatedSpec: GameSpec | undefined;
@@ -4260,10 +4292,8 @@ export class GenerationRunner {
 
       spec = ensurePlatformerImageCharacterFallbacks(spec, recentUse.bosses);
       // The spec is whole here: a text step still unanswered throws above. What
-      // may still wait is work beside it, such as the recorded music. A game
-      // that opens at level 1 goes on to its art; any other starts its art
-      // once that work is in.
-      if (this.durable?.suspended() && !musicPending && !opensInCloud) return;
+      // may still wait is art or music beside it, and the rest of the art does
+      // not wait for that: each picture asks for the next as soon as it is in.
       // Repairs may alter geometry, but the committed presentation remains design-owned.
       if (spec.archetype === 'platformer')
         spec.presentationFamily = design.presentationFamily ?? 'arcade';
@@ -12807,6 +12837,9 @@ export class GenerationRunner {
         costSoFarUsd: this.db.gameCost(gameId),
       });
     } finally {
+      // The pass is saved as it is now: whatever is still being cut from an
+      // answer that is in would be lost, and cut again by the next pass.
+      if (this.durable?.suspended()) await Promise.allSettled(alongside);
       clearTimeout(softTimer);
       clearTimeout(hardTimer);
       this.aborts.delete(jobId);

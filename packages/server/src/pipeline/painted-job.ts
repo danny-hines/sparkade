@@ -112,6 +112,8 @@ export interface PaintedJob {
   workspace: GameAssetWorkspace;
   /** What each step made, kept for a retry or a cloud job's next pass. */
   cacheDir: string;
+  /** Where a cloud job's next pass finds which paintings were not used. */
+  refusalsDir?: string;
   /** Where refused paintings are put, to look at afterwards. */
   refusedDir?: string;
   /** The text model's answer to the world prompt. */
@@ -307,6 +309,7 @@ function paintKit<World extends PaintedWorld>(
       }
     },
     cache,
+    ...(job.refusalsDir ? { refusals: new ArtifactCache(job.refusalsDir) } : {}),
     ...(job.photo ? { photo: job.photo } : {}),
     ...(job.look
       ? {

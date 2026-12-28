@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deserialize, serialize } from 'node:v8';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
@@ -246,6 +247,38 @@ describe('character pipeline registry', () => {
       expect(prompt).not.toContain('has its face turned toward the camera too');
     }
   });
+});
+
+describe('the work kept between the passes of a cloud job', () => {
+  it('is done once, and leaves the hero as it is without', async () => {
+    const input = await syntheticInput({ character: 'a test hero', tries: 1 });
+    const deps = { edit: mockHeadEdit, segment: mockFaceSegment };
+    const files = new Map<string, Buffer>();
+    const made: string[] = [];
+    const keep = async <T>(key: string, make: () => Promise<T>): Promise<T> => {
+      const saved = files.get(key);
+      if (saved) return deserialize(saved) as T;
+      made.push((JSON.parse(key) as string[])[0]!);
+      const result = await make();
+      files.set(key, serialize(result));
+      return result;
+    };
+    for (const id of ['head-edit', 'full-edit']) {
+      const pipeline = characterPipeline(id);
+      const plain = await pipeline.run(input, deps);
+      made.length = 0;
+      const first = await pipeline.run(input, { ...deps, keep });
+      expect(new Set(made)).toEqual(new Set(['board', 'line-up']));
+      made.length = 0;
+      const second = await pipeline.run(input, { ...deps, keep });
+      expect(made).toEqual([]);
+      for (const kept of [first, second]) {
+        expect(kept.usable).toBe(plain.usable);
+        expect(kept.boards).toEqual(plain.boards);
+        expect(kept.hero).toEqual(plain.hero);
+      }
+    }
+  }, 60_000);
 });
 
 describe('carrying a head to the sprite canvas', () => {

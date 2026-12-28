@@ -70,6 +70,21 @@ describe('incremental generation checkpoints', () => {
     expect((await readCheckpoint(saved.url)).files).toEqual(first.files);
   });
 
+  it('holds a whole painted game, so a warm pass downloads none of it again', async () => {
+    // As much as the largest, a two-world adventure: 63 MB of files.
+    const files = Object.fromEntries(
+      Array.from({ length: 21 }, (_, n) => [
+        `staging/painted/${n}.webp`,
+        Buffer.alloc(3_000_000, n + 1).toString('base64'),
+      ]),
+    );
+    const saved = await writeCheckpoint('painted/checkpoints/1.json', checkpoint(files));
+    expect(saved.metrics.newPacks).toBeGreaterThan(15);
+    storage.reads.length = 0;
+    expect(Object.keys((await readCheckpoint(saved.url)).files)).toHaveLength(21);
+    expect(storage.reads).toEqual([saved.url]);
+  });
+
   it('loads only the requested image pack for previews, with checksum validation on cold reads', async () => {
     const saved = await writeCheckpoint(
       'preview/checkpoints/1.json',

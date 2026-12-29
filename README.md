@@ -202,6 +202,13 @@ New Pi installs default to `SPARKADE_GENERATION_MODE=cloud`; older cabinets can 
 `/etc/sparkade/env` and run `sudo systemctl restart sparkade`. Generation starts once the cabinet
 is registered.
 
+Now and then an order for a picture hangs at Meta (about one in a hundred, held up to two minutes).
+A painting that has not come after 35 seconds (45 from `muse-image-1.0`, which is slower) is
+ordered once more beside itself; the first to arrive is used and the other is cancelled. A cancelled
+order may still be charged, so it is counted as paid. A game gets at most five such second copies, so
+a slow day at Meta costs it five cents more and no worse. `SPARKADE_IMAGE_SECOND_REQUEST_MS` in the
+site's environment sets another wait, and `0` turns this off.
+
 ### Per-kiosk Meta billing
 
 Admins can save named Meta API credentials in **Admin → Kiosks → Meta API credentials**, then

@@ -26,7 +26,15 @@ import { ProviderHttpError, ProviderAuthError } from '@sparkade/server/providers
 import type { CloudGameBundle } from '@sparkade/shared';
 import { getSql } from '../db';
 import { reservePublicGame } from '../public-games';
-import { getJob, scope, prefix, acquireSlot, releaseSlot, syncPublicProgress } from './store';
+import {
+  getJob,
+  scope,
+  prefix,
+  acquireSlot,
+  releaseSlot,
+  syncPublicProgress,
+  takeSecondCopy,
+} from './store';
 import { readPrivate, readOptionalPrivate, writePrivate, cleanPrivate } from './storage';
 import { readCheckpoint, writeCheckpoint } from './checkpoints';
 import {
@@ -223,8 +231,13 @@ export async function runProviderRequest(id: string, attempt: number, requestId:
           };
         } else {
           await assertWebsiteRunnable(row);
+          // A painting that is late is ordered once more beside itself. Both
+          // orders pass the spending limits below; a second one they refuse
+          // leaves the first to come in its own time.
           const execute = () =>
-            executeProviderTask(task, row.state.config ?? defaultConfig(), row.state.job!.gameId);
+            executeProviderTask(task, row.state.config ?? defaultConfig(), row.state.job!.gameId, {
+              secondCopy: () => takeSecondCopy(id, attempt, storageId),
+            });
           result = row.owner.startsWith('website:')
             ? await withProviderRequestPolicy(websiteSpendPolicy(row), execute)
             : await withJobMetaCredential(row, execute);

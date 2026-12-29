@@ -113,6 +113,43 @@ describe('a second copy of a late request', () => {
     expect(sent).toEqual(['first', 'first']);
   });
 
+  it('may be asked about: sent on a yes, not on a no or a failed question', async () => {
+    const answers: (() => Promise<boolean>)[] = [
+      async () => true,
+      async () => false,
+      async () => {
+        throw new Error('database');
+      },
+    ];
+    const sent: string[][] = [];
+    for (const allow of answers) {
+      const which: string[] = [];
+      sent.push(which);
+      await hedged(
+        (signal, copy) => {
+          which.push(copy);
+          return request(60, copy, [], copy)(signal);
+        },
+        { afterMs: 15, allow },
+      );
+    }
+    expect(sent).toEqual([['first', 'second'], ['first'], ['first']]);
+  });
+
+  it('is not sent when the first request answers while the question is asked', async () => {
+    const sent: string[] = [];
+    const answer = await hedged(
+      (signal, which) => {
+        sent.push(which);
+        return request(30, 'one', [], which)(signal);
+      },
+      { afterMs: 10, allow: () => sleep(60).then(() => true) },
+    );
+    await sleep(60);
+    expect(answer).toBe('one');
+    expect(sent).toEqual(['first']);
+  });
+
   it('cancels both requests when the job is cancelled', async () => {
     const log: string[] = [];
     const abort = new AbortController();

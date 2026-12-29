@@ -48,6 +48,7 @@ export function ensureGenerationSchema() {
       job_id TEXT NOT NULL, request_id TEXT NOT NULL, request_url TEXT NOT NULL,
       result_url TEXT, provider_attempts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(job_id, request_id))`;
     await sql`ALTER TABLE generation_requests ADD COLUMN IF NOT EXISTS provider_attempts INTEGER NOT NULL DEFAULT 0`;
+    await sql`ALTER TABLE generation_requests ADD COLUMN IF NOT EXISTS second_copies INTEGER NOT NULL DEFAULT 0`;
     await sql`CREATE TABLE IF NOT EXISTS generation_usage (
       job_id TEXT NOT NULL, request_id TEXT NOT NULL, event JSONB NOT NULL,
       PRIMARY KEY(job_id,request_id))`;
@@ -135,6 +136,34 @@ export async function acquireSlot(owner: string): Promise<string | null> {
 }
 export async function releaseSlot(token: string) {
   await getSql()`DELETE FROM generation_slots WHERE token=${token} AND scope=${scope()}`;
+}
+
+/** The most paintings of one game that a second copy is ordered of. An order
+ * that hangs is rare, about one in a hundred, so this is only reached when the
+ * provider is slow for everyone: doubling every order would then cost a game
+ * twice as much and load the provider further. */
+export const SECOND_COPIES_PER_GAME = 5;
+
+/** Takes one of the game's second copies for a late painting. False when they
+ * are used up, or the game is no longer being made. */
+export async function takeSecondCopy(
+  id: string,
+  attempt: number,
+  requestId: string,
+): Promise<boolean> {
+  const sql = getSql();
+  const results = await sql.transaction([
+    // Several paintings are often late in the same second.
+    sql`SELECT pg_advisory_xact_lock(hashtext(${`sparkade-second-copies-${id}`}))`,
+    sql`UPDATE generation_requests SET second_copies=second_copies+1
+      WHERE job_id=${id} AND request_id=${requestId}
+        AND (SELECT COALESCE(sum(second_copies),0) FROM generation_requests WHERE job_id=${id})
+          < ${SECOND_COPIES_PER_GAME}
+        AND EXISTS (SELECT 1 FROM generation_jobs WHERE id=${id} AND attempt=${attempt}
+          AND status NOT IN ('done','failed','canceled','review'))
+      RETURNING request_id`,
+  ]);
+  return Boolean(results[1]?.length);
 }
 
 /** Update the public progress page only from the current canonical job row. */

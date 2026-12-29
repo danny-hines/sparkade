@@ -1,0 +1,2077 @@
+{
+  "specVersion": 1,
+  "archetype": "shooter2",
+  "seed": 111542280,
+  "meta": {
+    "title": "Training Run",
+    "tagline": "It has a lot to learn.",
+    "heroConcept": "Baggy olive tie-dye T-shirt with a big deer head and wide antlers on the chest, black trousers with a grey zip pocket on one thigh, brown camouflage foam clogs with round holes and a heel strap."
+  },
+  "playerCraft": {
+    "visualConcept": "a slender pearl-white and bright cyan dart-shaped ship"
+  },
+  "palette": [
+    "#000000",
+    "#0a0f1c",
+    "#0e1a33",
+    "#1c3357",
+    "#35577f",
+    "#4fd8f0",
+    "#9df0ff",
+    "#cdeeff",
+    "#6b6fd6",
+    "#3d3f9e",
+    "#23244f",
+    "#ff5140",
+    "#ffb066",
+    "#ffd23e",
+    "#bfe4f5",
+    "#f2fbff"
+  ],
+  "story": {
+    "intro": [
+      "You are Alexandr. Soon the world will meet the next flagship Muse model. First, it has to learn everything.",
+      "Teaching a model is called a training run. Things go wrong in there, and nobody can fix them from outside. So you fly in."
+    ],
+    "levelIntros": [
+      "Muse has said its first word! It was \"hello\", but you could hardly hear it. The Noise is everywhere, and it never stops talking.",
+      "Muse was getting better every day. Now it has stopped. This is the Plateau. It is flat, it goes on forever, and the Yawns are catching.",
+      "Muse is learning fast again, and everything looks perfect. That is when the Spikes hit. One bad moment can undo months of work."
+    ],
+    "bossIntro": "I am Not A Number. One sum goes wrong, and there I am. Every number I touch turns into me. And Muse is made of numbers.",
+    "victory": [
+      "The last sum comes out right. The training run is finished, and nothing was lost. You land, climb out and hold your breath.",
+      "The doors open, and the world comes in to meet Muse. \"Hello,\" it says. This time, everybody hears it."
+    ],
+    "defeat": [
+      "The run has stopped. But somebody saved a copy last night, as somebody always should. Load it up and go again."
+    ]
+  },
+  "sprites": {
+    "custom": {
+      "nan_ring": {
+        "w": 16,
+        "h": 16,
+        "rows": [
+          ".....111111.....",
+          "...1188888811...",
+          "..119999999911..",
+          ".1199aaaaaaaa991",
+          ".19aa111111aa91.",
+          "19aa........aa91",
+          "19aa........aa91",
+          "19aa...bb...aa91",
+          "19aa...bb...aa91",
+          "19aa........aa91",
+          "19aa........aa91",
+          ".19aa111111aa91.",
+          ".1199aaaaaaaa991",
+          "..119999999911..",
+          "...1188888811...",
+          ".....111111....."
+        ],
+        "frames": [
+          [
+            ".....111111.....",
+            "...1188888811...",
+            "..119999999911..",
+            ".1199aaaaaaaa991",
+            ".19aa111111aa91.",
+            "19aa........aa91",
+            "19aa........aa91",
+            "19aa..bbbb..aa91",
+            "19aa..bbbb..aa91",
+            "19aa........aa91",
+            "19aa........aa91",
+            ".19aa111111aa91.",
+            ".1199aaaaaaaa991",
+            "..119999999911..",
+            "...1188888811...",
+            ".....111111....."
+          ]
+        ]
+      },
+      "noise_fleck": {
+        "w": 12,
+        "h": 12,
+        "rows": [
+          ".....11.....",
+          "....1ff1....",
+          "...1eeee1...",
+          "1f.e8ff8e.f1",
+          ".1f8ffff8f1.",
+          "..18fbbf81..",
+          "..18fbbf81..",
+          ".1f8ffff8f1.",
+          "1f.e8ff8e.f1",
+          "...1eeee1...",
+          "....1ff1....",
+          ".....11....."
+        ],
+        "frames": [
+          [
+            ".....11.....",
+            "....1ff1....",
+            "...1eeee1...",
+            "1f.e8ff8e.f1",
+            ".1f8ffff8f1.",
+            "..18ffff81..",
+            "..18ffff81..",
+            ".1f8ffff8f1.",
+            "1f.e8ff8e.f1",
+            "...1eeee1...",
+            "....1ff1....",
+            ".....11....."
+          ]
+        ]
+      }
+    },
+    "assign": {
+      "hero": "lib:ship_dart",
+      "boss": "custom:nan_ring",
+      "popcorn": "custom:noise_fleck",
+      "weaver": "lib:foe_ray",
+      "tank": "lib:foe_tank",
+      "turret": "lib:foe_turret",
+      "kamikaze": "lib:foe_kamikaze",
+      "projectile": "lib:proj_bolt",
+      "enemy_shot": "lib:proj_orb",
+      "pod": "lib:foe_turret",
+      "pickup_rapid": "lib:pickup_rapid",
+      "pickup_shield": "lib:pickup_shield",
+      "pickup_bomb": "lib:pickup_bomb"
+    }
+  },
+  "levels": [
+    {
+      "name": "Nothing but Noise",
+      "musicSong": "theme",
+      "scroll": 35,
+      "durationS": 85,
+      "waves": [
+        {
+          "t": 4,
+          "centerX": 256,
+          "enemyType": "popcorn",
+          "count": 5,
+          "formation": "vee",
+          "path": "dive",
+          "hp": 1,
+          "fireRate": 0
+        },
+        {
+          "t": 9,
+          "centerX": 180,
+          "enemyType": "popcorn",
+          "count": 6,
+          "formation": "line",
+          "path": "sweep",
+          "hp": 1,
+          "fireRate": 0
+        },
+        {
+          "t": 15,
+          "centerX": 256,
+          "enemyType": "weaver",
+          "count": 3,
+          "formation": "line",
+          "path": "sine",
+          "hp": 2,
+          "fireRate": 0.2
+        },
+        {
+          "t": 19,
+          "centerX": 256,
+          "enemyType": "tank",
+          "count": 2,
+          "formation": "column",
+          "path": "dive",
+          "hp": 6,
+          "fireRate": 0.4
+        },
+        {
+          "t": 27,
+          "centerX": 320,
+          "enemyType": "turret",
+          "count": 2,
+          "formation": "line",
+          "path": "hold",
+          "hp": 4,
+          "fireRate": 0.5
+        },
+        {
+          "t": 34,
+          "centerX": 200,
+          "enemyType": "kamikaze",
+          "count": 3,
+          "formation": "arc",
+          "path": "dive",
+          "hp": 1,
+          "fireRate": 0
+        },
+        {
+          "t": 40,
+          "centerX": 256,
+          "enemyType": "popcorn",
+          "count": 7,
+          "formation": "arc",
+          "path": "dive",
+          "hp": 1,
+          "fireRate": 0.1
+        },
+        {
+          "t": 46,
+          "centerX": 256,
+          "enemyType": "weaver",
+          "count": 4,
+          "formation": "vee",
+          "path": "sine",
+          "hp": 2,
+          "fireRate": 0.3
+        },
+        {
+          "t": 53,
+          "centerX": 256,
+          "enemyType": "tank",
+          "count": 2,
+          "formation": "column",
+          "path": "dive",
+          "hp": 7,
+          "fireRate": 0.5
+        },
+        {
+          "t": 59,
+          "centerX": 180,
+          "enemyType": "turret",
+          "count": 2,
+          "formation": "line",
+          "path": "hold",
+          "hp": 5,
+          "fireRate": 0.6
+        },
+        {
+          "t": 66,
+          "centerX": 256,
+          "enemyType": "kamikaze",
+          "count": 4,
+          "formation": "vee",
+          "path": "dive",
+          "hp": 1,
+          "fireRate": 0
+        },
+        {
+          "t": 72,
+          "centerX": 256,
+          "enemyType": "popcorn",
+          "count": 6,
+          "formation": "line",
+          "path": "sweep",
+          "hp": 2,
+          "fireRate": 0.2
+        },
+        {
+          "t": 78,
+          "centerX": 256,
+          "enemyType": "weaver",
+          "count": 3,
+          "formation": "arc",
+          "path": "sine",
+          "hp": 2,
+          "fireRate": 0.3
+        }
+      ],
+      "pickups": [
+        {
+          "t": 12,
+          "type": "rapid",
+          "x": 256
+        },
+        {
+          "t": 30,
+          "type": "shield",
+          "x": 320
+        },
+        {
+          "t": 50,
+          "type": "bomb",
+          "x": 200
+        },
+        {
+          "t": 69,
+          "type": "rapid",
+          "x": 256
+        }
+      ]
+    },
+    {
+      "name": "The Plateau",
+      "musicSong": "theme",
+      "scroll": 45,
+      "durationS": 90,
+      "waves": [
+        {
+          "t": 4,
+          "centerX": 256,
+          "enemyType": "popcorn",
+          "count": 6,
+          "formation": "arc",
+          "path": "dive",
+          "hp": 1,
+          "fireRate": 0.1
+        },
+        {
+          "t": 10,
+          "centerX": 256,
+          "enemyType": "tank",
+          "count": 2,
+          "formation": "column",
+          "path": "dive",
+          "hp": 8,
+          "fireRate": 0.4
+        },
+        {
+          "t": 17,
+          "centerX": 200,
+          "enemyType": "weaver",
+          "count": 4,
+          "formation": "vee",
+          "path": "sine",
+          "hp": 2,
+          "fireRate": 0.3
+        },
+        {
+          "t": 23,
+          "centerX": 320,
+          "enemyType": "turret",
+          "count": 3,
+          "formation": "line",
+          "path": "hold",
+          "hp": 5,
+          "fireRate": 0.5
+        },
+        {
+          "t": 30,
+          "centerX": 256,
+          "enemyType": "popcorn",
+          "count": 8,
+          "formation": "line",
+          "path": "sweep",
+          "hp": 1,
+          "fireRate": 0.1
+        },
+        {
+          "t": 37,
+          "centerX": 256,
+          "enemyType": "kamikaze",
+          "count": 3,
+          "formation": "arc",
+          "path": "dive",
+          "hp": 1,
+          "fireRate": 0
+        },
+        {
+          "t": 43,
+          "centerX": 256,
+          "enemyType": "tank",
+          "count": 3,
+          "formation": "column",
+          "path": "dive",
+          "hp": 8,
+          "fireRate": 0.5
+        },
+        {
+          "t": 50,
+          "centerX": 180,
+          "enemyType": "weaver",
+          "count": 5,
+          "formation": "arc",
+          "path": "sine",
+          "hp": 2,
+          "fireRate": 0.4
+        },
+        {
+          "t": 57,
+          "centerX": 320,
+          "enemyType": "turret",
+          "count": 2,
+          "formation": "line",
+          "path": "hold",
+          "hp": 6,
+          "fireRate": 0.7
+        },
+        {
+          "t": 64,
+          "centerX": 256,
+          "enemyType": "popcorn",
+          "count": 6,
+          "formation": "vee",
+          "path": "dive",
+          "hp": 2,
+          "fireRate": 0.2
+        },
+        {
+          "t": 71,
+          "centerX": 256,
+          "enemyType": "kamikaze",
+          "count": 4,
+          "formation": "vee",
+          "path": "dive",
+          "hp": 1,
+          "fireRate": 0
+        },
+        {
+          "t": 78,
+          "centerX": 256,
+          "enemyType": "tank",
+          "count": 2,
+          "formation": "column",
+          "path": "dive",
+          "hp": 9,
+          "fireRate": 0.5
+        },
+        {
+          "t": 84,
+          "centerX": 256,
+          "enemyType": "weaver",
+          "count": 3,
+          "formation": "line",
+          "path": "sine",
+          "hp": 3,
+          "fireRate": 0.4
+        }
+      ],
+      "pickups": [
+        {
+          "t": 13,
+          "type": "rapid",
+          "x": 256
+        },
+        {
+          "t": 33,
+          "type": "shield",
+          "x": 200
+        },
+        {
+          "t": 54,
+          "type": "bomb",
+          "x": 320
+        },
+        {
+          "t": 74,
+          "type": "rapid",
+          "x": 256
+        }
+      ]
+    },
+    {
+      "name": "Going Too Well",
+      "musicSong": "theme",
+      "scroll": 60,
+      "durationS": 95,
+      "waves": [
+        {
+          "t": 4,
+          "centerX": 256,
+          "enemyType": "popcorn",
+          "count": 7,
+          "formation": "vee",
+          "path": "dive",
+          "hp": 1,
+          "fireRate": 0.2
+        },
+        {
+          "t": 10,
+          "centerX": 256,
+          "enemyType": "tank",
+          "count": 2,
+          "formation": "column",
+          "path": "dive",
+          "hp": 7,
+          "fireRate": 0.5
+        },
+        {
+          "t": 16,
+          "centerX": 200,
+          "enemyType": "kamikaze",
+          "count": 4,
+          "formation": "arc",
+          "path": "dive",
+          "hp": 1,
+          "fireRate": 0
+        },
+        {
+          "t": 22,
+          "centerX": 320,
+          "enemyType": "weaver",
+          "count": 4,
+          "formation": "line",
+          "path": "sine",
+          "hp": 2,
+          "fireRate": 0.4
+        },
+        {
+          "t": 29,
+          "centerX": 256,
+          "enemyType": "turret",
+          "count": 3,
+          "formation": "arc",
+          "path": "hold",
+          "hp": 5,
+          "fireRate": 0.6
+        },
+        {
+          "t": 36,
+          "centerX": 256,
+          "enemyType": "popcorn",
+          "count": 8,
+          "formation": "line",
+          "path": "sweep",
+          "hp": 2,
+          "fireRate": 0.2
+        },
+        {
+          "t": 43,
+          "centerX": 256,
+          "enemyType": "tank",
+          "count": 3,
+          "formation": "column",
+          "path": "dive",
+          "hp": 9,
+          "fireRate": 0.6
+        },
+        {
+          "t": 50,
+          "centerX": 180,
+          "enemyType": "kamikaze",
+          "count": 5,
+          "formation": "vee",
+          "path": "dive",
+          "hp": 1,
+          "fireRate": 0
+        },
+        {
+          "t": 57,
+          "centerX": 320,
+          "enemyType": "weaver",
+          "count": 5,
+          "formation": "arc",
+          "path": "sine",
+          "hp": 3,
+          "fireRate": 0.4
+        },
+        {
+          "t": 64,
+          "centerX": 256,
+          "enemyType": "turret",
+          "count": 3,
+          "formation": "line",
+          "path": "hold",
+          "hp": 6,
+          "fireRate": 0.7
+        },
+        {
+          "t": 71,
+          "centerX": 256,
+          "enemyType": "popcorn",
+          "count": 7,
+          "formation": "arc",
+          "path": "dive",
+          "hp": 2,
+          "fireRate": 0.3
+        },
+        {
+          "t": 78,
+          "centerX": 256,
+          "enemyType": "tank",
+          "count": 2,
+          "formation": "column",
+          "path": "dive",
+          "hp": 10,
+          "fireRate": 0.6
+        },
+        {
+          "t": 85,
+          "centerX": 256,
+          "enemyType": "kamikaze",
+          "count": 4,
+          "formation": "arc",
+          "path": "dive",
+          "hp": 2,
+          "fireRate": 0
+        },
+        {
+          "t": 90,
+          "centerX": 256,
+          "enemyType": "weaver",
+          "count": 4,
+          "formation": "vee",
+          "path": "sine",
+          "hp": 3,
+          "fireRate": 0.4
+        }
+      ],
+      "pickups": [
+        {
+          "t": 13,
+          "type": "shield",
+          "x": 256
+        },
+        {
+          "t": 32,
+          "type": "rapid",
+          "x": 200
+        },
+        {
+          "t": 53,
+          "type": "bomb",
+          "x": 320
+        },
+        {
+          "t": 74,
+          "type": "shield",
+          "x": 256
+        }
+      ]
+    }
+  ],
+  "boss": {
+    "name": "Not A Number",
+    "hp": 160,
+    "pods": 2,
+    "podHp": 16,
+    "phases": [
+      {
+        "pattern": "aimed",
+        "bulletSpeed": 0.85,
+        "fireIntervalMs": 1350
+      },
+      {
+        "pattern": "fan",
+        "bulletSpeed": 1.1,
+        "fireIntervalMs": 1050
+      },
+      {
+        "pattern": "spiral",
+        "bulletSpeed": 1.35,
+        "fireIntervalMs": 800
+      }
+    ]
+  },
+  "music": {
+    "bpm": 138,
+    "key": "G major",
+    "instruments": {
+      "pulse1": {
+        "duty": 0.25,
+        "vol": 0.52,
+        "decay": 0.45
+      },
+      "pulse2": {
+        "duty": 0.5,
+        "vol": 0.28,
+        "decay": 0.65
+      },
+      "bass": {
+        "vol": 0.55,
+        "decay": 0.3
+      },
+      "drums": {
+        "vol": 0.45
+      }
+    },
+    "patterns": {
+      "tA": {
+        "pulse1": [
+          "G4:2",
+          "-",
+          "A4:2",
+          "-",
+          "B4:2",
+          "-",
+          "D5:2",
+          "-",
+          "B4:2",
+          "-",
+          "A4:2",
+          "-",
+          "G4:4",
+          "-",
+          "-",
+          "-"
+        ],
+        "pulse2": [
+          "G3:4",
+          "-",
+          "-",
+          "-",
+          "B3:4",
+          "-",
+          "-",
+          "-",
+          "D4:4",
+          "-",
+          "-",
+          "-",
+          "B3:4",
+          "-",
+          "-",
+          "-"
+        ],
+        "bass": [
+          "G2:2",
+          "-",
+          "-",
+          "-",
+          "G2:2",
+          "-",
+          "-",
+          "-",
+          "G2:2",
+          "-",
+          "-",
+          "-",
+          "D3:2",
+          "-",
+          "G2:2",
+          "-"
+        ],
+        "drums": [
+          "H",
+          "-",
+          "H",
+          "-",
+          "H",
+          "-",
+          "H",
+          "-",
+          "H",
+          "-",
+          "H",
+          "-",
+          "K",
+          "-",
+          "H",
+          "-"
+        ]
+      },
+      "tB": {
+        "pulse1": [
+          "F5:2",
+          "-",
+          "E5:2",
+          "-",
+          "D5:2",
+          "-",
+          "C5:2",
+          "-",
+          "D5:2",
+          "-",
+          "E5:2",
+          "-",
+          "F5:3",
+          "-",
+          "-",
+          "-"
+        ],
+        "pulse2": [
+          "F3:4",
+          "-",
+          "-",
+          "-",
+          "A3:4",
+          "-",
+          "-",
+          "-",
+          "C4:4",
+          "-",
+          "-",
+          "-",
+          "A3:4",
+          "-",
+          "-",
+          "-"
+        ],
+        "bass": [
+          "F2:2",
+          "-",
+          "-",
+          "-",
+          "F2:2",
+          "-",
+          "A2:2",
+          "-",
+          "F2:2",
+          "-",
+          "-",
+          "-",
+          "C3:2",
+          "-",
+          "F2:2",
+          "-"
+        ],
+        "drums": [
+          "K",
+          "H",
+          "-",
+          "H",
+          "K",
+          "H",
+          "-",
+          "H",
+          "K",
+          "H",
+          "-",
+          "H",
+          "-",
+          "H",
+          "S",
+          "H"
+        ]
+      },
+      "tC": {
+        "pulse1": [
+          "E5:2",
+          "-",
+          "G5:2",
+          "-",
+          "E5:2",
+          "-",
+          "D5:2",
+          "-",
+          "C5:2",
+          "-",
+          "D5:2",
+          "-",
+          "E5:2",
+          "-",
+          "G5:2",
+          "-"
+        ],
+        "pulse2": [
+          "C4:1",
+          "E4:1",
+          "G4:1",
+          "E4:1",
+          "C4:1",
+          "E4:1",
+          "G4:1",
+          "E4:1",
+          "C4:1",
+          "E4:1",
+          "G4:1",
+          "E4:1",
+          "C4:1",
+          "E4:1",
+          "G4:1",
+          "E4:1"
+        ],
+        "bass": [
+          "C3:2",
+          "-",
+          "C3:2",
+          "-",
+          "G2:2",
+          "-",
+          "C3:2",
+          "-",
+          "C3:2",
+          "-",
+          "G2:2",
+          "-",
+          "E3:2",
+          "-",
+          "G2:2",
+          "-"
+        ],
+        "drums": [
+          "K",
+          "H",
+          "H",
+          "H",
+          "S",
+          "H",
+          "H",
+          "H",
+          "K",
+          "H",
+          "H",
+          "H",
+          "S",
+          "H",
+          "K",
+          "H"
+        ]
+      },
+      "tD": {
+        "pulse1": [
+          "D5:2",
+          "-",
+          "C5:2",
+          "-",
+          "B4:2",
+          "-",
+          "A4:2",
+          "-",
+          "B4:2",
+          "-",
+          "D5:2",
+          "-",
+          "A4:4",
+          "-",
+          "-",
+          "-"
+        ],
+        "pulse2": [
+          "D3:4",
+          "-",
+          "-",
+          "-",
+          "F#3:4",
+          "-",
+          "-",
+          "-",
+          "A3:4",
+          "-",
+          "-",
+          "-",
+          "F#3:4",
+          "-",
+          "-",
+          "-"
+        ],
+        "bass": [
+          "D3:2",
+          "-",
+          "-",
+          "D3:2",
+          "-",
+          "-",
+          "A2:2",
+          "-",
+          "D3:2",
+          "-",
+          "-",
+          "D3:2",
+          "-",
+          "-",
+          "A2:2",
+          "-"
+        ],
+        "drums": [
+          "K",
+          "H",
+          "-",
+          "H",
+          "S",
+          "H",
+          "-",
+          "H",
+          "K",
+          "H",
+          "-",
+          "H",
+          "S",
+          "-",
+          "K",
+          "H"
+        ]
+      },
+      "bA": {
+        "pulse1": [
+          "E5:1",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "E5:1",
+          "-",
+          "-",
+          "-",
+          "F5:1",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-"
+        ],
+        "pulse2": [
+          "E3:2",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "E3:2",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-"
+        ],
+        "bass": [
+          "E2:1",
+          "E2:1",
+          "E2:1",
+          "E2:1",
+          "E2:1",
+          "E2:1",
+          "E2:1",
+          "E2:1",
+          "E2:1",
+          "E2:1",
+          "E2:1",
+          "E2:1",
+          "E2:1",
+          "E2:1",
+          "E2:1",
+          "E2:1"
+        ],
+        "drums": [
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "S",
+          "H"
+        ]
+      },
+      "bB": {
+        "pulse1": [
+          "F5:1",
+          "-",
+          "-",
+          "-",
+          "E5:1",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "F5:1",
+          "-",
+          "G5:1",
+          "-",
+          "-",
+          "-"
+        ],
+        "pulse2": [
+          "F3:2",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-"
+        ],
+        "bass": [
+          "F2:1",
+          "F2:1",
+          "F2:1",
+          "F2:1",
+          "F2:1",
+          "F2:1",
+          "F2:1",
+          "F2:1",
+          "F2:1",
+          "F2:1",
+          "F2:1",
+          "F2:1",
+          "F2:1",
+          "F2:1",
+          "F2:1",
+          "F2:1"
+        ],
+        "drums": [
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "S"
+        ]
+      },
+      "bC": {
+        "pulse1": [
+          "D5:1",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "C5:1",
+          "-",
+          "-",
+          "-",
+          "B4:1",
+          "-",
+          "-",
+          "-"
+        ],
+        "pulse2": [
+          "D3:4",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-"
+        ],
+        "bass": [
+          "D2:1",
+          "D2:1",
+          "D2:1",
+          "D2:1",
+          "D2:1",
+          "D2:1",
+          "D2:1",
+          "D2:1",
+          "D2:1",
+          "D2:1",
+          "D2:1",
+          "D2:1",
+          "D2:1",
+          "D2:1",
+          "D2:1",
+          "D2:1"
+        ],
+        "drums": [
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H",
+          "K",
+          "H"
+        ]
+      }
+    },
+    "songs": {
+      "theme": [
+        "tA",
+        "tB",
+        "tC",
+        "tD",
+        "tC",
+        "tD"
+      ],
+      "boss": [
+        "bA",
+        "bB",
+        "bA",
+        "bC"
+      ]
+    },
+    "jingles": {
+      "victory": {
+        "pulse1": [
+          "G4:2",
+          "-",
+          "B4:2",
+          "-",
+          "D5:2",
+          "-",
+          "G5:2",
+          "-",
+          "A5:2",
+          "-",
+          "B5:2",
+          "-",
+          "G5:4",
+          "-",
+          "-",
+          "-"
+        ],
+        "pulse2": [
+          "G3:4",
+          "-",
+          "-",
+          "-",
+          "G3:4",
+          "-",
+          "-",
+          "-",
+          "C4:4",
+          "-",
+          "-",
+          "-",
+          "G3:4",
+          "-",
+          "-",
+          "-"
+        ],
+        "bass": [
+          "G2:4",
+          "-",
+          "-",
+          "-",
+          "G2:4",
+          "-",
+          "-",
+          "-",
+          "C3:4",
+          "-",
+          "-",
+          "-",
+          "G2:4",
+          "-",
+          "-",
+          "-"
+        ],
+        "drums": [
+          "K",
+          "-",
+          "H",
+          "-",
+          "K",
+          "-",
+          "H",
+          "-",
+          "K",
+          "-",
+          "H",
+          "-",
+          "K",
+          "S",
+          "H",
+          "-"
+        ]
+      },
+      "gameover": {
+        "pulse1": [
+          "D5:2",
+          "-",
+          "C5:2",
+          "-",
+          "B4:2",
+          "-",
+          "A4:2",
+          "-",
+          "G4:4",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-"
+        ],
+        "pulse2": [
+          "B3:4",
+          "-",
+          "-",
+          "-",
+          "A3:4",
+          "-",
+          "-",
+          "-",
+          "G3:8",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-"
+        ],
+        "bass": [
+          "G2:2",
+          "-",
+          "-",
+          "-",
+          "E2:2",
+          "-",
+          "-",
+          "-",
+          "G2:4",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-"
+        ],
+        "drums": [
+          "K",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "K",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-"
+        ]
+      },
+      "levelIntro": {
+        "pulse1": [
+          "G4:1",
+          "B4:1",
+          "D5:1",
+          "G5:2",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-"
+        ],
+        "pulse2": [
+          "G3:2",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-"
+        ],
+        "bass": [
+          "G2:2",
+          "-",
+          "-",
+          "-",
+          "G2:2",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-"
+        ],
+        "drums": [
+          "K",
+          "H",
+          "K",
+          "H",
+          "S",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-",
+          "-"
+        ]
+      }
+    }
+  },
+  "sfx": {
+    "shoot": {
+      "wave": "square",
+      "freq": 880,
+      "freqSlide": -18,
+      "decay": 0.08,
+      "vol": 0.28,
+      "lowpass": 4000
+    },
+    "hit": {
+      "wave": "noise",
+      "freq": 300,
+      "freqSlide": -12,
+      "decay": 0.1,
+      "vol": 0.3
+    },
+    "pickup": {
+      "wave": "triangle",
+      "freq": 660,
+      "freqSlide": 12,
+      "decay": 0.22,
+      "vol": 0.38,
+      "arpSemitones": 7,
+      "arpTime": 0.06
+    },
+    "powerup": {
+      "wave": "square",
+      "freq": 440,
+      "freqSlide": 24,
+      "decay": 0.3,
+      "vol": 0.34,
+      "arpSemitones": 12,
+      "arpTime": 0.07
+    }
+  },
+  "backdrop": "asteroids",
+  "weather": "none",
+  "lighting": "none",
+  "juice": 1.1,
+  "difficulty": "standard",
+  "shooterStyle": "weaponSwitch",
+  "scoring": {
+    "events": {
+      "enemyKill": 100,
+      "pickup": 50,
+      "bossHit": 250,
+      "levelClear": 1000
+    },
+    "timeBonusPerSecond": 10
+  },
+  "flight": {
+    "sizes": {
+      "ship": 0.85,
+      "enemies": 0.85
+    },
+    "bossWeather": "none",
+    "stages": {
+      "level1": {
+        "durationS": 78,
+        "waves": [
+          {
+            "t": 3,
+            "centerX": 256,
+            "enemyType": "popcorn",
+            "count": 5,
+            "formation": "vee",
+            "path": "dive",
+            "hp": 1,
+            "fireRate": 0
+          },
+          {
+            "t": 8.7,
+            "centerX": 180,
+            "enemyType": "popcorn",
+            "count": 6,
+            "formation": "line",
+            "path": "sweep",
+            "hp": 1,
+            "fireRate": 0
+          },
+          {
+            "t": 14.5,
+            "centerX": 256,
+            "enemyType": "weaver",
+            "count": 3,
+            "formation": "line",
+            "path": "sine",
+            "hp": 2,
+            "fireRate": 0.2
+          },
+          {
+            "t": 20.2,
+            "centerX": 256,
+            "enemyType": "tank",
+            "count": 2,
+            "formation": "column",
+            "path": "dive",
+            "hp": 6,
+            "fireRate": 0.4
+          },
+          {
+            "t": 26,
+            "centerX": 320,
+            "enemyType": "turret",
+            "count": 2,
+            "formation": "line",
+            "path": "hold",
+            "hp": 4,
+            "fireRate": 0.5
+          },
+          {
+            "t": 31.7,
+            "centerX": 200,
+            "enemyType": "kamikaze",
+            "count": 3,
+            "formation": "arc",
+            "path": "dive",
+            "hp": 1,
+            "fireRate": 0
+          },
+          {
+            "t": 37.5,
+            "centerX": 256,
+            "enemyType": "popcorn",
+            "count": 7,
+            "formation": "arc",
+            "path": "dive",
+            "hp": 1,
+            "fireRate": 0.1
+          },
+          {
+            "t": 43.2,
+            "centerX": 256,
+            "enemyType": "weaver",
+            "count": 4,
+            "formation": "vee",
+            "path": "sine",
+            "hp": 2,
+            "fireRate": 0.3
+          },
+          {
+            "t": 48.9,
+            "centerX": 256,
+            "enemyType": "tank",
+            "count": 2,
+            "formation": "column",
+            "path": "dive",
+            "hp": 7,
+            "fireRate": 0.5
+          },
+          {
+            "t": 54.7,
+            "centerX": 180,
+            "enemyType": "turret",
+            "count": 2,
+            "formation": "line",
+            "path": "hold",
+            "hp": 5,
+            "fireRate": 0.6
+          },
+          {
+            "t": 60.4,
+            "centerX": 256,
+            "enemyType": "kamikaze",
+            "count": 4,
+            "formation": "vee",
+            "path": "dive",
+            "hp": 1,
+            "fireRate": 0
+          },
+          {
+            "t": 66.2,
+            "centerX": 256,
+            "enemyType": "popcorn",
+            "count": 6,
+            "formation": "line",
+            "path": "sweep",
+            "hp": 2,
+            "fireRate": 0.2
+          },
+          {
+            "t": 71.9,
+            "centerX": 256,
+            "enemyType": "weaver",
+            "count": 3,
+            "formation": "arc",
+            "path": "sine",
+            "hp": 2,
+            "fireRate": 0.3
+          }
+        ],
+        "pickups": [
+          {
+            "t": 6,
+            "type": "rapid"
+          },
+          {
+            "t": 35,
+            "type": "shield"
+          },
+          {
+            "t": 64,
+            "type": "bomb"
+          }
+        ],
+        "pace": 1,
+        "volley": 1,
+        "cloud": 0.5,
+        "weather": "none"
+      },
+      "level2": {
+        "durationS": 88,
+        "waves": [
+          {
+            "t": 3,
+            "centerX": 256,
+            "enemyType": "popcorn",
+            "count": 6,
+            "formation": "arc",
+            "path": "dive",
+            "hp": 1,
+            "fireRate": 0.08000000000000002
+          },
+          {
+            "t": 7.9,
+            "enemyType": "minelayer",
+            "count": 1,
+            "formation": "line",
+            "path": "hold",
+            "hp": 22,
+            "fireRate": 0
+          },
+          {
+            "t": 14.1,
+            "centerX": 256,
+            "enemyType": "tank",
+            "count": 2,
+            "formation": "column",
+            "path": "dive",
+            "hp": 8,
+            "fireRate": 0.32000000000000006
+          },
+          {
+            "t": 18.1,
+            "centerX": 200,
+            "enemyType": "weaver",
+            "count": 4,
+            "formation": "vee",
+            "path": "sine",
+            "hp": 2,
+            "fireRate": 0.24
+          },
+          {
+            "t": 24.6,
+            "enemyType": "minelayer",
+            "count": 1,
+            "formation": "line",
+            "path": "hold",
+            "hp": 22,
+            "fireRate": 0
+          },
+          {
+            "t": 29.2,
+            "centerX": 320,
+            "enemyType": "turret",
+            "count": 3,
+            "formation": "line",
+            "path": "hold",
+            "hp": 5,
+            "fireRate": 0.4
+          },
+          {
+            "t": 33.2,
+            "centerX": 256,
+            "enemyType": "popcorn",
+            "count": 8,
+            "formation": "line",
+            "path": "sweep",
+            "hp": 1,
+            "fireRate": 0.08000000000000002
+          },
+          {
+            "t": 37.3,
+            "centerX": 256,
+            "enemyType": "kamikaze",
+            "count": 3,
+            "formation": "arc",
+            "path": "dive",
+            "hp": 1,
+            "fireRate": 0
+          },
+          {
+            "t": 41.4,
+            "centerX": 256,
+            "enemyType": "tank",
+            "count": 3,
+            "formation": "column",
+            "path": "dive",
+            "hp": 8,
+            "fireRate": 0.4
+          },
+          {
+            "t": 45.8,
+            "enemyType": "minelayer",
+            "count": 2,
+            "formation": "line",
+            "path": "hold",
+            "hp": 22,
+            "fireRate": 0
+          },
+          {
+            "t": 52.4,
+            "centerX": 180,
+            "enemyType": "weaver",
+            "count": 5,
+            "formation": "arc",
+            "path": "sine",
+            "hp": 2,
+            "fireRate": 0.32000000000000006
+          },
+          {
+            "t": 56.5,
+            "centerX": 320,
+            "enemyType": "turret",
+            "count": 2,
+            "formation": "line",
+            "path": "hold",
+            "hp": 6,
+            "fireRate": 0.5599999999999999
+          },
+          {
+            "t": 60.5,
+            "centerX": 256,
+            "enemyType": "popcorn",
+            "count": 6,
+            "formation": "vee",
+            "path": "dive",
+            "hp": 2,
+            "fireRate": 0.16000000000000003
+          },
+          {
+            "t": 64.6,
+            "centerX": 256,
+            "enemyType": "kamikaze",
+            "count": 4,
+            "formation": "vee",
+            "path": "dive",
+            "hp": 1,
+            "fireRate": 0
+          },
+          {
+            "t": 68.6,
+            "enemyType": "minelayer",
+            "count": 2,
+            "formation": "line",
+            "path": "hold",
+            "hp": 22,
+            "fireRate": 0
+          },
+          {
+            "t": 75.6,
+            "centerX": 256,
+            "enemyType": "tank",
+            "count": 2,
+            "formation": "column",
+            "path": "dive",
+            "hp": 9,
+            "fireRate": 0.4
+          },
+          {
+            "t": 79.7,
+            "centerX": 256,
+            "enemyType": "weaver",
+            "count": 3,
+            "formation": "line",
+            "path": "sine",
+            "hp": 3,
+            "fireRate": 0.32000000000000006
+          },
+          {
+            "t": 82.7,
+            "enemyType": "minelayer",
+            "count": 1,
+            "formation": "line",
+            "path": "hold",
+            "hp": 22,
+            "fireRate": 0
+          }
+        ],
+        "pickups": [
+          {
+            "t": 6,
+            "type": "rapid"
+          },
+          {
+            "t": 23,
+            "type": "shield"
+          },
+          {
+            "t": 40,
+            "type": "bomb"
+          },
+          {
+            "t": 57,
+            "type": "shield"
+          },
+          {
+            "t": 74,
+            "type": "bomb"
+          }
+        ],
+        "pace": 1.18,
+        "volley": 2,
+        "cloud": 0,
+        "weather": "none"
+      },
+      "level3": {
+        "durationS": 94,
+        "waves": [
+          {
+            "t": 3,
+            "centerX": 256,
+            "enemyType": "popcorn",
+            "count": 7,
+            "formation": "vee",
+            "path": "dive",
+            "hp": 1,
+            "fireRate": 0.13999999999999999
+          },
+          {
+            "t": 6.7,
+            "centerX": 256,
+            "enemyType": "tank",
+            "count": 2,
+            "formation": "column",
+            "path": "dive",
+            "hp": 7,
+            "fireRate": 0.35
+          },
+          {
+            "t": 13.2,
+            "enemyType": "lancer",
+            "count": 1,
+            "formation": "line",
+            "path": "hold",
+            "hp": 56,
+            "fireRate": 0
+          },
+          {
+            "t": 19,
+            "centerX": 200,
+            "enemyType": "kamikaze",
+            "count": 4,
+            "formation": "arc",
+            "path": "dive",
+            "hp": 1,
+            "fireRate": 0
+          },
+          {
+            "t": 22.7,
+            "centerX": 256,
+            "enemyType": "turret",
+            "count": 3,
+            "formation": "arc",
+            "path": "hold",
+            "hp": 5,
+            "fireRate": 0.42
+          },
+          {
+            "t": 26.4,
+            "centerX": 256,
+            "enemyType": "popcorn",
+            "count": 8,
+            "formation": "line",
+            "path": "sweep",
+            "hp": 2,
+            "fireRate": 0.13999999999999999
+          },
+          {
+            "t": 30.1,
+            "centerX": 256,
+            "enemyType": "tank",
+            "count": 3,
+            "formation": "column",
+            "path": "dive",
+            "hp": 9,
+            "fireRate": 0.42
+          },
+          {
+            "t": 36.7,
+            "enemyType": "lancer",
+            "count": 1,
+            "formation": "line",
+            "path": "hold",
+            "hp": 56,
+            "fireRate": 0
+          },
+          {
+            "t": 42.4,
+            "centerX": 180,
+            "enemyType": "kamikaze",
+            "count": 5,
+            "formation": "vee",
+            "path": "dive",
+            "hp": 1,
+            "fireRate": 0
+          },
+          {
+            "t": 47,
+            "enemyType": "minelayer",
+            "count": 2,
+            "formation": "line",
+            "path": "hold",
+            "hp": 22,
+            "fireRate": 0
+          },
+          {
+            "t": 53.1,
+            "centerX": 320,
+            "enemyType": "weaver",
+            "count": 5,
+            "formation": "arc",
+            "path": "sine",
+            "hp": 3,
+            "fireRate": 0.27999999999999997
+          },
+          {
+            "t": 56.8,
+            "centerX": 256,
+            "enemyType": "turret",
+            "count": 3,
+            "formation": "line",
+            "path": "hold",
+            "hp": 6,
+            "fireRate": 0.48999999999999994
+          },
+          {
+            "t": 62,
+            "enemyType": "lancer",
+            "count": 2,
+            "formation": "line",
+            "path": "hold",
+            "hp": 44,
+            "fireRate": 0
+          },
+          {
+            "t": 69,
+            "centerX": 256,
+            "enemyType": "tank",
+            "count": 2,
+            "formation": "column",
+            "path": "dive",
+            "hp": 10,
+            "fireRate": 0.42
+          },
+          {
+            "t": 72.8,
+            "centerX": 256,
+            "enemyType": "kamikaze",
+            "count": 4,
+            "formation": "arc",
+            "path": "dive",
+            "hp": 2,
+            "fireRate": 0
+          },
+          {
+            "t": 79,
+            "enemyType": "minelayer",
+            "count": 2,
+            "formation": "line",
+            "path": "hold",
+            "hp": 22,
+            "fireRate": 0
+          },
+          {
+            "t": 83.5,
+            "centerX": 256,
+            "enemyType": "weaver",
+            "count": 4,
+            "formation": "vee",
+            "path": "sine",
+            "hp": 3,
+            "fireRate": 0.27999999999999997
+          },
+          {
+            "t": 86.5,
+            "enemyType": "lancer",
+            "count": 2,
+            "formation": "line",
+            "path": "hold",
+            "hp": 44,
+            "fireRate": 0
+          }
+        ],
+        "pickups": [
+          {
+            "t": 6,
+            "type": "rapid"
+          },
+          {
+            "t": 20.8,
+            "type": "shield"
+          },
+          {
+            "t": 35.6,
+            "type": "bomb"
+          },
+          {
+            "t": 50.4,
+            "type": "shield"
+          },
+          {
+            "t": 65.2,
+            "type": "bomb"
+          },
+          {
+            "t": 80,
+            "type": "shield"
+          }
+        ],
+        "pace": 1.36,
+        "volley": 3,
+        "strikes": {
+          "fromS": 9,
+          "everyS": [
+            7.5,
+            3.8
+          ]
+        },
+        "cloud": 0.5,
+        "weather": "none"
+      }
+    }
+  }
+}

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import Fastify from 'fastify';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
-import { archetypes } from '@sparkade/archetypes';
+import { runtimeArchetypes } from '@sparkade/archetypes';
 import { DEFAULT_BIND, DEFAULT_PORT } from '@sparkade/shared';
 import { registerRoutes } from './api/routes';
 import { GenerationRunner } from './pipeline/runner';
@@ -18,7 +18,7 @@ import { assertHShooter2Settings } from './pipeline/hshooter2-settings';
 import { assertRacing2Settings } from './pipeline/racing2-settings';
 import { assertShooter2Settings } from './pipeline/shooter2-settings';
 import { Db } from './storage/db';
-import { GameFiles, reconcileGames, seedGoldenGames } from './storage/files';
+import { GameFiles, reconcileGames, seedBuiltInGames } from './storage/files';
 import { dataDir, ensureDir, repoRoot } from './util';
 import { createPublicGamePublisher } from './cloud/public-games';
 import { migratePlatformerPresentations } from './storage/presentation-migration';
@@ -75,11 +75,13 @@ async function main(): Promise<void> {
         )
       : null;
 
-  // Boot-time recovery: seed goldens, reconcile DB<->filesystem, fail interrupted jobs.
-  seedGoldenGames(
+  // Boot-time recovery: install the built-in games, reconcile DB<->filesystem,
+  // fail interrupted jobs.
+  seedBuiltInGames(
     files,
     db,
-    Object.fromEntries(Object.values(archetypes).map((a) => [a.id, a.version])),
+    Object.fromEntries(Object.values(runtimeArchetypes).map((a) => [a.id, a.version])),
+    { examples: process.env.SPARKADE_EXAMPLE_GAMES === '1' },
   );
   reconcileGames(files, db);
   const presentationMigration = migratePlatformerPresentations(files, db.listGames());

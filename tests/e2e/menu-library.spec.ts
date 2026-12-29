@@ -19,10 +19,10 @@ test('without a microphone or a camera a game can still be started', async ({ pa
 test('shows one kind of game at a time, and what to do when there is none', async ({ page }) => {
   await page.route('**/api/games', async (route) => {
     const response = await route.fetch();
-    const games = (await response.json()) as { archetype: string; golden: boolean }[];
+    const games = (await response.json()) as { id: string; archetype: string }[];
     await route.fulfill({
       response,
-      json: games.filter((game) => game.golden && game.archetype !== 'fighter'),
+      json: games.filter((game) => game.id.startsWith('golden-') && game.archetype !== 'fighter'),
     });
   });
   await toLibrary(page);

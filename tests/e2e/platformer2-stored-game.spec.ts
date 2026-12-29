@@ -10,6 +10,12 @@ import { chosenTile, hold, tap, toGame, toLibrary, trackErrors } from './helpers
 
 const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
+let made = '';
+// The tests after this one count the library's games.
+test.afterAll(async ({ request }) => {
+  if (made) expect((await request.delete(`/api/games/${made}`)).ok()).toBe(true);
+});
+
 test('a stored platformer2 game boots on the real play screen', async ({ page }) => {
   test.setTimeout(180_000);
   // The API serves .e2e-data (playwright.config.ts); the script also writes the
@@ -23,6 +29,7 @@ test('a stored platformer2 game boots on the real play screen', async ({ page })
     .split('\n')
     .at(-1)!;
   expect(gameId).toMatch(/^g-[0-9a-f]{10}$/);
+  made = gameId;
 
   const errors = trackErrors(page);
   const heroRequests: string[] = [];

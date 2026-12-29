@@ -1,0 +1,291 @@
+{
+  "version": 1,
+  "assets": [
+    {
+      "role": "adventure2Art",
+      "filename": "adventure2-art.json",
+      "mimeType": "application/json",
+      "width": 1,
+      "height": 1,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "4e551e203e778b2d5a6076dfc6adcd0c04982837cd78730c40dc16327a9aa4b7",
+      "sha256": "4e551e203e778b2d5a6076dfc6adcd0c04982837cd78730c40dc16327a9aa4b7"
+    },
+    {
+      "role": "adventure2Foe1",
+      "filename": "adventure2-foe-1.webp",
+      "mimeType": "image/webp",
+      "width": 1440,
+      "height": 1344,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "04e5160534fac269c3686f42945116e334b55de153ceecc09f5a5faca7f50fc8",
+      "sha256": "04e5160534fac269c3686f42945116e334b55de153ceecc09f5a5faca7f50fc8"
+    },
+    {
+      "role": "adventure2Foe2",
+      "filename": "adventure2-foe-2.webp",
+      "mimeType": "image/webp",
+      "width": 1440,
+      "height": 1344,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "dacdcfc92ae2479941f388bfa2b28c8b8699afeb8689ed85fe2687de62ce35d1",
+      "sha256": "dacdcfc92ae2479941f388bfa2b28c8b8699afeb8689ed85fe2687de62ce35d1"
+    },
+    {
+      "role": "adventure2GroundArea1World1",
+      "filename": "adventure2-ground-area-1-world-1.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 1536,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "1be8211d5b2099cdf1b06364c7ea42a75984b71c690ef2c72dcfb3099543e34f",
+      "sha256": "1be8211d5b2099cdf1b06364c7ea42a75984b71c690ef2c72dcfb3099543e34f"
+    },
+    {
+      "role": "adventure2GroundArea1World2",
+      "filename": "adventure2-ground-area-1-world-2.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 1536,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "59d1f61ad45bc245e01cf7ba6e23275cd0b605ee4f7acbf9fc0d420cc554ab7e",
+      "sha256": "59d1f61ad45bc245e01cf7ba6e23275cd0b605ee4f7acbf9fc0d420cc554ab7e"
+    },
+    {
+      "role": "adventure2GroundArea2World1",
+      "filename": "adventure2-ground-area-2-world-1.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 1536,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "b79d7cd48435d2c992cb61553225589ff129f7f40bef11f99b0ecb838edc6e72",
+      "sha256": "b79d7cd48435d2c992cb61553225589ff129f7f40bef11f99b0ecb838edc6e72"
+    },
+    {
+      "role": "adventure2GroundArea2World2",
+      "filename": "adventure2-ground-area-2-world-2.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 1536,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "1f160cf372e5ebdee0b70b7dbf734aebb8079d97bd73c41087d0a807015af63a",
+      "sha256": "1f160cf372e5ebdee0b70b7dbf734aebb8079d97bd73c41087d0a807015af63a"
+    },
+    {
+      "role": "adventure2GroundArea3World1",
+      "filename": "adventure2-ground-area-3-world-1.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 1536,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "6e43e76a8aaf142b10ab2011ab7a1deda4645c84b0b65ed4abf7f0ff5f2d20ef",
+      "sha256": "6e43e76a8aaf142b10ab2011ab7a1deda4645c84b0b65ed4abf7f0ff5f2d20ef"
+    },
+    {
+      "role": "adventure2GroundArea3World2",
+      "filename": "adventure2-ground-area-3-world-2.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 1536,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "bb45e7d96a5ad0531e1a37ab67cb413b9593e7ca6964d83d381d90403200ae7e",
+      "sha256": "bb45e7d96a5ad0531e1a37ab67cb413b9593e7ca6964d83d381d90403200ae7e"
+    },
+    {
+      "role": "adventure2Guardian",
+      "filename": "adventure2-guardian.webp",
+      "mimeType": "image/webp",
+      "width": 1600,
+      "height": 1504,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "5a25607fc545b26b280f3fb53c0c8e07b21174297f85f1fad168ba996f5ba8c5",
+      "sha256": "5a25607fc545b26b280f3fb53c0c8e07b21174297f85f1fad168ba996f5ba8c5"
+    },
+    {
+      "role": "adventure2HeroAct",
+      "filename": "adventure2-hero-act.webp",
+      "mimeType": "image/webp",
+      "width": 1216,
+      "height": 1536,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "dfba26c136e5aa6c2aab66e67f2348ccbf1316a3b91165253fb7da3bf8e44ee2",
+      "sha256": "dfba26c136e5aa6c2aab66e67f2348ccbf1316a3b91165253fb7da3bf8e44ee2"
+    },
+    {
+      "role": "adventure2HeroWalk",
+      "filename": "adventure2-hero-walk.webp",
+      "mimeType": "image/webp",
+      "width": 1792,
+      "height": 660,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "674aa3bb333e193d1c0472b6c919f4aca69f4ee02b9a3a88d51e64b6308388e6",
+      "sha256": "674aa3bb333e193d1c0472b6c919f4aca69f4ee02b9a3a88d51e64b6308388e6"
+    },
+    {
+      "role": "adventure2MusicBoss",
+      "filename": "adventure2-music-boss.wav",
+      "mimeType": "audio/wav",
+      "width": 25945,
+      "height": 32000,
+      "model": "fal-ai/stable-audio-3/medium/text-to-audio",
+      "promptVersion": "shooter2-music-v1",
+      "promptSha256": "a9c32c18b16e544d0609d3489ea2d02e12332b28cec5ada0edc0da3babaac957",
+      "sha256": "acf6649cdb20e953738108e5f48d9b688decff4d23305be03e2c36ac87caa5c9"
+    },
+    {
+      "role": "adventure2MusicLevel1",
+      "filename": "adventure2-music-level-1.wav",
+      "mimeType": "audio/wav",
+      "width": 28235,
+      "height": 32000,
+      "model": "fal-ai/stable-audio-3/medium/text-to-audio",
+      "promptVersion": "shooter2-music-v1",
+      "promptSha256": "5fe1e26d21ceaf86cc1d6a74fdbed071798318fc045beb997d217c98e9af6873",
+      "sha256": "1b22358220a047f975517050332a79a5a4aa3ea7a9543a2c1e3d69201cceb23f"
+    },
+    {
+      "role": "adventure2MusicLevel2",
+      "filename": "adventure2-music-level-2.wav",
+      "mimeType": "audio/wav",
+      "width": 25715,
+      "height": 32000,
+      "model": "fal-ai/stable-audio-3/medium/text-to-audio",
+      "promptVersion": "shooter2-music-v1",
+      "promptSha256": "de12cbdcd76dcad40a4e619aef72fc18d909af43b421ad65d0ba3424de30bd79",
+      "sha256": "50bca88cb98d6bd7bf8831120c119c6af4a656916cd313f2c48e09db2ecd27fb"
+    },
+    {
+      "role": "adventure2MusicLevel3",
+      "filename": "adventure2-music-level-3.wav",
+      "mimeType": "audio/wav",
+      "width": 30970,
+      "height": 32000,
+      "model": "fal-ai/stable-audio-3/medium/text-to-audio",
+      "promptVersion": "shooter2-music-v1",
+      "promptSha256": "04218ff77451d97e56a1bebaadf36633709ec50b99d62a73619df5c2f60001f7",
+      "sha256": "a3da6a07823629c8375e26bf2a7549064f9fb5c8504a4bd5ca519282ba901fe5"
+    },
+    {
+      "role": "adventure2Props",
+      "filename": "adventure2-props.webp",
+      "mimeType": "image/webp",
+      "width": 560,
+      "height": 132,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "932233b778f3aae38941630faf73c5f8b48c813ea256bcad5d969d8aef607600",
+      "sha256": "932233b778f3aae38941630faf73c5f8b48c813ea256bcad5d969d8aef607600"
+    },
+    {
+      "role": "adventure2RoomWorld1",
+      "filename": "adventure2-room-world-1.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 1024,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "39b0fec3d9b8e15f1f0c41e743641eb20397a6df6fed3187df7a6a2ce5c70f91",
+      "sha256": "39b0fec3d9b8e15f1f0c41e743641eb20397a6df6fed3187df7a6a2ce5c70f91"
+    },
+    {
+      "role": "adventure2RoomWorld2",
+      "filename": "adventure2-room-world-2.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 1024,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "1ca621ef41a82d56c924d63e7723c57f124b07653da948f867d0ffd20cee5e4b",
+      "sha256": "1ca621ef41a82d56c924d63e7723c57f124b07653da948f867d0ffd20cee5e4b"
+    },
+    {
+      "role": "generatedPortrait",
+      "filename": "portrait.png",
+      "mimeType": "image/png",
+      "width": 128,
+      "height": 128,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "466293a6df50b9504802841cf707dbcb88dc9ece29b6bc782cd5a1b29873c42e",
+      "sha256": "d815e231a9da2a4ecf983cf34b58af014e2ff238739410f70ff1b898b64544b2"
+    },
+    {
+      "role": "generatedPortraitDefeat",
+      "filename": "portrait-defeat.png",
+      "mimeType": "image/png",
+      "width": 128,
+      "height": 128,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "bbc811a61981190bbc7b6528d2fdc4632ba52d40d869a82cceea52c13ab4c82f",
+      "sha256": "1ac7a55b292a89640a4c7444035acbc8796a67051ed3b0ffd95805b5cef33050"
+    },
+    {
+      "role": "keyArt",
+      "filename": "key-art.png",
+      "mimeType": "image/png",
+      "width": 480,
+      "height": 270,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "2d2f0656dac90f7030255f8630217399961e1c982b7431a6485c400d310f65de",
+      "sha256": "2d2f0656dac90f7030255f8630217399961e1c982b7431a6485c400d310f65de"
+    },
+    {
+      "role": "storyBoss",
+      "filename": "story-boss.png",
+      "mimeType": "image/png",
+      "width": 840,
+      "height": 360,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "1f99a348688041e5c16692b5c0c1d4bc500bc626ee2293466c5d4338913f5e31",
+      "sha256": "4e1456e4a195b6504f0cf9a4ae8eb395a198c5fe672c57e5519f3368e154bb6f"
+    },
+    {
+      "role": "storyDefeat",
+      "filename": "story-defeat.png",
+      "mimeType": "image/png",
+      "width": 840,
+      "height": 360,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "3fbf0d579f444ae10128b627a396dbe4a5b2ac6e29a3010fb3fe63ec0dcc119c",
+      "sha256": "e4005500bf3133ef202588ff9ac9bddda2c171fd3365c59aba47bed9bb3fcd21"
+    },
+    {
+      "role": "storyIntro",
+      "filename": "story-intro.png",
+      "mimeType": "image/png",
+      "width": 840,
+      "height": 360,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "15f9357b757706d4719505862b449fe7892b3349345a7202aad3cf785a14c33f",
+      "sha256": "04a23bf1589a21d99b924f6f7ce1cb37181bf9380ea019f7e714ebbe6d3635db"
+    },
+    {
+      "role": "storyVictory",
+      "filename": "story-victory.png",
+      "mimeType": "image/png",
+      "width": 840,
+      "height": 360,
+      "model": "muse-image-2.0",
+      "promptVersion": "adventure2-art-v7",
+      "promptSha256": "0b1d04ad45f28ed42baa5babaf307092aec7b299ea6038e0c92ba8a34eb8b50c",
+      "sha256": "f12a829750530c7d379ec576dd7fe478f3d50d3b04a897ec5919130887b5d4b1"
+    }
+  ]
+}

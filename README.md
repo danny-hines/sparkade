@@ -5,15 +5,11 @@ the player (their likeness becomes the hero) and a voice prompt. Runs on a dev P
 production target: a Raspberry Pi 3B+ inside a 3D-printed mini cabinet with a 1024×600 display,
 USB webcam + mic, and arcade controls on a Zero Delay USB encoder.
 
-Six **golden games** currently ship preinstalled with curated Muse-generated art packs, so the
-cabinet is playable out of the box with no API key. Everything except the AI API calls works fully
-offline.
-
-The built-in racer is **Spark Token Rally**, starring Tom in a blue-and-ivory hover roadster.
-Race through Neighborhood Loop, Creator Coast, and Festival Circuit against four friendly rivals,
-collect Spark Tokens to bank boost, launch off coastal ramps, and choose a lane in the festival
-finale. Its portraits, story scenes, five racers, course panoramas, scenery, and track materials
-ship with the game and work offline.
+Five **built-in games** ship preinstalled with their painted art and recorded music, so the cabinet
+is playable out of the box with no API key: The Connectagon (fighter), The Drawing Board
+(adventure), Leave It to Jolly (platformer), The Longest High Five and Training Run (shooters). See
+[packages/generation/built-ins](packages/generation/built-ins/README.md). Everything except the AI
+API calls works fully offline.
 
 ---
 
@@ -71,6 +67,8 @@ ground truth for false-accept/false-reject analysis. Every prompt, raw/processed
 verdict is retained under the gitignored
 `data/experiments/platformer-poses/` directory for comparison. Use
 `SPARKADE_PROVIDER=mock SPARKADE_MOCK_FAST=1 npm run dev` for a zero-cost UI pass.
+Dev pages that play an example game (`golden-…`) need `SPARKADE_EXAMPLE_GAMES=1` as well, which
+installs the six example games beside the built-in ones.
 Completed runs can be reopened after a server restart by adding `&run=<run-id>` to the lab URL.
 
 **Fighter poses lab (dev only):** `http://localhost:5173/?dev=fighter-poses` isolates the production
@@ -822,7 +820,7 @@ see [docs/EXTENDING.md](docs/EXTENDING.md).
 - [ ] A **real remote generation** completes in under 5 minutes with honest stage progress and a
       cost ticker; the final cost matches the meta.json breakdown.
 - [ ] A ready game **launches offline** (WiFi off) with music, SFX, story cards, boss, checkpoints.
-- [ ] **15-minute frame-rate soak** on each golden game holds ~60 fps (SELECT+START debug overlay);
+- [ ] **15-minute frame-rate soak** on each built-in game holds ~60 fps (SELECT+START debug overlay);
       particle budget degrades before stutter.
 - [ ] **Leaderboard persists across reboot** (enter initials, pull the plug, verify).
 - [ ] **WiFi switch and recovery** via Settings → WiFi (on-screen keyboard, wrong-password vs

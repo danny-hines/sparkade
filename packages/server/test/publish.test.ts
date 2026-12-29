@@ -1,13 +1,25 @@
 // Atomic-publish behavior: a game in staging is NEVER visible as Ready; only
 // the atomic rename publishes it; a discarded staging dir leaves no trace.
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runtimeArchetypes } from '@sparkade/archetypes';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Db } from '../src/storage/db';
-import { GameFiles, reconcileGames, seedGoldenGames } from '../src/storage/files';
-import { generatedAssetForRole } from '../src/assets/manifest';
-import { ensureDir } from '../src/util';
+import { GameFiles, reconcileGames, seedBuiltInGames, seedGoldenGames } from '../src/storage/files';
+import { generatedAssetForRole, readGameAssetManifest } from '../src/assets/manifest';
+import { securityScan, validateGameSchema } from '../src/pipeline/validate';
+import { ensureDir, repoRoot } from '../src/util';
 
 let dir: string;
 let db: Db;
@@ -201,6 +213,134 @@ describe('playable golden seeding', () => {
       expect(readFileSync(atlas)).toEqual(original);
     },
   );
+});
+
+describe('the built-in games a kiosk ships with', () => {
+  const VERSIONS = Object.fromEntries(
+    Object.values(runtimeArchetypes).map((a) => [a.id, a.version]),
+  );
+  const SOURCE = join(repoRoot(), 'packages', 'generation', 'built-ins');
+  const BUILT_INS = {
+    'built-in-connectagon': ['fighter2', 'The Connectagon'],
+    'built-in-drawing-board': ['adventure2', 'The Drawing Board'],
+    'built-in-leave-it-to-jolly': ['platformer2', 'Leave It to Jolly'],
+    'built-in-longest-high-five': ['hshooter2', 'The Longest High Five'],
+    'built-in-training-run': ['shooter2', 'Training Run'],
+  } as const;
+  const IDS = Object.keys(BUILT_INS);
+  /** Every start of the server, as index.ts does it. */
+  const start = (options?: Parameters<typeof seedBuiltInGames>[3]) => {
+    seedBuiltInGames(files, db, VERSIONS, options);
+    reconcileGames(files, db);
+  };
+  const installed = () =>
+    db
+      .listGames()
+      .map((row) => row.id)
+      .sort();
+  const playersGame = (id: string) => {
+    const game = files.gameDir(id);
+    mkdirSync(game, { recursive: true });
+    writeFileSync(join(game, 'game.json'), FAKE_SPEC);
+    writeFileSync(join(game, 'meta.json'), FAKE_META(id));
+  };
+
+  it('installs the five on a new kiosk, whole, and none of the examples', () => {
+    start();
+    expect(installed()).toEqual(IDS);
+    for (const [id, [archetype, title]] of Object.entries(BUILT_INS)) {
+      expect(db.getGame(id)).toMatchObject({ archetype, title, status: 'ready', golden: true });
+      const spec = files.readSpec(id)!;
+      expect(validateGameSchema(archetype, spec), id).toEqual([]);
+      expect(securityScan(spec), id).toEqual([]);
+      expect(
+        // A finished V2 platformer no longer holds the routes it was designed with.
+        runtimeArchetypes[archetype]
+          .lint(spec)
+          .filter((error) => error.code !== 'PLAT_ENCOUNTER_MISSING'),
+        id,
+      ).toEqual([]);
+      const assets = join(files.gameDir(id), 'assets');
+      const manifest = readGameAssetManifest(assets)!;
+      const roles = manifest.assets.map((asset) => asset.role);
+      for (const role of ['keyArt', 'storyIntro', 'storyBoss', 'storyVictory', 'storyDefeat'])
+        expect(roles, id).toContain(role);
+      for (const role of roles)
+        expect(generatedAssetForRole(assets, role), `${id} ${role}`).not.toBeNull();
+      // Nothing beside what the manifest lists: it would only make the app bigger.
+      expect(readdirSync(assets).sort()).toEqual(
+        [...manifest.assets.map((asset) => asset.filename), 'manifest.json'].sort(),
+      );
+    }
+  });
+
+  it('fits in an app a Portal will accept as an update', () => {
+    const bytes = readdirSync(SOURCE, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .reduce((sum, entry) => sum + statSync(join(entry.parentPath, entry.name)).size, 0);
+    // PortalUpdater refuses an app of more than 100 MB; the rest of it is about 12.
+    expect(bytes).toBeLessThan(75 * 1024 * 1024);
+  });
+
+  it('takes the earlier six from a used kiosk, and leaves the games of its players', () => {
+    seedGoldenGames(files, db, VERSIONS);
+    playersGame('g-mine');
+    playersGame('golden-mine'); // named like one, but a player's
+    reconcileGames(files, db);
+    db.addScore('g-mine', 'DAN', 900);
+    db.addScore('golden-racing', 'DAN', 500);
+    // One whose row was lost still has its folder.
+    db.deleteGame('golden-shooter');
+    expect(installed()).toHaveLength(7);
+
+    start();
+    start();
+
+    expect(installed()).toEqual([...IDS, 'g-mine', 'golden-mine'].sort());
+    expect(readdirSync(files.gamesDir).sort()).toEqual([...IDS, 'g-mine', 'golden-mine'].sort());
+    expect(db.topScores('g-mine', 1)).toHaveLength(1);
+    expect(db.topScores('golden-racing', 1)).toEqual([]);
+  });
+
+  it('leaves an installed game alone, scores and all, and mends a damaged one', () => {
+    start();
+    const music = join(files.gameDir('built-in-connectagon'), 'assets', 'fighter2-music-boss.wav');
+    const cover = join(files.gameDir('built-in-training-run'), 'assets', 'key-art.png');
+    const kept = statSync(music).mtimeMs;
+    const whole = readFileSync(cover);
+    db.addScore('built-in-training-run', 'DAN', 700);
+    writeFileSync(cover, 'half a file');
+    start();
+    expect(statSync(music).mtimeMs).toBe(kept);
+    expect(readFileSync(cover)).toEqual(whole);
+    expect(db.topScores('built-in-training-run', 1)).toHaveLength(1);
+  });
+
+  it('keeps the examples for the dev pages when asked, and only then', () => {
+    start({ examples: true });
+    expect(installed()).toHaveLength(11);
+    start();
+    expect(installed()).toEqual(IDS);
+  });
+
+  it('starts, and keeps what is there, when the new games cannot be installed', () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    seedGoldenGames(files, db, VERSIONS);
+    const old = installed();
+    start({ source: join(dir, 'nowhere') });
+    expect(installed()).toEqual(old);
+
+    // One game with a damaged picture is left out; the others still come.
+    const source = join(dir, 'source');
+    for (const id of ['built-in-connectagon', 'built-in-training-run'])
+      for (const part of [`${id}.json`, `${id}.assets`])
+        cpSync(join(SOURCE, part), join(source, part), { recursive: true });
+    writeFileSync(join(source, 'built-in-connectagon.assets', 'key-art.png'), 'damaged');
+    start({ source });
+    expect(installed()).toEqual(['built-in-training-run']);
+    expect(warned).toHaveBeenCalledWith(expect.stringContaining('built-in-connectagon'));
+    warned.mockRestore();
+  });
 });
 
 describe('jobs and the immutable cost ledger', () => {

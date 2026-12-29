@@ -11,6 +11,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { LIBRARY } from '@sparkade/engine';
@@ -425,6 +426,11 @@ const REQUIRED_FIGHTER_GOLDEN_ASSETS = [
   'fighterBossAtlas',
 ] as const satisfies readonly GeneratedGameAssetRole[];
 
+/** Whether the installed art is the source's: the same list of files, each as
+ * long as the source's. This runs at every start, over about 67 MB of built-in
+ * art that a Pi 3 would take seconds to read, so the bytes themselves are
+ * checked where they matter: the source's before they are copied, and a file's
+ * each time it is served. */
 function goldenAssetsMatch(sourceAssets: string, storedAssets: string): boolean {
   const sourceManifest = readGameAssetManifest(sourceAssets);
   const storedManifest = readGameAssetManifest(storedAssets);
@@ -432,30 +438,46 @@ function goldenAssetsMatch(sourceAssets: string, storedAssets: string): boolean 
   if (!storedManifest || JSON.stringify(storedManifest) !== JSON.stringify(sourceManifest)) {
     return false;
   }
-  return sourceManifest.assets.every((asset) => {
-    const source = generatedAssetForRole(sourceAssets, asset.role);
-    const stored = generatedAssetForRole(storedAssets, asset.role);
-    return source?.sha256 === asset.sha256 && stored?.sha256 === asset.sha256;
+  const size = (dir: string, filename: string) =>
+    statSync(join(dir, filename), { throwIfNoEntry: false })?.size;
+  return sourceManifest.assets.every(({ filename }) => {
+    const stored = size(storedAssets, filename);
+    return stored !== undefined && stored === size(sourceAssets, filename);
   });
 }
 
-/** Seed only complete playable goldens from packages/generation/golden. Generated
- * art lives beside its JSON as `<id>.assets/` and must pass manifest integrity. */
-export function seedGoldenGames(
+/** Whether every file a source game's manifest lists is there and whole (a
+ * game may also have no art of its own). */
+function sourceAssetsWhole(sourceAssets: string): boolean {
+  if (!existsSync(sourceAssets)) return true;
+  const manifest = readGameAssetManifest(sourceAssets);
+  return (
+    !!manifest && manifest.assets.every(({ role }) => generatedAssetForRole(sourceAssets, role))
+  );
+}
+
+/** Install the games of one source folder, `<id>.json` with its art beside it
+ * as `<id>.assets/`, and return their ids. An installed game always matches
+ * its source; a player's game that shares an id is never touched. */
+function installSourceGames(
+  sourceDir: string,
   files: GameFiles,
   db: Db,
   archetypeVersions: Record<string, string>,
-): void {
-  const goldenDir = join(repoRoot(), 'packages', 'generation', 'golden');
-  if (!existsSync(goldenDir)) return;
-  for (const file of readdirSync(goldenDir)) {
+): string[] {
+  if (!existsSync(sourceDir)) return [];
+  const ids: string[] = [];
+  for (const file of readdirSync(sourceDir).sort()) {
     if (!file.endsWith('.json')) continue;
     const id = file.replace(/\.json$/, '');
-    const srcPath = join(goldenDir, file);
+    const srcPath = join(sourceDir, file);
     const spec = readJson<GameSpec>(srcPath);
-    if (!spec) continue;
+    if (!spec) {
+      ids.push(id); // a damaged source file: whatever is installed stays
+      continue;
+    }
     const existing = db.getGame(id);
-    const sourceAssets = join(goldenDir, `${id}.assets`);
+    const sourceAssets = join(sourceDir, `${id}.assets`);
     if (
       spec.archetype === 'fighter' &&
       !REQUIRED_FIGHTER_GOLDEN_ASSETS.every((role) => generatedAssetForRole(sourceAssets, role))
@@ -468,10 +490,11 @@ export function seedGoldenGames(
       }
       continue;
     }
+    ids.push(id);
     if (existing) {
-      // Built-in goldens must always match their source file. Skip only if the
-      // stored copy is byte-identical; otherwise fall through to RE-SEED (the
-      // golden was hand-edited, e.g. an archetype's level format changed).
+      // Built-in games must always match their source file. Skip only if the
+      // stored copy is the same; otherwise fall through to RE-SEED (the source
+      // was edited, e.g. an archetype's level format changed).
       if (!existing.golden) continue; // never touch a user game that shares the id
       const storedPath = join(files.gameDir(id), 'game.json');
       try {
@@ -485,12 +508,24 @@ export function seedGoldenGames(
         continue;
       }
     }
-    const dir = ensureDir(files.gameDir(id));
+    if (!sourceAssetsWhole(sourceAssets)) {
+      console.warn(`Built-in game ${id} was not installed: its art is damaged or incomplete.`);
+      continue;
+    }
+    const dir = files.gameDir(id);
     const assetsDir = join(dir, 'assets');
-    rmSync(assetsDir, { recursive: true, force: true });
-    ensureDir(assetsDir);
-    if (existsSync(sourceAssets)) cpSync(sourceAssets, assetsDir, { recursive: true });
-    cpSync(srcPath, join(dir, 'game.json'));
+    try {
+      rmSync(assetsDir, { recursive: true, force: true });
+      ensureDir(assetsDir);
+      if (existsSync(sourceAssets)) cpSync(sourceAssets, assetsDir, { recursive: true });
+      cpSync(srcPath, join(dir, 'game.json'));
+    } catch (error) {
+      // A full disk must not keep the cabinet from starting. The next start tries again.
+      console.warn(`Built-in game ${id} was not installed: ${(error as Error).message}`);
+      files.deleteGame(id);
+      db.deleteGame(id);
+      continue;
+    }
     const meta: GameMetaFile = {
       id,
       status: 'ready',
@@ -528,6 +563,59 @@ export function seedGoldenGames(
       engineVersion: ENGINE_VERSION,
       archetypeVersion: meta.archetypeVersion,
     });
+  }
+  return ids;
+}
+
+const generationDir = (name: string) => join(repoRoot(), 'packages', 'generation', name);
+
+/** Install the example games (packages/generation/golden): one game of each
+ * type as it was first made, which the prompts, the mock provider, the tests
+ * and the dev pages use. No kiosk installs them. */
+export function seedGoldenGames(
+  files: GameFiles,
+  db: Db,
+  archetypeVersions: Record<string, string>,
+): string[] {
+  return installSourceGames(generationDir('golden'), files, db, archetypeVersions);
+}
+
+/**
+ * Install the built-in games every kiosk ships with
+ * (packages/generation/built-ins) and take away the ones it shipped with
+ * before, scores and all. `examples` keeps the example games installed too
+ * (SPARKADE_EXAMPLE_GAMES=1), for the dev pages and the browser tests. Only
+ * games this function's own installs marked as built in are ever taken away.
+ */
+export function seedBuiltInGames(
+  files: GameFiles,
+  db: Db,
+  archetypeVersions: Record<string, string>,
+  {
+    examples = false,
+    source = generationDir('built-ins'),
+  }: { examples?: boolean; /** Another source folder, for tests. */ source?: string } = {},
+): void {
+  const kept = new Set(installSourceGames(source, files, db, archetypeVersions));
+  // With none of them installed (no source folder, a full disk) the games that
+  // are there are all a player has: leave them.
+  if (![...kept].some((id) => db.getGame(id)?.golden)) return;
+  if (examples) for (const id of seedGoldenGames(files, db, archetypeVersions)) kept.add(id);
+  const builtIn = new Set(
+    db
+      .listGames()
+      .filter((row) => row.golden)
+      .map((row) => row.id),
+  );
+  // One whose row was lost would come back from its folder (reconcileGames).
+  if (existsSync(files.gamesDir))
+    for (const entry of readdirSync(files.gamesDir, { withFileTypes: true }))
+      if (entry.isDirectory() && !db.getGame(entry.name) && files.readMeta(entry.name)?.golden)
+        builtIn.add(entry.name);
+  for (const id of builtIn) {
+    if (kept.has(id)) continue;
+    files.deleteGame(id);
+    db.deleteGame(id);
   }
 }
 

@@ -34,6 +34,8 @@ test('packaged Portal shell starts, saves settings and plays a starter without a
           '.json': 'application/json',
           '.css': 'text/css',
           '.png': 'image/png',
+          '.webp': 'image/webp',
+          '.wav': 'audio/wav',
           '.svg': 'image/svg+xml',
           '.woff2': 'font/woff2',
         }[extname(file)] ?? 'application/octet-stream';
@@ -73,7 +75,7 @@ test('packaged Portal shell starts, saves settings and plays a starter without a
   await expect(opening(page)).toBeVisible();
   await expect(page.locator('.menu-down')).toBeVisible();
   await press('ArrowDown');
-  await expect(page.locator('.menu-tile')).toHaveCount(6);
+  await expect(page.locator('.menu-tile')).toHaveCount(5);
   await press('ArrowDown');
   await press('ArrowLeft');
   await press('x');

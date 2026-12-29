@@ -284,7 +284,7 @@ log "Linking the sparkade CLI"
 $SUDO ln -sf "$INSTALL_DIR/packages/cli/dist/index.js" /usr/local/bin/sparkade
 $SUDO chmod +x "$INSTALL_DIR/packages/cli/dist/index.js"
 
-log "Seeding data dir (golden games appear on first server boot)"
+log "Seeding data dir (the built-in games appear on first server boot)"
 sudo -u "$RUN_USER" mkdir -p "$DATA_DIR"
 sleep 2
 if curl -fsS --max-time 5 http://127.0.0.1:8080/api/system/info >/dev/null 2>&1; then

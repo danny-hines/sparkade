@@ -1,7 +1,7 @@
 // The two-worlds adventure as the engine runs it, with no pictures at all: a
 // whole game from the first card to the last, and what the buttons do.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EngineContext, InputSnapshot } from '@sparkade/engine';
+import type { CardContent, EngineContext, InputSnapshot } from '@sparkade/engine';
 import {
   LOGICAL_BUTTONS,
   type Adventure2Foe,
@@ -68,7 +68,7 @@ function open(
   made = spec(),
   figures: Adventure2Art['figures'] = {},
 ) {
-  const cards: { title?: string; artRole?: string }[] = [];
+  const cards: CardContent[] = [];
   const songs: unknown[][] = [];
   const stub = stubEngine(goldenPlatformerSpec());
   const engine: EngineContext = Object.assign(stub, {
@@ -81,7 +81,7 @@ function open(
       dim: () => undefined,
     },
     cards: {
-      show: (list: { title?: string; artRole?: string }[], done: () => void) => {
+      show: (list: CardContent[], done: () => void) => {
         cards.push(...list);
         done();
       },
@@ -248,6 +248,41 @@ describe('adventure2 as a game', () => {
       ['theme', 'level3'],
       ['boss'],
     ]);
+  });
+
+  it('shows the guardian’s own face where it speaks, and the player’s on every other card', () => {
+    const player = { of: 'player' } as unknown as CanvasImageSource;
+    const cut: unknown[][] = [];
+    const canvas = (made: object) =>
+      new Proxy({} as Record<string, unknown>, {
+        get: (_, key) =>
+          key === 'drawImage' ? (...a: unknown[]) => cut.push([made, ...a]) : () => 0,
+        set: () => true,
+      });
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const made = { width: 1, height: 1, getContext: (): unknown => canvas(made) };
+        return made;
+      },
+    });
+    const image = { width: 1600, height: 1504, of: 'guardian' } as unknown as HTMLCanvasElement;
+    const guardian = { image, columns: 4, rows: 4, cell: [100, 94], foot: [50, 73] } as const;
+    const faces = (figures: Adventure2Art['figures']) =>
+      open(3, { portrait: player }, spec(), figures).cards.map((card) => ({
+        role: card.artRole,
+        own: card.portrait !== player,
+        face: card.portrait,
+      }));
+    const shown = faces({ guardian });
+    expect(shown.filter((card) => card.own)).toHaveLength(1);
+    const { role, face } = shown.at(-1)!;
+    expect(role).toBe('boss');
+    expect(face).toMatchObject({ width: 128, height: 128 });
+    // Its head and shoulders in the first frame, filling the card's square.
+    const [, , ...where] = cut.find(([made, , ...rest]) => made === face && rest.length === 8)!;
+    expect(where).toEqual([144, 120, 144, 144, 0, 0, 128, 128]);
+    // Nobody painted it: the card is as it was.
+    expect(faces({}).every((card) => !card.own)).toBe(true);
   });
 
   it('opens at the guardian when asked to, as a trial does', () => {

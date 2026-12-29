@@ -1,0 +1,236 @@
+{
+  "version": 1,
+  "assets": [
+    {
+      "role": "fighter2ArenaBoss",
+      "filename": "fighter2-arena-boss.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 640,
+      "model": "muse-image-2.0",
+      "promptVersion": "fighter2-art-v2",
+      "promptSha256": "6cfb8325fb144ab56fd123afede5e16f6e5342d16d9c96b637092cc68c5185a5",
+      "sha256": "6cfb8325fb144ab56fd123afede5e16f6e5342d16d9c96b637092cc68c5185a5"
+    },
+    {
+      "role": "fighter2ArenaLevel1",
+      "filename": "fighter2-arena-level-1.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 640,
+      "model": "muse-image-2.0",
+      "promptVersion": "fighter2-art-v2",
+      "promptSha256": "dd68368c1d263ddf152f8be1fde2a89e07eb2a98827b4dfb4b4cf52061896552",
+      "sha256": "dd68368c1d263ddf152f8be1fde2a89e07eb2a98827b4dfb4b4cf52061896552"
+    },
+    {
+      "role": "fighter2ArenaLevel2",
+      "filename": "fighter2-arena-level-2.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 640,
+      "model": "muse-image-2.0",
+      "promptVersion": "fighter2-art-v2",
+      "promptSha256": "de498adacc89dae22bec8219ad0c9d7f1d0ece608850536b2fdf463df677221c",
+      "sha256": "de498adacc89dae22bec8219ad0c9d7f1d0ece608850536b2fdf463df677221c"
+    },
+    {
+      "role": "fighter2ArenaLevel3",
+      "filename": "fighter2-arena-level-3.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 640,
+      "model": "muse-image-2.0",
+      "promptVersion": "fighter2-art-v2",
+      "promptSha256": "8c59fbde1b64acbe45c52fcf777174b6cd92ecb2173a5ef3abacad4b1a5f9b5a",
+      "sha256": "8c59fbde1b64acbe45c52fcf777174b6cd92ecb2173a5ef3abacad4b1a5f9b5a"
+    },
+    {
+      "role": "fighter2Art",
+      "filename": "fighter2-art.json",
+      "mimeType": "application/json",
+      "width": 1,
+      "height": 1,
+      "model": "muse-image-2.0",
+      "promptVersion": "fighter2-art-v2",
+      "promptSha256": "1f5b5353e4860fb1c8993ed700f269f4d9384cd5444d70cde8720f56a9bfaaef",
+      "sha256": "1f5b5353e4860fb1c8993ed700f269f4d9384cd5444d70cde8720f56a9bfaaef"
+    },
+    {
+      "role": "fighter2Boss",
+      "filename": "fighter2-boss.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 1760,
+      "model": "muse-image-2.0",
+      "promptVersion": "fighter2-art-v2",
+      "promptSha256": "9908c693c68a9b11b5387ca96b2c30c49859091dc309c12ff5dadcd0b6e20f30",
+      "sha256": "9908c693c68a9b11b5387ca96b2c30c49859091dc309c12ff5dadcd0b6e20f30"
+    },
+    {
+      "role": "fighter2MusicBoss",
+      "filename": "fighter2-music-boss.wav",
+      "mimeType": "audio/wav",
+      "width": 24775,
+      "height": 32000,
+      "model": "fal-ai/stable-audio-3/medium/text-to-audio",
+      "promptVersion": "shooter2-music-v1",
+      "promptSha256": "2d51e804ee45643f687dd90b3a3d37c47b4162be3bfa41f29541c29bd2adfdd2",
+      "sha256": "f18fa9d769dfeb718e62fdd446f2ecdbe2ac48d217eacce8c84b0aeb7d5193aa"
+    },
+    {
+      "role": "fighter2MusicLevel1",
+      "filename": "fighter2-music-level-1.wav",
+      "mimeType": "audio/wav",
+      "width": 23040,
+      "height": 32000,
+      "model": "fal-ai/stable-audio-3/medium/text-to-audio",
+      "promptVersion": "shooter2-music-v1",
+      "promptSha256": "350a383d0bf69f2ab2e84520f19aeb9016fa57d96c7af33d19065bada967a5d5",
+      "sha256": "72b4571b0715e63e248184a0a595984b19bb9695a27338bd12c0ea485d8c30b4"
+    },
+    {
+      "role": "fighter2MusicLevel2",
+      "filename": "fighter2-music-level-2.wav",
+      "mimeType": "audio/wav",
+      "width": 32000,
+      "height": 32000,
+      "model": "fal-ai/stable-audio-3/medium/text-to-audio",
+      "promptVersion": "shooter2-music-v1",
+      "promptSha256": "7c3daa22f73fec261e30b7ffebd6ef0afe7d987f0046ff92ceb8efd5dfe1e24e",
+      "sha256": "49b8c0752b651d341cf414207a2a1fd5d978dca1a959ecb3288027aba773d269"
+    },
+    {
+      "role": "fighter2MusicLevel3",
+      "filename": "fighter2-music-level-3.wav",
+      "mimeType": "audio/wav",
+      "width": 26485,
+      "height": 32000,
+      "model": "fal-ai/stable-audio-3/medium/text-to-audio",
+      "promptVersion": "shooter2-music-v1",
+      "promptSha256": "5869b80483473222a695d465a566750a52acb95c39ec274ce7919134ec420d72",
+      "sha256": "5212e7d8192d74b4244f407a479ba1d0c816ab18be11a3f120419106dfdeb317"
+    },
+    {
+      "role": "fighter2Opponent1",
+      "filename": "fighter2-opponent-1.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 1825,
+      "model": "muse-image-2.0",
+      "promptVersion": "fighter2-art-v2",
+      "promptSha256": "2370ff61888c610a864209d4c2e1f67a0d046f2fa4016f71716c5f0066666b9a",
+      "sha256": "2370ff61888c610a864209d4c2e1f67a0d046f2fa4016f71716c5f0066666b9a"
+    },
+    {
+      "role": "fighter2Opponent2",
+      "filename": "fighter2-opponent-2.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 1794,
+      "model": "muse-image-2.0",
+      "promptVersion": "fighter2-art-v2",
+      "promptSha256": "20323d5e985ff810f9e08427f2f957bdfdcdbb58a4890a3e0f47f1f2a2429ca2",
+      "sha256": "20323d5e985ff810f9e08427f2f957bdfdcdbb58a4890a3e0f47f1f2a2429ca2"
+    },
+    {
+      "role": "fighter2Opponent3",
+      "filename": "fighter2-opponent-3.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 1673,
+      "model": "muse-image-2.0",
+      "promptVersion": "fighter2-art-v2",
+      "promptSha256": "4bae0532ecaae586eb8c25df1ac1ed28a995ea342c52834bb43ef9937766f67a",
+      "sha256": "4bae0532ecaae586eb8c25df1ac1ed28a995ea342c52834bb43ef9937766f67a"
+    },
+    {
+      "role": "fighter2Player",
+      "filename": "fighter2-player.webp",
+      "mimeType": "image/webp",
+      "width": 2048,
+      "height": 1296,
+      "model": "muse-image-2.0",
+      "promptVersion": "fighter2-art-v2",
+      "promptSha256": "aaa3a1bca2a617d1e3b7ba981a9d3f1cef84a38c966f9768680828ef284e2bb3",
+      "sha256": "aaa3a1bca2a617d1e3b7ba981a9d3f1cef84a38c966f9768680828ef284e2bb3"
+    },
+    {
+      "role": "generatedPortrait",
+      "filename": "portrait.png",
+      "mimeType": "image/png",
+      "width": 128,
+      "height": 128,
+      "model": "muse-image-2.0",
+      "promptVersion": "built-in-repaint-1",
+      "promptSha256": "a04e9e274452041982466c804014adbcfc21920b7128f55c82b6d173a74712ec",
+      "sha256": "76b5fa023ff4006f34150c64c80b650118486c956d1ee7003fccd91e33cd07a4"
+    },
+    {
+      "role": "generatedPortraitDefeat",
+      "filename": "portrait-defeat.png",
+      "mimeType": "image/png",
+      "width": 128,
+      "height": 128,
+      "model": "muse-image-2.0",
+      "promptVersion": "built-in-repaint-1",
+      "promptSha256": "5ba0720497ea4fa38f9b24a81c20aff0b762149ce613beb4acc5b1ee159d4ef9",
+      "sha256": "f80417a8aa2d4b05ad177a0a925f96560f267f40b913ee8862b93cff9083fd7e"
+    },
+    {
+      "role": "keyArt",
+      "filename": "key-art.png",
+      "mimeType": "image/png",
+      "width": 480,
+      "height": 270,
+      "model": "muse-image-2.0",
+      "promptVersion": "built-in-repaint-1",
+      "promptSha256": "393fcbee56d253c9eb3177f5bf57135db24c5c67e2d9c28b7a2a4e5220c904e2",
+      "sha256": "393fcbee56d253c9eb3177f5bf57135db24c5c67e2d9c28b7a2a4e5220c904e2"
+    },
+    {
+      "role": "storyBoss",
+      "filename": "story-boss.png",
+      "mimeType": "image/png",
+      "width": 840,
+      "height": 360,
+      "model": "muse-image-2.0",
+      "promptVersion": "built-in-repaint-1",
+      "promptSha256": "47811e1867902577ec9c736e61d21c05f65e83986457d540fbc9ad406ad20dd3",
+      "sha256": "154e972ffc0249e226ecfe1a389efb245aef142403d04366e9ca3ca04fcaad60"
+    },
+    {
+      "role": "storyDefeat",
+      "filename": "story-defeat.png",
+      "mimeType": "image/png",
+      "width": 840,
+      "height": 360,
+      "model": "muse-image-2.0",
+      "promptVersion": "built-in-repaint-1",
+      "promptSha256": "33d3c671ffd9f516be209d70a063f5e4669f8e319bcd311e5781641ceb8b420e",
+      "sha256": "73102a20ab0b393a41a3a64e189699c1a80796843785aabfccb3373faf583de3"
+    },
+    {
+      "role": "storyIntro",
+      "filename": "story-intro.png",
+      "mimeType": "image/png",
+      "width": 840,
+      "height": 360,
+      "model": "muse-image-2.0",
+      "promptVersion": "built-in-repaint-1",
+      "promptSha256": "cc7be1ade1916c5f17540f76c57dd90557e16c6fa45de6c5c74a4ae81fe29e88",
+      "sha256": "fdc1f416f6f415429a996ce0b8d7f780aeb3f344d8206bf92455151e659c5871"
+    },
+    {
+      "role": "storyVictory",
+      "filename": "story-victory.png",
+      "mimeType": "image/png",
+      "width": 840,
+      "height": 360,
+      "model": "muse-image-2.0",
+      "promptVersion": "built-in-repaint-1",
+      "promptSha256": "e421fac314fe009716c89ba395ecdbc6fd7e4be367b0f763cd322a99cbe41066",
+      "sha256": "b3f177c47b47447bc6b2ebdaf8e6e2390e25d31f656c57c384fa407a8f887c61"
+    }
+  ]
+}

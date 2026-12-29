@@ -37,8 +37,9 @@ Checklist for a new archetype:
 4. **Prompt template** — `generation/prompts/levels-<id>.md`, teaching the format AND what makes
    it fun. Add the archetype to `design.md`'s menu with controls + floors.
 5. **Golden game** — a complete spec that passes `npx tsx scripts/check-golden.mts <id>` with zero
-   repairs and a 360–540s duration estimate. It becomes a launch title, the few-shot example, and
-   the mock-provider fixture automatically.
+   repairs and a 360–540s duration estimate. It becomes the few-shot example and the mock-provider
+   fixture automatically. Kiosks do not install it: the games they ship with are in
+   `packages/generation/built-ins`.
 6. **UI** — add it to `GAME_KINDS` in `packages/web/src/menu/types.ts` (its sign, and the words
    that can only mean it) and to the types sheet in `packages/web/src/menu/art`. The rest of the
    shell reads `controlHelp` and is archetype-agnostic. Never present unsupported genres as playable options.
@@ -347,7 +348,7 @@ Mechanic-specific action experiments reuse approved base artwork without generat
 The default is mock. Add `--live` to use configured image and design providers; `--game` and `--assets`
 select another saved spec and its approved base sprites. The output contains exact prompts, references,
 raw candidates, normalized accepted actions, review boards/responses and per-invocation costs.
-With the dev server running, preview the default golden source in gameplay at
+With the dev server running (`SPARKADE_EXAMPLE_GAMES=1 npm run dev`), preview the default golden source in gameplay at
 `/?dev=playtest&style=armedClimber&actionRun=my-run`. For another source, also supply `&game=<id>`.
 
 The shared `requiredPlatformerActionPoses` function is the generation/loading contract. Blaster kits

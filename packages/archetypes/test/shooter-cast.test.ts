@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CardContent } from '@sparkade/engine';
 import { INTERNAL_WIDTH } from '@sparkade/shared';
-import { SolidGrid, bossStage, castFormationSpread } from '../src/shooter/cast';
+import { SolidGrid, bossFace, bossStage, castFormationSpread } from '../src/shooter/cast';
 import { shooterFormationBounds } from '../src/shooter/encounters';
 import { drawFlyover, type ShooterFlyover } from '../src/shooter/flyover';
+import { shooter2Archetype } from '../src/shooter2/index';
+import { canvas, shooterEngine, topArt, topSpec } from './shooter-fixtures';
 
 describe('shooter cast', () => {
   it('shows the boss whole in its first phase and most broken in its last', () => {
@@ -41,6 +44,56 @@ describe('shooter cast', () => {
     expect(grid.at(-9, 3)).toBe(true);
     expect(grid.at(0, 40)).toBe(false);
     expect(grid.at(-40, 0)).toBe(false);
+  });
+});
+
+describe('the boss’s own card', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  const PLAYER = { of: 'player' } as unknown as CanvasImageSource;
+  const faces = (startAt: number) => {
+    vi.stubGlobal('document', { createElement: () => canvas() });
+    const { engine, told } = shooterEngine({ portrait: PLAYER });
+    shooter2Archetype(topArt(startAt)).create(engine, topSpec()).start();
+    return told.cards.flat() as CardContent[];
+  };
+
+  it('shows the boss, who speaks there, and the player on every other card', () => {
+    const cards = faces(3);
+    const boss = cards.filter((card) => card.artRole === 'boss');
+    expect(boss).toHaveLength(1);
+    expect(boss[0]!.title).toBe(topSpec().boss.name);
+    expect(boss[0]!.portrait).toMatchObject({ width: 128, height: 128 });
+    const others = [...cards.filter((card) => card !== boss[0]), ...faces(0)];
+    expect(others.length).toBeGreaterThan(1);
+    expect(others.every((card) => card.portrait === PLAYER)).toBe(true);
+  });
+
+  it('is a square round the core that stays inside the picture', () => {
+    for (const core of [
+      { x: 210, y: 130 },
+      { x: 10, y: 5 },
+      { x: 415, y: 255 },
+    ]) {
+      const cuts: number[][] = [];
+      const ctx = { fillRect: () => {}, drawImage: (_: unknown, ...at: number[]) => cuts.push(at) };
+      vi.stubGlobal('document', { createElement: () => ({ getContext: () => ctx }) });
+      const boss = { stages: [canvas()], w: 420, h: 260, core };
+      bossFace(boss, 128);
+      // From the side: more of what is before the core than behind it.
+      bossFace(boss, 128, 0.8);
+      expect(cuts).toHaveLength(2);
+      for (const [x, y, w, h, ...to] of cuts) {
+        expect(w).toBe(h);
+        expect(to).toEqual([0, 0, 128, 128]);
+        expect(Math.min(x!, y!)).toBeGreaterThanOrEqual(0);
+        expect(x! + w!).toBeLessThanOrEqual(420);
+        expect(y! + h!).toBeLessThanOrEqual(260);
+        expect(core.x).toBeGreaterThanOrEqual(x!);
+        expect(core.x).toBeLessThanOrEqual(x! + w!);
+      }
+      expect(cuts[1]![0]).toBeLessThanOrEqual(cuts[0]![0]!);
+    }
   });
 });
 

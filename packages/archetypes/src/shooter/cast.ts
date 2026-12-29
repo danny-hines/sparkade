@@ -53,6 +53,30 @@ export interface ShooterCastArt {
   bossGround?: ShooterFlyover;
 }
 
+/** What is behind a boss's see-through picture on a card. */
+const BOSS_BACK = '#2a1230';
+
+/** The boss's core and what is round it, `size` pixels wide and high: its face on
+ * the card where it speaks. `across`: how far across that square the core is;
+ * a boss seen from the side has its head before it. */
+export function bossFace(
+  { core, w, h, stages }: ShooterCastArt['boss'],
+  size: number,
+  across = 0.5,
+): HTMLCanvasElement {
+  const side = Math.min(w, h) * 0.8;
+  const from = (at: number, whole: number, share: number) =>
+    Math.min(Math.max(at - side * share, 0), whole - side);
+  const [made, ctx] = canvas(size, size);
+  ctx.fillStyle = BOSS_BACK;
+  ctx.fillRect(0, 0, size, size);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  const at = [from(core.x, w, across), from(core.y, h, 0.5)] as const;
+  ctx.drawImage(stages[0]!, ...at, side, side, 0, 0, size, size);
+  return made;
+}
+
 /** The boss picture for the phase it is in, of `phases`. */
 export function bossStage(phase: number, phases: number, stages: number): number {
   if (phases <= 1 || stages <= 1) return 0;

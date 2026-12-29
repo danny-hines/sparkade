@@ -181,7 +181,8 @@ export class Adventure2Game implements GameInstance {
         {
           title: this.spec.boss.name,
           lines: [this.spec.story.bossIntro],
-          portrait: this.engine.portrait,
+          // The guardian speaks on its own card, so it is its face beside the words.
+          portrait: this.view.look.guardianFace() ?? this.engine.portrait,
           artRole: 'boss',
         },
       ],

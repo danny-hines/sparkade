@@ -58,10 +58,12 @@ import {
   platformer2Terrain,
   platformer2TerrainImageModel,
   platformer2TerrainImageSize,
+  platformer2ArtConfig,
   platformer2TextConfig,
   platformer2TextModel,
   wantsLibraryHero,
 } from './platformer2-settings';
+import { platformer2Turn } from './platformer2-turns';
 import { shapePlatformer2Ground } from './platformer2-relief';
 import {
   MOCK_TERRAIN_MODEL,
@@ -98,10 +100,12 @@ import {
   pictureDescription,
   PLATFORMER2_HERO_PROMPT_VERSIONS,
   heroUsageTotals,
+  triesSoFar,
   type HeroBodyPick,
   type HeroKit,
   type MockHeroFail,
   type Platformer2Hero,
+  type Platformer2HeroDeps,
 } from './platformer2-hero';
 import { UnusablePaintingError } from '../assets/shooter2-raster';
 import { diagnosticsForSpec } from './repair-analysis';
@@ -762,6 +766,7 @@ import {
   failingLevelIndexes,
   groupDiagnostics,
   repairMadeProgress,
+  writingCostUsd,
 } from './repair-policy';
 import type { SseHub } from './sse';
 import {
@@ -1327,6 +1332,30 @@ function canonicalLevelsFallback(
   return canonical;
 }
 
+/** Faults that `repairPlatformerExitRoutes` mends without asking anybody. */
+const ROUTE_CODES = new Set([
+  'PLAT_EXIT_UNREACHABLE',
+  'PLAT_SOFTLOCK_REGION',
+  'PLAT_NO_CHECKPOINT',
+]);
+
+/** Whether laying a plain route through the failing levels could be all that is
+ * needed. */
+function onlyRouteFaults(archetype: ArchetypeId, diagnostics: LintError[]): boolean {
+  const indexes = failingLevelIndexes(diagnostics);
+  return (
+    archetype === 'platformer' &&
+    indexes.length > 0 &&
+    diagnostics.every(
+      ({ code, path }) =>
+        ROUTE_CODES.has(code) &&
+        indexes.some(
+          (index) => path === `/levels/${index}` || path.startsWith(`/levels/${index}/`),
+        ),
+    )
+  );
+}
+
 function canonicalLevelFallback(level: unknown, compactError: TileRunsError): unknown {
   if (
     isRecord(level) &&
@@ -1723,6 +1752,20 @@ export class GenerationRunner {
     }
   }
 
+  /** platformer2ArtConfig, or the config as it is when a setting it reads was
+   * edited to something it does not know since this server started. */
+  private platformer2Pictures(
+    config: SparkadeConfig,
+    env?: Record<string, string | undefined>,
+  ): SparkadeConfig {
+    try {
+      return platformer2ArtConfig(config, env);
+    } catch (error) {
+      console.warn('platformer2 setting ignored:', error instanceof Error ? error.message : error);
+      return config;
+    }
+  }
+
   createJob(
     inputs: NewJobInputs,
     options: { defer?: boolean } = {},
@@ -1735,7 +1778,11 @@ export class GenerationRunner {
       .replace(/[^a-z0-9]/g, 'x')}`;
     const jobId = `j-${nanoid(12)}`;
     const seed = randomInt(0, 2147483647);
-    const config = this.configStore.get();
+    // A platformer2 job's pictures have their own model (artImageModel), which
+    // its price snapshot names from the start.
+    const config = wantsLibraryHero(inputs)
+      ? this.platformer2Pictures(this.configStore.get())
+      : this.configStore.get();
     // A platformer2 job that writes with platformer2.textModel is priced with
     // that model's rows from the start, so a cloud host's ledger and spend
     // limits (which read the job's price snapshot) know the model too. A
@@ -2100,9 +2147,16 @@ export class GenerationRunner {
     // stage, reads the stage table as it is.
     const usesTextModel =
       wantsLibraryHero(job) && platformer2TextModel(this.configStore.get(), settingsEnv) !== null;
-    const config = usesTextModel
+    const stagesConfig = usesTextModel
       ? platformer2TextConfig(this.configStore.get(), settingsEnv)
       : this.configStore.get();
+    // platformer2.artImageModel. A cloud job's host wrote the model into
+    // `imageGeneration` when it admitted the job; one admitted before there
+    // was such a setting is finished by the model it was started with.
+    const config =
+      wantsLibraryHero(job) && !this.durable
+        ? this.platformer2Pictures(stagesConfig, settingsEnv)
+        : stagesConfig;
     const snapshot = usesTextModel
       ? { ...PLATFORMER2_TEXT_PRICING, ...this.db.jobPriceSnapshot(jobId) }
       : this.db.jobPriceSnapshot(jobId);
@@ -2345,6 +2399,16 @@ export class GenerationRunner {
       return imageAdapter;
     };
     const imagePrice = mockImages ? 0 : imageSnapshot.perImageUsd;
+    // What was tuned for the model that makes this job's pictures. Only a
+    // platformer2 job asks for them its way; every other job's words and sizes
+    // are what they were.
+    const artProfile = imageModelProfile(
+      wantsLibraryHero(job) ? `meta:${imageSnapshot.model}` : null,
+    ).art;
+    const pictureSize = (size: string | undefined) => {
+      const asked = size ?? imageConfig.size;
+      return asked === undefined ? undefined : (artProfile.sizes[asked] ?? asked);
+    };
     // Mock mode only: SPARKADE_MOCK_IMAGE_DUMP=<dir> writes each image call's
     // prompt and reference there, to check what the art was asked for.
     let mockImageCalls = 0;
@@ -2424,7 +2488,7 @@ export class GenerationRunner {
                                 imageMimeType: 'image/png',
                                 imageFilename: 'reference.png',
                                 outputFormat: 'png',
-                                size: opts.size ?? imageConfig.size,
+                                size: pictureSize(opts.size),
                                 user: gameId,
                               },
                               { signal },
@@ -2433,7 +2497,7 @@ export class GenerationRunner {
                               {
                                 prompt: opts.prompt,
                                 outputFormat: 'png',
-                                size: opts.size ?? imageConfig.size,
+                                size: pictureSize(opts.size),
                                 user: gameId,
                               },
                               { signal },
@@ -2460,7 +2524,7 @@ export class GenerationRunner {
           // for quietly at first and openly in a later pass, and is one picture.
           const { quiet: _quiet, lane: _lane, ...asked } = opts;
           const result = this.durable
-            ? await this.durable.image({ ...asked, size: opts.size ?? imageConfig.size })
+            ? await this.durable.image({ ...asked, size: pictureSize(opts.size) })
             : await localImageCall();
           this.db.insertUsage({
             jobId,
@@ -3000,11 +3064,14 @@ export class GenerationRunner {
       }
       // platformer2.openEarly: the game opens on first results (see the
       // "open early" section near the end of this method). A cloud job opens
-      // at the end of the first pass that has all of level 1, and makes its
-      // art as it always did: no first tries only, no stand-ins.
+      // at the end of the first pass that has all of level 1, with the hero and
+      // the enemies as they are by then: what is still tried again or chosen
+      // from takes their place later. It makes no fewer tries for it and never
+      // opens on stand-ins.
       const opensEarly = libraryHero && !this.durable && platformer2OpensEarly(config, settingsEnv);
       const opensInCloud =
         libraryHero && !!this.durable && platformer2OpensEarly(config, settingsEnv);
+      if (opensInCloud) this.durable?.takesTurns?.(platformer2Turn);
       // The game's asset workspace (staging). A platformer2 job opens it here,
       // before the spec passes, so its early key art can be stored in it;
       // every other job opens it at the asset stage, as before (a job that
@@ -3230,6 +3297,7 @@ export class GenerationRunner {
       // The cover, the portraits and the story scenes look as the game itself
       // does: painted in a game whose own art is, pixel art in the others.
       const artStyle: SpriteStyle = paintedWork ? 'painted' : spriteStyle;
+      const { spelledOut } = artProfile;
 
       // ---- platformer2 recorded music (platformer2.music: generated) -------
       // A level theme and a boss theme from a music model, asked for now, from
@@ -3361,6 +3429,9 @@ export class GenerationRunner {
       type HeroPass = 'whole' | 'first' | 'repair';
       let makeHero:
         ((head: HeadReference | null, pass?: HeroPass) => Promise<Platformer2Hero>) | null = null;
+      /** A cloud job that opens early: the hero from the tries there are, once
+       * only further ones are waited for; null while it cannot be made so. */
+      let heroSoFar: (() => Promise<Platformer2Hero | null>) | null = null;
       /** The reference each hero was made from, for its second pass. */
       const heroHeads = new WeakMap<Platformer2Hero, HeadReference | null>();
       let heroFromPhotoTask: Promise<Platformer2Hero> | null = null;
@@ -3470,12 +3541,20 @@ export class GenerationRunner {
         // once one of its calls is waiting nothing it returns in this pass
         // is kept and it starts no further call.
         let heroCallWaiting = false;
-        const heroCall = async <T>(call: () => Promise<T>): Promise<T> => {
+        // With `openEarly`: what this pass was answered, and whether nothing but
+        // another try of a board is waited for. Then the hero can be made from
+        // the tries there are, for the time being.
+        const heroAnswers = new Map<string, Buffer | readonly FaceMask[]>();
+        let onlyRetriesWait = true;
+        const heroCall = async <T>(call: () => Promise<T>, isRetry = false): Promise<T> => {
           if (heroCallWaiting) throw new PipelineSuspended();
           try {
             return await call();
           } catch (error) {
-            if (error instanceof PipelineSuspended) heroCallWaiting = true;
+            if (error instanceof PipelineSuspended) {
+              heroCallWaiting = true;
+              if (!isRetry) onlyRetriesWait = false;
+            }
             throw error;
           }
         };
@@ -3609,9 +3688,11 @@ export class GenerationRunner {
         // job's edits by a hero image model: those are its host's steps, as
         // they are with a real provider (a forced mock failure stays here).
         const mockEditsHere = !!mockCalls && !(durableEdit && heroImage && !mockFail);
+        const editKey = (request: Parameters<ImageEditFn>[0]) =>
+          heroKey('edit', request.label, request.image, request.prompt);
         const edit: ImageEditFn = (request) =>
           heroCall(async () => {
-            const key = heroKey('edit', request.label, request.image, request.prompt);
+            const key = editKey(request);
             const saved = heroCache.read<Uint8Array>(key);
             if (saved) return Buffer.from(saved);
             let png: Buffer;
@@ -3643,12 +3724,15 @@ export class GenerationRunner {
               png = await serverModelEdit(request);
             }
             heroCache.write(key, png);
+            if (opensInCloud) heroAnswers.set(key, png);
             return png;
-          });
+          }, request.attempt > 0);
         let heroSam: MetaSamAdapter | null = null;
+        const faceKey = (request: Parameters<FaceSegmentFn>[0]) =>
+          heroKey('face', request.label, request.image);
         const segment: FaceSegmentFn = (request) =>
           heroCall(async () => {
-            const key = heroKey('face', request.label, request.image);
+            const key = faceKey(request);
             const saved = heroCache.read<FaceMask[]>(key);
             if (saved) return saved;
             const stage = `segment:${request.label}`;
@@ -3694,6 +3778,7 @@ export class GenerationRunner {
               heroUsage(stage, META_SAM_MODEL, 'meta-sam', META_SAM_PRICE_PER_IMAGE_USD);
             }
             heroCache.write(key, masks);
+            if (opensInCloud) heroAnswers.set(key, masks);
             return masks;
           });
         const ask = (prompt: string): Promise<string> =>
@@ -3783,22 +3868,42 @@ export class GenerationRunner {
             bodyId: pick.entry?.id ?? null,
             headReference: head?.kind ?? null,
           });
+          const deps: Platformer2HeroDeps = {
+            edit,
+            segment,
+            usage,
+            onBust: showBust,
+            // Right whatever else is still waiting: it comes from the
+            // pictures its key names and nothing else.
+            ...(this.durable
+              ? { keep: (key, make) => heroWork.getOrCompute(`v1 ${key}`, make) }
+              : {}),
+          };
+          if (opensInCloud)
+            heroSoFar = async () => {
+              const key = `so far ${madeKey}`;
+              const before = heroCacheFiles.read<Platformer2Hero>(key);
+              if (before) return before;
+              if (!onlyRetriesWait) return null;
+              const tries = triesSoFar(heroAnswers, editKey, faceKey);
+              const soFar = await makePlatformer2Hero(pick, head, heroKit, heroOptions, {
+                ...deps,
+                ...tries.calls,
+                onBust: () => {},
+              }).catch(() => null);
+              // While its other boards wait for another try of the first there
+              // is none, and one that needs the plain head is not shown.
+              if (!tries.whole() || soFar?.record.outcome !== 'generated') return null;
+              const hero = { ...soFar, result: null };
+              heroCacheFiles.write(key, hero);
+              return hero;
+            };
           const made = await makePlatformer2Hero(
             pick,
             head,
             heroKit,
             pass === 'first' ? { ...heroOptions, deadlineMs: 0 } : heroOptions,
-            {
-              edit,
-              segment,
-              usage,
-              onBust: showBust,
-              // Right whatever else is still waiting: it comes from the
-              // pictures its key names and nothing else.
-              ...(this.durable
-                ? { keep: (key, make) => heroWork.getOrCompute(`v1 ${key}`, make) }
-                : {}),
-            },
+            deps,
           );
           // Made while one of its calls was still waiting: not this job's hero.
           if (heroCallWaiting) throw new PipelineSuspended();
@@ -3944,6 +4049,7 @@ export class GenerationRunner {
             undefined,
             kind,
             artStyle,
+            spelledOut,
           );
           const fallbackPrompt = buildKeyArtPolicyFallbackPrompt(
             provisional,
@@ -3952,6 +4058,7 @@ export class GenerationRunner {
             undefined,
             kind,
             artStyle,
+            spelledOut,
           );
           feed('progress', 'Painting the key art alongside the spec passes', undefined, {
             keyArt: 'early-start',
@@ -5313,6 +5420,7 @@ export class GenerationRunner {
             craftBrief,
             libraryKeyArtKind,
             artStyle,
+            spelledOut,
           ),
           policyFallbackPrompt: buildKeyArtPolicyFallbackPrompt(
             spec,
@@ -5321,6 +5429,7 @@ export class GenerationRunner {
             craftBrief,
             libraryKeyArtKind,
             artStyle,
+            spelledOut,
           ),
           label: 'Key art',
           ...(reference ? { reference } : {}),
@@ -5773,6 +5882,7 @@ export class GenerationRunner {
                       undefined,
                       libraryKeyArtKind,
                       artStyle,
+                      spelledOut,
                     ) &&
                   early.fallbackPrompt ===
                     buildKeyArtPolicyFallbackPrompt(
@@ -5782,6 +5892,7 @@ export class GenerationRunner {
                       undefined,
                       libraryKeyArtKind,
                       artStyle,
+                      spelledOut,
                     ) &&
                   (early.reference && keyArtReference
                     ? early.reference.equals(keyArtReference)
@@ -6814,6 +6925,7 @@ export class GenerationRunner {
                 craftBrief,
                 !!adventureReference,
                 artStyle,
+                spelledOut,
               ),
               policyFallbackPrompt: buildStoryArtPolicyFallbackPrompt(
                 spec,
@@ -7743,6 +7855,7 @@ export class GenerationRunner {
                     ...scene,
                     backdrop: spec.backdrop ?? 'the game-specific environment shown in the key art',
                     colors,
+                    spelledOut,
                   });
                   try {
                     await cachedGeneratedAsset({
@@ -10069,6 +10182,30 @@ export class GenerationRunner {
               reason: 'Generated platformer enemy art did not complete',
             }
           : undefined;
+      /** A cloud job that opens early: each enemy as the first of its paintings
+       * that will do, to be met until the review of all of them has chosen. */
+      const showFirstEnemies = async (
+        painting: readonly Promise<{ role: GeneratedPlatformerEnemy; png: Buffer } | null>[],
+        promptHashes: Record<GeneratedPlatformerEnemy, string>,
+      ): Promise<void> => {
+        const painted = (await Promise.allSettled(painting)).flatMap((result) =>
+          result.status === 'fulfilled' && result.value ? [result.value] : [],
+        );
+        await settleAll(
+          GENERATED_PLATFORMER_ENEMIES.map(async (role) => {
+            const first = painted.find((candidate) => candidate.role === role);
+            const asset = PLATFORMER_ENEMY_ASSET_ROLES[role];
+            if (!first || generatedAssetForRole(assetWorkspace.dir, asset)) return;
+            await assetWorkspace.store(
+              asset,
+              first.png,
+              PLATFORMER_ENEMY_PIPELINE_PROMPT_VERSION,
+              sha256(`first of ${promptHashes[role]}`),
+              { early: true },
+            );
+          }),
+        );
+      };
       const platformerEnemyTask =
         spec.archetype === 'platformer'
           ? keyArtTask.then(async (keyArt): Promise<void> => {
@@ -10141,75 +10278,71 @@ export class GenerationRunner {
                   'building-assets',
                   `Painting ${missing.length * 2} enemy candidates in parallel…`,
                 );
-                const candidates = (
-                  await settleAll(
-                    missing.flatMap((role) =>
-                      [1, 2].map(async (index): Promise<EnemyCandidate | null> => {
-                        const id = `${role[0]!.toUpperCase()}${index}`;
-                        let raw: Buffer;
-                        try {
-                          raw = await candidateImage({
-                            role: `platformer-enemy-${role}-${id}`,
-                            label: `${role} candidate ${id}`,
-                            prompt: buildPlatformerEnemyCandidatePrompt({
-                              gameTitle: spec.meta.title,
-                              tagline: spec.meta.tagline,
-                              role,
-                              concept: concepts[role],
-                              colors,
-                              candidateId: id,
-                              style: spriteStyle,
-                            }),
-                            reference: keyArt,
-                            size: '1024x1024',
-                          });
-                        } catch (error) {
-                          throwIfSuspended(error);
-                          if (abort.signal.aborted) throw error;
-                          if (!(error instanceof PipelineError)) throw error;
-                          validationFailure(`platformer-enemy-${role}-${id}`);
-                          emit(
-                            'building-assets',
-                            `${role} candidate ${id} was unavailable; continuing the cast…`,
-                          );
-                          return null;
-                        }
-                        try {
-                          let processed;
-                          try {
-                            processed = await processGeneratedPlatformerEnemy(
-                              raw,
-                              role,
-                              spriteStyle,
-                            );
-                          } catch (initialError) {
-                            throwIfSuspended(initialError);
-                            const recovery = await recoverGeneratedPlatformerGreenPanel(raw);
-                            if (!recovery.recovered) throw initialError;
-                            processed = await processGeneratedPlatformerEnemy(
-                              recovery.image,
-                              role,
-                              spriteStyle,
-                            );
-                          }
-                          return {
-                            id,
-                            role,
-                            concept: concepts[role],
-                            png: processed.png,
-                          };
-                        } catch {
-                          validationFailure(`platformer-enemy-${role}-${id}`);
-                          emit(
-                            'building-assets',
-                            `${role} candidate ${id} failed local sprite validation`,
-                          );
-                          return null;
-                        }
-                      }),
-                    ),
-                  )
-                ).filter((candidate): candidate is EnemyCandidate => candidate !== null);
+                const painting = missing.flatMap((role) =>
+                  [1, 2].map(async (index): Promise<EnemyCandidate | null> => {
+                    const id = `${role[0]!.toUpperCase()}${index}`;
+                    let raw: Buffer;
+                    try {
+                      raw = await candidateImage({
+                        role: `platformer-enemy-${role}-${id}`,
+                        label: `${role} candidate ${id}`,
+                        prompt: buildPlatformerEnemyCandidatePrompt({
+                          gameTitle: spec.meta.title,
+                          tagline: spec.meta.tagline,
+                          role,
+                          concept: concepts[role],
+                          colors,
+                          candidateId: id,
+                          style: spriteStyle,
+                        }),
+                        reference: keyArt,
+                        size: '1024x1024',
+                      });
+                    } catch (error) {
+                      throwIfSuspended(error);
+                      if (abort.signal.aborted) throw error;
+                      if (!(error instanceof PipelineError)) throw error;
+                      validationFailure(`platformer-enemy-${role}-${id}`);
+                      emit(
+                        'building-assets',
+                        `${role} candidate ${id} was unavailable; continuing the cast…`,
+                      );
+                      return null;
+                    }
+                    try {
+                      let processed;
+                      try {
+                        processed = await processGeneratedPlatformerEnemy(raw, role, spriteStyle);
+                      } catch (initialError) {
+                        throwIfSuspended(initialError);
+                        const recovery = await recoverGeneratedPlatformerGreenPanel(raw);
+                        if (!recovery.recovered) throw initialError;
+                        processed = await processGeneratedPlatformerEnemy(
+                          recovery.image,
+                          role,
+                          spriteStyle,
+                        );
+                      }
+                      return {
+                        id,
+                        role,
+                        concept: concepts[role],
+                        png: processed.png,
+                      };
+                    } catch {
+                      validationFailure(`platformer-enemy-${role}-${id}`);
+                      emit(
+                        'building-assets',
+                        `${role} candidate ${id} failed local sprite validation`,
+                      );
+                      return null;
+                    }
+                  }),
+                );
+                if (opensInCloud) await showFirstEnemies(painting, promptHashes);
+                const candidates = (await settleAll(painting)).filter(
+                  (candidate): candidate is EnemyCandidate => candidate !== null,
+                );
 
                 if (candidates.length > 0) {
                   const descriptors: PlatformerEnemyCandidateDescriptor[] = candidates.map(
@@ -12247,6 +12380,19 @@ export class GenerationRunner {
       let platformer2HeroRecord: Platformer2HeroRecord | undefined;
       /** Open early: the tries the first pass left out, made after it is stored. */
       let platformer2HeroRepair: (() => Promise<void>) | null = null;
+      /** A cloud job that opens early: stores the hero from the tries there
+       * are, once, to be played until its last tries are in. */
+      const showHeroSoFar = async (): Promise<void> => {
+        const hero = await heroSoFar?.();
+        if (!hero) return;
+        try {
+          if (!generatedAssetForRole(assetWorkspace.dir, 'platformer2HeroManifest'))
+            await assetWorkspace.storePlatformer2Hero(PLATFORMER2_ARCHETYPE, hero, { early: true });
+          platformer2HeroRecord = hero.record;
+        } catch (error) {
+          console.warn('the hero so far was not kept:', error);
+        }
+      };
       const platformer2HeroTask: Promise<void> = makeHero
         ? (async () => {
             const make = makeHero;
@@ -12266,12 +12412,17 @@ export class GenerationRunner {
               );
             // No photo: the head started from the early key art is kept only
             // with that key art; a repainted key art gets its own head.
-            let hero = await (heroFromPhotoTask ??
+            let hero = await (
+              heroFromPhotoTask ??
               (earlyKeyArtCheck
                 ? earlyKeyArtCheck.then((check) =>
                     check?.kept && check.early.hero ? check.early.hero : fromKeyArt(),
                   )
-                : fromKeyArt()));
+                : fromKeyArt())
+            ).catch(async (error: unknown) => {
+              if (error instanceof PipelineSuspended) await showHeroSoFar();
+              throw error;
+            });
             // Open early made first tries only. A hero those cannot make (it
             // fell back to the plain head) is made whole now, as without the
             // setting. One they can make is stored as it is, and the tries
@@ -12367,9 +12518,10 @@ export class GenerationRunner {
         portraitDefeatTask,
         playerCraftTask,
         ...(paintedWork ? [paintedWork.painted, paintedWork.music] : []),
-        // The other games' story cards wait for the cover; a racer's do not. One
-        // that could not be painted is no reason to lose the game.
-        ...(racing2Work
+        // The other games' story cards wait for the cover; these games' do not
+        // (`flownStoryTask`). One that could not be painted is no reason to lose
+        // the game.
+        ...(fighter2Work || racing2Work || adventure2Work
           ? [
               keyArtTask.catch((error: unknown) => {
                 throwIfSuspended(error);
@@ -12772,6 +12924,14 @@ export class GenerationRunner {
         }
       }
 
+      /** The pictures of the enemies that are met in a platformer's level 1. */
+      const level1Enemies = () => {
+        const met = spec.archetype === 'platformer' ? spec.levels[0]!.entities : [];
+        return GENERATED_PLATFORMER_ENEMIES.filter((role) =>
+          met.some(({ type }) => type === role),
+        ).map((role) => PLATFORMER_ENEMY_ASSET_ROLES[role]);
+      };
+
       /** The end of a cloud pass with work still to come: put the game in
        * place if level 1 is whole, or again if it already is. */
       const openInCloud = async (): Promise<void> => {
@@ -12793,12 +12953,12 @@ export class GenerationRunner {
         const level1IsWhole = openedBy
           ? stored.has(openedBy.art) &&
             (made(openedBy.work.music) || stored.has(openedBy.music.level1))
-          : made(platformer2HeroTask) &&
+          : (made(platformer2HeroTask) || !!platformer2HeroRecord) &&
             made(keyArtTask) &&
             (made(platformerBackdropTask) || stored.has(PLATFORMER_BACKDROP_ASSET_ROLES.level1)) &&
             (made(platformer2TerrainTask) || terrainDone.has(0)) &&
             made(storyAssets.intro) &&
-            made(platformerEnemyTask) &&
+            (made(platformerEnemyTask) || level1Enemies().every((role) => stored.has(role))) &&
             made(platformerPropTask) &&
             made(portraitTask) &&
             // A game opens with its own music (the composed music is in: this
@@ -13408,7 +13568,10 @@ export class GenerationRunner {
     const repairBudgetAvailable = (): boolean => {
       if (!repairContext) return true;
       try {
-        return (this.db.gameCost(repairContext.gameId) ?? 0) < GENERATION.repairCostBudgetUsd;
+        return (
+          writingCostUsd(this.db.usageForGame(repairContext.gameId)) <
+          GENERATION.repairCostBudgetUsd
+        );
       } catch {
         // A telemetry read must not disable validation recovery.
         return true;
@@ -13768,6 +13931,12 @@ export class GenerationRunner {
           started,
           'failed',
         );
+        // The levels as they were can still be mended below, for nothing.
+        const noAnswer =
+          error instanceof TileRunsError ||
+          (error instanceof PipelineError &&
+            ['provider-error', 'call-timeout'].includes(error.code));
+        if (noAnswer && onlyRouteFaults(archetype, diagnostics)) break;
         throw error;
       }
     }
@@ -13807,25 +13976,8 @@ export class GenerationRunner {
     // route through each still-disconnected level. This is preferable to
     // throwing away the complete game (and all of its later image work) over a
     // map-model mistake that repeated repair prompts could not localize.
-    const routeCodes = new Set([
-      'PLAT_EXIT_UNREACHABLE',
-      'PLAT_SOFTLOCK_REGION',
-      'PLAT_NO_CHECKPOINT',
-    ]);
-    const routeIndexes = failingLevelIndexes(diagnostics);
-    const onlyRouteTopologyDiagnostics =
-      archetype === 'platformer' &&
-      routeIndexes.length > 0 &&
-      diagnostics.every(
-        (diagnostic) =>
-          routeCodes.has(diagnostic.code) &&
-          routeIndexes.some(
-            (index) =>
-              diagnostic.path === `/levels/${index}` ||
-              diagnostic.path.startsWith(`/levels/${index}/`),
-          ),
-      );
-    if (onlyRouteTopologyDiagnostics) {
+    if (onlyRouteFaults(archetype, diagnostics)) {
+      const routeIndexes = failingLevelIndexes(diagnostics);
       const before = diagnostics;
       const started = Date.now();
       const routeFallback = repairPlatformerExitRoutes(spec, routeIndexes);

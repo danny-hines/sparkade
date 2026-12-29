@@ -54,6 +54,7 @@ import { BonusWaves } from './bonus';
 import { carriesOn, drawFlyover, flyoverTravel, type ShooterFlyover } from './flyover';
 import {
   ShooterCast,
+  bossFace,
   bossStage,
   castFormationSpread,
   flatCopy,
@@ -88,6 +89,8 @@ const MIN_Y = 30;
 const MAX_Y = 290;
 /** How much higher a V2 ship stays: it is taller, and its flame must show. */
 const V2_FLOOR = 24;
+/** A story card draws its portrait in this many screen pixels. */
+const CARD_PORTRAIT = 64 * DISPLAY_SCALE;
 // A painted boss is nearly four times as wide as the old one, so it is hit far
 // more often: it has more to lose, and its wings are armour.
 const V2_BOSS_Y = 88;
@@ -936,12 +939,14 @@ class ShooterGame implements GameInstance {
       this.phase = 'play';
     };
     if (withCard) {
+      const boss = this.v2?.cast?.boss;
       this.engine.cards.show(
         [
           {
             title: this.spec.boss.name,
             lines: [this.spec.story.bossIntro],
-            portrait: this.engine.portrait,
+            // The boss speaks on its own card, so it is what is seen beside the words.
+            portrait: boss ? bossFace(boss, CARD_PORTRAIT) : this.engine.portrait,
             artRole: 'boss',
           },
         ],

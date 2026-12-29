@@ -646,7 +646,8 @@ export class FighterGame implements GameInstance {
         {
           title: name,
           lines: [line],
-          portrait: this.engine.portrait,
+          // The boss speaks on their own card, so it is their face beside the words.
+          portrait: (boss && this.look?.faceOf?.(ix)) || this.engine.portrait,
           ...(boss ? { artRole: 'boss' as const } : {}),
         },
         ...(this.spec.fighterStyle

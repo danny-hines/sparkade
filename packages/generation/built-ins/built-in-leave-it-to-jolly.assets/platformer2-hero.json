@@ -1,0 +1,1 @@
+{"version":1,"id":"jolly","frame":{"width":156,"height":148,"anchorX":78,"baseline":140},"standingHeight":116,"scales":[1],"animations":{"idle":{"row":0,"frames":12,"frameMs":185,"loop":true},"run":{"row":1,"frames":12,"frameMs":83,"loop":true},"jump":{"row":2,"frames":6,"frameMs":110,"loop":false},"attack":{"row":3,"frames":6,"frameMs":70,"loop":false}},"runCycle":315}

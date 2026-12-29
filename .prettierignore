@@ -5,4 +5,5 @@ data
 playwright-report
 test-results
 packages/generation/golden
+packages/generation/built-ins
 packages/web/public/fonts

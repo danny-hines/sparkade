@@ -56,6 +56,26 @@ export function repairMadeProgress(
   );
 }
 
+/** The steps that write a game's own document. */
+const WRITING_STAGES: ReadonlySet<string> = new Set([
+  'design',
+  'levels',
+  'music',
+  'entities',
+  'repair',
+]);
+/** What writing a game has cost so far, which is what its repairs are held to.
+ * Its pictures and recorded music do not count: they are made meanwhile, and in
+ * a V2 game soon cost more than the whole limit, so that one late wave in a level
+ * ended the game without anybody being asked to move it. */
+export const writingCostUsd = (
+  usage: readonly { stage: string; costUsd: number | null }[],
+): number =>
+  usage.reduce(
+    (sum, { stage, costUsd }) => sum + (WRITING_STAGES.has(stage) ? (costUsd ?? 0) : 0),
+    0,
+  );
+
 /** A surgical owner repair may not use a seemingly-valid patch to rewrite a
  * healthy stage. This is enforced server-side, independently of prompting. */
 export function assertPatchTargetsOwner(

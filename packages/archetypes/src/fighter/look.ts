@@ -66,6 +66,8 @@ export interface FighterLook {
   ending?(won: boolean): void;
   /** The recorded music of a bout, for a game that has any. */
   track?(bout: number): RecordedTrackName;
+  /** The face of who waits in that bout, for a card on which they speak. */
+  faceOf?(bout: number): CanvasImageSource | null;
   /** A new round begins. */
   reset(): void;
   /** How fast time runs, 1 = as usual: a knockout may play slowly. */

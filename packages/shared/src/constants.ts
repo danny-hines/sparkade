@@ -463,7 +463,8 @@ export const GENERATION = {
   hardBudgetMs: 12 * 60 * 1000, // image-aware fail timeout (retryable)
   maxRepairAttemptsPerStage: 2,
   /** Surgical patches are cheap on the default text model. Keep following useful
-   * progress, but cap both calls and cumulative job spend before falling back. */
+   * progress, but cap both calls and what writing the game has cost (not its
+   * pictures or recorded music) before falling back. */
   maxRepairCallsPerAttempt: 8,
   repairCostBudgetUsd: 0.25,
   maxTransientRetriesPerCall: 2,

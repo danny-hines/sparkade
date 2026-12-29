@@ -207,6 +207,16 @@ function jetskiCraftBrief(
 const techniqueOf = (style: SpriteStyle) =>
   style === 'painted' ? 'painting technique' : 'pixel-art technique';
 
+/** For an image model that paints the cover's hero small unless told a size
+ * (its profile's `art.spelledOut`). */
+const LARGE_COVER_HERO =
+  "The player hero is the clear central focal point, large and close to the viewer: standing, running or leaping, the whole figure from hair to shoes fills about three quarters of the picture's height, with the face big enough to read at a glance. Everything else is clearly smaller or farther away.";
+
+/** For an image model that draws what a spoken line mentions: a villain's "No
+ * animal upstages my show!" put a lion in the rabbit's cage. */
+const SAME_CAST =
+  'Everyone and everything else the key art shows stays what it is there: an animal in it is the same kind of animal here, a prop is the same prop. Add no creature or character that is neither in the key art nor named in the scene below; spoken lines are speech, not a list of things to draw.';
+
 export function buildKeyArtPrompt(
   spec: GameSpec,
   hasPlayerPhoto: boolean,
@@ -214,6 +224,7 @@ export function buildKeyArtPrompt(
   playerCraft?: PlayerCraftArtBrief,
   libraryHero?: LibraryHeroReferenceKind,
   style: SpriteStyle = 'pixel',
+  spelledOut = false,
 ): string {
   return [
     libraryHero
@@ -239,7 +250,7 @@ export function buildKeyArtPrompt(
     style === 'painted'
       ? `${PAINTED_PICTURE_LOOK} Expressive characters and a richly detailed, fully painted world.`
       : 'Polished 16-bit console-game illustration: deliberate pixel clusters, crisp silhouettes, expressive characters, rich environmental detail, and cohesive limited colors. It should feel like premium SNES-era box art rendered by a master pixel artist.',
-    'Landscape composition designed to survive a wide banner presentation. Keep every complete face, head, hairstyle, headwear, and essential action inside the middle 60% of the image height; reserve the outer 20% at both the top and bottom for expendable scenery only. Keep the player as the clear central focal point. No UI, screenshot frame, arcade cabinet, text, letters, title, logo, caption, watermark, signature, border, photorealism, blur, or 3D render.',
+    `Landscape composition designed to survive a wide banner presentation. Keep every complete face, head, hairstyle, headwear, and essential action inside the middle 60% of the image height; reserve the outer 20% at both the top and bottom for expendable scenery only. ${spelledOut ? LARGE_COVER_HERO : 'Keep the player as the clear central focal point.'} No UI, screenshot frame, arcade cabinet, text, letters, title, logo, caption, watermark, signature, border, photorealism, blur, or 3D render.`,
   ].join(' ');
 }
 
@@ -256,6 +267,7 @@ export function buildKeyArtPolicyFallbackPrompt(
   playerCraft?: PlayerCraftArtBrief,
   libraryHero?: LibraryHeroReferenceKind,
   style: SpriteStyle = 'pixel',
+  spelledOut = false,
 ): string {
   const canonicalHeroConcept = heroConcept ?? spec.meta.heroConcept;
   return [
@@ -271,7 +283,7 @@ export function buildKeyArtPolicyFallbackPrompt(
     artDirectionBrief(spec),
     playerCraft ? keyArtFallbackCraftBrief(spec, playerCraft, hasPlayerPhoto) : racingCharacterBrief(spec),
     `Create polished landscape key art for a colorful ${spec.archetype} game world using this limited palette: ${spec.palette.join(', ')}.`,
-    'Use a calm, adventurous composition with the player character as the central focal point. Keep every complete face, head, hairstyle, and headwear inside the middle 60% of the image height; reserve the outer 20% at both the top and bottom for expendable scenery only.',
+    `Use a calm, adventurous composition with the player character as the central focal point. Keep every complete face, head, hairstyle, and headwear inside the middle 60% of the image height; reserve the outer 20% at both the top and bottom for expendable scenery only.${spelledOut ? ` ${LARGE_COVER_HERO}` : ''}`,
     style === 'painted'
       ? PAINTED_PICTURE_LOOK
       : 'Premium 16-bit console illustration with crisp pixel clusters, clear silhouettes, and rich environmental detail.',
@@ -286,6 +298,7 @@ export function buildStoryArtPrompt(
   playerCraft?: PlayerCraftArtBrief,
   gameplayHeroReference = false,
   style: SpriteStyle = 'pixel',
+  spelledOut = false,
 ): string {
   const canonicalHeroConcept = heroConcept ?? spec.meta.heroConcept;
   const beat =
@@ -302,7 +315,7 @@ export function buildStoryArtPrompt(
       : playerCraft
         ? 'The TOP PANEL of the reference board is the immutable key-art visual bible and the BOTTOM PANEL is a presentation-scale identity reference for the player craft. Create a new landscape story illustration from the same game; do not copy the panel layout or isolated craft presentation.'
         : 'Using the reference key art as the immutable visual bible, create a new landscape story illustration from the same game.',
-    `Preserve the exact same adult player hero identity—including apparent age, facial geometry, eye size and spacing, nose, mouth, jaw, skin tone, hairline, hairstyle, facial hair, glasses, headwear, and other head accessories—plus costume, villain design, palette, ${techniqueOf(style)}, and world. Never remove a cap or invent hair hidden by it, including in rear views. ${beat}.`,
+    `Preserve the exact same adult player hero identity—including apparent age, facial geometry, eye size and spacing, nose, mouth, jaw, skin tone, hairline, hairstyle, facial hair, glasses, headwear, and other head accessories—plus costume, villain design, palette, ${techniqueOf(style)}, and world. Never remove a cap or invent hair hidden by it, including in rear views.${spelledOut ? ` ${SAME_CAST}` : ''} ${beat}.`,
     wardrobeBrief(canonicalHeroConcept),
     adventureCombatKitBrief(spec),
     artDirectionBrief(spec),

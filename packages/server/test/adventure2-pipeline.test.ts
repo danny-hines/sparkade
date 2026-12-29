@@ -109,6 +109,8 @@ async function make(promptText: string, idempotencyKey: string) {
 
 describe('an adventure2 job on a local server (mock)', () => {
   it('is designed as an adventure, painted, and stored with its two worlds', async () => {
+    // A cover that came after everything else was left out of a real game.
+    vi.stubEnv('SPARKADE_MOCK_IMAGE_DELAY', '^adventure2-cover$=18000');
     const { spec, art, usage, painted, roles } = await make(
       'A baker explores a castle that is asleep by day and awake by night.',
       'adventure2-local',
@@ -154,6 +156,7 @@ describe('an adventure2 job on a local server (mock)', () => {
     // would play.
     expect(painted.filter((name) => name.startsWith('adventure2-ground'))).toHaveLength(12);
     expect(painted).toContain('adventure2-cover');
+    expect(roles).toContain('keyArt');
     // The portraits are its own as well: one is cut from the hero's sheet.
     expect(painted).toContain('adventure2-sad');
     expect(painted.filter((name) => !name.startsWith('adventure2-'))).toEqual([]);

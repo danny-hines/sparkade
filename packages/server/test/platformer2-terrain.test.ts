@@ -455,6 +455,90 @@ describe('cutting a painting back into the level', () => {
       }
   });
 
+  it('keeps a purple thing inside the ground, and still cuts away air', async () => {
+    const { tile, strips } = layout;
+    const strip = strips[0]!;
+    // Ground with ground on every side, and ground with air over it.
+    const at = (wanted: (tx: number, ty: number) => boolean) => {
+      for (let ty = 1; ty < cells.length - 1; ty++)
+        for (let tx = strip.from + 1; tx < strip.to - 1; tx++)
+          if (cells[ty]![tx] === '#' && wanted(tx, ty)) return { tx, ty };
+      throw new Error('no such ground');
+    };
+    const inside = at((tx, ty) =>
+      [-1, 0, 1].every((dy) => cells[ty + dy]!.slice(tx - 1, tx + 2) === '###'),
+    );
+    const top = at((tx, ty) => cells[ty - 1]!.slice(tx - 1, tx + 2) === '...');
+    const cut = async (spot: { tx: number; ty: number }, rgb: number[], from: number) => {
+      const { layer, checks } = await cutTerrainLayer(
+        cells,
+        layout,
+        await changed((data, width) => {
+          // Half a tile wide, from `from` down to the middle of the tile.
+          for (let y = Math.round(from * tile); y < tile / 2; y++)
+            for (let x = Math.round(tile / 4); x < (3 * tile) / 4; x++) {
+              const px = strip.x + (spot.tx - strip.from) * tile + x;
+              data.set(rgb, ((strip.y + spot.ty * tile + y) * width + px) * 3);
+            }
+        }),
+      );
+      const { data, info } = await sharp(layer).raw().toBuffer({ resolveWithObject: true });
+      const i =
+        ((spot.ty * tile + Math.round(0.4 * tile)) * info.width +
+          spot.tx * tile +
+          Math.round(tile / 2)) *
+        4;
+      return { pixel: [...data.subarray(i, i + 4)], bare: checks.blocksBarePct };
+    };
+    const purple = [178, 72, 198];
+    expect(await cut(inside, purple, 0.25)).toEqual({ pixel: [...purple, 255], bare: 0 });
+    // The bare key colour is a gap the painter left, wherever it is.
+    expect((await cut(inside, [255, 0, 255], 0.25)).pixel[3]).toBe(0);
+    // Purple that is open to the air is the soft edge of that air.
+    expect((await cut(top, purple, 0)).pixel[3]).toBe(0);
+  });
+
+  it('shows spikes up to the rim of their pit, and cuts what stands over it', async () => {
+    const { tile, strips } = layout;
+    const strip = strips[0]!;
+    // A level of its own shape: a pit one tile deep, and one three tiles deep.
+    const ty = cells.findIndex((row) => row.slice(strip.from + 1, strip.to - 1).includes('!'));
+    const tx = cells[ty]!.indexOf('!', strip.from + 1);
+    const deep = (depth: number, ledge: boolean) =>
+      cells.map((row, y) => {
+        const wall = y >= ty - depth ? '#' : '.';
+        const air = ledge && y === ty - 2 ? '=' : '.';
+        const over = y < ty ? air : y === ty ? '!' : '#';
+        return `${row.slice(0, tx - 2)}${wall}${wall}${over}${wall}${wall}${row.slice(tx + 3)}`;
+      });
+    /** Whether paint `up` tiles over the hazard is kept, of a spike 2.5 tall. */
+    const shown = async (depth: number, up: number, ledge = false) => {
+      const spike = await changed((data, width) => {
+        for (let y = Math.round(-2.5 * tile); y < tile; y++)
+          for (let x = 0; x < tile; x++) {
+            const middle = x > tile / 3 && x < (2 * tile) / 3;
+            const px = strip.x + (tx - strip.from) * tile + x;
+            const own = middle || y >= 0 ? [200, 40, 30] : [255, 0, 255];
+            data.set(own, ((strip.y + ty * tile + y) * width + px) * 3);
+          }
+      });
+      const { layer } = await cutTerrainLayer(deep(depth, ledge), layout, spike);
+      const { data, info } = await sharp(layer).raw().toBuffer({ resolveWithObject: true });
+      const at = Math.round((ty - up) * tile) * info.width + tx * tile + Math.round(tile / 2);
+      return data[at * 4 + 3]! > 0;
+    };
+    expect(await shown(1, 0.8)).toBe(true);
+    expect(await shown(1, 1.2)).toBe(false);
+    // Never more than a tile, however deep the pit; and a little in the open.
+    expect(await shown(3, 0.8)).toBe(true);
+    expect(await shown(3, 1.2)).toBe(false);
+    expect(await shown(0, 0.2)).toBe(true);
+    expect(await shown(0, 0.8)).toBe(false);
+    // A platform right over the pit: its painted underside stays out of it.
+    expect(await shown(1, 0.6, true)).toBe(true);
+    expect(await shown(1, 0.85, true)).toBe(false);
+  });
+
   describe('where two strips meet', () => {
     // The second strip repainted: a flat colour, but for one upright band of
     // the shared stretch left exactly as the first strip painted it.

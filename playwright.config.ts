@@ -10,7 +10,8 @@ const shellPort = process.env.SPARKADE_E2E_SHELL_PORT ?? '5198';
 const api = `http://127.0.0.1:${apiPort}`;
 
 // e2e runs against demo mode (mock provider) with an isolated data dir so the
-// library always starts as exactly the six golden games. Dev/CI only — never on the Pi.
+// library always starts as the five built-in games and the six examples the dev
+// pages play. Dev/CI only — never on the Pi.
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 120_000,
@@ -27,7 +28,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      // Wipes .e2e-data first (fresh library = exactly the five golden games).
+      // Wipes .e2e-data first (fresh library = the built-in and the example games).
       command: 'node tests/e2e/e2e-server.mjs --fresh',
       url: `${api}/api/system/info`,
       timeout: 300_000,
@@ -37,6 +38,7 @@ export default defineConfig({
         SPARKADE_DATA: join(root, '.e2e-data'),
         SPARKADE_PORT: apiPort,
         SPARKADE_PROVIDER: 'mock',
+        SPARKADE_EXAMPLE_GAMES: '1',
         SPARKADE_FORCE_PI: '1',
         // E2E is strictly local and must never publish mock games to the live site.
         SPARKADE_PUBLIC_ORIGIN: '',

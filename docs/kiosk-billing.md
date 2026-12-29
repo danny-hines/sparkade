@@ -75,6 +75,11 @@ reservation because the request may have been charged; they still count against 
 retry or model fallback gets its own reservation. A workflow replay that reuses a saved result
 does not add a charge. Requests rejected before HTTP dispatch release their reservations.
 
+A painting that is late is ordered a second time beside the first (at most five times a game). The
+second copy passes the same budgets, request limit, and key as any other request, and a game never
+waits or fails because it was refused: the first order is waited for instead. The copy that was not
+used is cancelled and keeps its reservation. `generation_requests.second_copies` counts them.
+
 Use **Budgets and request limit** to set optional daily and weekly USD caps and a concurrent request
 limit. Blank means no additional cap; a $0 budget pauses paid requests. Existing global/per-kiosk
 capacity limits and website spending limits still apply. Shared-key limits affect both website and

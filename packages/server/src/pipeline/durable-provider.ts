@@ -12,6 +12,7 @@ import {
 } from '../providers/meta-sam';
 import { mockGeneratedImage } from '../assets/game-art';
 import { mockHeadEdit } from '../assets/character-pipelines';
+import { hedged } from '../providers/hedge';
 import { editImageWith, parseImageEditModel } from '../providers/image-edit';
 import {
   FAL_MUSIC_CLIP_USD,
@@ -27,11 +28,65 @@ import { mockHShooter2Painting } from './hshooter2-paint';
 import { mockRacing2Painting } from './racing2-paint';
 import { mockShooter2Painting } from './shooter2-paint';
 
+/** How late a painting is before a second copy of the order is sent beside it,
+ * for the painters it is worth it for: a cent a picture, and now and then an
+ * order that never comes. Of 590 orders timed by 2026-12-28, 585 came within
+ * 40 s (half within 10) and five hung for 56 to 120 s, which held up about
+ * every third game. `muse-image-1.0` is the slower of the two, 10 to 45 s. A
+ * painter that is not listed is waited for. */
+const SECOND_COPY_AFTER_MS: Readonly<Record<string, number>> = {
+  'muse-image-2.0': 35_000,
+  'muse-image-1.0': 45_000,
+};
+/** The longest a painting is waited for, both copies together. Well inside the
+ * time a cloud host gives one step, so that an order that hangs is given up
+ * here and made again by the host. */
+const PAINTING_LIMIT_MS = 120_000;
+
+export interface ProviderTaskHost {
+  /** A painting is late: may a second copy of it be sent? Asked at most once a
+   * painting, and true is one more picture to pay for. Without it, no second
+   * copy is ever sent. */
+  secondCopy?: () => boolean | Promise<boolean>;
+}
+
+/** `SPARKADE_IMAGE_SECOND_REQUEST_MS` sets another wait for every painter that
+ * has one, and 0 turns second copies off, as on a local server. */
+function secondCopyAfterMs(model: string): number {
+  const usual = SECOND_COPY_AFTER_MS[model] ?? 0;
+  const set = process.env.SPARKADE_IMAGE_SECOND_REQUEST_MS?.trim();
+  return usual && set ? Math.max(0, Number(set) || 0) : usual;
+}
+
+/** One painting, from whichever of its orders comes first. `ordered` is how
+ * many were sent. The one that was not used is cancelled, and whether Meta
+ * charges for it is not known: the caller counts it as paid, so that a game's
+ * recorded cost is never under what was spent. */
+async function orderPainting<T>(
+  model: string,
+  limitMs: number,
+  host: ProviderTaskHost,
+  order: (options: { signal: AbortSignal; timeoutMs: number }) => Promise<T>,
+): Promise<{ painting: T; ordered: number }> {
+  const started = Date.now();
+  let ordered = 1;
+  const painting = await hedged(
+    (signal) => order({ signal, timeoutMs: Math.max(1000, limitMs - (Date.now() - started)) }),
+    {
+      afterMs: host.secondCopy ? secondCopyAfterMs(model) : 0,
+      allow: host.secondCopy,
+      onSecond: () => ordered++,
+    },
+  );
+  return { painting, ordered };
+}
+
 /** One external request, called only inside a durable workflow step. */
 export async function executeProviderTask(
   task: ProviderTask,
   config: SparkadeConfig,
   gameId: string,
+  host: ProviderTaskHost = {},
 ): Promise<ProviderResult> {
   if (task.kind === 'text') {
     const { provider } = stageProvider(config, task.stage);
@@ -104,12 +159,18 @@ export async function executeProviderTask(
           }
         : {}),
     };
-    // Well inside the time a cloud host gives one step, so that a call that
-    // hangs is given up here and asked for again by the host.
-    const answer = await editImageWith(parseImageEditModel(task.request.model), request, {
-      timeoutMs: 120_000,
-    });
-    return { kind: 'image-edit', image: answer.png.toString('base64'), costUsd: answer.costUsd };
+    const model = parseImageEditModel(task.request.model);
+    const { painting, ordered } = await orderPainting(
+      model.model,
+      PAINTING_LIMIT_MS,
+      host,
+      (options) => editImageWith(model, request, options),
+    );
+    return {
+      kind: 'image-edit',
+      image: painting.png.toString('base64'),
+      costUsd: painting.costUsd === null ? null : painting.costUsd * ordered,
+    };
   }
   if (task.kind === 'music') {
     const { prompt, seconds, model } = task.request;
@@ -135,14 +196,21 @@ export async function executeProviderTask(
     outputFormat: 'png' as const,
     user: gameId,
   };
-  const result = task.request.reference
-    ? await adapter.edit({
-        ...request,
-        image: Buffer.from(task.request.reference, 'base64'),
-        imageMimeType: 'image/png',
-      })
-    : await adapter.generate(request);
-  return { kind: 'image', image: result.image.toString('base64'), imageCount: result.imageCount };
+  const reference = task.request.reference && Buffer.from(task.request.reference, 'base64');
+  const { painting, ordered } = await orderPainting(
+    config.imageGeneration.model,
+    config.imageGeneration.timeoutMs ?? PAINTING_LIMIT_MS,
+    host,
+    (options) =>
+      reference
+        ? adapter.edit({ ...request, image: reference, imageMimeType: 'image/png' }, options)
+        : adapter.generate(request, options),
+  );
+  return {
+    kind: 'image',
+    image: painting.image.toString('base64'),
+    imageCount: painting.imageCount * ordered,
+  };
 }
 
 export function providerUsageEvent(

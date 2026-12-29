@@ -7,14 +7,16 @@
 // throw away the slow ones that were about to answer, so a late request is
 // left running and the same request is sent once more beside it. Whichever
 // answers first is used and the other is cancelled.
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 export interface HedgeOptions {
   /** How long the first request may run before the second is sent (ms). */
   afterMs: number;
   /** Cancels both requests. */
   signal?: AbortSignal;
-  /** Asked when the first request is late: false leaves it to run alone. */
-  allow?: () => boolean;
+  /** Asked when the first request is late: false, or a question that fails,
+   * leaves it to run alone. */
+  allow?: () => boolean | Promise<boolean>;
   /** The second request has been sent. */
   onSecond?: () => void;
 }
@@ -38,14 +40,32 @@ export function hedged<T>(
     let running = 0;
     let done = false;
     const errors: { first?: { error: unknown }; second?: { error: unknown } } = {};
+    // Whose key a request is sent with and which spending limits it passes are
+    // known from where it was made (base.ts, request-policy.ts). The second is
+    // made from a timer, and must have the first one's.
+    const asTheFirst = AsyncLocalStorage.snapshot();
+    const sendSecond = () => {
+      // The first may have answered while the question was being asked.
+      if (done || options.signal?.aborted) return;
+      options.onSecond?.();
+      start('second');
+    };
+    const askForSecond = () => {
+      if (done || options.signal?.aborted) return;
+      const allowed = options.allow?.() ?? true;
+      if (typeof allowed === 'boolean') {
+        if (allowed) sendSecond();
+      } else
+        allowed.then(
+          (yes) => {
+            if (yes) sendSecond();
+          },
+          () => {},
+        );
+    };
     const late =
       options.afterMs > 0 && Number.isFinite(options.afterMs)
-        ? setTimeout(() => {
-            if (done || options.signal?.aborted) return;
-            if (options.allow && !options.allow()) return;
-            options.onSecond?.();
-            start('second');
-          }, options.afterMs)
+        ? setTimeout(() => asTheFirst(askForSecond), options.afterMs)
         : undefined;
     const onAbort = () => {
       for (const controller of controllers) controller.abort();

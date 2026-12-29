@@ -17,6 +17,8 @@ export class HookPilot extends Pilot {
    * lead to is on the move too. */
   private errand = { why: '', till: 0, vain: false };
   private resets = 0;
+  /** The side it steps to from a charge, and when it last did. */
+  private dodge = { side: 1, at: -9 };
 
   constructor(
     override readonly sim: HookSim,
@@ -85,9 +87,20 @@ export class HookPilot extends Pilot {
       // From the middle of the tile, as the way was found.
       if (way[0]?.do !== 'walk')
         this.steps.unshift({ do: 'walk', x: cell(p.x), y: cell(p.y), w: 0 });
+      this.straighten(this.steps);
     }
-    const step = this.steps[0];
-    if (!step) return STILL;
+    // On to the next step at once: a stop at every tile would start the walk anew.
+    for (let step = this.steps[0]; step; step = this.steps[0]) {
+      const input = this.carryOut(step);
+      if (input) return input;
+      this.straighten(this.steps);
+    }
+    return STILL;
+  }
+
+  /** What a step takes, or null when it is done. */
+  private carryOut(step: HookStep): SimInput | null {
+    const p = this.sim.hero;
     if (step.do === 'hook') {
       if (this.thrown) {
         this.thrown = false;
@@ -100,25 +113,18 @@ export class HookPilot extends Pilot {
       this.thrown = true;
       return { ...STILL, x: step.dx, y: step.dy, tool: true };
     }
-    const reach = isRim(step.x, step.y) ? 40 : 0;
-    const ox = step.x === 0 ? -reach : step.x === 31 ? reach : 0;
-    const oy = step.y === 0 ? -reach : step.y === 15 ? reach : 0;
-    const [dx, dy] = [at(step.x) + ox - p.x, at(step.y) + oy - p.y];
-    if (Math.hypot(dx - ox, dy - oy) > 40) {
+    if (this.astray(step)) {
       this.steps = [];
       return STILL;
     }
     // Standing still in the middle of the tile, before a throw.
     const throws = this.steps[1]?.do === 'hook';
-    const least = sim.slick && !throws ? 3 : 1.4;
-    if (Math.abs(dx) < least && Math.abs(dy) < least) {
-      if (throws && Math.hypot(p.vx, p.vy) > 5) return STILL;
-      this.steps.shift();
-      return STILL;
-    }
-    const ahead = sim.glide;
-    const x = sign(dx - p.vx * ahead, least);
-    return x ? { ...STILL, x } : { ...STILL, y: sign(dy - p.vy * ahead, least) };
+    const input = this.walkTo(step, throws);
+    if (input) return input;
+    // On ice it waits there till it stands; elsewhere it does at once.
+    if (throws && this.sim.slick && Math.hypot(p.vx, p.vy) > 5) return STILL;
+    this.steps.shift();
+    return null;
   }
 
   // ---- fighting
@@ -127,7 +133,7 @@ export class HookPilot extends Pilot {
   protected override nearest(): { foe: Foe; d: number } | null {
     const { sim } = this;
     const near = super.nearest();
-    if (!near || sim.room.bars === 'foes' || near.d < 30) return near;
+    if (!near || sim.room.bars === 'foes' || near.d < (this.busy ? 48 : 30)) return near;
     return sim.clear(0, sim.hero, near.foe, 'hero', 6) ? near : null;
   }
 
@@ -141,13 +147,9 @@ export class HookPilot extends Pilot {
     const { sim } = this;
     const p = sim.hero;
     const [dx, dy] = [foe.x - p.x, foe.y - p.y];
-    const face = {
-      x: Math.abs(dx) > Math.abs(dy) * 0.4 ? Math.sign(dx) : 0,
-      y: Math.abs(dy) > Math.abs(dx) * 0.4 ? Math.sign(dy) : 0,
-    };
     const still = foe.kind === 'archer';
-    if ((foe.state === 'wind' || foe.state === 'lunge') && !still && d < 58)
-      return { ...STILL, x: -face.x, y: -face.y };
+    const back = still ? null : this.backOff(foe, d);
+    if (back) return back;
     const straight = sim.clear(0, p, foe, 'hero', 6);
     if (sim.hasTool && foe.stun <= 0 && d > 26 && d < SURE) {
       // Whoever carries a shield or stands across a drop; now and then another.
@@ -155,8 +157,8 @@ export class HookPilot extends Pilot {
       const aim = best ? this.aimAt(foe) : null;
       if (aim) return { ...STILL, ...aim, tool: true };
     }
-    if (d < 30) return { ...STILL, ...face, hit: p.again <= 0 };
-    if (straight && !still) return { ...STILL, x: sign(dx), y: sign(dy) };
+    if (d < 30) return { ...STILL, ...this.towards(dx, dy), hit: p.again <= 0 };
+    if (straight && !still) return { ...STILL, ...this.towards(dx, dy) };
     // To somewhere it can be hooked from.
     return (
       this.wayTo(`hook ${foe.kind}`, (x, y) => {
@@ -186,10 +188,6 @@ export class HookPilot extends Pilot {
     const p = sim.hero;
     const [dx, dy] = [b.x - p.x, b.y - p.y];
     const d = Math.hypot(dx, dy);
-    const face = {
-      x: Math.abs(dx) > Math.abs(dy) * 0.4 ? Math.sign(dx) : 0,
-      y: Math.abs(dy) > Math.abs(dx) * 0.4 ? Math.sign(dy) : 0,
-    };
     if (b.state !== 'reel') {
       const near = this.nearest();
       if (near && near.d < 34 && b.state !== 'charge') return this.fight(near.foe, near.d);
@@ -201,7 +199,10 @@ export class HookPilot extends Pilot {
     if (b.state === 'dragged') return STILL;
     if (b.state !== 'reel') return this.lure(b, d);
     if (b.hp <= 0) return this.dragIn(b);
-    if (b.bare) return d < 34 ? { ...STILL, ...face, hit: p.again <= 0 } : this.near(b);
+    if (b.bare) {
+      if (d >= 34) return this.near(b);
+      return { ...STILL, ...(d < 14 ? {} : this.towards(dx, dy)), hit: p.again <= 0 };
+    }
     if (d > 26 && d < SURE) {
       const aim = this.aimAt(b);
       if (aim) return { ...STILL, ...aim, tool: true };
@@ -247,7 +248,7 @@ export class HookPilot extends Pilot {
   private near(b: Guardian): SimInput {
     const { sim } = this;
     const p = sim.hero;
-    if (sim.clear(0, p, b, 'hero', 6)) return { ...STILL, x: sign(b.x - p.x), y: sign(b.y - p.y) };
+    if (sim.clear(0, p, b, 'hero', 6)) return { ...STILL, ...this.towards(b.x - p.x, b.y - p.y) };
     return this.wayTo('near', (x, y) => Math.hypot(x - b.x, y - b.y) < 2.4 * T) ?? this.away();
   }
 
@@ -255,11 +256,16 @@ export class HookPilot extends Pilot {
     const { sim } = this;
     const p = sim.hero;
     const [s, c] = [Math.sin(b.aim), Math.cos(b.aim)];
-    const side = s * (p.x - b.x) - c * (p.y - b.y) > 0 ? 1 : -1;
     const way = (k: number) => ({ x: sign(s * k, 0.4), y: sign(-c * k, 0.4) });
-    const to = way(side);
-    const clear = sim.free(0, p.x + to.x * 14, p.y + to.y * 14, 6, 'hero');
-    return { ...STILL, ...(clear ? to : way(-side)) };
+    const free = (k: number, far: number) =>
+      sim.free(0, p.x + way(k).x * far, p.y + way(k).y * far, 6, 'hero');
+    // The side it is on, if there is room: made up its mind, it stays with that.
+    if (sim.time - this.dodge.at > 0.1) {
+      const side = s * (p.x - b.x) - c * (p.y - b.y) > 0 ? 1 : -1;
+      this.dodge.side = free(side, 14) ? side : -side;
+    }
+    this.dodge.at = sim.time;
+    return free(this.dodge.side, 3) ? { ...STILL, ...way(this.dodge.side) } : STILL;
   }
 
   /** From across a drop, one pull and it is in it. */

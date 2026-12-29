@@ -232,7 +232,10 @@ describe('platformer-only rules apply to a platformer2 job', () => {
     const validate = async () => {
       const runner = Object.create(GenerationRunner.prototype) as GenerationRunner;
       Object.assign(runner, {
-        db: { gameCost: () => 0.25, insertRepairEvent: (event: never) => events.push(event) },
+        db: {
+          usageForGame: () => [{ stage: 'levels', costUsd: 0.25 }],
+          insertRepairEvent: (event: never) => events.push(event),
+        },
       });
       return (
         runner as unknown as {

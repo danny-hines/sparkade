@@ -34,6 +34,9 @@ export interface PlatformerBackdropPromptOptions {
   sceneBeat: string;
   backdrop: string;
   colors: string;
+  /** The painted plate only: ask outright for a light lower half (the image
+   * model's profile, `art.spelledOut`). */
+  spelledOut?: boolean;
 }
 
 function clean(value: string, max = 500): string {
@@ -65,6 +68,11 @@ export function buildPlatformerBackdropPrompt(options: PlatformerBackdropPromptO
 const PAINTED_BACKDROP_STYLE =
   'A richly detailed hand-painted digital illustration at the full resolution of this picture, with fine brushwork and smooth shading. This is NOT pixel art: no visible square pixels, no blocky clusters, no dithering, no retro game look; no photorealism or 3D rendering.';
 
+/** For a model that makes "quiet haze" dark at night, where a dark-clothed hero
+ * is lost in front of it. */
+const LIGHT_LOWER_HALF =
+  "The characters are dark-outlined and stand in front of the lower half of this picture, so that half must be LIGHT, at night and indoors as well: from the middle of the picture down, the scenery dissolves into a pale glowing mist, lit by the place's own light and clearly brighter than the sky above it, with nothing dark and nothing important in it.";
+
 /** The painted plate's prompt: the far scenery of the place only, hazier with
  * distance and fading out where the ground will cover it, so the painted
  * ground and the characters in front stand out without the game darkening
@@ -77,7 +85,7 @@ export function buildPaintedPlatformerBackdropPrompt(
   const finale = options.role === 'boss';
   return [
     'Paint a very wide panoramic BACKGROUND PLATE for a side-scrolling platform game: the far scenery of one place, seen from the side, with nobody in it.',
-    'Use the attached key art only as a reference for the world: its era, architecture, materials, mood and colours. Do NOT copy its drawing technique; it is pixel art and this picture is not. Ignore every hero, villain, creature, vehicle, face or other subject in it, and never repeat or allude to one of them in the scenery.',
+    `Use the attached key art only as a reference for the world: its era, architecture, materials, mood and colours. ${options.spelledOut ? 'Take nothing else from it.' : 'Do NOT copy its drawing technique; it is pixel art and this picture is not.'} Ignore every hero, villain, creature, vehicle, face or other subject in it, and never repeat or allude to one of them in the scenery.`,
     `Game: ${clean(options.gameTitle, 80)} — ${clean(options.tagline, 120)}.`,
     finale
       ? 'This is the final arena: build the climax from dramatic weather, light, architecture and scale alone. Do not show or hint at the opponent: no giant figure, eye, face, statue, mural, shadow or shape resembling a living being.'
@@ -85,7 +93,7 @@ export function buildPaintedPlatformerBackdropPrompt(
     `Kind of place: ${clean(options.backdrop, 80)}. Colour direction: ${clean(options.colors, 300)}.`,
     "The game's ground, platforms, hero and enemies are painted separately and drawn IN FRONT of this picture, so paint only what is FAR AWAY. Top to bottom: sky (or ceiling) with weather and light; far landmarks; a middle-distance band of scenery. Nothing near the camera: no close plants, rocks, fences, floor, ledge, platform or anything a player could stand on.",
     'Use strong atmospheric perspective: the farther a thing is, the paler, hazier and softer it is. Keep the whole picture softer, lower in contrast and less saturated than a foreground painting would be, with no hard dark outlines, so the sharp colourful ground and characters in front stand out against it at a glance.',
-    'The bottom third is mostly hidden behind the ground: let the scenery fade there into simple quiet haze with nothing important in it. The picture scrolls sideways as the player travels: spread the landmarks along its whole width, and keep them away from the far left and right edges.',
+    `${options.spelledOut ? LIGHT_LOWER_HALF : 'The bottom third is mostly hidden behind the ground: let the scenery fade there into simple quiet haze with nothing important in it.'} The picture scrolls sideways as the player travels: spread the landmarks along its whole width, and keep them away from the far left and right edges.`,
     PAINTED_BACKDROP_STYLE,
     'Scenery only. No hero, person, creature, enemy, vehicle, item, text, letters, numbers, logo, UI, watermark, signature, frame or border.',
     'One continuous picture filling the whole canvas edge to edge. Not a sprite sheet, collage or set of panels.',

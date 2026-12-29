@@ -1,5 +1,5 @@
 // Dev-only playtest harness (http://localhost:5173/?dev=playtest&arch=hshooter):
-// boots a golden game straight into the real GameHost with a keyboard
+// boots a golden game (installed with SPARKADE_EXAMPLE_GAMES=1) straight into the real GameHost with a keyboard
 // InputBroker — no pipeline, no menu. Pass `&game=<id>` to load a saved game,
 // or `&auto=1` to skip cards and run the attract AI for a hands-free visual
 // check. Audio is on by default (engine defaults); pass `&mute=1` for silent
@@ -76,6 +76,25 @@ const ADVENTURE2_KEYS = {
     'Two-worlds adventure · arrows walk · Z swings · X crosses over once you can · A sets the room right · right Shift shows the map',
   hook: 'Hook adventure · arrows walk · Z swings · X throws the hook once you have it · A sets the room right · right Shift shows the map',
 };
+
+/** `&level=`: a platformer always opens on its first level, so that one is
+ * swapped here for the one asked for (3: the boss room). */
+function startingAt(archetype: Archetype, at: number | undefined): Archetype {
+  if (!at) return archetype;
+  return {
+    ...archetype,
+    create: (engine, spec) => {
+      const game = archetype.create(engine, spec);
+      const levels = game as unknown as { enterLevel(ix: number): void };
+      const enter = levels.enterLevel.bind(game);
+      levels.enterLevel = (ix) => {
+        levels.enterLevel = enter;
+        enter(ix === 0 ? at : ix);
+      };
+      return game;
+    },
+  };
+}
 
 /** `&track=flat`: the first level becomes an empty floor with one two-tile
  * step, so a run cycle, a jump and an attack can be judged with nothing in
@@ -269,12 +288,15 @@ export function PlaytestScreen(): ComponentChildren {
         if (params.get('track') === 'flat' && isPlatformerFamily(spec.archetype))
           spec = flatPlatformerTrack(spec);
         let hero: HeroCharacter | null = null;
+        let stored: Archetype | null = null;
         if (spec.archetype === 'platformer2' && gameId && !params.get('body')) {
-          // A stored platformer2 game: its own hero, loaded exactly as the play
-          // screen loads it (plain-head mannequin, reported, if it fails).
+          // A stored platformer2 game: its own hero and painted ground, loaded
+          // exactly as the play screen loads them (plain-head mannequin,
+          // reported, if the hero fails).
           const { loadStoredPlatformer2 } = await import('../platformer2-hero');
-          const loaded = await loadStoredPlatformer2(gameId, spec);
+          const loaded = await loadStoredPlatformer2(gameId, spec, undefined, detail?.assets);
           hero = loaded.hero;
+          stored = loaded.archetype;
           setArtNote(
             `platformer2 · stored hero ${hero.manifest.id} · sheet scale ${hero.scale}` +
               (loaded.error ? ` · built-in fallback: ${loaded.error.message}` : ''),
@@ -319,6 +341,12 @@ export function PlaytestScreen(): ComponentChildren {
           };
           setStarts(places.map((to) => ({ to, href: at(to) })));
         };
+        if (stored && gameId && detail) {
+          const { loadRecordedMusic } = await import('../recorded-music');
+          recordedMusic = await loadRecordedMusic(gameId, detail.assets);
+          stored = startingAt(stored, startAt);
+          offerStarts();
+        }
         if (spec.archetype === 'fighter2' && gameId && detail) {
           const { loadRecordedMusic } = await import('../recorded-music');
           shooterV2 = await (
@@ -447,6 +475,7 @@ export function PlaytestScreen(): ComponentChildren {
           archetype:
             bout?.archetype ??
             shooterV2 ??
+            stored ??
             (hero ? platformer2Archetype(hero) : runtimeArchetypes[spec.archetype]),
           input,
           likeness,

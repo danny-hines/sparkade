@@ -18,7 +18,9 @@ import type { GameMetaFile, SparkadeConfig } from '@sparkade/shared';
 import type { ProviderTask } from '../src/pipeline/durable-pass';
 import { executeProviderTask } from '../src/pipeline/durable-provider';
 import { OWN_PORTRAIT_VERSION, sadPrompt } from '../src/pipeline/own-portraits';
+import { mockHeroCalls } from '../src/pipeline/platformer2-hero';
 import { resolvedPlatformer2Settings } from '../src/pipeline/platformer2-settings';
+import { platformer2Turn } from '../src/pipeline/platformer2-turns';
 import { generateFalMusic } from '../src/providers/fal-music';
 import {
   GOOGLE_IMAGE_URL,
@@ -422,6 +424,89 @@ describe('a platformer2 job as cloud passes that opens early (mock)', () => {
     );
   }, 240_000);
 
+  it('opens on the first hero and enemies that will do, and ends as it would have', async () => {
+    // One of the hero's boards has to be tried again, and of each enemy there is
+    // one painting for a long time.
+    const again = (task: ProviderTask) => /\/try-[1-9]/.test(roleOf(task));
+    const second = (task: ProviderTask) => /^platformer-enemy-.*2$/.test(roleOf(task));
+    const make = async (openEarly: boolean) => {
+      const config = await hostConfig({ openEarly });
+      const offers: { waits: string[]; art: Record<string, string>; pending: string[] }[] = [];
+      const run = await runAsCloudPasses(
+        config,
+        async (task, gameId) => {
+          const answer = await executeProviderTask(task, config, gameId);
+          if (answer.kind !== 'image-edit' || !/jump\+idle\/try-0/.test(roleOf(task)))
+            return answer;
+          const { image, width, height } =
+            task.kind === 'image-edit' ? task.request : ({} as never);
+          const bad = await mockHeroCalls('first-try').edit({
+            label: roleOf(task),
+            image: Buffer.from(image!, 'base64'),
+            prompt: '',
+            width,
+            height,
+            board: 1,
+            attempt: 0,
+          });
+          return { ...answer, image: bad.toString('base64') };
+        },
+        true,
+        {
+          hold: (task) => again(task) || second(task) || later(task),
+          onPass: ({ state, files, pending }) => {
+            if (!state.early) return;
+            const raw = files[`games/${state.job!.gameId}/assets/manifest.json`]!;
+            const { assets } = JSON.parse(Buffer.from(raw, 'base64').toString()) as {
+              assets: { role: string; sha256: string }[];
+            };
+            offers.push({
+              waits: pending.map(roleOf),
+              art: Object.fromEntries(assets.map(({ role, sha256 }) => [role, sha256])),
+              pending: state.early.pending,
+            });
+          },
+        },
+      );
+      const { assets } = run.read<{ assets: { role: string; sha256: string }[] }>(
+        'assets/manifest.json',
+      );
+      return {
+        offers,
+        meta: run.read<GameMetaFile>('meta.json'),
+        art: Object.fromEntries(assets.map(({ role, sha256 }) => [role, sha256])),
+        asked: run.tasks.map((task) => `${task.kind}:${roleOf(task)}`).sort(),
+      };
+    };
+    const early = await make(true);
+    const [first] = early.offers;
+    expect(first!.waits).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/jump\+idle\/try-1/),
+        'platformer-enemy-walker-W2',
+      ]),
+    );
+    const hero = 'platformer2HeroSheet1x';
+    for (const role of [...PLATFORMER2_HERO_ROLES, 'platformerEnemyWalker'])
+      expect(first!.art, role).toHaveProperty(role);
+    // Nobody waits for what they can play with already.
+    expect(first!.pending).not.toContain('platformerEnemyWalker');
+    expect(first!.pending).not.toContain(hero);
+    // The retry is worn once it is in, and only then: nothing goes back and forth.
+    const worn = [...early.offers.map(({ art }) => art[hero]), early.art[hero]];
+    expect(new Set(worn).size).toBe(2);
+    expect(worn.lastIndexOf(worn[0]!)).toBeLessThan(worn.indexOf(early.art[hero]!));
+    expect(early.meta.platformer2Hero?.retries).toMatchObject({ wanted: 1, made: 1 });
+
+    const whole = await make(false);
+    expect(whole.offers).toEqual([]);
+    expect(early.asked).toEqual(whole.asked);
+    // The rest is painted after the cover, which each game's own seed colours.
+    expect(Object.keys(early.art).sort()).toEqual(Object.keys(whole.art).sort());
+    for (const role of PLATFORMER2_HERO_ROLES) expect(early.art[role], role).toBe(whole.art[role]);
+    expect(early.meta.platformerEnemyArt).toEqual(whole.meta.platformerEnemyArt);
+  }, 240_000);
+
   it('paints while the recorded music is still being made, and opens once it is in', async () => {
     const config = await hostConfig({ openEarly: true });
     const passes: { waits: string[]; early: boolean }[] = [];
@@ -458,6 +543,35 @@ describe('a platformer2 job as cloud passes that opens early (mock)', () => {
     expect(whole.offered).toBe(false);
     expect(early.asked).toEqual(whole.asked);
   }, 240_000);
+
+  it('takes in what level 1 needs before anything else', () => {
+    for (const role of [
+      'keyArt',
+      'level',
+      'boss',
+      'portrait',
+      'storyIntro',
+      'hero-repaint:character-sheet',
+      'hero-repaint:run/try-1',
+      'platformer2-terrain-level-1',
+      'platformerBackdropLevel1',
+      'platformer-enemy-walker-W1',
+      'platformer-prop-board',
+      'platformer-fixture-board',
+    ])
+      expect(platformer2Turn(role), role).toBe(0);
+    // The boss is painted after the story's picture of it.
+    expect(platformer2Turn('storyBoss')).toBe(1);
+    for (const role of [
+      'platformer2-terrain-level-2',
+      'platformer2-terrain-boss',
+      'platformerBackdropLevel3',
+      'platformer-boss-B1',
+      'portrait-defeat',
+      'storyVictory',
+    ])
+      expect(platformer2Turn(role), role).toBe(2);
+  });
 
   it('leaves the opened game in the checkpoint when a later piece fails the attempt', async () => {
     const config = await hostConfig({ openEarly: true });

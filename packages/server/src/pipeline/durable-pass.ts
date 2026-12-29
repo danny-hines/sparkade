@@ -56,6 +56,8 @@ export type ProviderTask =
   | { id: string; kind: 'music'; request: DurableMusicRequest };
 export type ProviderResult =
   | { kind: 'text'; response: CompleteResponse }
+  /** `imageCount` is how many pictures were paid for, a second copy of a late
+   * order included; so is the `costUsd` of an image edit. */
   | { kind: 'image'; image: string; imageCount: number }
   | { kind: 'segment'; masks: SegmentationMaskRecord[] }
   /** `costUsd` is what the provider's own answer says the call cost. */

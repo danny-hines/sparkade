@@ -486,12 +486,23 @@ function lookAt(input: Raw, output: Raw, cell: Cell, whole: boolean) {
   const { x: hx, y: hy, r } = cell.ball;
   const nearHead = (x: number, y: number) => (x - hx) ** 2 + (y - hy) ** 2 < (r * 1.7) ** 2;
   const neck = Math.round(hy + r * 1.6);
+  /** Whether the figure sent is at each of the places `outline` looks at: asked
+   * for hundreds of moves of the other one. */
+  let sent: boolean[] | null = null;
   const outline = (dx: number, dy: number) => {
     let both = 0;
     let either = 0;
-    for (let y = Math.max(cell.y, neck); y < Math.min(H, cell.y + cell.h + 12); y += 2)
-      for (let x = Math.max(0, cell.x - 24); x < Math.min(W, cell.x + cell.w + 24); x += 2) {
-        const mine = !isGreen(input.data, (y * W + x) * 3);
+    const [top, bottom] = [Math.max(cell.y, neck), Math.min(H, cell.y + cell.h + 12)];
+    const [left, right] = [Math.max(0, cell.x - 24), Math.min(W, cell.x + cell.w + 24)];
+    if (!sent) {
+      sent = [];
+      for (let y = top; y < bottom; y += 2)
+        for (let x = left; x < right; x += 2) sent.push(!isGreen(input.data, (y * W + x) * 3));
+    }
+    let at = 0;
+    for (let y = top; y < bottom; y += 2)
+      for (let x = left; x < right; x += 2) {
+        const mine = sent[at++]!;
         const ox = Math.min(W - 1, Math.max(0, x + dx));
         const oy = Math.min(H - 1, Math.max(0, y + dy));
         const theirs = !background((oy * W + ox) * 3);
@@ -795,11 +806,14 @@ export function headColor(
   const y1 = Math.min(height, Math.ceil(y + radius));
   const x0 = Math.max(0, Math.floor(x - radius));
   const x1 = Math.min(width, Math.ceil(x + radius));
+  // The same for every row, and most of the work.
+  const across: number[] = [];
+  for (let bx = x0; bx < x1; bx++) across.push(weight((bx + 0.5 - x) / scale));
   for (let by = y0; by < y1; by++) {
     const wy = weight((by + 0.5 - y) / scale);
     for (let bx = x0; bx < x1; bx++) {
       const p = (by * width + bx) * 4;
-      const w = wy * weight((bx + 0.5 - x) / scale);
+      const w = wy * across[bx - x0]!;
       full += w;
       if (!rgba[p + 3]) continue;
       for (let c = 0; c < 3; c++) sums[c]! += rgba[p + c]! * w;

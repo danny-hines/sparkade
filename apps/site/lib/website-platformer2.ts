@@ -28,6 +28,7 @@ import { defaultConfig } from '@sparkade/server/storage/config';
 import {
   resolvedPlatformer2Settings,
   SERVER_HERO_IMAGE_MODEL,
+  platformer2ArtConfig,
   platformer2HeroStyle,
 } from '@sparkade/server/pipeline/platformer2-settings';
 import { imageEditKeySet, parseImageEditModel } from '@sparkade/server/providers/image-edit';
@@ -74,7 +75,9 @@ export function hostedPlatformer2Config(
       ? settings.heroImageModel
       : SERVER_HERO_IMAGE_MODEL;
   return {
-    ...config,
+    // Its pictures come from the model its own settings name, whatever a pass
+    // or a retry of this job finds deployed later.
+    ...platformer2ArtConfig({ ...config, platformer2: settings }, {}),
     platformer2: {
       ...settings,
       openEarly: false,

@@ -157,7 +157,8 @@ public final class MainActivity extends Activity {
                     String mime = filename.endsWith(".js") ? "application/javascript"
                             : filename.endsWith(".css") ? "text/css" : filename.endsWith(".json") ? "application/json"
                             : filename.endsWith(".png") ? "image/png" : filename.endsWith(".webp") ? "image/webp" : filename.endsWith(".svg") ? "image/svg+xml"
-                            : filename.endsWith(".woff2") ? "font/woff2" : filename.endsWith(".mp3") ? "audio/mpeg" : "text/html";
+                            : filename.endsWith(".woff2") ? "font/woff2" : filename.endsWith(".mp3") ? "audio/mpeg"
+                            : filename.endsWith(".wav") ? "audio/wav" : "text/html";
                     WebResourceResponse response = new WebResourceResponse(mime, "UTF-8", getAssets().open("www" + filename));
                     Map<String, String> headers = new HashMap<>();
                     headers.put("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'");

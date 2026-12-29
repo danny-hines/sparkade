@@ -13,6 +13,7 @@ headshots/
 install/
 node_modules/
 packages/cli/
+packages/generation/built-ins/
 packages/generation/test/
 packages/server/test/
 packages/server/dist/

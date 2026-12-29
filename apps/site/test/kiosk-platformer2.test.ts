@@ -208,6 +208,25 @@ describe('a kiosk job', () => {
     expect(state.pricing['muse-ember-1.1']).toBeDefined();
   });
 
+  it('is painted and priced by Muse Image 2.0 when its art is painted; a platformer job is not', () => {
+    const painted = {
+      ...ON,
+      ...KEYS,
+      SPARKADE_PLATFORMER2_BACKDROPS: 'painted',
+      SPARKADE_PLATFORMER2_SPRITE_STYLE: 'painted',
+    };
+    for (const name of ['BACKDROPS', 'SPRITE_STYLE'])
+      vi.stubEnv(`SPARKADE_PLATFORMER2_${name}`, 'painted');
+    const { state } = newKioskJob(input(NEW_KIOSK), undefined, painted);
+    expect(state.config?.imageGeneration.model).toBe('muse-image-2.0');
+    expect(state.imagePricing).toEqual({ model: 'muse-image-2.0', perImageUsd: 0.01 });
+    // A kiosk that cannot play platformer2 yet.
+    const old = newKioskJob(input(), undefined, painted).state;
+    expect(old.job?.requestedArchetype).toBe('platformer');
+    expect(old.config?.imageGeneration.model).toBe('muse-image-1.0');
+    expect(old.imagePricing?.model).toBe('muse-image-1.0');
+  });
+
   it('tells the kiosk at once that a painted platformer is coming: its loading room opens', () => {
     const { state } = newKioskJob(input(NEW_KIOSK), undefined, { ...ON, ...KEYS });
     expect(state.events).toHaveLength(1);

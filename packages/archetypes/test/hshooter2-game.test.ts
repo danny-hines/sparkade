@@ -1,6 +1,7 @@
 // The painted horizontal shooter with no pictures: a whole game from the first
 // cave to the boss's end, and what a cave asks of those who fly in it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CardContent } from '@sparkade/engine';
 import { hshooter2Archetype } from '../src/hshooter2/index';
 import { shipOutline } from '../src/hshooter2/ship';
 import { drawStrip } from '../src/hshooter2/strip';
@@ -54,6 +55,22 @@ describe('a painted horizontal shooter', () => {
     expect([...levels]).toEqual([0, 1, 2, 3]);
     expect(game.result).not.toBeNull();
     expect(game.hud.score).toBeGreaterThan(0);
+  });
+
+  it('shows the boss on the card where it speaks, and the player on every other', () => {
+    const PLAYER = { of: 'player' } as unknown as CanvasImageSource;
+    const cards = [0, 3].flatMap((at) => {
+      const { engine, told } = shooterEngine({ portrait: PLAYER });
+      hshooter2Archetype(sideArt(at)).create(engine, sideSpec()).start();
+      return told.cards.flat() as CardContent[];
+    });
+    const boss = cards.filter((card) => card.artRole === 'boss');
+    expect(boss).toHaveLength(1);
+    expect(boss[0]!.title).toBe(sideSpec().boss.name);
+    expect(boss[0]!.portrait).toMatchObject({ width: 128, height: 128 });
+    const others = cards.filter((card) => card !== boss[0]);
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.every((card) => card.portrait === PLAYER)).toBe(true);
   });
 
   it('keeps two beam ships out of each other and out of the rock', () => {

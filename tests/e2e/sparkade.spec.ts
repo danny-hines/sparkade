@@ -26,13 +26,13 @@ test('boots to the machine; key screens produce no uncaught console errors', asy
   await page.goto('/');
   await expect(page.locator('.menu-title')).toHaveText('SPARKADE');
   await expect(opening(page)).toBeVisible();
-  await expect(page.locator('.menu-down')).toContainText('PLAY ONE OF THE 6');
+  await expect(page.locator('.menu-down')).toContainText('PLAY ONE OF THE 11');
 
-  // the six golden games, one press down
+  // the five built-in games and the six examples, one press down
   await tap(page, 'ArrowDown');
   await expect(chosenTile(page)).toBeVisible();
-  await expect(page.locator('.menu-tile')).toHaveCount(6);
-  await expect(placeInRow(page)).toHaveText('1 OF 6');
+  await expect(page.locator('.menu-tile')).toHaveCount(11);
+  await expect(placeInRow(page)).toHaveText('1 OF 11');
   await tap(page, 'KeyA');
   await expect(page.locator('.menu-more-kind')).toContainText('BUILT IN');
   await expect(page.locator('.menu-action')).toHaveText(['PLAY', 'HIGH SCORES']);
@@ -220,7 +220,7 @@ test('keyboard-only: create at the machine → honest progress → ready → pla
   // guaranteed shell escape: hold START ~2.3s → back to the library, at this game
   await hold(page, 'Enter', 2400);
   await expect(chosenTile(page)).toBeVisible({ timeout: 10_000 });
-  await expect(placeInRow(page)).toHaveText('1 OF 7');
+  await expect(placeInRow(page)).toHaveText('1 OF 12');
   await expect(page.locator('.menu-keys')).toContainText('PLAY');
 
   expect(errors).toEqual([]);
@@ -269,13 +269,13 @@ test('generation progress survives a page reload (durable jobs)', async ({ page 
         }),
       { timeout: 120_000 },
     )
-    .toBeGreaterThanOrEqual(8); // 6 goldens + 2 generated
+    .toBeGreaterThanOrEqual(13); // 5 built-in + 6 examples + 2 generated
 });
 
 test('delete flow: Cancel is the default; hold-A deletes', async ({ page }) => {
   await toLibrary(page); // the newest generated game
   const countBefore = Number((await placeInRow(page).textContent())!.split(' ').at(-1));
-  expect(countBefore).toBeGreaterThanOrEqual(7);
+  expect(countBefore).toBeGreaterThanOrEqual(12);
   const title = await chosenTitle(page).textContent();
   await tap(page, 'KeyA'); // Play | High Scores | Put it online | Delete
 

@@ -34,7 +34,12 @@ vi.mock('../lib/generation/storage', () => ({
   cleanPrivate: async () => {},
 }));
 
-import { ensureGenerationSchema, getJob } from '../lib/generation/store';
+import {
+  ensureGenerationSchema,
+  getJob,
+  SECOND_COPIES_PER_GAME,
+  takeSecondCopy,
+} from '../lib/generation/store';
 import { runProviderRequest } from '../lib/generation/steps';
 import { POST } from '../app/api/generation/v1/[...path]/route';
 import {
@@ -325,6 +330,101 @@ describe.skipIf(!enabled)('kiosk billing with isolated PostgreSQL and mocked pro
     });
     expect(requests).toHaveLength(3);
     expect(await context.sql`SELECT * FROM generation_slots`).toEqual([]);
+  });
+
+  /** A job with paintings to make, and a painter that answers only `answers`. */
+  async function latePaintings(key: string, count: number, answers: (order: number) => boolean) {
+    const id = await credential();
+    await assignKioskMetaCredential('admin-a', 'kiosk-a', id);
+    const jobId = (await (await createJob(key)).json()).job.id as string;
+    const names = Array.from({ length: count }, (_, n) => `painting-${n}`);
+    for (const name of names) {
+      context.blobs.set(name, {
+        id: name,
+        kind: 'image',
+        request: { prompt: 'Test', role: 'keyArt', label: name },
+      });
+      await context.sql`INSERT INTO generation_requests(job_id,request_id,request_url)
+        VALUES(${jobId},${`1:${name}`},${name})`;
+    }
+    const keys: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init: RequestInit) => {
+        keys.push(new Headers(init.headers).get('authorization')!);
+        if (answers(keys.length)) return Promise.resolve(imageResponse());
+        return new Promise((_, reject) =>
+          init.signal!.addEventListener('abort', () => reject(new Error('aborted'))),
+        );
+      }),
+    );
+    vi.stubEnv('SPARKADE_IMAGE_SECOND_REQUEST_MS', '60');
+    return { id, jobId, names, keys };
+  }
+
+  it('orders a late painting once more, on the same key, and counts both as spent', async () => {
+    const { id, jobId, keys } = await latePaintings('late', 1, (order) => order === 2);
+    await runProviderRequest(jobId, 1, 'painting-0');
+    expect(keys).toEqual([`Bearer ${keyA}`, `Bearer ${keyA}`]);
+    const [saved] = await context.sql`SELECT * FROM generation_requests WHERE job_id=${jobId}`;
+    // Two copies of one order, not two of its four attempts.
+    expect(saved).toMatchObject({ provider_attempts: 1, second_copies: 1 });
+    expect(context.blobs.get(String(saved!.result_url))).toMatchObject({ kind: 'image' });
+    const [usage] = await context.sql`SELECT event FROM generation_usage WHERE job_id=${jobId}`;
+    expect(usage!.event).toMatchObject({ costUsd: 0.02, failed: false });
+    // The cancelled order gives its place back and stays reserved: Meta may bill it.
+    await vi.waitFor(async () => {
+      const summary = (await metaSpendSummaries([id]))[id]!;
+      expect(summary.activeRequests).toBe(0);
+      expect(summary.periods.lifetime).toEqual({ spent: 0.01, reserved: 0.01 });
+    });
+    expect(await context.sql`SELECT * FROM generation_slots`).toEqual([]);
+  });
+
+  it('waits for the first order when the key has no room for a second', async () => {
+    const { id, jobId, keys } = await latePaintings('no-room', 1, () => false);
+    await setMetaKeyLimits('admin-a', id, { dailyUsd: '0.01', weeklyUsd: '', concurrency: '' });
+    let answer!: () => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => {
+        keys.push('sent');
+        return new Promise((resolve) => {
+          answer = () => resolve(imageResponse());
+        });
+      }),
+    );
+    const made = runProviderRequest(jobId, 1, 'painting-0');
+    await vi.waitFor(async () =>
+      expect(
+        (await context.sql`SELECT second_copies FROM generation_requests`)[0]!.second_copies,
+      ).toBe(1),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    answer();
+    await made;
+    expect(keys).toEqual(['sent']);
+    expect((await getJob(jobId))!.status).toBe('queued');
+    expect((await metaSpendSummaries([id]))[id]!.periods.lifetime).toEqual({
+      spent: 0.01,
+      reserved: 0,
+    });
+  });
+
+  it('orders no more second copies than a game may have, however many are late at once', async () => {
+    const { jobId, names } = await latePaintings('slow-day', 12, () => true);
+    const taken = await Promise.all(names.map((name) => takeSecondCopy(jobId, 1, `1:${name}`)));
+    expect(taken.filter(Boolean)).toHaveLength(SECOND_COPIES_PER_GAME);
+    const [sum] = await context.sql`SELECT sum(second_copies)::int AS copies
+      FROM generation_requests WHERE job_id=${jobId}`;
+    expect(sum!.copies).toBe(SECOND_COPIES_PER_GAME);
+  });
+
+  it('orders none for a game that is no longer being made', async () => {
+    const { jobId } = await latePaintings('canceled', 1, () => true);
+    expect(await takeSecondCopy(jobId, 2, '1:painting-0')).toBe(false);
+    await context.sql`UPDATE generation_jobs SET status='canceled' WHERE id=${jobId}`;
+    expect(await takeSecondCopy(jobId, 1, '1:painting-0')).toBe(false);
   });
 
   it('isolates preview assignments and refuses an unsupported generation backend', async () => {

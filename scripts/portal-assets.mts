@@ -1,12 +1,12 @@
-// Build from repository goldens/defaults, never from a developer's data or credentials.
+// Build from the repository's built-in games/defaults, never from a developer's data or credentials.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { archetypes } from '@sparkade/archetypes';
+import { runtimeArchetypes } from '@sparkade/archetypes';
 import type { CloudGameBundle } from '@sparkade/shared';
 import { Db } from '../packages/server/src/storage/db';
-import { GameFiles, seedGoldenGames } from '../packages/server/src/storage/files';
+import { GameFiles, seedBuiltInGames } from '../packages/server/src/storage/files';
 import { defaultConfig } from '../packages/server/src/storage/config';
 import { bundleAssets } from '../packages/web/src/portal-runtime';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -25,10 +25,10 @@ rmSync(seed, { recursive: true, force: true });
 mkdirSync(seed, { recursive: true });
 const db = new Db(seed),
   files = new GameFiles(seed);
-seedGoldenGames(
+seedBuiltInGames(
   files,
   db,
-  Object.fromEntries(Object.values(archetypes).map((a) => [a.id, a.version])),
+  Object.fromEntries(Object.values(runtimeArchetypes).map((a) => [a.id, a.version])),
 );
 const games = db.listGames();
 mkdirSync(join(destination, 'portal-games'), { recursive: true });

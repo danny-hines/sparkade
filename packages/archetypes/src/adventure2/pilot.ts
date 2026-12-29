@@ -19,6 +19,14 @@ export class Pilot {
   /** A run of keys to see through, before anything else. */
   protected run: Iterator<SimInput, void> | null = null;
   protected was = '';
+  /** The way it faces in a fight (see `towards`), and when it last did. */
+  private heading = { across: false, at: -9 };
+  /** In a fight, till whoever it is with is well away. */
+  protected busy = false;
+  /** Where it last ran to in the last fight. */
+  private fled = STILL;
+  /** Backing off from a blow, till it is well out of reach. */
+  private backing = false;
   /** Rooms in the order they were first stood in. */
   route: string[] = [];
   lastRoom = '';
@@ -47,7 +55,8 @@ export class Pilot {
     if (going) return going;
     if (sim.guardian) return this.fightGuardian();
     const near = this.nearest();
-    if (near && (near.d < 62 || sim.room.bars === 'foes')) {
+    this.busy = !!near && near.d < (this.busy ? 90 : 62);
+    if (near && (this.busy || sim.room.bars === 'foes')) {
       this.plan = [];
       return this.fight(near.foe, near.d);
     }
@@ -70,6 +79,35 @@ export class Pilot {
       .map((foe) => ({ foe, d: Math.hypot(foe.x - p.x, foe.y - p.y) }))
       .sort((a, b) => a.d - b.d);
     return list[0] ?? null;
+  }
+
+  /** Straight at something that moves. The way it faces, across or not, is kept
+   * till that is well off: else it turns to and fro at every step. */
+  protected towards(dx: number, dy: number): { x: number; y: number } {
+    const { sim, heading: was } = this;
+    const d = Math.hypot(dx, dy);
+    if (d < 2) return { x: 0, y: 0 };
+    const least = sim.time - was.at > 0.1 ? 0.9 : was.across ? 0.6 : 1.4;
+    was.across = Math.abs(dx) >= Math.abs(dy) * least;
+    was.at = sim.time;
+    const x = was.across
+      ? Math.max(Math.abs(dx), Math.abs(dy))
+      : Math.min(Math.abs(dx), Math.abs(dy) * 0.8);
+    const long = Math.hypot(x, dy);
+    return { x: (Math.sign(dx) * x) / long, y: dy / long };
+  }
+
+  /** Out of reach of a blow that is coming, and there it waits for it. */
+  protected backOff(foe: Foe, d: number): SimInput | null {
+    if (foe.state !== 'wind' && foe.state !== 'lunge') {
+      this.backing = false;
+      return null;
+    }
+    if (d < 58) this.backing = true;
+    else if (d > 66) this.backing = false;
+    const { x, y } = this.sim.hero;
+    if (this.backing) return { ...STILL, ...this.towards(x - foe.x, y - foe.y) };
+    return d < 74 ? STILL : null;
   }
 
   // ---- getting about
@@ -109,46 +147,91 @@ export class Pilot {
       if (!way)
         throw new Error(`no way on from ${here} in room ${this.lastRoom} (${sim.room.kind})`);
       this.plan = way;
+      this.straighten(way);
       this.stonesWere = this.stones();
     }
-    const step = this.plan[0];
-    if (!step) return STILL;
+    // On to the next step at once: a stop at every tile would start the walk anew.
+    for (let step = this.plan[0]; step; step = this.plan[0]) {
+      const input = this.take(step);
+      if (input) return input;
+      this.straighten(this.plan);
+    }
+    return STILL;
+  }
+
+  /** What a step takes, or null when it is done. */
+  private take(step: Step): SimInput | null {
+    const { sim } = this;
+    const p = sim.hero;
     if (step.do === 'cross') {
       if (sim.w === step.w) {
         this.plan.shift();
-        return STILL;
+        return null;
       }
-      return { ...STILL, tool: p.crossed <= 0 };
+      if (p.crossed > 0) return STILL;
+      // Without a stop, as the way goes on over there.
+      const on = this.plan[1];
+      const way = on?.do === 'walk' && !sim.slick ? this.walkTo(on) : null;
+      return { ...(way ?? STILL), tool: true };
     }
     if (step.do === 'push') {
       if (this.stones() !== this.stonesWere) {
         this.stonesWere = this.stones();
         this.plan.shift();
-        return STILL;
+        return null;
       }
       return { ...STILL, x: step.dx, y: step.dy };
     }
-    const reach = isRim(step.x, step.y) ? 40 : 0;
-    const [ox, oy] = [
-      step.x === 0 ? -reach : step.x === 31 ? reach : 0,
-      step.y === 0 ? -reach : step.y === 15 ? reach : 0,
-    ];
-    const dx = at(step.x) + ox - p.x;
-    const dy = at(step.y) + oy - p.y;
-    if (Math.hypot(dx - ox, dy - oy) > 40) {
+    if (this.astray(step)) {
       this.plan = [];
       return STILL;
     }
-    const least = this.sim.slick ? 3 : 1.4;
-    if (Math.abs(dx) < least && Math.abs(dy) < least) {
-      this.plan.shift();
-      if (sim.w !== step.w) this.plan = [];
-      return STILL;
+    const input = this.walkTo(step);
+    if (input) return input;
+    this.plan.shift();
+    if (sim.w !== step.w) this.plan = [];
+    return null;
+  }
+
+  private sees({ x, y }: { x: number; y: number }, r = 6): boolean {
+    return this.sim.clear(this.sim.w, this.sim.hero, { x: at(x), y: at(y) }, 'hero', r);
+  }
+
+  /** Too far from the tile it is to go to next, and not in sight of it. */
+  protected astray(step: { x: number; y: number }): boolean {
+    const { x, y } = this.sim.hero;
+    return Math.hypot(at(step.x) - x, at(step.y) - y) > 40 && !this.sees(step);
+  }
+
+  /** To the middle of a tile, or out by a door; null once there. */
+  protected walkTo(step: { x: number; y: number }, exact = false): SimInput | null {
+    const { sim } = this;
+    const p = sim.hero;
+    const reach = isRim(step.x, step.y) ? 40 : 0;
+    const ox = step.x === 0 ? -reach : step.x === 31 ? reach : 0;
+    const oy = step.y === 0 ? -reach : step.y === 15 ? reach : 0;
+    const [dx, dy] = [at(step.x) + ox - p.x, at(step.y) + oy - p.y];
+    const slick = sim.slick;
+    const least = slick && !exact ? 3 : 1.4;
+    if (Math.abs(dx) < least && Math.abs(dy) < least) return null;
+    // Straight there, where nothing is in the way.
+    const d = Math.hypot(dx, dy);
+    if (!slick && !reach && this.sees(step)) return { ...STILL, x: dx / d, y: dy / d };
+    // Else one way at a time, and on ice with an eye to where one will slide to.
+    const x = sign(dx - p.vx * sim.glide, least);
+    return x ? { ...STILL, x } : { ...STILL, y: sign(dy - p.vy * sim.glide, least) };
+  }
+
+  /** Leaves out the tiles of a way that one can walk straight past. */
+  protected straighten(way: { do: string; x?: number; y?: number; w?: number }[]): void {
+    const { w, slick } = this.sim;
+    const walk = (step: (typeof way)[number] | undefined) =>
+      step?.do === 'walk' && step.w === w ? { x: step.x!, y: step.y! } : null;
+    for (;;) {
+      const to = !slick && walk(way[0]) && walk(way[1]);
+      if (!to || isRim(to.x, to.y) || !this.sees(to, 7)) return;
+      way.shift();
     }
-    // One way at a time, and on ice with an eye to where one will slide to.
-    const ahead = this.sim.glide;
-    const x = sign(dx - p.vx * ahead, least);
-    return x ? { ...STILL, x } : { ...STILL, y: sign(dy - p.vy * ahead, least) };
   }
 
   private stones(): string {
@@ -182,19 +265,15 @@ export class Pilot {
     const { sim } = this;
     const p = sim.hero;
     const [dx, dy] = [foe.x - p.x, foe.y - p.y];
-    const face = {
-      x: Math.abs(dx) > Math.abs(dy) * 0.4 ? Math.sign(dx) : 0,
-      y: Math.abs(dy) > Math.abs(dx) * 0.4 ? Math.sign(dy) : 0,
-    };
-    if ((foe.state === 'wind' || foe.state === 'lunge') && d < 58)
-      return { ...STILL, x: -face.x, y: -face.y };
+    const back = this.backOff(foe, d);
+    if (back) return back;
     const seen = sim.clear(sim.w, p, foe, 'hero', 6);
     if (foe.kind === 'shield' && sim.hasTool && d < 60 && seen && p.crossed <= 0) {
       this.run = this.goBehind(foe);
       return this.next() ?? STILL;
     }
-    if (d < 30) return { ...STILL, ...face, hit: p.again <= 0 };
-    if (seen) return { ...STILL, x: sign(dx), y: sign(dy) };
+    if (d < 30) return { ...STILL, ...this.towards(dx, dy), hit: p.again <= 0 };
+    if (seen) return { ...STILL, ...this.towards(dx, dy) };
     const way = this.find({ x: cell(foe.x), y: cell(foe.y), w: foe.w });
     const step = this.nextStep(way);
     if (!way || !step) return STILL;
@@ -204,7 +283,7 @@ export class Pilot {
       this.crossedAt = sim.time;
       return { ...STILL, tool: true };
     }
-    return { ...STILL, x: sign(step.x - p.x), y: sign(step.y - p.y) };
+    return { ...STILL, ...this.towards(step.x - p.x, step.y - p.y) };
   }
 
   /** Round a shield by way of the other world. */
@@ -233,17 +312,21 @@ export class Pilot {
         ? place
         : this.nextStep(this.find({ x: cell(place.x), y: cell(place.y), w: sim.w }));
       if (!to) break;
-      yield { ...STILL, x: sign(to.x - p.x), y: sign(to.y - p.y) };
+      yield { ...STILL, ...this.towards(to.x - p.x, to.y - p.y) };
     }
     for (let n = 0; n < 20 && sim.w !== foe.w && on(); n++)
       yield { ...STILL, tool: p.crossed <= 0 };
-    for (let n = 0; n < 34 && on(); n++)
+    // Nowhere to stand behind it: draw it away from there.
+    for (let n = 0; n < 45 && !place && on(); n++)
+      yield { ...STILL, ...this.towards(p.x - foe.x, p.y - foe.y) };
+    for (let n = 0; n < 34 && place && on(); n++)
       yield { ...STILL, x: sign(foe.x - p.x, 5), y: sign(foe.y - p.y, 5), hit: p.again <= 0 };
   }
 
   /** The middle of the first tile of a way that is not the one stood on. */
   private nextStep(way: Step[] | null): { x: number; y: number } | null {
     const { x, y } = this.sim.hero;
+    if (way) this.straighten(way);
     for (const step of way ?? [])
       if (step.do === 'walk' && (step.x !== cell(x) || step.y !== cell(y)))
         return { x: at(step.x), y: at(step.y) };
@@ -256,20 +339,17 @@ export class Pilot {
     const p = sim.hero;
     const [dx, dy] = [b.x - p.x, b.y - p.y];
     const d = Math.hypot(dx, dy);
-    const face = {
-      x: Math.abs(dx) > Math.abs(dy) * 0.4 ? Math.sign(dx) : 0,
-      y: Math.abs(dy) > Math.abs(dx) * 0.4 ? Math.sign(dy) : 0,
-    };
     const near = this.nearest();
     if (near && near.d < 34 && b.state !== 'raise') return this.fight(near.foe, near.d);
     if (b.state === 'raise' && sim.w === b.w && b.t > b.need * 0.45)
       return p.crossed <= 0 ? { ...STILL, tool: true } : { ...STILL, x: 1 };
     if (b.state === 'stuck') {
       if (sim.w === b.w) return { ...STILL, tool: p.crossed <= 0 };
-      if (d < 30) return { ...STILL, ...face, hit: p.again <= 0 };
-      return { ...STILL, x: sign(dx), y: sign(dy) };
+      if (d < 30) return { ...STILL, ...this.towards(dx, dy), hit: p.again <= 0 };
+      return { ...STILL, ...this.towards(dx, dy) };
     }
-    return d < 90 ? this.away() : STILL;
+    if (d < (this.fled === STILL ? 90 : 112)) return this.away();
+    return (this.fled = STILL);
   }
 
   /** What else there is to be said for standing somewhere in the last fight. */
@@ -290,6 +370,8 @@ export class Pilot {
         const burnt = sim.burns.some((q) => q.w === sim.w && Math.hypot(q.x - nx, q.y - ny) < 20);
         const good =
           this.liking(nx, ny) +
+          // Not to and fro.
+          (x * this.fled.x + y * this.fled.y) * 6 +
           Math.min(100, Math.hypot(b.x - nx, b.y - ny)) -
           Math.hypot(nx - 256, ny - 128) * 0.12 -
           (burnt ? 60 : 0);
@@ -297,6 +379,7 @@ export class Pilot {
         most = good;
         best = { ...STILL, x, y };
       }
+    this.fled = best;
     return best;
   }
 }

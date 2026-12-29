@@ -7,7 +7,9 @@ import {
   type Adventure2Temper,
 } from '@sparkade/shared';
 import { checkRoom, dungeonSeconds, makeDungeon } from '../src/adventure2/dungeon';
-import { playThrough } from '../src/adventure2/pilot';
+import { HookPilot } from '../src/adventure2/hook-pilot';
+import { HookSim } from '../src/adventure2/hook-sim';
+import { Pilot, playThrough } from '../src/adventure2/pilot';
 import { Adventure2Sim } from '../src/adventure2/sim';
 import { findWay } from '../src/adventure2/solve';
 import { doorTiles, tileAt } from '../src/adventure2/tiles';
@@ -73,6 +75,38 @@ describe.each(games)('adventure2 dungeon of seed $seed ($law)', ({ seed, law, te
     const pilot = playThrough(sim, { treasures: seed % 2 === 0 });
     expect(sim.won, `stopped in room ${pilot.lastRoom}`).toBe(true);
     expect(sim.falls).toBeLessThan(4);
+  });
+});
+
+describe('the bot of the title screen', () => {
+  // A walk shows its first step again after every stop, however short.
+  it.each(['worlds', 'hook'] as const)('walks on like a player (%s)', (idea) => {
+    const law = 'calm';
+    const setup = { areas: makeDungeon(11, law, idea), law, temper: 'embers', seed: 11 } as const;
+    const sim = idea === 'hook' ? new HookSim(setup) : new Adventure2Sim(setup);
+    const bot = sim instanceof HookSim ? new HookPilot(sim) : new Pilot(sim);
+    const p = () => sim.hero;
+    const across = () => Math.abs(p().fx) >= Math.abs(p().fy) * 0.9;
+    const way = () => (across() ? (p().fx < 0 ? 'left' : 'right') : p().fy > 0 ? 'down' : 'up');
+    let [walked, stops, still, back, since] = [0, 0, 0, 0, 99];
+    let ways = ['', ''];
+    while (sim.time < 60 && !sim.leftArea && !sim.over) {
+      sim.step(1 / 60, bot.input());
+      sim.events.length = 0;
+      if (p().walk > 0) {
+        walked += 1 / 60;
+        if (still && still < 6) stops++;
+        still = 0;
+      } else still++;
+      since++;
+      if (way() === ways[1]) continue;
+      if (way() === ways[0] && since < 9) back++;
+      ways = [ways[1]!, way()];
+      since = 0;
+    }
+    expect(walked).toBeGreaterThan(10);
+    expect(stops / walked, 'short stops a second').toBeLessThan(1);
+    expect(back / walked, 'turns to and fro a second').toBeLessThan(0.3);
   });
 });
 

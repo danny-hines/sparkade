@@ -578,6 +578,8 @@ its 80) in place of the six first versions, whose scores stay behind unused in t
 It can open `shooter2`, `hshooter2` and `adventure2` games early too, where the site's switches
 are on. The native layer serves WAV files with their own type. The updater accepts an app of 100 MB
 at most, so the built-in games cannot grow much more.
+Release v0.6.3 steadies the bot that plays `adventure2` games in the menu: it stopped for a
+tick at every tile, which started the walk over. Nothing else in it changed for a Portal.
 
 The app only downloads from pinned GitHub release hosts, bounds download size/time,
 checks SHA-256 and the installed app's signing certificate, and rejects debug builds,

@@ -12,7 +12,7 @@ Open **Terminal** on the Mac and paste:
 
 ```sh
 curl -fL --proto '=https' --proto-redir '=https' \
-  https://github.com/danny-hines/sparkade/releases/download/portal-v0.6.2/install-portal.sh \
+  https://github.com/danny-hines/sparkade/releases/download/portal-v0.6.3/install-portal.sh \
   -o /tmp/install-sparkade-portal.sh && bash /tmp/install-sparkade-portal.sh
 ```
 
@@ -232,6 +232,8 @@ The Drawing Board, Leave It to Jolly, The Longest High Five, and Training Run. T
 earlier ones go; games made on the Portal stay. A boss now shows its own face on its
 story cards, and a new game can open while the rest of it is still being made. The app
 is about 80 MB, so the download takes longer than before.
+Version **0.6.3** makes painted adventures walk smoothly when they play themselves on
+the title screen and in the library.
 
 ## A Portal that also runs the arcade menu
 

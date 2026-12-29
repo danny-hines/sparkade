@@ -58,7 +58,10 @@ interface PassResult {
   done: boolean;
   stopped: boolean;
   pending: string[];
+  /** Answered steps the pass has been given. */
   completed?: string[];
+  /** Answered steps left for a later pass (`answersHeld` in durable-pass.ts). */
+  held?: string[];
 }
 export async function advanceGeneration(
   id: string,
@@ -114,6 +117,7 @@ export async function advanceGeneration(
     },
     // A platformer2 job draws its hero over the mannequin this deployment ships.
     withBodyLibrary(row.state.config ?? defaultConfig()),
+    responseUrls.keys(),
   );
   const writeStart = performance.now();
   const savedCheckpoint = await writeCheckpoint(
@@ -154,7 +158,8 @@ export async function advanceGeneration(
     done: status === 'done',
     stopped: status === 'failed' || status === 'canceled',
     pending: output.pending.map((task) => task.id),
-    completed: [...responseUrls.keys()],
+    completed: [...responseUrls.keys()].filter((requestId) => !output.held.includes(requestId)),
+    held: output.held,
     timings: {
       ...output.timings,
       checkpointReadMs,

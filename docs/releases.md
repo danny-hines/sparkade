@@ -97,7 +97,10 @@ the order of the releases does not matter. It starts for a Pi with its update an
 its next APK. `SPARKADE_SHOOTER2_OPEN_EARLY` and `SPARKADE_HSHOOTER2_OPEN_EARLY` (off by default) are
 the same for the two shooters, once level 1 can be flown, for a build that names `shooter2` or
 `hshooter2` there, and so is `SPARKADE_ADVENTURE2_OPEN_EARLY` for adventure2, once area 1 can be
-played. Any further type that opens early needs both: its place in `earlyArchetypeIds`
+played. Until an adventure2 game is opened, the site works on the pictures area 1 needs before the
+others (`turn` in `packages/server/src/pipeline/adventure2-job.ts`): that is the site's alone, needs
+no kiosk build, and changes neither the pictures nor what is paid for. Any further type that opens
+early needs both: its place in `earlyArchetypeIds`
 (`packages/archetypes/src/index.ts`) and the same check on the site.
 
 The Portal's native layer has its own allow-list of cloud requests (`CloudPolicy.cloudRequest`),

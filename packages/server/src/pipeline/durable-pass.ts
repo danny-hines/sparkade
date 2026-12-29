@@ -12,7 +12,7 @@ import type {
   StageName,
 } from '@sparkade/shared';
 import { GenerationRunner } from './runner';
-import { JobState, type PipelineState } from './job-state';
+import { JobState, type PipelineState, type WaitingStep } from './job-state';
 import { GameFiles } from '../storage/files';
 import { SseHub } from './sse';
 import { ProviderAuthError, ProviderHttpError } from '../providers/base';
@@ -75,6 +75,13 @@ export interface PassTimings {
   fileCount: number;
 }
 
+const waitingStep =
+  (turnOf: (role: string) => number) =>
+  (task: ProviderTask): WaitingStep => ({
+    id: task.id,
+    turn: task.kind === 'text' ? 0 : turnOf(task.request.role),
+  });
+
 export function collectFiles(root: string): Record<string, string> {
   const files: Record<string, string> = {};
   const walk = (dir: string, prefix: string) => {
@@ -117,15 +124,37 @@ export function restoreFiles(root: string, files: Record<string, string>) {
   }
 }
 
+/** Answers that are not needed to open a game, taken in by one pass while
+ * nothing that is needed has come. */
+const MEANWHILE = 3;
+
+/** Of the steps answered by now, those the next pass is to do without, in a job
+ * whose game is still to be opened early. A pass works on every answer it is
+ * given before it ends, some for seconds each: with those the game is opened
+ * with, it is given no others. Only of what the last pass waited for, and never
+ * all of that: what a pass has been given it is given again. */
+export function answersHeld(
+  waiting: readonly WaitingStep[] | undefined,
+  answered: ReadonlySet<string>,
+): Set<string> {
+  const here = (waiting ?? []).filter(({ id }) => answered.has(id)).sort((a, b) => a.turn - b.turn);
+  const first = here.filter(({ turn }) => turn === 0).length;
+  return new Set(here.slice(first || MEANWHILE).map(({ id }) => id));
+}
+
 /** Run deterministic processing until it needs external work. Missing requests
  * suspend together, allowing independent image calls to become parallel durable
  * steps. Only completed provider responses enter this pass; no network calls or
- * SQLite database are used. Every pass starts in a fresh temporary directory. */
+ * SQLite database are used. Every pass starts in a fresh temporary directory.
+ * `answered`: the steps that have a response, for a host that can do without some
+ * of them for a pass: they come back in `held` (and in `pending`), and it is to
+ * run the next pass at once. */
 export async function advancePipeline(
   checkpoint: PassCheckpoint,
   responses: Record<string, ProviderResult> | ((id: string) => Promise<ProviderResult | undefined>),
   config: SparkadeConfig,
-): Promise<PassCheckpoint & { pending: ProviderTask[]; timings: PassTimings }> {
+  answered?: Iterable<string>,
+): Promise<PassCheckpoint & { pending: ProviderTask[]; held: string[]; timings: PassTimings }> {
   const root = mkdtempSync(join(tmpdir(), 'sparkade-pass-'));
   const db = new JobState(structuredClone(checkpoint.state));
   const abort = new AbortController();
@@ -133,6 +162,8 @@ export async function advancePipeline(
   const responseReadFailures: unknown[] = [];
   const occurrences = new Map<string, number>();
   let stillToCome: string[] | null = null;
+  let turnOf: ((role: string) => number) | null = null;
+  const held = answersHeld(checkpoint.state.waiting, new Set(answered));
   const request = async (
     task:
       | Omit<Extract<ProviderTask, { kind: 'text' }>, 'id'>
@@ -145,8 +176,9 @@ export async function advancePipeline(
     const count = occurrences.get(base) ?? 0;
     occurrences.set(base, count + 1);
     const id = `${base}-${count}`;
-    const result =
-      typeof responses === 'function'
+    const result = held.has(id)
+      ? undefined
+      : typeof responses === 'function'
         ? await responses(id).catch((error: unknown) => {
             responseReadFailures.push(error);
             throw error;
@@ -184,6 +216,9 @@ export async function advancePipeline(
         suspended: () => pending.size > 0,
         opened: (roles) => {
           stillToCome = roles;
+        },
+        takesTurns: (turn) => {
+          turnOf = turn;
         },
         complete: async (stage, req, model) => {
           const { id, result } = await request({
@@ -262,11 +297,15 @@ export async function advancePipeline(
     const files = collectFiles(root);
     if (stillToCome)
       db.state.early = { version: gameVersion(files, job.gameId), pending: stillToCome };
+    if (turnOf && !db.state.early)
+      db.state.waiting = [...pending.values()].map(waitingStep(turnOf));
+    else delete db.state.waiting;
     return {
       history: checkpoint.history,
       state: db.state,
       files,
       pending: [...pending.values()],
+      held: [...held],
       timings: {
         restoreMs,
         runMs,

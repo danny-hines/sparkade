@@ -20,9 +20,10 @@ function deferred() {
   });
   return { promise, resolve, reject };
 }
-const pass = (pending: string[], completed: string[] = [], done = false) => ({
+const pass = (pending: string[], completed: string[] = [], done = false, held: string[] = []) => ({
   pending,
   completed,
+  held,
   done,
   stopped: false,
 });
@@ -97,6 +98,29 @@ describe('cloud generation scheduling', () => {
     next.resolve();
     await run;
     expect(steps.advanceGeneration).toHaveBeenCalledTimes(3);
+  });
+
+  it('comes back at once for answers a pass was not given, without asking for them again', async () => {
+    const hero = deferred();
+    steps.runProviderRequest.mockImplementation((_job, _attempt, id) =>
+      id === 'hero' ? hero.promise : Promise.resolve(),
+    );
+    steps.advanceGeneration
+      .mockResolvedValueOnce(pass(['ground', 'cover', 'boss', 'hero']))
+      .mockResolvedValueOnce(pass(['cover', 'boss', 'hero'], ['ground'], false, ['cover', 'boss']))
+      // Nothing new has come since: only what was left waits.
+      .mockResolvedValueOnce(pass(['boss', 'hero'], ['ground', 'cover'], false, ['boss']))
+      .mockResolvedValueOnce(pass(['hero'], ['ground', 'cover', 'boss']))
+      .mockResolvedValueOnce(pass([], ['ground', 'cover', 'boss', 'hero'], true));
+    const run = generateGameWorkflow('job', 1);
+    await vi.waitFor(() => expect(steps.advanceGeneration).toHaveBeenCalledTimes(4));
+    expect(steps.publishGeneration).not.toHaveBeenCalled();
+    hero.resolve();
+    await run;
+    expect(steps.advanceGeneration).toHaveBeenCalledTimes(5);
+    expect(steps.runProviderRequest).toHaveBeenCalledTimes(4);
+    expect(steps.publishGeneration).toHaveBeenCalledOnce();
+    expect(steps.failGeneration).not.toHaveBeenCalled();
   });
 
   it('persists provider failure without publishing and handles outstanding rejections', async () => {

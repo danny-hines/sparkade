@@ -62,6 +62,10 @@ export interface PaintedGame<World extends PaintedWorld, Paintings extends Paint
   settledWorld(answer: unknown, design: DesignDoc): World;
   worldFromDesign(design: DesignDoc): World;
   paint(kit: PaintKit<World>): Paintings;
+  /** For a game that is opened before it is finished: how soon a cloud job works
+   * on the answer to a step, by its role: on those of turn 0, which the game is
+   * opened with, before all others (`DurablePipelineCalls.takesTurns`). */
+  turn?(role: string): number;
   /** The mock provider's answer to one of its paintings, by the call's role. */
   mockPainting(role: string, image?: Buffer): Promise<Buffer | null>;
   /** Stores each part as it is done, so the build screen can show it; the file
@@ -190,6 +194,7 @@ export function startPainted<World extends PaintedWorld, Paintings extends Paint
   game: PaintedGame<World, Paintings>,
 ): PaintedWork<World> {
   const cache = new ArtifactCache(job.cacheDir);
+  if (job.openEarly && game.turn) job.durable?.takesTurns?.(game.turn);
   const world = describeWorld(job, game, cache);
   const paintings = world.then((made) => game.paint(paintKit(job, game, cache, made)));
   const store: PaintedStore = (roles, files, how) =>

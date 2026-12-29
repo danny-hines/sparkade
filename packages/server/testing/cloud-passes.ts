@@ -66,6 +66,7 @@ export async function runCloudPasses(
       { ...JSON.parse(JSON.stringify(checkpoint)), state: jsonbRoundTrip(checkpoint.state) },
       async (id) => responses[id],
       config,
+      Object.keys(responses),
     );
     passMs.push(performance.now() - started);
     checkpoint = output;
@@ -74,10 +75,12 @@ export async function runCloudPasses(
       throw new Error(`job failed: ${JSON.stringify(output.state.job.error)}`);
     if (output.state.job?.status === 'done') break;
     expect(output.pending.length).toBeGreaterThan(0);
-    let due = output.pending.filter((task) => !held.has(task.id));
+    // Left for a later pass although they are answered: that one follows at once.
+    const answered = new Set(output.held);
+    let due = output.pending.filter((task) => !held.has(task.id) && !answered.has(task.id));
     for (const task of due) if (watch.hold?.(task)) held.set(task.id, task);
     due = due.filter((task) => !held.has(task.id));
-    if (!due.length) {
+    if (!due.length && !answered.size) {
       const [next] = held.values();
       due = [next!];
       held.delete(next!.id);

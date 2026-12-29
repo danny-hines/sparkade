@@ -89,6 +89,10 @@ export interface DurablePipelineCalls {
    * platformer2 job with `openEarly`): called in each pass that ends with one
    * and more work to come, with the asset roles that may still arrive. */
   opened?(pending: string[]): void;
+  /** The game is opened before it is finished, on what the steps of turn 0
+   * make: until it is, a pass is given the answers in turns (`answersHeld` in
+   * durable-pass.ts). `turn` goes by a step's role; a text step is always 0. */
+  takesTurns?(turn: (role: string) => number): void;
   complete(stage: StageName, request: CompleteRequest, model: string): Promise<CompleteResponse>;
   image(request: DurableImageRequest): Promise<{ image: Buffer; imageCount: number }>;
   /** SAM 3.1 concept segmentation. Hosts without it skip optional

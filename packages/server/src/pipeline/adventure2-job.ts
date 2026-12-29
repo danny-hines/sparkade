@@ -60,6 +60,18 @@ const WAITED_FOR_IN: Partial<Record<Adventure2Figure, number>> = {
   charge: 2,
 };
 
+/** What area 1 is opened with, then who else is met there and the rooms that are
+ * waited in, then what other pictures are painted after. */
+const TURNS = [
+  /^(level1$|adventure2-(props|ground1|hero-(?!hook)))/,
+  /^adventure2-(foe|hero-hook|room)/,
+  /^adventure2-(guardian-sheet|ground\d-here)/,
+];
+const turn = (role: string): number => {
+  const at = TURNS.findIndex((which) => which.test(role));
+  return at < 0 ? TURNS.length : at;
+};
+
 /** The pictures a game of that idea is played with. */
 export const adventure2PictureRoles = (idea: Adventure2Idea): GeneratedGameAssetRole[] => [
   ...(Object.keys(ADVENTURE2_FIGURE_ROLES) as Adventure2Figure[])
@@ -91,6 +103,7 @@ export const adventure2Game = (
     settledWorld: (answer, design) => settledWorld(answer, design, idea),
     worldFromDesign: (design) => worldFromDesign(design, idea),
     paint: (kit) => paintAdventure2(kit, openEarly ? looks.show : undefined),
+    turn,
     mockPainting: mockAdventure2Painting,
     store: async (paintings, store, _has, inPasses = false) => {
       const { world } = paintings;

@@ -19,6 +19,15 @@ export interface PipelineState {
   events: GenerationFeedEvent[];
   /** The checkpoint's game folder holds a playable, unfinished game. */
   early?: CloudEarlyGame;
+  /** What the last pass waited for, while its game is still to be opened
+   * early: each step with its turn (`answersHeld` in durable-pass.ts). */
+  waiting?: WaitingStep[];
+}
+
+export interface WaitingStep {
+  id: string;
+  /** 0: the game is opened with it. */
+  turn: number;
 }
 
 function canonicalJson(value: unknown): string {

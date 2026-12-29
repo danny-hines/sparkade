@@ -32,6 +32,8 @@ export async function generateGameWorkflow(jobId: string, attempt: number) {
       // Several siblings may finish while a checkpoint is being processed.
       // Consume that whole snapshot instead of replaying once per old result.
       for (const id of result.completed ?? []) requests.delete(id);
+      // Answers the pass left for a later one: that one follows at once.
+      for (const id of result.held ?? []) requests.set(id, Promise.resolve({ id }));
       if (result.done) {
         // Drain any no-longer-needed optional work before publication/cleanup.
         const remaining = await Promise.all(allRequests);

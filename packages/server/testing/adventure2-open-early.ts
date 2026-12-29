@@ -325,8 +325,16 @@ export const showsFirstVersions = (idea: Adventure2Idea) =>
     });
     const made = async (openEarly: boolean) => {
       const offers: (ReturnType<typeof stored> & { waiting: string[] })[] = [];
+      /** For each pass, the answers it was to do without. */
+      const without: { roles: string[]; open: boolean; turns: boolean }[] = [];
       const hold = (task: ProviderTask) => again.includes(roleOf(task));
       const onPass = (output: PassOutput) => {
+        const { pending, held, state } = output;
+        without.push({
+          roles: pending.filter(({ id }) => held.includes(id)).map(roleOf),
+          open: !!state.early,
+          turns: !!state.waiting,
+        });
         if (output.state.early)
           offers.push({ ...stored(output), waiting: output.pending.map(roleOf) });
       };
@@ -334,6 +342,7 @@ export const showsFirstVersions = (idea: Adventure2Idea) =>
       const { roles, art, meta, picture: of } = stored(checkpoint);
       return {
         offers,
+        without,
         offered: !!meta!.earlyOpen,
         pictures: adventure2PictureRoles(idea).map(of),
         game: {
@@ -353,6 +362,19 @@ export const showsFirstVersions = (idea: Adventure2Idea) =>
       const better = early.pictures[adventure2PictureRoles(idea).indexOf(role)];
       expect(first!.picture(role) === better, role).toBe(false);
     }
+
+    // Until then, what it opens with never had to wait for anything else.
+    const waited = early.without.flatMap(({ roles }) => roles);
+    expect(waited).toEqual(
+      expect.arrayContaining(['adventure2-ground2-here', 'adventure2-guardian-sheet']),
+    );
+    expect(
+      waited.filter((role) => /^level1$|ground1|props|hero-(sheet|run|act)/.test(role)),
+    ).toEqual([]);
+    const opening = early.without.findIndex(({ open }) => open);
+    expect(early.without.slice(opening).some(({ turns }) => turns)).toBe(false);
+    expect(early.without.slice(opening + 1).flatMap(({ roles }) => roles)).toEqual([]);
+    expect(whole.without.some(({ roles, turns }) => roles.length || turns)).toBe(false);
 
     expect(early.offered).toBe(true);
     expect(whole.offered).toBe(false);

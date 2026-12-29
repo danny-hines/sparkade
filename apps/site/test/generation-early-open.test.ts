@@ -10,11 +10,17 @@ const db = vi.hoisted(() => ({
   writes: [] as { text: string; values: unknown[] }[],
   blobs: new Map<string, unknown>(),
   passFails: true,
+  /** Steps with a saved answer. */
+  answered: [] as string[],
 }));
 vi.mock('../lib/db', () => {
   const sql = (strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join('?').replace(/\s+/g, ' ').trim();
     if (!text.startsWith('SELECT')) db.writes.push({ text, values });
+    if (text.startsWith('SELECT request_id, result_url'))
+      return Promise.resolve(
+        db.answered.map((id) => ({ request_id: `2:${id}`, result_url: `response-${id}` })),
+      );
     return Promise.resolve(text.includes('RETURNING id') ? [{ id: 'j-1' }] : []);
   };
   return {
@@ -50,10 +56,11 @@ vi.mock('@sparkade/server/pipeline/durable-pass', async (importOriginal) => ({
     state.job!.error = { code: 'provider-error', message: 'No boss', stage: 'building-assets' };
     state.game!.status = 'failed';
     state.game!.failure = { code: 'provider-error', message: 'No boss' };
-    return { state, files: checkpoint.files, history: [], pending: [], timings: {} };
+    return { state, files: checkpoint.files, history: [], pending: [], held: [], timings: {} };
   }),
 }));
 
+import { advancePipeline } from '@sparkade/server/pipeline/durable-pass';
 import { advanceGeneration, failGeneration, publishGeneration } from '../lib/generation/steps';
 
 const file = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64');
@@ -72,6 +79,7 @@ beforeEach(() => {
   state.game = { id: 'g-1', status: 'generating', failure: null } as never;
   state.early = early;
   db.writes = [];
+  db.answered = [];
   db.blobs.clear();
   db.blobs.set('checkpoint', {
     state,
@@ -152,5 +160,23 @@ describe('a job whose game can be played already', () => {
     db.writes = [];
     expect(await failGeneration('j-1', 2, 'A step timed out')).toBeUndefined();
     expect(jobWrite().text).toContain("status='failed'");
+  });
+});
+
+describe('a job whose game is still to be opened', () => {
+  it('tells the pass what has been answered, and the workflow what the pass was not given', async () => {
+    delete db.row.state.early;
+    db.answered = ['ground', 'cover'];
+    vi.mocked(advancePipeline).mockImplementationOnce(async ({ state, files }, _, __, answered) => {
+      expect([...answered!]).toEqual(['ground', 'cover']);
+      return { state, files, pending: [{ id: 'cover' }], held: ['cover'], timings: {} } as never;
+    });
+    expect(await advanceGeneration('j-1', 2, 7)).toMatchObject({
+      done: false,
+      stopped: false,
+      pending: ['cover'],
+      completed: ['ground'],
+      held: ['cover'],
+    });
   });
 });

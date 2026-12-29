@@ -10,6 +10,7 @@ import { defaultConfig } from '../src/storage/config';
 import { SseHub } from '../src/pipeline/sse';
 import {
   advancePipeline,
+  answersHeld,
   collectFiles,
   restoreFiles,
   type PassCheckpoint,
@@ -445,6 +446,27 @@ describe('durable generation passes', () => {
     );
     expect(Buffer.from(identity!.request.reference!, 'base64')).toEqual(expectedReference);
   }, 30_000);
+  it('gives a pass what a game is opened with first, and little else meanwhile', () => {
+    const waiting = [
+      { id: 'cover', turn: 2 },
+      { id: 'hero', turn: 0 },
+      { id: 'boss', turn: 2 },
+      { id: 'foe', turn: 1 },
+      { id: 'ground', turn: 0 },
+      { id: 'song', turn: 2 },
+    ];
+    const held = (...answered: string[]) => [...answersHeld(waiting, new Set(answered))].sort();
+    expect(held('cover', 'hero', 'boss', 'foe', 'song')).toEqual(['boss', 'cover', 'foe', 'song']);
+    expect(held('hero', 'ground')).toEqual([]);
+    // Nothing it is opened with has come: whoever is met first goes in, and some
+    // answer always does, or the job would never get on.
+    expect(held('cover', 'boss', 'foe', 'song')).not.toContain('foe');
+    for (const { id } of waiting) expect(held(id)).toEqual([]);
+    // What the last pass did not wait for was given to one before.
+    expect(held('hero', 'design')).toEqual([]);
+    expect([...answersHeld(undefined, new Set(['cover', 'hero']))]).toEqual([]);
+  });
+
   it('rejects paths escaping a restored checkpoint', () => {
     expect(() => restoreFiles('/tmp/sparkade-test', { '../escape': 'eA==' })).toThrow(
       'Invalid checkpoint path',

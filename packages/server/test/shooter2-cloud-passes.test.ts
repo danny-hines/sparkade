@@ -119,7 +119,7 @@ describe('a shooter2 job as cloud passes (mock)', () => {
       {
         dir: tempDir(),
         answer: refuse(
-          /wreck-1|roll|ground-level2-1|ground-level1-3|loop|fleet-lancer|blast|card-victory/,
+          /wreck-1|roll|ground-level2-1|ground-level1-3|loop|fleet-lancer|blast|2-cards|card-victory/,
         ),
       },
     );
@@ -135,8 +135,10 @@ describe('a shooter2 job as cloud passes (mock)', () => {
     expect(art.grounds.Level2).toBeUndefined();
     expect(art.grounds.Level1!.height).toBeLessThan(art.grounds.Level3!.height);
     expect(art.grounds.Boss).toBeDefined();
-    // The scene no painter could make of the ship is painted the older way.
-    expect(files).toContain(`${assets}${GENERATED_GAME_ASSET_FILES.storyVictory}`);
+    // Without the sheet of three the scenes are painted alone, and the one no
+    // painter could make of the ship is painted the older way.
+    for (const scene of ['storyIntro', 'storyVictory', 'storyDefeat'] as const)
+      expect(files).toContain(`${assets}${GENERATED_GAME_ASSET_FILES[scene]}`);
 
     await expect(
       runCloudPasses(

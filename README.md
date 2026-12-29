@@ -558,7 +558,18 @@ not a model, plans when mines, beam ships and lightning come (`shooter2-stages.t
 first fleet and the flagship are asked for up to three times and the job fails without them;
 everything else is asked for twice and then done without: a level's ground becomes a drawn
 backdrop, a roll that does not fit its guide is turned by the computer, a fleet borrows the first
-one's look, a track plays from its notes. Story cards are painted from the ship that is flown.
+one's look, a track plays from its notes.
+
+The cover and the story cards are painted from the ship that is flown. The three cards that show the
+pilot are one tall painting, cut apart at the dark bars between them (`assets/shooter2-cards.ts`),
+so that the pilot is the same person drawn the same way on all three. Its painter gets a plain
+layout that holds the sizes (a grey figure for the pilot, and beside it a plain shape as long as the
+ship is to be, or in `hshooter2` the ship itself), the ship, the cover, and the player's photo when
+there is one. A ship painted from straight above has no side view to put into the layout, so its
+painter sees the whole cover, which shows how it stands on the ground. If the sheet is refused twice,
+or no bars are found, each card is painted alone from the same pictures. The flagship's card shows no
+pilot and is always painted alone.
+
 The game is stored as `shooter2` with its pictures as WebP and `shooter2-art.json`, which says
 what is where in them; `packages/web/src/stored-shooter2.ts` loads it, and plays the game with a
 shooter's own drawings if it cannot. A game made on a local server is never published.
@@ -616,7 +627,8 @@ times in all, and then drawn plainly from it; a missing far view leaves the dark
 the first fleet and the flagship are asked for up to three times and the job fails without them.
 The tile walls the hshooter design comes with are neither checked nor kept: each level gets a plain
 corridor (`hshooter2/plain-walls.ts`), seen only when the paintings cannot be loaded.
-About forty paintings a game. `packages/web/src/stored-hshooter2.ts` loads it.
+About forty paintings a game; the story cards are made as shooter2's are.
+`packages/web/src/stored-hshooter2.ts` loads it.
 
 `openEarly` works as shooter2's does. Level 1 opens on the first two strips of its cave and what lies
 behind it; the boss's chamber has to be there too, since nothing can stand in for it. The rock the

@@ -4,7 +4,7 @@
 // the flagship and the effects are painted and cut as the vertical shooter's
 // are (shooter2-paint.ts), only seen from the side.
 //
-//   ship ------ cover -> story cards ----- boss -> wreck -> wreck
+//   ship -- cover -> the pilot's story cards -- boss -> wreck -> wreck, its card
 //   three fleets, pickups, shots, blast, mine, lightning, mist -> cast
 //   each cave's walls, strip by strip over its outline; what lies far behind
 //
@@ -70,19 +70,17 @@ import {
   ENOUGH_STRIPS,
   PLACES,
   PLACE_NAMES,
-  paintCard,
   paintCast,
-  paintCover,
   paintFlagship,
   paintWrecks,
   placeSize,
   started,
+  storyPictures,
   wholeBoss,
   type BossPack,
   type Cast,
   type CastLook,
 } from './shooter2-paint';
-import { cardPrompt, coverPrompt } from './shooter2-prompts';
 import type { Shooter2Place } from './shooter2-world';
 
 type Kit = PaintKit<HShooter2World>;
@@ -90,7 +88,7 @@ type Kit = PaintKit<HShooter2World>;
 const PREFIX = 'hshooter2-';
 /** Paintings in a game when most are right at the first try, and a few more
  * for the ones that are not: what an estimate counts. */
-export const HSHOOTER2_PAINTINGS = 43;
+export const HSHOOTER2_PAINTINGS = 41;
 
 export interface Ship {
   /** As it was painted, on its green ground (PNG): what the story cards'
@@ -258,19 +256,7 @@ export function paintHShooter2(kit: Kit, show?: ShowSoFar<Cave>): HShooter2Paint
     wholeBoss: async () => wholeBoss(kit, await flagship, look),
     caves: everywhere((_, place) => paintCave(kit, place, place === 'level1' ? show : undefined)),
     far: everywhere(paintFar),
-    cover: () =>
-      paintCover(kit, PREFIX, {
-        prompt: (photo) => coverPrompt(world, photo, CARD_VIEWS),
-        ship: ship.then(({ painting }) => painting),
-        flagship,
-      }),
-    card: (role, pilot) =>
-      paintCard(kit, PREFIX, role, {
-        prompt: cardPrompt(world, role, role !== 'boss' && !!pilot, CARD_VIEWS),
-        ship: ship.then(({ painting }) => painting),
-        flagship,
-        pilot,
-      }),
+    ...storyPictures(kit, PREFIX, { ship, flagship, from: 'side', view: CARD_VIEWS }),
   };
 }
 

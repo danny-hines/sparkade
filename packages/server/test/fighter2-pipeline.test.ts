@@ -33,6 +33,8 @@ beforeEach(() => {
   vi.stubEnv('SPARKADE_PROVIDER', 'mock');
   vi.stubEnv('SPARKADE_MOCK_FAST', '1');
   vi.stubEnv('SPARKADE_FIGHTER2_GENERATION', '1');
+  // A cover that came last was left out of a real game of another type.
+  vi.stubEnv('SPARKADE_MOCK_IMAGE_DELAY', '^fighter2-cover$=6000');
 });
 afterEach(() => {
   while (cleanup.length) cleanup.pop()!();

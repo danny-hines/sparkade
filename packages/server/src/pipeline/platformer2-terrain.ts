@@ -85,8 +85,12 @@ const FRINGE = { top: 0.32, side: 0.125, bottom: 0.19 };
  * fringe: wood or earth painted wider than its block would show a ledge
  * where there is nothing to stand on, and faded out it looks blurred. */
 const REACH = { top: 0.75, side: 0.3 };
-/** How far over its own cell a hazard's tips may show, in tiles. */
-const HAZARD_TIPS = 0.3;
+/** How far over its own cell a hazard's tips may show, in tiles: a little way
+ * in the open, and in a pit as far as the pit's rim, though never more than
+ * `pit`, or `ledge` with a platform right over the pit: an underside painted
+ * too thick stays out of it. Forks painted up to the rim came out with their
+ * tops cut off in a straight line (2026-12-28). */
+const HAZARD_TIPS = { open: 0.3, pit: 1, ledge: 0.7 };
 /** How many tiles either side of a hazard its pit's walls are checked. */
 const HAZARD_SURROUND = 4;
 /** How many ground tiles either side of a hazard are compared with it. */
@@ -421,9 +425,15 @@ export function terrainIdentity(
     .digest('hex');
 }
 
+/** The magenta of empty air itself. */
+const isPureKey = (r: number, g: number, b: number): boolean =>
+  Math.abs(r - 255) + g + Math.abs(b - 255) < 150;
+/** Empty air, or a purple close enough to be its soft edge. */
 const isKey = (r: number, g: number, b: number): boolean =>
-  Math.abs(r - 255) + g + Math.abs(b - 255) < 150 ||
-  (r > 150 && b > 150 && g < 90 && Math.abs(r - b) < 70);
+  isPureKey(r, g, b) || (r > 150 && b > 150 && g < 90 && Math.abs(r - b) < 70);
+/** How much of a patch closed in by ground may be the bare key colour before
+ * it is a gap the painter left, not something purple. */
+const PURPLE_MAX_KEY = 0.1;
 const isBlack = (r: number, g: number, b: number): boolean => r + g + b < 60;
 /** The blockout's platform colour (#2f6bff), near enough. */
 const isSlabBlue = (r: number, g: number, b: number): boolean =>
@@ -501,7 +511,6 @@ function softMask(
   const soft = new Uint8Array(w * h);
   const top = Math.round(REACH.top * tile);
   const side = Math.round(REACH.side * tile);
-  const tips = Math.round(HAZARD_TIPS * tile);
   const solid = (tx: number, ty: number) => {
     const ch = cells[ty]?.[tx];
     return ch === '#' || ch === '=';
@@ -511,12 +520,24 @@ function softMask(
       for (let x = Math.max(0, x0); x < Math.min(w, x1); x++)
         if (!mask[y * w + x]) soft[y * w + x] = 1;
   };
+  // How far a hazard's tips may show: up to the lower of its pit's two rims.
+  const tips = (tx: number, ty: number) => {
+    const rim = (step: number) => {
+      let x = tx;
+      while (cells[ty]?.[x] === '!') x += step;
+      let depth = 0;
+      while (cells[ty - depth - 1]?.[x] === '#') depth++;
+      return cells[ty]?.[x] === '#' ? depth : 0;
+    };
+    const ledge = cells[ty - 2]?.slice(Math.max(0, tx - 1), tx + 2).includes('=');
+    const pit = Math.min(rim(-1), rim(1), ledge ? HAZARD_TIPS.ledge : HAZARD_TIPS.pit);
+    return Math.round(Math.max(HAZARD_TIPS.open, pit) * tile);
+  };
   for (let ty = 0; ty < cells.length; ty++)
     for (let tx = from; tx < to; tx++) {
-      // The top of a hazard: spike tips keep their own outline a little way
-      // above it, well short of the pit's rim.
+      // The top of a hazard: spike tips keep their own outline above it.
       if (cells[ty]?.[tx] === '!' && !'#=!'.includes(cells[ty - 1]?.[tx] ?? '.')) {
-        mark((tx - from) * tile, (tx - from + 1) * tile, ty * tile - tips, ty * tile);
+        mark((tx - from) * tile, (tx - from + 1) * tile, ty * tile - tips(tx, ty), ty * tile);
         continue;
       }
       // A walkable top: nothing solid over it, no hazard sitting on it, and
@@ -529,6 +550,46 @@ function softMask(
       if (!solid(tx + 1, ty)) mark(x + tile, x + tile + side, y - top, y);
     }
   return soft;
+}
+
+/** Marks as paint what only looks like air: a purple patch with ground all
+ * round it (a cloth, a plate, a gem). Air is joined to the air outside the
+ * blocks, or is the bare key colour. */
+function keepPurplePaint(
+  painted: Uint8Array,
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  pure: (at: number) => boolean,
+): void {
+  const seen = new Uint8Array(w * h);
+  for (let from = 0; from < w * h; from++) {
+    if (painted[from] || seen[from] || !mask[from]) continue;
+    const patch = [from];
+    seen[from] = 1;
+    let bare = 0;
+    let outside = false;
+    for (let n = 0; n < patch.length; n++) {
+      const at = patch[n]!;
+      if (pure(at)) bare++;
+      const x = at % w;
+      for (const next of [
+        x > 0 ? at - 1 : -1,
+        x + 1 < w ? at + 1 : -1,
+        at - w,
+        at + w < w * h ? at + w : -1,
+      ]) {
+        if (next < 0 || painted[next] || seen[next]) continue;
+        if (!mask[next]) {
+          outside = true;
+          continue;
+        }
+        seen[next] = 1;
+        patch.push(next);
+      }
+    }
+    if (!outside && bare <= patch.length * PURPLE_MAX_KEY) for (const at of patch) painted[at] = 1;
+  }
 }
 
 /** Cuts the model's answer back into the level's terrain: a transparent PNG
@@ -618,11 +679,17 @@ export async function cutTerrainLayer(
         const b = whole[i + 2]!;
         const at = y * w + x;
         painted[at] = isKey(r, g, b) || (isBlack(r, g, b) && !mask[at]) ? 0 : 1;
-        if (mask[at]) {
-          terrain++;
-          if (!painted[at]) bare++;
-        } else if (!fringe[at]) air++;
       }
+    keepPurplePaint(painted, mask, w, h, (at) => {
+      const i = px(at % w, Math.floor(at / w));
+      return isPureKey(whole[i]!, whole[i + 1]!, whole[i + 2]!);
+    });
+    for (let at = 0; at < w * h; at++) {
+      if (mask[at]) {
+        terrain++;
+        if (!painted[at]) bare++;
+      } else if (!fringe[at]) air++;
+    }
     // The paint's colours over a run of cells in one row, as shares.
     const colours = (ty: number, fromX: number, toX: number, kind: string) => {
       const bins = new Float64Array(HAZARD_BLEND_BINS ** 3);

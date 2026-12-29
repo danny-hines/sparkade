@@ -14,7 +14,7 @@ import {
   type PlatformerSpec,
   type StageName,
 } from '@sparkade/shared';
-import { designOutputDiagnostics, GenerationRunner } from '../src/pipeline/runner';
+import { designOutputDiagnostics, GenerationRunner, PipelineError } from '../src/pipeline/runner';
 import type { BuiltPrompt, RecentUse } from '../src/pipeline/prompts';
 import {
   applySpriteFallbacks,
@@ -144,10 +144,13 @@ async function validateAndRepairForTest(
   callLlm: RepairCall,
   recentUse?: RecentUse,
   repairCostUsd?: number,
+  spentOn = 'levels',
 ): Promise<GameSpec> {
   const runner = Object.create(GenerationRunner.prototype) as GenerationRunner;
   if (repairCostUsd !== undefined) {
-    Object.assign(runner, { db: { gameCost: () => repairCostUsd } });
+    Object.assign(runner, {
+      db: { usageForGame: () => [{ stage: spentOn, costUsd: repairCostUsd }] },
+    });
   }
   const validateAndRepair = (
     runner as unknown as {
@@ -699,6 +702,34 @@ describe('custom sprite checks + repair-aware fallback', () => {
     expect(customBossSpriteDiagnostics(fixed)).toEqual([]);
   });
 
+  it.each(['image:shooter2-ship', 'music-track:level1', 'world'])(
+    'still asks for a repair when %s, made meanwhile, cost more than the limit',
+    async (spentOn) => {
+      const spec = golden('platformer');
+      spec.sprites.custom['repair_me'] = { w: 8, h: 8, rows: ['..1111..'] };
+      spec.sprites.assign['boss'] = 'custom:repair_me';
+      const stages: StageName[] = [];
+      const fixed = await validateAndRepairForTest(
+        spec,
+        async (stage) => {
+          stages.push(stage);
+          return [
+            {
+              op: 'replace',
+              path: '/sprites/custom/repair_me/rows',
+              value: new Array(8).fill('..1111..'),
+            },
+          ];
+        },
+        undefined,
+        0.34,
+        spentOn,
+      );
+      expect(stages).toEqual(['repair']);
+      expect(fixed.sprites.assign['boss']).toBe('custom:repair_me');
+    },
+  );
+
   it('falls back after a stalled repair without needlessly retrying or regenerating entities', async () => {
     const spec = golden('platformer');
     spec.seed = 2;
@@ -962,6 +993,25 @@ describe('platformer route recovery', () => {
 
     expect(modelCalls).toBe(0);
     expect(archetypes.platformer.lint(fixed as PlatformerSpec)).toEqual([]);
+  });
+
+  it('uses the route fallback when a rebuilt level never arrives, and fails on any other fault', async () => {
+    const refused = (stages: StageName[]) => async (stage: StageName) => {
+      stages.push(stage);
+      throw new PipelineError('provider-error', 'refused', 'writing-spec');
+    };
+    const cut = golden('platformer') as PlatformerSpec;
+    carveChasm(cut.levels[0]!, 40);
+    const asked: StageName[] = [];
+    const fixed = await validateAndRepairForTest(cut, refused(asked));
+    expect(asked).toEqual(['repair', 'levels']);
+    expect(archetypes.platformer.lint(fixed as PlatformerSpec)).toEqual([]);
+
+    const bare = golden('platformer') as PlatformerSpec;
+    carveChasm(bare.levels[0]!, 40);
+    bare.levels[1]!.entities = [];
+    (bare.levels[1] as { musicSong: string }).musicSong = 'nobody wrote this';
+    await expect(validateAndRepairForTest(bare, refused([]))).rejects.toThrow('refused');
   });
 
   it('uses the route fallback for a reachable safe pit with no physical escape', async () => {

@@ -41,7 +41,7 @@
 //    prototype turns it into a tile-grid spec (encounterVersion and the
 //    levels' encounter plans dropped) and carves an unbridgeable chasm into
 //    level 1, and the repair budget reads as spent while validateAndRepair
-//    runs (Db.gameCost is $0.25 there), so it goes straight to its
+//    runs (Db.usageForGame is $0.25 of levels there), so it goes straight to its
 //    fallbacks. Everything after that (normalizer, route fallback, play-style
 //    check, assets, toPlatformer2Spec, storage) is the runner's own code. The
 //    same scenario runs as a platformer job. Not covered: an encounter-route
@@ -617,9 +617,10 @@ describe('route fallback through a whole job (mock)', () => {
       }
     });
     // The repair budget reads as spent while validateAndRepair runs.
-    const realCost = Db.prototype.gameCost;
-    vi.spyOn(Db.prototype, 'gameCost').mockImplementation(function (this: Db, id: string) {
-      return inValidation ? 0.25 : realCost.call(this, id);
+    const realUsage = Db.prototype.usageForGame;
+    vi.spyOn(Db.prototype, 'usageForGame').mockImplementation(function (this: Db, id: string) {
+      const usage = realUsage.call(this, id);
+      return inValidation ? [{ ...usage[0]!, stage: 'levels', costUsd: 0.25 }] : usage;
     });
 
     const run = async (archetype: 'platformer' | 'platformer2') => {

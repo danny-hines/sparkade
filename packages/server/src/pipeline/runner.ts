@@ -762,6 +762,7 @@ import {
   failingLevelIndexes,
   groupDiagnostics,
   repairMadeProgress,
+  writingCostUsd,
 } from './repair-policy';
 import type { SseHub } from './sse';
 import {
@@ -1325,6 +1326,30 @@ function canonicalLevelsFallback(
   );
   if (errors.length) throw compactError;
   return canonical;
+}
+
+/** Faults that `repairPlatformerExitRoutes` mends without asking anybody. */
+const ROUTE_CODES = new Set([
+  'PLAT_EXIT_UNREACHABLE',
+  'PLAT_SOFTLOCK_REGION',
+  'PLAT_NO_CHECKPOINT',
+]);
+
+/** Whether laying a plain route through the failing levels could be all that is
+ * needed. */
+function onlyRouteFaults(archetype: ArchetypeId, diagnostics: LintError[]): boolean {
+  const indexes = failingLevelIndexes(diagnostics);
+  return (
+    archetype === 'platformer' &&
+    indexes.length > 0 &&
+    diagnostics.every(
+      ({ code, path }) =>
+        ROUTE_CODES.has(code) &&
+        indexes.some(
+          (index) => path === `/levels/${index}` || path.startsWith(`/levels/${index}/`),
+        ),
+    )
+  );
 }
 
 function canonicalLevelFallback(level: unknown, compactError: TileRunsError): unknown {
@@ -12367,9 +12392,10 @@ export class GenerationRunner {
         portraitDefeatTask,
         playerCraftTask,
         ...(paintedWork ? [paintedWork.painted, paintedWork.music] : []),
-        // The other games' story cards wait for the cover; a racer's do not. One
-        // that could not be painted is no reason to lose the game.
-        ...(racing2Work
+        // The other games' story cards wait for the cover; these games' do not
+        // (`flownStoryTask`). One that could not be painted is no reason to lose
+        // the game.
+        ...(fighter2Work || racing2Work || adventure2Work
           ? [
               keyArtTask.catch((error: unknown) => {
                 throwIfSuspended(error);
@@ -13408,7 +13434,10 @@ export class GenerationRunner {
     const repairBudgetAvailable = (): boolean => {
       if (!repairContext) return true;
       try {
-        return (this.db.gameCost(repairContext.gameId) ?? 0) < GENERATION.repairCostBudgetUsd;
+        return (
+          writingCostUsd(this.db.usageForGame(repairContext.gameId)) <
+          GENERATION.repairCostBudgetUsd
+        );
       } catch {
         // A telemetry read must not disable validation recovery.
         return true;
@@ -13768,6 +13797,12 @@ export class GenerationRunner {
           started,
           'failed',
         );
+        // The levels as they were can still be mended below, for nothing.
+        const noAnswer =
+          error instanceof TileRunsError ||
+          (error instanceof PipelineError &&
+            ['provider-error', 'call-timeout'].includes(error.code));
+        if (noAnswer && onlyRouteFaults(archetype, diagnostics)) break;
         throw error;
       }
     }
@@ -13807,25 +13842,8 @@ export class GenerationRunner {
     // route through each still-disconnected level. This is preferable to
     // throwing away the complete game (and all of its later image work) over a
     // map-model mistake that repeated repair prompts could not localize.
-    const routeCodes = new Set([
-      'PLAT_EXIT_UNREACHABLE',
-      'PLAT_SOFTLOCK_REGION',
-      'PLAT_NO_CHECKPOINT',
-    ]);
-    const routeIndexes = failingLevelIndexes(diagnostics);
-    const onlyRouteTopologyDiagnostics =
-      archetype === 'platformer' &&
-      routeIndexes.length > 0 &&
-      diagnostics.every(
-        (diagnostic) =>
-          routeCodes.has(diagnostic.code) &&
-          routeIndexes.some(
-            (index) =>
-              diagnostic.path === `/levels/${index}` ||
-              diagnostic.path.startsWith(`/levels/${index}/`),
-          ),
-      );
-    if (onlyRouteTopologyDiagnostics) {
+    if (onlyRouteFaults(archetype, diagnostics)) {
+      const routeIndexes = failingLevelIndexes(diagnostics);
       const before = diagnostics;
       const started = Date.now();
       const routeFallback = repairPlatformerExitRoutes(spec, routeIndexes);

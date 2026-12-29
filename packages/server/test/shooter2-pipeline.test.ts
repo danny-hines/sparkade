@@ -125,7 +125,11 @@ describe('a shooter2 job on a local server (mock)', () => {
     const names = paintings.map(({ stage }) => stage.slice('image:'.length));
     expect(new Set(names).size).toBe(names.length);
     expect(names.filter((name) => name.startsWith('shooter2-ground-'))).toHaveLength(12);
-    expect(names).toContain('shooter2-card-boss');
+    // One picture for the cards that show the pilot, one for the boss's.
+    expect(names.filter((name) => name.startsWith('shooter2-card')).sort()).toEqual([
+      'shooter2-card-boss',
+      'shooter2-cards',
+    ]);
     // The cover is one of its own paintings, and the portraits fill the box of a
     // story card pixel for pixel.
     expect(names).toContain('shooter2-cover');

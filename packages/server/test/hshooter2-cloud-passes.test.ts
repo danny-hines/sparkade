@@ -114,7 +114,7 @@ describe('an hshooter2 job as cloud passes (mock)', () => {
       {
         dir: tempDir(),
         answer: refuse(
-          /wreck-1|walls-level2-1|walls-level1-3|walls-boss|far-level3|fleet-lancer|blast|card-victory/,
+          /wreck-1|walls-level2-1|walls-level1-3|walls-boss|far-level3|fleet-lancer|blast|2-cards|card-victory/,
         ),
       },
     );
@@ -137,8 +137,10 @@ describe('an hshooter2 job as cloud passes (mock)', () => {
       expect(caveProblem(walls, { scroll: 60, speed: 100, w: 46, h: 18 }), place).toBeNull();
     }
     expect(art.walls.Boss!.pieces).toBeGreaterThan(0);
-    // The scene no painter could make of the ship is painted the older way.
-    expect(files).toContain(`${assets}${GENERATED_GAME_ASSET_FILES.storyVictory}`);
+    // Without the sheet of three the scenes are painted alone, and the one no
+    // painter could make of the ship is painted the older way.
+    for (const scene of ['storyIntro', 'storyVictory', 'storyDefeat'] as const)
+      expect(files).toContain(`${assets}${GENERATED_GAME_ASSET_FILES[scene]}`);
 
     await expect(
       runCloudPasses(

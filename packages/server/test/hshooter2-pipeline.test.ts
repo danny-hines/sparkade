@@ -138,7 +138,11 @@ describe('an hshooter2 job on a local server (mock)', () => {
     expect(new Set(names).size).toBe(names.length);
     // Two tries at each strip of wall: four strips a level, one for the boss.
     expect(names.filter((name) => name.startsWith('hshooter2-walls-'))).toHaveLength(26);
-    expect(names).toContain('hshooter2-card-boss');
+    // One picture for the cards that show the pilot, one for the boss's.
+    expect(names.filter((name) => name.startsWith('hshooter2-card')).sort()).toEqual([
+      'hshooter2-card-boss',
+      'hshooter2-cards',
+    ]);
     // The cover is one of its own paintings, and the portraits fill the box of a
     // story card pixel for pixel.
     expect(names).toContain('hshooter2-cover');

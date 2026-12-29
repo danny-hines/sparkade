@@ -573,6 +573,11 @@ Release v0.6.1 sizes `fighter2`'s painted fighters when a stored game loads, so 
 games change too. It can also go on with a `racing2` game that opens at race 1, and says so
 with each job (`opensEarly`); nothing opens early until the site's
 `SPARKADE_RACING2_OPEN_EARLY` is on. The native layer needed no change.
+Release v0.6.2 carries the V2 built-in games (`packages/generation/built-ins`, about 67 MB of
+its 80) in place of the six first versions, whose scores stay behind unused in the saved state.
+It can open `shooter2`, `hshooter2` and `adventure2` games early too, where the site's switches
+are on. The native layer serves WAV files with their own type. The updater accepts an app of 100 MB
+at most, so the built-in games cannot grow much more.
 
 The app only downloads from pinned GitHub release hosts, bounds download size/time,
 checks SHA-256 and the installed app's signing certificate, and rejects debug builds,

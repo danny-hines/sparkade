@@ -136,8 +136,9 @@ describe('an hshooter2 job on a local server (mock)', () => {
     const paintings = db.usageForJob(jobId).filter(({ stage }) => stage.startsWith('image:'));
     const names = paintings.map(({ stage }) => stage.slice('image:'.length));
     expect(new Set(names).size).toBe(names.length);
-    // Two tries at each strip of wall: four strips a level, one for the boss.
-    expect(names.filter((name) => name.startsWith('hshooter2-walls-'))).toHaveLength(26);
+    // Four strips of wall a level and one for the boss, each asked for once: a
+    // second is only painted for one that failed.
+    expect(names.filter((name) => name.startsWith('hshooter2-walls-'))).toHaveLength(13);
     expect(names).toContain('hshooter2-card-boss');
     // The cover is one of its own paintings, and the portraits fill the box of a
     // story card pixel for pixel.

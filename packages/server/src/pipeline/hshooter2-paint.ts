@@ -57,7 +57,6 @@ import {
   type PaintKit,
   type ShowSoFar,
 } from './painting';
-import { settleAll } from './parallel';
 import {
   CARD_VIEWS,
   bossPrompt,
@@ -91,7 +90,7 @@ type Kit = PaintKit<HShooter2World>;
 const PREFIX = 'hshooter2-';
 /** Paintings in a game when most are right at the first try, and a few more
  * for the ones that are not: what an estimate counts. */
-export const HSHOOTER2_PAINTINGS = 53;
+export const HSHOOTER2_PAINTINGS = 43;
 
 export interface Ship {
   /** As it was painted, on its green ground (PNG): what the story cards'
@@ -118,6 +117,9 @@ const paintShip = (kit: Kit): Promise<Ship> =>
       return { painting, picture, flown };
     },
   );
+
+/** The paintings a strip of wall may take, one after the other. */
+const WALL_TRIES = ['a', 'b', 'c', 'd'] as const;
 
 /** The outline of a place's cave: another for every game, and always one that
  * can be flown before anything is painted over it. */
@@ -165,10 +167,11 @@ async function paintCave(kit: Kit, place: Shooter2Place, show?: ShowSoFar<Cave>)
         1,
         (painting) => cutWalls(painting, ask),
       );
-    const made = (await settleAll([candidate('a'), candidate('b')])).filter((one) => one !== null);
-    const best =
-      made.sort((a, b) => a.cost - b.cost)[0] ?? (await candidate('c')) ?? (await candidate('d'));
-    return best?.strip ?? null;
+    // One at a time: over three real games 32 of 39 strips held at the first
+    // try (2026-12-29), so a spare ordered with each was a cent thrown away.
+    let made: Awaited<ReturnType<typeof candidate>> = null;
+    for (const which of WALL_TRIES) if ((made = await candidate(which))) break;
+    return made?.strip ?? null;
   };
   const strips = await stripByStrip(kit, count, paintStrip, {
     least: ENOUGH_STRIPS,

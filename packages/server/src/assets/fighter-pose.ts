@@ -774,12 +774,16 @@ export interface MaskedSpriteImage {
   greenFraction?: number;
 }
 
-/** Preserve the production keying, normalization, and output-spill cleanup order. */
+/** Preserve the production keying, normalization, and output-spill cleanup order.
+ * A sprite already cut out of a sheet has been keyed and starts from there. */
 export async function processGeneratedFighterPose(
-  image: Buffer,
+  image: Buffer | MaskedSpriteImage,
   options: FighterPoseImageOptions = {},
 ): Promise<ProcessedFighterPose> {
-  return normalizeMaskedPose(await maskGeneratedFighterPose(image, options), options);
+  return normalizeMaskedPose(
+    Buffer.isBuffer(image) ? await maskGeneratedFighterPose(image, options) : image,
+    options,
+  );
 }
 
 /** Normalize an existing silhouette without keying or deleting green details. */

@@ -19,8 +19,8 @@ describe('an image model’s profile', () => {
       expect(imageModelProfile(model)).toEqual(DEFAULT_IMAGE_MODEL_PROFILE);
     expect(DEFAULT_IMAGE_MODEL_PROFILE).toEqual({
       hero: { style: 'pixel', references: true },
-      terrain: { topsHigh64ths: 16, candidates: 1, hazardCandidates: 1 },
-      art: { spelledOut: false, sizes: {} },
+      terrain: { topsHigh64ths: 16, candidates: 1, hazardCandidates: 1, arenaCandidates: 1 },
+      art: { spelledOut: false, sheets: false, sizes: {} },
     });
   });
 
@@ -28,9 +28,10 @@ describe('an image model’s profile', () => {
     expect(imageModelProfile('google:gemini-nano-banana-3')).toEqual(DEFAULT_IMAGE_MODEL_PROFILE);
     expect(imageModelProfile('meta:muse-image-2.0')).toEqual({
       hero: { style: 'painted', references: true },
-      terrain: { topsHigh64ths: 40, candidates: 3, hazardCandidates: 5 },
+      terrain: { topsHigh64ths: 40, candidates: 2, hazardCandidates: 5, arenaCandidates: 3 },
       art: {
         spelledOut: true,
+        sheets: true,
         // What the server's own model answers these sizes with.
         sizes: {
           '1024x1024': '1600x1600',

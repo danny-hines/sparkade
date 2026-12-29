@@ -184,6 +184,11 @@ export function estimatePlatformer2ImageCount(hasPhoto: boolean): number {
   return estimateImageCount(hasPhoto, 'platformer') - PLATFORMER_PLAYER_IMAGES + PLATFORMER2_HEAD_BOARDS;
 }
 
+/** What a painter that takes several things on one picture saves: the eight
+ * enemies come on two sheets, the boss's three stances on one, the four story
+ * cards on one, and the items share theirs with the gate and its like. */
+export const PLATFORMER2_SHEETS_SAVE = 12;
+
 /** Happy-path returned image count. Fighter action states use two six-pose
  * sheets per roster member plus one shared two-panel arena sheet; rejected
  * cells and semantic retries cost extra. */

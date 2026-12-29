@@ -4,8 +4,11 @@ import sharp from 'sharp';
 import {
   FighterPoseImageError,
   processGeneratedFighterPose,
+  type MaskedSpriteImage,
   type ProcessedFighterPose,
 } from './fighter-pose';
+import { FIXTURE_DIRECTION, GENERATED_PLATFORMER_FIXTURES } from './platformer-fixture';
+import type { SpriteSheet } from './platformer-sheets';
 
 export const GENERATED_PLATFORMER_PROPS = [
   'collectible',
@@ -90,6 +93,48 @@ export function buildPlatformerPropBoardPrompt(
   ].join(' ');
 }
 
+/** Everything small in one picture: the props from the top, three to a row, and
+ * the gate, checkpoint and spring in a row of their own at the bottom. */
+export function platformerItemSheet(props: number): SpriteSheet {
+  const { rows } = platformerPropBoardLayout(props);
+  return rows === 2
+    ? { columns: 3, rows: 3, width: 1920, height: 1920 }
+    : { columns: 3, rows: 4, width: 1680, height: 2240 };
+}
+
+export function buildPlatformerItemSheetPrompt(
+  options: readonly PlatformerPropPromptOptions[],
+): string {
+  const { columns, rows } = platformerItemSheet(options.length);
+  const first = options[0]!;
+  const empty = columns * (rows - 1) - options.length;
+  const at = (index: number) =>
+    `row ${Math.floor(index / columns) + 1}, column ${(index % columns) + 1}`;
+  return [
+    `PLATFORMER ITEM SHEET: ${options.length + GENERATED_PLATFORMER_FIXTURES.length} separate objects of one platform game in one picture, in exactly ${columns} equal columns and ${rows} equal rows, one object to a cell.`,
+    `Game: ${clean(first.gameTitle, 80)} — ${clean(first.tagline, 120)}. Premise: ${clean(first.premise, 240)}.`,
+    'Use the attached key art as visual direction for world, materials, shapes, era, mood and rendering style.',
+    ...options.map(
+      (option, index) =>
+        `Cell ${index + 1} (${at(index)}), asset role ${option.role}: ${ROLE_DIRECTION[option.role]}${option.ability ? ` Ability identity: ${clean(option.ability.name, 40)}. Ability visual contract: ${clean(option.ability.visualConcept, 220)}.` : ''}`,
+    ),
+    ...(empty
+      ? [
+          `Leave the last ${empty === 1 ? 'cell' : `${empty} cells`} of row ${rows - 1} empty: flat green.`,
+        ]
+      : []),
+    ...GENERATED_PLATFORMER_FIXTURES.map(
+      (role, n) =>
+        `Bottom row, cell ${columns * (rows - 1) + n + 1} (${at(columns * (rows - 1) + n)}), asset role ${role}: ${FIXTURE_DIRECTION[role]}`,
+    ),
+    'Each object is complete and one solid piece with nothing floating beside it, in the middle of its cell, and fills about two thirds of it, with a wide band of flat green all round. No object touches another, crosses into another cell, or touches the edge of the picture.',
+    'Do not draw labels, text, numbers, grid lines, borders, cast shadows, scenery, ground, people, creatures or extra objects.',
+    `Color direction: ${clean(first.colors)}. Make each silhouette distinct, bold and readable when shown very small in the game.`,
+    PAINTED_SPRITE_LOOK,
+    'The entire background, the gaps and every enclosed opening must be perfectly flat #00ff00. Never use neon green inside an object.',
+  ].join(' ');
+}
+
 /** Validate each crop independently; bad cells get the existing single-image retry. */
 export async function processGeneratedPlatformerPropBoard(
   image: Buffer,
@@ -160,7 +205,7 @@ export function buildPlatformerPropPrompt(options: PlatformerPropPromptOptions):
 /** Key, normalize, and quantize one small per-game platformer prop; painted,
  * keep it smooth and in full colour at twice the size. */
 export async function processGeneratedPlatformerProp(
-  image: Buffer,
+  image: Buffer | MaskedSpriteImage,
   role: GeneratedPlatformerProp,
   style: SpriteStyle = 'pixel',
 ): Promise<ProcessedFighterPose> {

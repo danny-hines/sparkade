@@ -8,8 +8,10 @@ import sharp, { type OverlayOptions } from 'sharp';
 import {
   FighterPoseImageError,
   processGeneratedFighterPose,
+  type MaskedSpriteImage,
   type ProcessedFighterPose,
 } from './fighter-pose';
+import type { SpriteSheet } from './platformer-sheets';
 
 export const GENERATED_PLATFORMER_BOSS_WIDTH = 192;
 export const GENERATED_PLATFORMER_BOSS_HEIGHT = 192;
@@ -74,10 +76,48 @@ export function buildPlatformerBossCandidatePrompt(options: PlatformerBossPrompt
   ].join(' ');
 }
 
+/** The boss three times in one picture, one stance beside the other. */
+export const PLATFORMER_BOSS_SHEET: SpriteSheet = {
+  columns: 3,
+  rows: 1,
+  width: 2640,
+  height: 1200,
+};
+/** What tells the three apart, and all that does. Upright every time: a boss
+ * is as tall as it was painted, and a crouching one was a smaller boss. */
+const STANCES = [
+  'standing tall and ready, weight on both feet',
+  'standing tall, the arm or limb nearer the player raised and about to strike',
+  'standing tall with chest out and limbs spread wide, daring the player to come closer',
+] as const;
+
+/** The painted boss in three stances, to choose from, in one picture. */
+export function buildPlatformerBossSheetPrompt(options: {
+  bossName: string;
+  bossIntro: string;
+  colors: string;
+}): string {
+  return [
+    'PLATFORMER BOSS SHEET: exactly THREE separate full-body drawings of ONE and the same villain, standing side by side in one row of three equal columns: the MAIN BOSS shown in the attached boss-confrontation illustration.',
+    `The boss is named ${clean(options.bossName, 80)}. Story context for identification only: ${clean(options.bossIntro)}.`,
+    'The attached illustration is the immutable visual identity reference. In all three preserve the same creature or character species, head and face, body plan, proportions, costume or armor, colors, materials, appendages, and signature details. Do not copy the player hero or invent a different villain.',
+    'All three are seen in a strict LEFT-facing side view, grounded, as if confronting the player to their left, with the same finish and at exactly the same height: upright, never crouching, kneeling or lunging low. Only the stance differs:',
+    ...STANCES.map(
+      (stance, n) => `drawing ${n + 1}, ${['left', 'middle', 'right'][n]}: ${stance}.`,
+    ),
+    'Each fills most of its own column and is visible from its highest horn, hair, crown, wing, or head detail through every hand, claw, tail, and foot or grounded underside, in one solid piece. A wide band of flat green parts it from its neighbours and from the edges of the picture. Nothing is cropped and none touches another.',
+    'The final gameplay boss will appear roughly one-and-a-half times the player height, so use a bold, large, instantly readable silhouette rather than a small distant figure.',
+    `Use this game color direction while preserving the reference villain: ${clean(options.colors)}.`,
+    PAINTED_SPRITE_LOOK,
+    'No player hero, minions, other character, front or back view, text, letters, numbers, labels, logo, watermark, signature, UI, border, dividing line, scenery, floor, platform, shadow, glow, particles, or detached props.',
+    'The entire background must be perfectly flat solid #00ff00, including the gaps between the drawings and between limbs, wings, horns, tails, clothing, and equipment. Do not use #00ff00 or a near-neon imitation in the boss itself; preserve darker natural greens from the reference.',
+  ].join(' ');
+}
+
 /** Convert one isolated Muse result into a palette-indexed density-4 boss;
  * painted, into a smooth full-colour one at twice that size. */
 export async function processGeneratedPlatformerBoss(
-  image: Buffer,
+  image: Buffer | MaskedSpriteImage,
   style: SpriteStyle = 'pixel',
 ): Promise<ProcessedFighterPose> {
   const scale = style === 'painted' ? PAINTED_SPRITE_SCALE : 1;

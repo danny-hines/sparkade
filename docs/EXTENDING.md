@@ -204,7 +204,9 @@ normalized to 1536×600, and gently camera-panned without horizontal tiling, so 
 imperfections cannot create a repeating seam. Five small gameplay props—the collectible, health,
 power-up, hero projectile, and enemy projectile—are also generated independently from the key art.
 Each is checkpointed and falls back independently, and all five calls run alongside the other
-platformer art work rather than serializing the pipeline. Foreground geometry uses curated Muse Image packs for
+platformer art work rather than serializing the pipeline. With an image model whose profile
+has `art.sheets`, a painted platformer orders the scenes, the enemies, the boss and the props on five
+shared pictures instead (`pipeline/platformer2-sheets.ts`); only what a sheet lacks is ordered alone. Foreground geometry uses curated Muse Image packs for
 all eighteen platformer themes, checked into `packages/engine/src/library/platformer-hd.generated.json`.
 Each provides density-four cap/body atlases, platforms, hazards, checkpoints, exits, decorations,
 and a moving platform plus an animated spring. The runtime transparently upgrades the existing family selected by Spark,

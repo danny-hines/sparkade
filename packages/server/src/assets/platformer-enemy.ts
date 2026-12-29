@@ -9,8 +9,10 @@ import type { PlatformerEntityType } from '@sparkade/shared';
 import {
   FighterPoseImageError,
   processGeneratedFighterPose,
+  type MaskedSpriteImage,
   type ProcessedFighterPose,
 } from './fighter-pose';
+import type { SpriteSheet } from './platformer-sheets';
 
 export const GENERATED_PLATFORMER_ENEMIES = ['walker', 'flyer', 'shooter', 'chaser'] as const;
 
@@ -108,10 +110,48 @@ export function buildPlatformerEnemyCandidatePrompt(options: PlatformerEnemyProm
   ].join(' ');
 }
 
+/** The four enemies in one picture, in the order of GENERATED_PLATFORMER_ENEMIES. */
+export const PLATFORMER_ENEMY_SHEET: SpriteSheet = {
+  columns: 2,
+  rows: 2,
+  width: 1600,
+  height: 1600,
+};
+const QUARTERS = ['top left', 'top right', 'bottom left', 'bottom right'] as const;
+
+/** All four painted enemies of a game in one picture. */
+export function buildPlatformerEnemySheetPrompt(options: {
+  gameTitle: string;
+  tagline: string;
+  concepts: Record<GeneratedPlatformerEnemy, string>;
+  colors: string;
+  /** Tells one sheet's request from another's; it is not to be drawn. */
+  version: number;
+}): string {
+  return [
+    'PLATFORMER ENEMY SHEET: exactly FOUR different enemies of one platform game in one picture, one in each quarter: two equal columns and two equal rows.',
+    `Game: ${clean(options.gameTitle, 80)} — ${clean(options.tagline, 120)}.`,
+    'Use the attached key art only as the visual direction for this game world: match its era, shapes, materials, mood, and rendering style. Do not copy the player hero, the main boss, or any complete character from the key art.',
+    ...GENERATED_PLATFORMER_ENEMIES.map(
+      (role, n) =>
+        `The ${QUARTERS[n]} quarter, enemy role ${role}: ${clean(options.concepts[role], 180)}. ${ROLE_DIRECTION[role]}`,
+    ),
+    'The four are ordinary recurring enemies of one world, drawn by the same hand with the same outline and shading, yet each is another creature or machine with a silhouette of its own.',
+    'Every one of them faces strictly toward the LEFT side of the picture, seen from the side, full-body, in a readable gameplay-ready idle or contact pose, and is one solid piece with nothing floating beside it.',
+    'Each fills about three quarters of its own quarter and stands in the middle of it, with a wide band of flat green all round. Nothing is cropped, touches another enemy, or crosses into another quarter.',
+    'They will be displayed around three-quarters of the player height, so favor bold silhouettes and a clear face or focal point over tiny details.',
+    `Use this game color direction while preserving strong friend-versus-foe contrast: ${clean(options.colors)}.`,
+    PAINTED_SPRITE_LOOK,
+    `This is version ${options.version} of the cast, for evaluation; do not render that number.`,
+    'No player hero, boss, fifth enemy, second view of the same enemy, text, letters, numbers, labels, logo, watermark, signature, UI, border, grid line, scenery, floor, platform, shadow, glow, particles, or detached props.',
+    'The entire background must be perfectly flat solid #00ff00, including the gaps between the enemies and every enclosed gap. Do not use #00ff00 or a near-neon imitation in an enemy itself; darker natural greens are allowed.',
+  ].join(' ');
+}
+
 /** Convert one isolated Muse result into a density-4, transparent enemy
  * sprite; painted, into a smooth full-colour one at twice that size. */
 export async function processGeneratedPlatformerEnemy(
-  image: Buffer,
+  image: Buffer | MaskedSpriteImage,
   role: GeneratedPlatformerEnemy,
   style: SpriteStyle = 'pixel',
 ): Promise<ProcessedFighterPose> {

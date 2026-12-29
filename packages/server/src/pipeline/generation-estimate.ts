@@ -18,6 +18,7 @@ import {
   estimateGenerationCost,
   estimateImageCount,
   estimatePlatformer2ImageCount,
+  PLATFORMER2_SHEETS_SAVE,
   formatUsd,
 } from './cost';
 import {
@@ -32,6 +33,7 @@ import {
   platformer2TextConfig,
   platformer2TextModel,
 } from './platformer2-settings';
+import { imageModelProfile } from './image-model-profiles';
 import { FIGHTER2_CHECKS, FIGHTER2_PAINTINGS } from './fighter2-paint';
 import { fighter2ImageModel, fighter2Music } from './fighter2-settings';
 import { ADVENTURE2_PAINTINGS } from './adventure2-paint';
@@ -154,9 +156,12 @@ export function platformer2GenerationEstimate(
     },
   );
   // Painted sprites add one sheet: the exit gate, checkpoint and spring.
-  const fixtureUsd = !mock && platformer2SpriteStyle(server, env) === 'painted' ? serverImage : 0;
+  const paintedSprites = !mock && platformer2SpriteStyle(server, env) === 'painted';
+  const fixtureUsd = paintedSprites ? serverImage : 0;
+  const sheets = paintedSprites && imageModelProfile(`meta:${c.imageGeneration.model}`).art.sheets;
   const imageUsd =
-    estimatePlatformer2ImageCount(hasPhoto) * serverImage +
+    (estimatePlatformer2ImageCount(hasPhoto) - (sheets ? PLATFORMER2_SHEETS_SAVE : 0)) *
+      serverImage +
     PLATFORMER2_HEAD_BOARDS * META_SAM_PRICE_PER_IMAGE_USD +
     heroUsd +
     portraitUsd +

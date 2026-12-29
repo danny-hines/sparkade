@@ -16,9 +16,6 @@ import { storedRacing2 } from './stored-racing2';
 import { storedShooter2 } from './stored-shooter2';
 
 type GameLateArt = ReturnType<typeof createLateArt<GameDetail['assets']>>;
-/** How long a V2 level waits to be painted, while the player has something to
- * do: a bonus lap, bonus waves, or a hunt for gems. */
-const PAINTED_MAX_WAIT_MS = 120_000;
 
 export interface PlayableGame {
   spec: RuntimeGameSpec;
@@ -125,7 +122,7 @@ export async function loadPlayableGame(id: string): Promise<PlayableGame> {
               return loadArt(assets, versions);
             },
             adopt: (art) => host()?.adoptArt(art),
-            ...(levels ? { hasLevel: levels.has, maxWaitMs: PAINTED_MAX_WAIT_MS } : {}),
+            ...(levels ? { hasLevel: levels.has } : {}),
           })
         : null,
   };

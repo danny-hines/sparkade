@@ -10,7 +10,7 @@
 // every few seconds, loads whatever is new (past the browser's image cache,
 // with `?v=<version>`), and hands it to the host. The game re-reads its art
 // at each level start, and before one it asks `prepareLevel`: if that level's
-// art is still on the way, the game waits (showing its own notice) until the
+// art is still on the way, the game keeps the player busy its own way until the
 // art is in, the server has stopped, or the wait has run out, in which case
 // the stand-in art is drawn as it would be for a game that never got it.
 import type { LateArt, LikenessAssets } from '@sparkade/engine';
@@ -30,8 +30,9 @@ const ENEMIES_AND_PROPS = ROLES.filter(
   (role) => role.startsWith('platformerEnemy') || role.startsWith('platformerProp'),
 );
 
-/** How long a level start waits for its art before drawing the stand-in. */
-export const LATE_ART_MAX_WAIT_MS = 45_000;
+/** How long a level start waits for its art before drawing the stand-in. The
+ * player has something to do meanwhile: each type brings its own. */
+export const LATE_ART_MAX_WAIT_MS = 120_000;
 const POLL_MS = 3000;
 const WAIT_POLL_MS = 1000;
 

@@ -69,6 +69,7 @@ import {
 } from './poses';
 import { platformerBossArena } from './arena';
 import { decorationVariantIndex, surfaceDecorations } from './decor';
+import { BonusRun, Trail } from './bonus-run';
 import { PlatformerPilot } from './pilot';
 import { drawPixelCharge, drawPixelStrike, drawSoftCharge, drawSoftStrike } from './effects';
 import { stepTowerMotion, TOWER_MOTION, type TowerMotion } from './tower-motion';
@@ -313,8 +314,8 @@ function idleInput(input: InputSnapshot): InputSnapshot {
     idle[button] = { held: false, pressed: false, released: false };
   return idle;
 }
-/** How long the next level's art may be awaited before the notice shows. */
-const BUILDING_LEVEL_NOTICE_DELAY_S = 0.4;
+/** How long the next level's art may be awaited before a bonus run starts. */
+const BONUS_RUN_DELAY_S = 0.4;
 
 /** Screen-space motion for the world-anchored ability pickup announcement. */
 export function platformerAbilityNoticeFrame(
@@ -713,9 +714,12 @@ class PlatformerGame implements GameInstance {
   private phase: 'cards' | 'play' | 'over' = 'cards';
   /** The boss's death playing out, from the final blow to the victory cards. */
   private bossDeath: BossDeath | null = null;
-  /** Waiting for the next level's art (only with `engine.lateArt`). */
-  private buildingLevel = false;
-  private buildingLevelT = 0;
+  /** The level whose art is waited for (only with `engine.lateArt`), and for how
+   * long so far. Past a moment the player has a bonus run meanwhile. */
+  private awaited: { level: number; coming: Promise<void>; t: number } | null = null;
+  private bonusRun: BonusRun | null = null;
+  /** The way the player went through this level, for a bonus run. */
+  private trail = new Trail();
   private disposed = false;
   private levelIndex = 0; // 0..2 levels, 3 = boss arena
   private level!: PlatformerLevel;
@@ -1013,6 +1017,7 @@ class PlatformerGame implements GameInstance {
   restart(): void {
     // Pause-menu Restart: current level from its start, full health, score/lives kept.
     this.checkpoint = null;
+    if (this.bonusRun) return this.startLap(this.bonusRun);
     if (this.levelIndex >= 3) this.enterBoss(false);
     else this.loadLevel(this.levelIndex);
     this.hud.health = this.hud.maxHealth;
@@ -1064,33 +1069,68 @@ class PlatformerGame implements GameInstance {
     this.engine.music.stopSong();
   }
 
-  /** True while the next level's art is still on its way (see `enterLevel`). */
+  /** True while the next level's art is still on its way (see `enterLevel`):
+   * the host does not count a bonus run as play. */
   get waitingForArt(): boolean {
-    return this.buildingLevel;
+    return this.awaited !== null || this.bonusRun !== null;
   }
 
   // -------------------------------------------------------------- level flow
 
   private enterLevel(ix: number): void {
     // A game whose later art was still being made when play started asks the
-    // shell first. Art that is already here is adopted at once; otherwise the
-    // finished level stays on screen under a waiting notice until the shell
-    // says the art is in (or it has given up, and the stand-in is drawn).
-    const wait = this.engine.lateArt?.prepareLevel(ix) ?? null;
-    if (wait) {
-      this.buildingLevel = true;
-      this.buildingLevelT = 0;
+    // shell first. Art that is already here is adopted at once; for the rest
+    // the shell says when it is in (or that it has given up, and the stand-in
+    // is drawn).
+    const coming = this.engine.lateArt?.prepareLevel(ix);
+    if (coming) {
+      const awaited = { level: ix, coming, t: 0 };
+      this.awaited = awaited;
       const done = () => {
-        if (this.disposed || !this.buildingLevel) return;
-        this.buildingLevel = false;
-        this.adoptGeneratedArt();
-        this.beginLevel(ix);
+        if (this.disposed || this.awaited !== awaited) return;
+        this.awaited = null;
+        this.arriveAt(ix);
       };
-      void wait.then(done, done);
+      void coming.then(done, done);
       return;
     }
+    this.arriveAt(ix);
+  }
+
+  private arriveAt(ix: number): void {
     if (this.engine.lateArt) this.adoptGeneratedArt();
     this.beginLevel(ix);
+  }
+
+  /** The next level is a while off: this one again, with coins to take. */
+  private startBonusRun(next: number, coming: Promise<void>): void {
+    this.awaited = null;
+    this.bonusRun = new BonusRun(next, coming, this.trail.spots);
+    this.startLap(this.bonusRun);
+    this.engine.music.playSong(this.level.musicSong);
+    this.phase = 'play';
+  }
+
+  private startLap(run: BonusRun): void {
+    run.again();
+    const { spots } = run;
+    // The level's own coins only for want of a way through it.
+    const kept = ['spring', 'movingPlatform', ...(spots.length ? [] : ['coin'])];
+    this.ents = [
+      ...this.level.entities.filter((e) => kept.includes(e.type)),
+      ...spots.map((spot): PlatformerEntity => ({ type: 'coin', ...spot })),
+    ].map((e) => this.makeEnt(e));
+    for (const p of this.projs) p.active = false;
+    this.placeAtStart();
+  }
+
+  private updateBonusRun(dt: number, run: BonusRun): void {
+    run.step(dt);
+    if (!run.done) return;
+    this.bonusRun = null;
+    this.engine.music.stopSong();
+    this.phase = 'cards';
+    this.arriveAt(run.next);
   }
 
   private beginLevel(ix: number): void {
@@ -1162,7 +1202,12 @@ class PlatformerGame implements GameInstance {
     this.boss = null;
     for (const p of this.projs) p.active = false;
     this.checkpoint = null;
-    this.spawnPlayer(level.playerSpawn.x, level.playerSpawn.y);
+    this.trail = new Trail();
+    this.placeAtStart();
+  }
+
+  private placeAtStart(): void {
+    this.spawnPlayer(this.level.playerSpawn.x, this.level.playerSpawn.y);
     this.engine.camera.snap(
       Math.max(0, this.playerCenterX() - this.viewW / 2),
       Math.max(0, this.playerCenterY() - this.viewH / 2),
@@ -1498,6 +1543,7 @@ class PlatformerGame implements GameInstance {
   }
 
   private spawnPlayer(tx: number, ty: number): void {
+    this.trail.lost();
     // Coordinates identify the lower/feet cell. Lift invalid placements out
     // of terrain, then bottom-align the two-tile body to its supporting cell.
     const sy = this.liftPlayerOutOfTerrain(tx, ty);
@@ -1530,9 +1576,13 @@ class PlatformerGame implements GameInstance {
   // ----------------------------------------------------------------- update
 
   update(dt: number, input: InputSnapshot): void {
-    if (this.buildingLevel) this.buildingLevelT += dt;
+    const { awaited } = this;
+    // Art that is a fraction of a second away starts no bonus run.
+    if (awaited && (awaited.t += dt) > BONUS_RUN_DELAY_S)
+      this.startBonusRun(awaited.level, awaited.coming);
     if (this.phase !== 'play') return;
-    this.playT += dt;
+    // Time spent waiting for a level is not held against the time bonus.
+    if (!this.bonusRun) this.playT += dt;
     this.animT += dt;
     if (this.abilityNotice) {
       this.abilityNotice.elapsed += dt;
@@ -1551,6 +1601,7 @@ class PlatformerGame implements GameInstance {
     this.updateProjectiles(dt);
     if (this.hero) this.hero.step(this.heroState(input), dt);
     if (dying) this.updateBossDeath(dying, dt);
+    if (this.bonusRun) this.updateBonusRun(dt, this.bonusRun);
     if (this.phase !== 'play') return;
 
     const bounds = { w: this.grid.cols * TILE_SIZE, h: this.grid.rows * TILE_SIZE };
@@ -1781,8 +1832,10 @@ class PlatformerGame implements GameInstance {
     // tile interactions
     for (const c of cellsUnder(this.playerBox(), TILE_SIZE)) {
       const k = this.grid.kind(c.tx, c.ty);
-      if (k === 'hazard') this.hurtPlayer();
-      else if (k === 'checkpoint') {
+      if (k === 'hazard') {
+        if (this.bonusRun) return this.putBack();
+        this.hurtPlayer();
+      } else if (k === 'checkpoint' && !this.bonusRun) {
         if (!this.checkpoint || this.checkpoint.x !== c.tx || this.checkpoint.y !== c.ty) {
           this.checkpoint = { x: c.tx, y: c.ty };
           this.engine.sfx.play('powerup');
@@ -1798,13 +1851,18 @@ class PlatformerGame implements GameInstance {
     // exit (levels only; a room has none)
     if (this.levelIndex < 3 && !this.room) {
       if (aabbOverlap(this.playerBox(), platformerDoorRect(this.level.exit))) {
-        this.levelClear();
+        if (this.bonusRun) this.startLap(this.bonusRun);
+        else this.levelClear();
         return;
       }
     }
 
     // fell out of the world
-    if (this.playerBottom() > this.grid.rows * TILE_SIZE + 48) this.killPlayer();
+    if (this.playerBottom() > this.grid.rows * TILE_SIZE + 48) {
+      if (this.bonusRun) return this.putBack();
+      this.killPlayer();
+    }
+    if (this.engine.lateArt && this.levelIndex < 3) this.followTrail();
 
     this.throwCooldown = Math.max(0, this.throwCooldown - dt);
     if (kit.combat === 'blaster') {
@@ -1909,6 +1967,25 @@ class PlatformerGame implements GameInstance {
         : undefined;
 
     this.invulnT = Math.max(0, this.invulnT - dt);
+  }
+
+  private followTrail(): void {
+    const x = Math.floor(this.playerCenterX() / TILE_SIZE);
+    const y = Math.floor((this.playerBottom() - 1) / TILE_SIZE);
+    const ground = this.onGround && this.solidity(x, y + 1) !== 'empty';
+    this.trail.step(
+      this.playerCenterX(),
+      this.playerCenterY(),
+      this.onGround,
+      ground ? { x, y } : null,
+    );
+  }
+
+  /** Out of a pit or off the spikes in a bonus run, at no cost. */
+  private putBack(): void {
+    const { x, y } = this.trail.safe ?? this.level.playerSpawn;
+    this.engine.sfx.play('hurt');
+    this.spawnPlayer(x, y);
   }
 
   private levelClear(): void {
@@ -2454,8 +2531,11 @@ class PlatformerGame implements GameInstance {
       switch (e.type) {
         case 'coin':
           e.active = false;
-          this.hud.collectibles = (this.hud.collectibles ?? 0) + 1;
-          this.hud.score += this.spec.scoring.events.pickup;
+          if (this.bonusRun) this.bonusRun.count++;
+          else {
+            this.hud.collectibles = (this.hud.collectibles ?? 0) + 1;
+            this.hud.score += this.spec.scoring.events.pickup;
+          }
           this.engine.sfx.play('pickup');
           this.engine.particles.burst(e.x + 6, e.y + 6, 5, {
             color: this.spec.palette[13],
@@ -3577,27 +3657,11 @@ class PlatformerGame implements GameInstance {
       r.ctx.restore();
     }
 
-    // Waiting for the next level's art: shown only after a moment, so art
-    // that is a fraction of a second away never flashes a notice.
-    if (this.buildingLevel && this.buildingLevelT > BUILDING_LEVEL_NOTICE_DELAY_S) {
-      const scale = 1 / this.worldScale;
-      const dots = '.'.repeat(1 + (Math.floor(this.buildingLevelT * 2) % 3));
-      r.rect(0, 0, this.viewW, this.viewH, 'rgba(0, 0, 0, 0.62)');
-      r.text(
-        'BUILDING THE NEXT LEVEL',
-        this.viewW / 2,
-        this.viewH / 2 - 8 * scale,
-        r.theme.heading,
-        {
-          align: 'center',
-          scale,
-        },
-      );
-      r.text(dots, this.viewW / 2, this.viewH / 2 + 4 * scale, r.theme.heading, {
-        align: 'center',
-        scale,
-      });
-    }
+    this.bonusRun?.draw(r, this.spec.levels.length, {
+      w: this.viewW,
+      h: this.viewH,
+      scale: 1 / this.worldScale,
+    });
   }
 
   private entitySprite(e: Ent): ResolvedSprite | null {

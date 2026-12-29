@@ -87,7 +87,10 @@ platformer2 game once level 1 is made. The job then carries `early` in its snaps
 bundle and asset addresses serve the unfinished game. No capability is declared for it: a kiosk
 build that does not know the field installs the finished game as before, so the order of the
 releases does not matter. The switch is read when a job is admitted; turning it off changes only
-new jobs.
+new jobs. Unlike the types below, a platformer2 game is offered early to every build that knows the
+field, installed Portals among them. What is painted first, and the first versions of the hero and
+the enemies it opens with, are the site's alone. The bonus run for a player who is ahead of the
+painting comes with a kiosk build; one from before it shows a waiting screen for 45 seconds at most.
 
 `SPARKADE_RACING2_OPEN_EARLY` in the site's environment (off by default) does the same for racing2,
 once race 1 can be raced. Here the kiosk build matters: every build that knows `early` opens whatever

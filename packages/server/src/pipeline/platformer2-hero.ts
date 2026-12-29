@@ -633,6 +633,38 @@ export function headDeadline(
   return { edit, segment, cut, stop: () => clearTimeout(timer) };
 }
 
+/** The hero's paid calls answered from the answers there are by now, by the keys
+ * they are kept under. Another try of a board that is still out is answered with
+ * the board's last one, as past the time limit (`headDeadline`). Anything else
+ * that is out means there is no hero yet: `whole` then says no. */
+export function triesSoFar(
+  answers: ReadonlyMap<string, Buffer | readonly FaceMask[]>,
+  editKey: (request: Parameters<ImageEditFn>[0]) => string,
+  faceKey: (request: Parameters<FaceSegmentFn>[0]) => string,
+): { calls: Pick<Platformer2HeroDeps, 'edit' | 'segment'>; whole: () => boolean } {
+  let whole = true;
+  const last = new Map<number, Buffer>();
+  const out = (): never => {
+    whole = false;
+    throw new PipelineSuspended();
+  };
+  return {
+    calls: {
+      edit: async (request) => {
+        const png =
+          (answers.get(editKey(request)) as Buffer | undefined) ??
+          (request.attempt > 0 ? last.get(request.board) : undefined) ??
+          out();
+        last.set(request.board, png);
+        return png;
+      },
+      segment: async (request) =>
+        (answers.get(faceKey(request)) as readonly FaceMask[] | undefined) ?? out(),
+    },
+    whole: () => whole,
+  };
+}
+
 /** The first few reasons, and how many more there are. */
 const summary = (reasons: readonly string[]) =>
   reasons.length > 3

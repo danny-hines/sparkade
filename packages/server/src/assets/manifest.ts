@@ -359,6 +359,7 @@ export class GameAssetWorkspace {
     image: Buffer,
     promptVersion: string,
     promptSha256: string,
+    how?: { early?: boolean },
   ): Promise<GeneratedGameAsset> {
     // The painted fixtures are plain pictures like any prop: only the hero,
     // music and terrain have their own writers.
@@ -379,7 +380,7 @@ export class GameAssetWorkspace {
       ].some((own) => own.includes(role))
     )
       throw new Error(`${role} is written only with storePainted or storePaintedMusic`);
-    return this.storePng(role, image, promptVersion, promptSha256);
+    return this.storePng(role, image, promptVersion, promptSha256, this.model, how);
   }
 
   /**
@@ -411,6 +412,7 @@ export class GameAssetWorkspace {
     promptVersion: string,
     promptSha256: string,
     model: string = this.model,
+    how?: { early?: boolean },
   ): Promise<GeneratedGameAsset> {
     const metadata = await sharp(image).metadata();
     if (metadata.format !== 'png' || !metadata.width || !metadata.height) {
@@ -429,7 +431,7 @@ export class GameAssetWorkspace {
       sha256: sha256(image),
     };
     await this.commit([{ entry, bytes: image }], `generated asset ${role}`);
-    this.onStored?.(entry);
+    this.onStored?.(entry, how);
     return entry;
   }
 
@@ -480,6 +482,7 @@ export class GameAssetWorkspace {
   async storePlatformer2Hero(
     archetype: string,
     hero: Platformer2HeroInput,
+    how?: { early?: boolean },
   ): Promise<GeneratedGameAsset[]> {
     const problem = archetypeRoleProblem(archetype, PLATFORMER2_HERO_ROLES);
     if (problem) throw new Error(problem);
@@ -565,7 +568,7 @@ export class GameAssetWorkspace {
       );
     }
     const entries = files.map((file) => file.entry);
-    for (const stored of entries) this.onStored?.(stored);
+    for (const stored of entries) this.onStored?.(stored, how);
     return entries;
   }
 

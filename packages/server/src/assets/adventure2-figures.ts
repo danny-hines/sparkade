@@ -375,11 +375,18 @@ export function clearEdges({ data, w, h }: Raster, columns: number, rows: number
   }
 }
 
+/** The screen lights up whatever it shines through. A patch of green at least
+ * this large (pixels of a board) that is darker than this on the whole (its green
+ * and half of its red or blue) is the colour of the thing itself: a dark green
+ * cap comes to 209 at most, the shaded side of a net to 224 at least. */
+const OWN_GREEN = { patch: 64, light: 215 };
+
 /** A net, a veil or a glassy wing is painted with the green behind it showing
  * through: as far in as that green reaches from the outside, or from a pocket of
  * bright green that threads close off, it becomes the see-through thing it
  * stands for. Nobody wears pure bright green (the world's brief says so), and
- * dark and yellowish greens are left as they are. */
+ * dark and yellowish greens are left as they are, and so is a green cap or coat
+ * that was reached through a thin outline (`OWN_GREEN`). */
 function seeThrough({ data, w, h }: Raster): void {
   const tinted = (p: number) => {
     const [r, g, b] = [data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!];
@@ -407,7 +414,28 @@ function seeThrough({ data, w, h }: Raster): void {
     else if (bright(p)) visit(p);
   }
   for (let k = 0; k < list.length; k++) near(list[k]!).forEach(visit);
+  // Whatever touches nothing is an edge, and joins no patch to another.
+  const inside = (p: number) =>
+    seen[p] === 1 && near(p).every((other) => data[other * 4 + 3]! >= 40);
+  for (const start of list) {
+    if (!inside(start)) continue;
+    const patch = [start];
+    seen[start] = 2;
+    let light = 0;
+    for (let k = 0; k < patch.length; k++) {
+      const at = patch[k]! * 4;
+      light += data[at + 1]! + Math.max(data[at]!, data[at + 2]!) / 2;
+      for (const p of near(patch[k]!)) {
+        if (!inside(p)) continue;
+        seen[p] = 2;
+        patch.push(p);
+      }
+    }
+    if (patch.length >= OWN_GREEN.patch && light < patch.length * OWN_GREEN.light)
+      for (const p of patch) seen[p] = 0;
+  }
   for (const p of list) {
+    if (!seen[p]) continue;
     const at = p * 4;
     const [r, g, b] = [data[at]!, data[at + 1]!, data[at + 2]!];
     const green = Math.min(0.9, (g - Math.max(r, b) * 0.85) / 255);

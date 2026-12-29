@@ -564,6 +564,37 @@ describe('a painted figure', () => {
     expect(at(leaf)[1]).toBeGreaterThan(at(leaf)[0]);
   });
 
+  it('keeps a green cap whole, light spots and all, right beside the green screen', async () => {
+    const name = 'foe-down';
+    const { frames } = boardOf(name);
+    const [{ ground, per }] = frames as [(typeof frames)[number]];
+    const { cell, foot, columns } = sheetOf('foe1');
+    // Beside the first foe, in world units from its ground, with no outline to
+    // keep the screen out.
+    const [x, y] = [-23, -29];
+    const patch = (background: string, side: number) => ({
+      input: { create: { width: side, height: side, channels: 3 as const, background } },
+      left: Math.round(ground[0] + x * per[0] - side / 2),
+      top: Math.round(ground[1] + y * per[1] - side / 2),
+    });
+    const painting = await sharp(await plain(name))
+      .composite([patch('#4a8c5c', 40), patch('#5c9c6e', 14)])
+      .png()
+      .toBuffer();
+    const { data, info } = await pixels(await rowsOf('foe1', name, painting));
+    const k = info.width / (cell[0] * columns);
+    const reach = Math.floor((15 / per[0]) * k);
+    expect(reach).toBeGreaterThan(3);
+    for (let v = -reach; v <= reach; v++)
+      for (let u = -reach; u <= reach; u++) {
+        const p =
+          (Math.round((foot[1] + y) * k) + v) * info.width + Math.round((foot[0] + x) * k) + u;
+        const [red, green, blue, alpha] = [...data.subarray(p * 4, p * 4 + 4)] as number[];
+        expect(alpha).toBeGreaterThan(245);
+        expect(green).toBeGreaterThan(Math.max(red!, blue!) * 1.3);
+      }
+  });
+
   it('is refused as a character sheet when a view of it is missing or is another one', async () => {
     const name = 'hero-sheet';
     const right = await plain(name, 'staff');

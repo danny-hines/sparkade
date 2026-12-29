@@ -34,6 +34,14 @@ export const NO_ART: Adventure2Art = {
 /** Canvas pixels to a world unit. */
 const S = DISPLAY_SCALE;
 
+/** A guardian's head and shoulders in its first frame, where it comes toward the
+ * viewer: a square in world units about a place beside its foot. Every guardian
+ * is painted over the same mannequins, so every one has its head there. */
+const GUARDIAN_FACE = { right: 4, up: 25, side: 36 } as const;
+/** What is behind it on a card, which draws a portrait this many units wide. */
+const FACE_BACK = '#3a2140';
+const PORTRAIT = 64;
+
 /** The plain rooms' colours. */
 export const PLAIN = [
   {
@@ -177,6 +185,25 @@ export class Look {
 
   figure(name: Adventure2Figure): Adventure2Sheet | undefined {
     return this.figures[name];
+  }
+
+  /** The guardian's face for a card on which it speaks; null when there is no
+   * picture of it. Made at the size it is shown at: a card draws without
+   * smoothing, which would leave a smaller face in blocks. */
+  guardianFace(): HTMLCanvasElement | null {
+    const { guardian } = this.art.figures;
+    if (!guardian) return null;
+    const { right, up, side } = GUARDIAN_FACE;
+    // The painting itself, which is larger than the sheet it is played with.
+    const k = guardian.image.width / (guardian.columns * guardian.cell[0]);
+    const [footX, footY] = guardian.foot;
+    const [left, top] = [footX + right - side / 2, footY - up - side / 2];
+    const [canvas, x] = surface(PORTRAIT * S, PORTRAIT * S);
+    x.fillStyle = FACE_BACK;
+    x.fillRect(0, 0, canvas.width, canvas.height);
+    const from = [left * k, top * k, side * k, side * k] as const;
+    x.drawImage(guardian.image, ...from, 0, 0, canvas.width, canvas.height);
+    return canvas;
   }
 
   /** Draws a frame with its feet at a place; false when there is no picture. */

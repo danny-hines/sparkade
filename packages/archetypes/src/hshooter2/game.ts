@@ -46,7 +46,7 @@ import {
 } from '../hshooter/traversal';
 import { BonusWaves } from '../shooter/bonus';
 import { FlierPilot, type FlierThing } from '../shooter/pilot';
-import { ShooterCast, bossStage, resizeCast, type ShooterCastArt } from '../shooter/cast';
+import { ShooterCast, bossFace, bossStage, resizeCast, type ShooterCastArt } from '../shooter/cast';
 import {
   LANCE,
   MINE_BLAST,
@@ -86,6 +86,11 @@ export interface HShooter2Art {
   /** Trials: the level to begin at, 0 the first, the number of levels the boss. */
   startAt?: number;
 }
+
+/** A story card draws its portrait in this many screen pixels. */
+const CARD_PORTRAIT = 64 * DISPLAY_SCALE;
+/** How far across its portrait a boss's core is: its head, before it, shows too. */
+const BOSS_FACE = 0.8;
 
 // The first game's numbers.
 const FIRE_RATE = 8;
@@ -641,7 +646,8 @@ class HShooter2Game implements GameInstance {
         {
           title: this.spec.boss.name,
           lines: [this.spec.story.bossIntro],
-          portrait: this.engine.portrait,
+          // The boss speaks on its own card, so it is what is seen beside the words.
+          portrait: bossFace(this.art.cast.boss, CARD_PORTRAIT, BOSS_FACE),
           artRole: 'boss',
         },
       ],

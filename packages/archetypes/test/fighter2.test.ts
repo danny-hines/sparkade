@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { LOGICAL_BUTTONS, type FighterSpec } from '@sparkade/shared';
-import { Rng, STEP, type EngineContext, type InputSnapshot } from '@sparkade/engine';
+import {
+  Rng,
+  STEP,
+  type CardContent,
+  type EngineContext,
+  type InputSnapshot,
+} from '@sparkade/engine';
 import { createFighterGame, FLOOR_Y, type Actor, type Move } from '../src/fighter/game';
 import { toFighter2Spec } from '../src/fighter2/index';
 import type { FighterHit, FighterLook, FighterScene } from '../src/fighter/look';
@@ -137,13 +143,20 @@ class Notes implements FighterLook {
   drawHud(): void {}
 }
 
+const PLAYER_FACE = { of: 'player' } as unknown as CanvasImageSource;
+const BOSS_FACE = { of: 'boss' } as unknown as CanvasImageSource;
+
 function boot(look: FighterLook, spec = golden) {
   const calls: string[] = [];
   const songs: unknown[][] = [];
+  const shown: CardContent[] = [];
   const note = (name: string) => () => void calls.push(name);
   const engine = {
     rng: new Rng(4),
-    cards: { show: (_cards: unknown, done: () => void) => done() },
+    portrait: PLAYER_FACE,
+    cards: {
+      show: (cards: CardContent[], done: () => void) => (shown.push(...cards), done()),
+    },
     music: {
       playJingle: note('jingle'),
       playSong: (...song: unknown[]) => void songs.push(song),
@@ -159,7 +172,7 @@ function boot(look: FighterLook, spec = golden) {
   } as unknown as EngineContext;
   const game = createFighterGame(engine, spec, look);
   game.start();
-  return { game, calls, songs };
+  return { game, calls, songs, shown };
 }
 
 const input = (...held: string[]): InputSnapshot =>
@@ -220,6 +233,27 @@ describe('a fight with a look', () => {
     const plain = new Notes();
     Object.assign(plain, { track: undefined });
     expect(boot(plain).songs.at(-1)).toEqual([song]);
+  });
+
+  it('shows the boss’s own face where the boss speaks, and the player’s on every other card', () => {
+    const last = golden.levels.length;
+    const bossCard = (look: Notes, startAt: number) => {
+      const { shown } = boot(Object.assign(look, { startAt }));
+      const faces = shown.filter((card) => card.portrait);
+      return { faces, boss: faces.find((card) => card.artRole === 'boss') };
+    };
+    const faceOf = vi.fn(() => BOSS_FACE);
+    const own = bossCard(Object.assign(new Notes(), { faceOf }), last);
+    expect(own.boss).toMatchObject({ title: golden.boss.name, portrait: BOSS_FACE });
+    expect(own.faces.filter((card) => card.portrait === BOSS_FACE)).toHaveLength(1);
+    expect(faceOf).toHaveBeenCalledWith(last);
+    const first = bossCard(Object.assign(new Notes(), { faceOf }), 0);
+    expect(first.boss).toBeUndefined();
+    expect(first.faces.every((card) => card.portrait === PLAYER_FACE)).toBe(true);
+    // Without a face of its own, or from an older look, the card is as it was.
+    expect(bossCard(new Notes(), last).boss!.portrait).toBe(PLAYER_FACE);
+    const none = Object.assign(new Notes(), { faceOf: () => null });
+    expect(bossCard(none, last).boss!.portrait).toBe(PLAYER_FACE);
   });
 
   it('sees which bout it is, what is in the air and how each fighter fights', () => {

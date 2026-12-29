@@ -92,6 +92,10 @@ const TRACKS = [
 
 const GOLD = '#ffd75e';
 const INK = '#140a1e';
+/** What is behind an opponent's see-through face. */
+const FOE_BACK = '#5b2333';
+/** A story card draws its portrait in this many screen pixels. */
+const PORTRAIT = 64 * DISPLAY_SCALE;
 
 export class PaintedFight implements FighterLook {
   readonly stage = STAGE;
@@ -160,8 +164,12 @@ export class PaintedFight implements FighterLook {
   }
 
   private get here() {
+    return this.boutAt(this.bout);
+  }
+
+  private boutAt(bout: number) {
     const { bouts } = this.art;
-    return bouts[Math.min(this.bout, bouts.length - 1)]!;
+    return bouts[Math.min(bout, bouts.length - 1)]!;
   }
 
   private fighter(side: FighterSide): PaintedFighter {
@@ -170,6 +178,11 @@ export class PaintedFight implements FighterLook {
 
   track(bout: number): RecordedTrackName {
     return TRACKS[Math.min(bout, TRACKS.length - 1)]!;
+  }
+
+  faceOf(bout: number): CanvasImageSource | null {
+    const { face } = this.boutAt(bout).fighter;
+    return face && portraitOf(face);
   }
 
   pace(scene: FighterScene): number {
@@ -611,7 +624,7 @@ export class PaintedFight implements FighterLook {
       const a: Readonly<Actor> = scene[side];
       // the face
       r.rect(x(5, 36), 5, 36, 36, INK);
-      r.rect(x(6, 34), 6, 34, 34, right ? '#5b2333' : '#1f4a5c');
+      r.rect(x(6, 34), 6, 34, 34, right ? FOE_BACK : '#1f4a5c');
       const { face } = this.fighter(side);
       if (face) {
         r.ctx.save();
@@ -725,6 +738,20 @@ export function outlined(
   ] as const)
     r.text(words, x + dx, y + dy, INK, opts);
   r.text(words, x, y, color, opts);
+}
+
+/** An opponent's face at the size a story card shows it: the card itself draws
+ * without smoothing, which would leave a smaller face in blocks. */
+function portraitOf(face: NonNullable<PaintedFighter['face']>): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = PORTRAIT;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = FOE_BACK;
+  ctx.fillRect(0, 0, PORTRAIT, PORTRAIT);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(face.image, face.x, face.y, face.size, face.size, 0, 0, PORTRAIT, PORTRAIT);
+  return canvas;
 }
 
 function softShadow(): HTMLCanvasElement {

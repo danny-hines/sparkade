@@ -28,6 +28,7 @@ import {
   platformer2Terrain,
   platformer2TerrainImageModel,
   platformer2TerrainImageSize,
+  platformer2ArtConfig,
   platformer2TextConfig,
   platformer2TextModel,
 } from './platformer2-settings';
@@ -105,7 +106,7 @@ export function platformer2GenerationEstimate(
   env: Record<string, string | undefined> = process.env,
 ) {
   const mock = env.SPARKADE_PROVIDER === 'mock';
-  const c = platformer2TextConfig(server, env);
+  const c = platformer2ArtConfig(platformer2TextConfig(server, env), env);
   const pricing =
     platformer2TextModel(server, env) === null
       ? c.pricing

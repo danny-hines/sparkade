@@ -1,12 +1,12 @@
 // What has been tuned for each image model: one profile a model.
 //
 // Choosing a model in a platformer2 setting (`heroImageModel`,
-// `terrainImageModel`) brings its profile with it, so the model is asked the
-// way that worked for it and its answers are judged by limits that fit how it
-// paints. A separate setting, where there is one, overrides a profile's value
-// (`platformer2.heroStyle` over `hero.style`). A model with no profile of its
-// own gets DEFAULT_IMAGE_MODEL_PROFILE, which is how every model was treated
-// before profiles.
+// `terrainImageModel`, `artImageModel`) brings its profile with it, so the
+// model is asked the way that worked for it and its answers are judged by
+// limits that fit how it paints. A separate setting, where there is one,
+// overrides a profile's value (`platformer2.heroStyle` over `hero.style`). A
+// model with no profile of its own gets DEFAULT_IMAGE_MODEL_PROFILE, which is
+// how every model was treated before profiles.
 //
 // To tune a model: change or add its entry here, with what was measured and
 // when, and nothing else needs to know the model by name.
@@ -40,16 +40,30 @@ export interface ImageModelProfile {
      * needed for one to hold. */
     hazardCandidates: number;
   };
+  /** A painted game's cover, story cards, backdrops, enemies, boss and items
+   * (`platformer2.artImageModel`). */
+  art: {
+    /** Say outright what a model that takes its words literally gets wrong
+     * otherwise: how large the hero is on the cover, that a story card keeps
+     * the cover's animals and props, and that a backdrop is light behind the
+     * characters. */
+    spelledOut: boolean;
+    /** The size to ask for in place of the one the game asks for, for a model
+     * that paints exactly the size it is given. */
+    sizes: Readonly<Record<string, string>>;
+  };
 }
 
 export const DEFAULT_IMAGE_MODEL_PROFILE: ImageModelProfile = {
   hero: { style: 'pixel', references: true },
   terrain: { topsHigh64ths: 16, candidates: 1, hazardCandidates: 1 },
+  art: { spelledOut: false, sizes: {} },
 };
 
 type Tuned = {
   hero?: Partial<ImageModelProfile['hero']>;
   terrain?: Partial<ImageModelProfile['terrain']>;
+  art?: Partial<ImageModelProfile['art']>;
 };
 
 /** `<provider>:<model id>` to what differs from the default. */
@@ -79,9 +93,29 @@ const IMAGE_MODEL_PROFILES: Record<string, Tuned> = {
   //    hazard on over the ground beside it. Six tries would leave about 1
   //    level in 15 on its tiles, so five are asked for at once (ten tries:
   //    under 1 in 100).
+  //  - the rest of a painted platformer (trial of 2026-12-28: the 23 pictures
+  //    `muse-image-1.0` had painted for one game, asked for again): as good
+  //    or better in every group, 8 s a picture against 29. With the words
+  //    written for 1.0 the cover's hero came out small, the boss card drew a
+  //    lion out of the villain's line about animals (3 of 3), and the
+  //    backdrops went dark, so a dark-clothed hero was lost in front of them
+  //    (brightness 80 where characters stand; 135 once told to be light).
+  //    `spelledOut` is the wording that fixed all three.
+  //  - sizes: 1.0 reads a size as a shape and answers with about 2.4 million
+  //    pixels. These are the sizes it answered with, which the cutting and
+  //    its checks were made on.
   'meta:muse-image-2.0': {
     hero: { style: 'painted', references: true },
     terrain: { topsHigh64ths: 40, candidates: 3, hazardCandidates: 5 },
+    art: {
+      spelledOut: true,
+      sizes: {
+        '1024x1024': '1600x1600',
+        '1536x1024': '1920x1280',
+        '1792x1024': '2016x1152',
+        '1792x768': '2352x1008',
+      },
+    },
   },
 };
 
@@ -92,6 +126,7 @@ export function imageModelProfile(model: string | null | undefined): ImageModelP
   return {
     hero: { ...DEFAULT_IMAGE_MODEL_PROFILE.hero, ...tuned.hero },
     terrain: { ...DEFAULT_IMAGE_MODEL_PROFILE.terrain, ...tuned.terrain },
+    art: { ...DEFAULT_IMAGE_MODEL_PROFILE.art, ...tuned.art },
   };
 }
 

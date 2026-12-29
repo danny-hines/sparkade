@@ -20,6 +20,7 @@ describe('an image model’s profile', () => {
     expect(DEFAULT_IMAGE_MODEL_PROFILE).toEqual({
       hero: { style: 'pixel', references: true },
       terrain: { topsHigh64ths: 16, candidates: 1, hazardCandidates: 1 },
+      art: { spelledOut: false, sizes: {} },
     });
   });
 
@@ -28,6 +29,16 @@ describe('an image model’s profile', () => {
     expect(imageModelProfile('meta:muse-image-2.0')).toEqual({
       hero: { style: 'painted', references: true },
       terrain: { topsHigh64ths: 40, candidates: 3, hazardCandidates: 5 },
+      art: {
+        spelledOut: true,
+        // What the server's own model answers these sizes with.
+        sizes: {
+          '1024x1024': '1600x1600',
+          '1536x1024': '1920x1280',
+          '1792x1024': '2016x1152',
+          '1792x768': '2352x1008',
+        },
+      },
     });
   });
 

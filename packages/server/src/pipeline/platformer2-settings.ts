@@ -1,4 +1,4 @@
-// The platformer2 switch: fourteen server settings, each read through ONE
+// The platformer2 switch: its server settings, each read through ONE
 // function here so every check (POST /api/games, the runner, startup
 // validation, scripts/platformer2-hero-lab.mts) agrees. The estimate route
 // never accepts the id `platformer2`; it reads only `replacePlatformer`, to
@@ -22,6 +22,7 @@
 // | terrain picture size   | platformer2.terrainImageSize | SPARKADE_PLATFORMER2_TERRAIN_IMAGE_SIZE | 2K   |
 // | backdrops              | platformer2.backdrops       | SPARKADE_PLATFORMER2_BACKDROPS     | pixel      |
 // | spriteStyle            | platformer2.spriteStyle     | SPARKADE_PLATFORMER2_SPRITE_STYLE  | pixel      |
+// | art image model        | platformer2.artImageModel   | SPARKADE_PLATFORMER2_ART_IMAGE_MODEL | meta:muse-image-2.0 when painted |
 //
 // Like SPARKADE_PROVIDER over `stages.*.provider`, a non-empty environment
 // variable overrides the config value; an empty one is ignored. Set the config
@@ -102,7 +103,11 @@ import {
   HERO_STYLES,
   type HeroStyle,
 } from '../assets/character-pipelines/index';
-import { parseImageEditModel, type ImageEditModel } from '../providers/image-edit';
+import {
+  imageEditExpectedCost,
+  parseImageEditModel,
+  type ImageEditModel,
+} from '../providers/image-edit';
 import { TERRAIN_SIZE_IDS, type TerrainSize } from './platformer2-terrain';
 import { SPRITE_STYLES, type SpriteStyle } from '../assets/sprite-style';
 
@@ -348,8 +353,9 @@ export function platformer2HeroStyleSetting(
 /** How a platformer2 hero redrawn whole from a model sheet is rendered:
  * `pixel` or `painted`. The setting when there is one, else the style in the
  * profile of the model that draws the hero (`heroModel`, `<provider>:<model
- * id>`, or null for the server's own; the configured hero image model unless
- * given). Throws on a setting that is no style. */
+ * id>`, or null for the one that makes the game's other pictures,
+ * platformer2ArtImageModel; the configured hero image model unless given).
+ * Throws on a setting that is no style. */
 export function platformer2HeroStyle(
   config: Platformer2Config,
   env: Env = process.env,
@@ -359,7 +365,7 @@ export function platformer2HeroStyle(
   if (set) return set;
   const model =
     heroModel === undefined ? (platformer2HeroImageModel(config, env)?.id ?? null) : heroModel;
-  return imageModelProfile(model).hero.style;
+  return imageModelProfile(model ?? platformer2ArtImageModel(config, env)?.id).hero.style;
 }
 
 /** Whether a platformer2 game's horizontal levels get shaped ground: each
@@ -512,6 +518,62 @@ export function platformer2BodyLibrary(
   return raw.trim() ? resolve(raw.trim()) : null;
 }
 
+/** Muse Image 2.0, since 2026-12-28: it made the cover, story cards, backdrops,
+ * enemies, boss and items of a painted game better than the server's own model
+ * and in a third of the time, for the same cent a picture. */
+export const DEFAULT_ART_IMAGE_MODEL = 'meta:muse-image-2.0';
+
+/** The image model that makes every platformer2 picture that is neither the
+ * hero nor the ground (the cover, story cards, backdrops, enemies, boss and
+ * items), or null for the server's own (`imageGeneration`).
+ * `SPARKADE_PLATFORMER2_ART_IMAGE_MODEL`, else `platformer2.artImageModel`,
+ * written `meta:<model id>` or `server`. Set to neither, it is
+ * DEFAULT_ART_IMAGE_MODEL for a game whose sprites and backdrops are both
+ * painted, and the server's own for a pixel-art one: that model takes "pixel
+ * art" at its word and draws large blocks. Throws for any other value; these
+ * pictures are asked for through Meta's API alone. */
+export function platformer2ArtImageModel(
+  config: Platformer2Config,
+  env: Env = process.env,
+): ImageEditModel | null {
+  const fromEnv = nonEmpty(env.SPARKADE_PLATFORMER2_ART_IMAGE_MODEL);
+  const raw: unknown = fromEnv ?? config.platformer2?.artImageModel;
+  if (raw === undefined || raw === null || raw === '')
+    return platformer2SpriteStyle(config, env) === 'painted' &&
+      platformer2Backdrops(config, env) === 'painted'
+      ? parseImageEditModel(DEFAULT_ART_IMAGE_MODEL)
+      : null;
+  if (raw === SERVER_HERO_IMAGE_MODEL) return null;
+  const name =
+    fromEnv !== undefined ? 'SPARKADE_PLATFORMER2_ART_IMAGE_MODEL' : 'platformer2.artImageModel';
+  if (typeof raw !== 'string' || !raw.startsWith('meta:'))
+    throw new Error(`${name} must be meta:<model id> or "server" (got ${JSON.stringify(raw)})`);
+  try {
+    return parseImageEditModel(raw);
+  } catch (error) {
+    throw new Error(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** The config a platformer2 job makes its pictures with: `config` itself when
+ * they come from the server's own image model, else a copy whose
+ * `imageGeneration` names platformer2ArtImageModel at its listed price. */
+export function platformer2ArtConfig(
+  config: SparkadeConfig,
+  env: Env = process.env,
+): SparkadeConfig {
+  const model = platformer2ArtImageModel(config, env);
+  if (model === null || model.model === config.imageGeneration.model) return config;
+  return {
+    ...config,
+    imageGeneration: {
+      ...config.imageGeneration,
+      model: model.model,
+      pricePerImageUsd: imageEditExpectedCost(model) ?? config.imageGeneration.pricePerImageUsd,
+    },
+  };
+}
+
 /** Every platformer2 setting as this server resolves it now (environment
  * over config over default), written as a `platformer2` config block. A host
  * that runs a job in cloud passes stores this in the job's config when it
@@ -538,6 +600,7 @@ export function resolvedPlatformer2Settings(
     terrainImageSize: platformer2TerrainImageSize(config, env),
     backdrops: platformer2Backdrops(config, env),
     spriteStyle: platformer2SpriteStyle(config, env),
+    artImageModel: platformer2ArtImageModel(config, env)?.id ?? SERVER_HERO_IMAGE_MODEL,
   };
 }
 
@@ -558,6 +621,7 @@ export function assertPlatformer2Settings(config: Platformer2Config, env: Env = 
   platformer2TerrainImageSize(config, env);
   platformer2Backdrops(config, env);
   platformer2SpriteStyle(config, env);
+  platformer2ArtImageModel(config, env);
 }
 
 /** True for a job that asked for platformer2: its hero comes from the player

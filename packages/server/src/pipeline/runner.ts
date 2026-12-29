@@ -58,6 +58,7 @@ import {
   platformer2Terrain,
   platformer2TerrainImageModel,
   platformer2TerrainImageSize,
+  platformer2ArtConfig,
   platformer2TextConfig,
   platformer2TextModel,
   wantsLibraryHero,
@@ -1748,6 +1749,20 @@ export class GenerationRunner {
     }
   }
 
+  /** platformer2ArtConfig, or the config as it is when a setting it reads was
+   * edited to something it does not know since this server started. */
+  private platformer2Pictures(
+    config: SparkadeConfig,
+    env?: Record<string, string | undefined>,
+  ): SparkadeConfig {
+    try {
+      return platformer2ArtConfig(config, env);
+    } catch (error) {
+      console.warn('platformer2 setting ignored:', error instanceof Error ? error.message : error);
+      return config;
+    }
+  }
+
   createJob(
     inputs: NewJobInputs,
     options: { defer?: boolean } = {},
@@ -1760,7 +1775,11 @@ export class GenerationRunner {
       .replace(/[^a-z0-9]/g, 'x')}`;
     const jobId = `j-${nanoid(12)}`;
     const seed = randomInt(0, 2147483647);
-    const config = this.configStore.get();
+    // A platformer2 job's pictures have their own model (artImageModel), which
+    // its price snapshot names from the start.
+    const config = wantsLibraryHero(inputs)
+      ? this.platformer2Pictures(this.configStore.get())
+      : this.configStore.get();
     // A platformer2 job that writes with platformer2.textModel is priced with
     // that model's rows from the start, so a cloud host's ledger and spend
     // limits (which read the job's price snapshot) know the model too. A
@@ -2125,9 +2144,16 @@ export class GenerationRunner {
     // stage, reads the stage table as it is.
     const usesTextModel =
       wantsLibraryHero(job) && platformer2TextModel(this.configStore.get(), settingsEnv) !== null;
-    const config = usesTextModel
+    const stagesConfig = usesTextModel
       ? platformer2TextConfig(this.configStore.get(), settingsEnv)
       : this.configStore.get();
+    // platformer2.artImageModel. A cloud job's host wrote the model into
+    // `imageGeneration` when it admitted the job; one admitted before there
+    // was such a setting is finished by the model it was started with.
+    const config =
+      wantsLibraryHero(job) && !this.durable
+        ? this.platformer2Pictures(stagesConfig, settingsEnv)
+        : stagesConfig;
     const snapshot = usesTextModel
       ? { ...PLATFORMER2_TEXT_PRICING, ...this.db.jobPriceSnapshot(jobId) }
       : this.db.jobPriceSnapshot(jobId);
@@ -2370,6 +2396,16 @@ export class GenerationRunner {
       return imageAdapter;
     };
     const imagePrice = mockImages ? 0 : imageSnapshot.perImageUsd;
+    // What was tuned for the model that makes this job's pictures. Only a
+    // platformer2 job asks for them its way; every other job's words and sizes
+    // are what they were.
+    const artProfile = imageModelProfile(
+      wantsLibraryHero(job) ? `meta:${imageSnapshot.model}` : null,
+    ).art;
+    const pictureSize = (size: string | undefined) => {
+      const asked = size ?? imageConfig.size;
+      return asked === undefined ? undefined : (artProfile.sizes[asked] ?? asked);
+    };
     // Mock mode only: SPARKADE_MOCK_IMAGE_DUMP=<dir> writes each image call's
     // prompt and reference there, to check what the art was asked for.
     let mockImageCalls = 0;
@@ -2449,7 +2485,7 @@ export class GenerationRunner {
                                 imageMimeType: 'image/png',
                                 imageFilename: 'reference.png',
                                 outputFormat: 'png',
-                                size: opts.size ?? imageConfig.size,
+                                size: pictureSize(opts.size),
                                 user: gameId,
                               },
                               { signal },
@@ -2458,7 +2494,7 @@ export class GenerationRunner {
                               {
                                 prompt: opts.prompt,
                                 outputFormat: 'png',
-                                size: opts.size ?? imageConfig.size,
+                                size: pictureSize(opts.size),
                                 user: gameId,
                               },
                               { signal },
@@ -2485,7 +2521,7 @@ export class GenerationRunner {
           // for quietly at first and openly in a later pass, and is one picture.
           const { quiet: _quiet, lane: _lane, ...asked } = opts;
           const result = this.durable
-            ? await this.durable.image({ ...asked, size: opts.size ?? imageConfig.size })
+            ? await this.durable.image({ ...asked, size: pictureSize(opts.size) })
             : await localImageCall();
           this.db.insertUsage({
             jobId,
@@ -3255,6 +3291,7 @@ export class GenerationRunner {
       // The cover, the portraits and the story scenes look as the game itself
       // does: painted in a game whose own art is, pixel art in the others.
       const artStyle: SpriteStyle = paintedWork ? 'painted' : spriteStyle;
+      const { spelledOut } = artProfile;
 
       // ---- platformer2 recorded music (platformer2.music: generated) -------
       // A level theme and a boss theme from a music model, asked for now, from
@@ -3969,6 +4006,7 @@ export class GenerationRunner {
             undefined,
             kind,
             artStyle,
+            spelledOut,
           );
           const fallbackPrompt = buildKeyArtPolicyFallbackPrompt(
             provisional,
@@ -3977,6 +4015,7 @@ export class GenerationRunner {
             undefined,
             kind,
             artStyle,
+            spelledOut,
           );
           feed('progress', 'Painting the key art alongside the spec passes', undefined, {
             keyArt: 'early-start',
@@ -5338,6 +5377,7 @@ export class GenerationRunner {
             craftBrief,
             libraryKeyArtKind,
             artStyle,
+            spelledOut,
           ),
           policyFallbackPrompt: buildKeyArtPolicyFallbackPrompt(
             spec,
@@ -5346,6 +5386,7 @@ export class GenerationRunner {
             craftBrief,
             libraryKeyArtKind,
             artStyle,
+            spelledOut,
           ),
           label: 'Key art',
           ...(reference ? { reference } : {}),
@@ -5798,6 +5839,7 @@ export class GenerationRunner {
                       undefined,
                       libraryKeyArtKind,
                       artStyle,
+                      spelledOut,
                     ) &&
                   early.fallbackPrompt ===
                     buildKeyArtPolicyFallbackPrompt(
@@ -5807,6 +5849,7 @@ export class GenerationRunner {
                       undefined,
                       libraryKeyArtKind,
                       artStyle,
+                      spelledOut,
                     ) &&
                   (early.reference && keyArtReference
                     ? early.reference.equals(keyArtReference)
@@ -6839,6 +6882,7 @@ export class GenerationRunner {
                 craftBrief,
                 !!adventureReference,
                 artStyle,
+                spelledOut,
               ),
               policyFallbackPrompt: buildStoryArtPolicyFallbackPrompt(
                 spec,
@@ -7768,6 +7812,7 @@ export class GenerationRunner {
                     ...scene,
                     backdrop: spec.backdrop ?? 'the game-specific environment shown in the key art',
                     colors,
+                    spelledOut,
                   });
                   try {
                     await cachedGeneratedAsset({

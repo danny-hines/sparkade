@@ -136,7 +136,11 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
   makes the enemies, pickups, projectiles and boss hand-painted art (same image model and price),
   stored smooth and in full colour at twice the pixel-art size and drawn smoothed by the game.
   It also adds one image call that paints the exit gate, checkpoint and spring on one sheet, and
-  the game draws its particles and attack effects soft instead of on the pixel grid.
+  the game draws its particles and attack effects soft instead of on the pixel grid;
+  artImageModel (env SPARKADE_PLATFORMER2_ART_IMAGE_MODEL): the image model that makes the cover,
+  story cards, backdrops, enemies, boss and items, as meta:<id>, or "server" for imageGeneration's.
+  Unset, it is meta:muse-image-2.0 (same key, a cent a picture) when backdrops and spriteStyle are
+  both "painted", and imageGeneration's otherwise.
   See README "platformer2 generation".
 - shooter2 (optional, absent by default): experimental painted vertical shooter. generation
   (default false; env SPARKADE_SHOOTER2_GENERATION) lets local generation accept it, and needs the

@@ -1806,6 +1806,11 @@ export interface SparkadeConfig {
      * art, stored smooth at twice the size; `pixel` (the default) today's
      * pixel art. */
     spriteStyle?: 'pixel' | 'painted';
+    /** The image model that makes the cover, story cards, backdrops, enemies,
+     * boss and items, as `meta:<model id>`, or `server` for `imageGeneration`'s.
+     * Default `meta:muse-image-2.0` when sprites and backdrops are both
+     * painted, else `server`. */
+    artImageModel?: string | null;
   };
   /** Server-only shooter2 generation settings; absent means all defaults.
    * Read ONLY through packages/server/src/pipeline/shooter2-settings.ts. */

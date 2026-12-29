@@ -71,7 +71,29 @@ describe('the website platformer2 switch', () => {
       terrainImageSize: '2K',
       backdrops: 'pixel',
       spriteStyle: 'pixel',
+      artImageModel: 'server',
     });
+    expect(config?.imageGeneration).toEqual(defaultConfig().imageGeneration);
+  });
+
+  it('has Muse Image 2.0 make every picture of a painted game, unless told otherwise', () => {
+    const painted = {
+      ...ON,
+      SPARKADE_PLATFORMER2_BACKDROPS: 'painted',
+      SPARKADE_PLATFORMER2_SPRITE_STYLE: 'painted',
+    };
+    const config = websitePlatformer2Config(painted);
+    expect(config?.platformer2?.artImageModel).toBe('meta:muse-image-2.0');
+    expect(config?.imageGeneration).toEqual({
+      ...defaultConfig().imageGeneration,
+      model: 'muse-image-2.0',
+      pricePerImageUsd: 0.01,
+    });
+    const kept = websitePlatformer2Config({
+      ...painted,
+      SPARKADE_PLATFORMER2_ART_IMAGE_MODEL: 'server',
+    });
+    expect(kept?.imageGeneration).toEqual(defaultConfig().imageGeneration);
   });
 
   it('paints levels only when asked to and this host has the painter’s key', () => {

@@ -953,15 +953,25 @@ async function completeDesignAbilityContract(
     }
     return complete;
   }
-  if (Array.isArray(candidate.abilityLoadout) && candidate.abilityLoadout.length > 0) {
-    return candidate;
+  const design = withKitMovement(candidate);
+  if (Array.isArray(design.abilityLoadout) && design.abilityLoadout.length > 0) {
+    return design;
   }
 
   const abilityLoadout = await missingDesignField(callLlm, 'abilityLoadout', {
-    prompt: buildPlatformerAbilityLoadoutPrompt(candidate),
+    prompt: buildPlatformerAbilityLoadoutPrompt(design),
     label: 'Abilities selected',
   });
-  return Array.isArray(abilityLoadout) ? { ...candidate, abilityLoadout } : candidate;
+  return Array.isArray(abilityLoadout) ? { ...design, abilityLoadout } : design;
+}
+
+/** A wall-jump kit has only one movement. Muse Wonder writes the old `feel`
+ * beside it, and does so again when told (2026-12-29: 2 of 2 designs). */
+function withKitMovement(design: Record<string, unknown>): Record<string, unknown> {
+  if (platformerMechanics(design as Partial<PlatformerSpec>).traversal !== 'wallJump')
+    return design;
+  const { feel: _unused, ...rest } = design;
+  return { ...rest, movementProfile: 'precision' };
 }
 
 /** One field of a design, asked for by itself; undefined when that fails. */

@@ -4,7 +4,7 @@
 // a game's own part of it comes from its world (shooter2-world.ts).
 import { NECK_UP } from '../assets/character-pipelines/prompts';
 import type { StoryArtRole } from '../assets/game-art';
-import { PILOT_CARDS } from '../assets/shooter2-cards';
+import { PILOT_CARDS, type PilotCard, type ShipView } from '../assets/shooter2-cards';
 import type { Shooter2Fleet, Shooter2Ground, Shooter2World } from './shooter2-world';
 
 export const SHOOTER2_ART_VERSION = 'shooter2-art-v3';
@@ -159,16 +159,16 @@ export function coverPrompt(
   ].join('\n\n');
 }
 
-/** What the painter of a card is shown of the pilot: the part of the game's
- * cover they are on, and with it the player's photo, when there is one. */
+/** What the painter of a card is shown of the pilot: the game's cover, or the
+ * part of it they are on, and with it the player's photo, when there is one. */
 export type PilotSeen = 'cover' | 'cover and photo';
 
 /** Who the pilot of a card is. Nothing of the face is put into words: a painter
  * told of a beard or a bald head paints a caricature of it. */
 const pilotSeen = (seen: PilotSeen, cover: string, photo: string) =>
   seen === 'cover and photo'
-    ? `the real person in the photo ${photo}; ${cover}, cut from this game's cover, shows the same person as this game paints them. ${NECK_UP} Whoever knows this person must recognise them at once: it is their own head and face, copied, and nothing about it is enlarged, stretched, smoothed or exaggerated. Take nothing else from ${photo}: not its clothes, its background, its light or its look of a photograph. Take only the person from ${cover}: not their pose, the place or the craft`
-    : `the person in ${cover}, cut from this game's cover: the same head and face, the same hair, the same headwear if any, the same skin, and nothing about them is enlarged, stretched, smoothed or exaggerated. Take only the person from ${cover}: not their pose, the place or the craft`;
+    ? `the real person in the photo ${photo}; ${cover}, from this game's cover, shows the same person as this game paints them. ${NECK_UP} Whoever knows this person must recognise them at once: it is their own head and face, copied, and nothing about it is enlarged, stretched, smoothed or exaggerated. Take nothing else from ${photo}: not its clothes, its background, its light or its look of a photograph. Take only the person from ${cover}: not their pose, the place or the craft`
+    : `the person in ${cover}, from this game's cover: the same head and face, the same hair, the same headwear if any, the same skin, and nothing about them is enlarged, stretched, smoothed or exaggerated. Take only the person from ${cover}: not their pose, the place or the craft`;
 
 const sceneOf = ({ scenes }: SceneWorld, role: StoryArtRole, pilot: string) =>
   upper(said(scenes[role]).replaceAll('{pilot}', pilot)).replace(
@@ -209,30 +209,57 @@ export function cardPrompt(
   ].join('\n\n');
 }
 
+const PANELS: Readonly<Record<PilotCard, string>> = {
+  intro: 'TOP',
+  victory: 'MIDDLE',
+  defeat: 'BOTTOM',
+};
+
 /** The three cards that show the pilot, as one picture: painted over their
- * layout (`cardLayout`, @Image1) while looking at the ship (@Image2), the pilot
- * on the cover (@Image3) and the player's photo (@Image4) when there is one. */
+ * layout (`cardLayout`, @Image1) while looking at the ship (@Image2), the cover
+ * (`coverForCards`, @Image3) and the player's photo (@Image4) when there is one.
+ *
+ * The layout comes first and outranks the scenes: a painter who was told only
+ * that it "says where things are" made the ship half as long to fit it into a
+ * living room, and painted a glove twice, as the layout had it and as the scene
+ * did. How large the pilot comes out follows the place more than the layout: in
+ * an enormous hall as small as asked, in a workshop half as tall again. So the
+ * line of each scene opens with how far away it is seen from.
+ *
+ * Every `@Image` counts, not every picture: Muse Image refuses more than ten in
+ * one request. So a picture is named by it once or twice, then in words. */
 export function cardsPrompt(
   world: SceneWorld,
   pilot: PilotSeen,
+  from: ShipView = 'above',
   seen: SeenFrom = SEEN_FROM_ABOVE,
 ): string {
-  const places = ['TOP', 'MIDDLE', 'BOTTOM'];
+  const drawn = from === 'side';
   return [
-    `@Image1 is the rough layout of ONE tall sheet: three wide story pictures of an arcade flying game, one above the other, parted by two plain black bars. Paint the whole sheet as finished art. The two bars stay where they are, straight, flat black and empty, from the left edge to the right edge, and nothing reaches over them. The world: ${said(world.place)}.`,
+    `@Image1 is ONE tall unfinished sheet: three wide story pictures of an arcade flying game, one above the other, parted by two plain black bars. In each picture there is so far only a plain blue-grey ground, ${drawn ? 'the ship' : 'a flat sand-coloured shape that keeps the place of the ship'} and, left of it, a flat grey figure that keeps the place of the pilot. Finish the sheet as one painting. The two bars stay where they are, straight, flat black and empty, from the left edge to the right edge, and nothing reaches over them. No plain ground${drawn ? ' and' : ', no sand-coloured shape and'} no grey figure is left.`,
+    [
+      'WHAT IS FIXED, in all three pictures alike, whatever a scene says:',
+      '- These are very wide views from far back, as of a big aircraft in its hangar. The machine is the large thing in them, and the person beside it is a small figure.',
+      `- THE PILOT takes the place of the grey figure in the lower left corner,${drawn ? '' : ' within the first fifth of the width,'} standing or sitting as it does, whole from the soles to the top of the head, and is no taller than it. All of the pilot, the head too, is in the LOWER HALF of the picture, with only quiet scenery above. It is a grown adult with a head as small as the figure's oval head, seven of them to the whole height: a big head on a short body is wrong, and so is a cartoon figure or a doll.`,
+      '- The pilot is always left of the ship, never in front of it or right of it. Whatever a scene lets the pilot meet or touch comes to that corner.',
+      drawn
+        ? '- THE SHIP stays exactly as it is drawn there: the same place, the same length, the same outline, every part of it once and where it is. Where a scene speaks of another pose of the ship or of a part of it, the drawing is right and the words are not.'
+        : '- THE SHIP takes the place of the sand-coloured shape and is exactly as long as it, end to end. We look at it across its whole length, from the side and a little from the front and from above: its tail is beside the pilot, its nose points to the right edge. It stands level on the ground, as on the cover: its top up, its canopy on top, its wings spread flat to both sides. A ship seen from the front, so that its length does not show, is wrong, and so is one that lies on its side or has a wing in the air.',
+      '- The ship is a craft as long as a bus, three and a half times as long as the pilot is tall. It fills three quarters of the width of the picture, from beside the pilot until it almost touches the right edge. It is never made smaller to make room for something else.',
+      '- Every place is built around these two at that scale: a workshop is as large as a hangar, a living room as large as a ballroom, with its walls and furniture far behind the ship. Whatever else a scene speaks of is back there too, behind the ship and partly hidden by it.',
+    ].join('\n'),
     PILOT_CARDS.map(
-      (role, n) => `${places[n]} picture: ${sceneOf(world, role, 'the pilot')}.`,
+      (role) =>
+        `${PANELS[role]} picture, a very wide view from far back in a vast place, the pilot a small figure in the lower left corner, beside the huge ship: ${sceneOf(world, role, 'the pilot')}.`,
     ).join('\n'),
-    'The layout only says where things are and how large. Its plain blue-grey ground stands for the place of each scene: paint that place there, all of it, in its own light, a different one in each picture. The flat grey figure stands for the pilot, and the ship is a flat cut-out: paint the solid machine there, standing on the ground of the scene and turned to the angle the scene asks for. No grey figure and no plain ground is left.',
-    `SIZES: the pilot has the place of the grey figure and is exactly as tall and as broad, with a head exactly as small as its oval head. Those are true-to-life proportions: a standing pilot's whole height is seven times the height of the head. A big head on a short body is wrong, and so is a cartoon figure or a doll. A pilot who sits, kneels or raises an arm in the scene does so at that same scale, and the head is never higher in the picture than the grey one. The ship is as long beside the pilot as in the layout, a real craft that towers over them, whole, with no part cut off.`,
+    'Each picture has its own place and its own light. The BOTTOM one is a game that was lost: there the pilot sits, and the face is plainly SAD, also where the scene speaks of a smile or of hope: the inner ends of the eyebrows drawn up, the corners of the mouth turned down, the lips closed, the eyes lowered, the shoulders hanging. No smile and no teeth in that picture.',
     `THE SHIP is one and the same in all three pictures (@Image2, seen there ${seen.ship}) and must be recognisably that exact machine: ${said(world.ship.look)}. Keep every one of those parts, colours and proportions; add no part the attached picture does not show. ${SHUT}`,
     `THE PILOT is one and the same person in all three pictures: ${pilotSeen(pilot, '@Image3', '@Image4')}.${
       pilot === 'cover and photo'
-        ? ` The clothes are the same in all three, those of @Image3: ${said(world.pilot)}.`
-        : ' The clothes are the same in all three, those of @Image3.'
+        ? ` The clothes are the same in all three, those of the cover: ${said(world.pilot)}.`
+        : ' The clothes are the same in all three, those of the cover.'
     }`,
-    'ONE STYLE: the three pictures are painted by one hand on one day, like three frames of one film. In all of them the pilot has the same head, the same face, the same thin dark outline, the same clean shading and the same colours as in @Image3. The face is clearly and evenly lit and turned toward us far enough that three quarters of it are seen; only its expression changes with the scene. There is exactly one pilot in each picture; anyone else a scene speaks of is farther back and smaller.',
-    'In each picture the upper two fifths hold only quiet scenery or sky and the upper parts of the ship, with nobody in them.',
-    `Style: the finished painted look of @Image2 and @Image3, with bold dark outlines, rich colour and clear shapes, on fully painted backgrounds that fill each picture from edge to edge. Not pixel art, not a photograph. The attached pictures other than the layout are design references only: do not copy their flat backgrounds or ${seen.view}. No words, letters, numbers, logos, frames or user interface.`,
+    'ONE STYLE: the three pictures are painted by one hand on one day, like three frames of one film. In all of them the pilot has the same head, the same face, the same thin dark outline, the same clean shading and the same colours as on the cover. The face is clearly and evenly lit and turned toward us far enough that three quarters of it are seen; only its expression changes. There is exactly one pilot in each picture; anyone else a scene speaks of is farther back and smaller.',
+    `Style: the finished painted look of the cover and of the picture of the ship, with bold dark outlines, rich colour and clear shapes, on fully painted backgrounds that fill each picture from edge to edge. Not pixel art, not a photograph. The attached pictures other than the sheet are design references only: do not copy their backgrounds${drawn ? '' : ` or ${seen.view}`}. No words, letters, numbers, logos, frames or user interface.`,
   ].join('\n\n');
 }

@@ -16,10 +16,11 @@ import { normalizeKeyArt, prepareImageReference, type StoryArtRole } from '../as
 import {
   CARD_SHEET,
   cardLayout,
+  coverForCards,
   cutCards,
   drawnCard,
-  pilotOnCover,
   type PilotCard,
+  type ShipView,
 } from '../assets/shooter2-cards';
 import {
   SHEET_SIZES,
@@ -472,7 +473,7 @@ export interface Flown {
   ship: Promise<{ painting: Buffer; picture: Buffer }>;
   flagship: Promise<Buffer>;
   /** How both are seen there. */
-  from: 'above' | 'side';
+  from: ShipView;
   view?: SeenFrom;
 }
 
@@ -505,8 +506,8 @@ const photoOf = async (kit: PaintKit): Promise<Buffer | null> => {
 };
 
 /** The cover, painted while looking at the ship, the flagship and the player's
- * photo; null when it could not be. With it the pilot, cut from it as large as
- * they were painted, for the painter of the cards. */
+ * photo; null when it could not be. With it what the painter of the cards is
+ * shown of it. */
 export async function paintCover(
   kit: PaintKit<SceneWorld>,
   prefix: string,
@@ -531,7 +532,7 @@ export async function paintCover(
     async (painting) => {
       const [keyArt, pilot] = await Promise.all([
         normalizeKeyArt(painting),
-        pilotOnCover(painting),
+        coverForCards(painting, flown.from),
       ]);
       return { keyArt, pilot };
     },
@@ -552,7 +553,7 @@ async function paintCards(
     {
       role: `${prefix}cards`,
       label: 'The story scenes',
-      prompt: cardsPrompt(kit.world, face ? 'cover and photo' : 'cover', view),
+      prompt: cardsPrompt(kit.world, face ? 'cover and photo' : 'cover', from, view),
       ...CARD_SHEET,
       image: await kept(kit, `card layout from ${from}`, [ship.picture], () =>
         cardLayout(ship.picture, from),

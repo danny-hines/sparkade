@@ -13,8 +13,8 @@ import {
   PILOT_TALL,
   SHIP_LONG,
   cardLayout,
+  coverForCards,
   cutCards,
-  pilotOnCover,
 } from '../src/assets/shooter2-cards';
 import { UnusablePaintingError } from '../src/assets/shooter2-raster';
 import { standInPainting } from '../src/assets/shooter2-standins';
@@ -39,9 +39,9 @@ const design = {
   musicBrief: { bpm: 120, key: 'A minor', themeMood: 'bright flutes', bossMood: 'storm drums' },
 } as unknown as DesignDoc;
 const worlds = [
-  { name: 'from above', world: worldFromDesign(design), seen: undefined },
-  { name: 'from the side', world: worldFromTheSide(design), seen: CARD_VIEWS },
-];
+  { name: 'from above', world: worldFromDesign(design), from: 'above', seen: undefined },
+  { name: 'from the side', world: worldFromTheSide(design), from: 'side', seen: CARD_VIEWS },
+] as const;
 
 const PANEL = (CARD_SHEET.height - 2 * CARD_BAR) / 3;
 const plain = (background: string, width = 64, height = 64) =>
@@ -120,7 +120,7 @@ describe('the layout the pilot’s cards are painted over', () => {
     return box;
   };
 
-  it('holds the ship at three and a half times the pilot’s height, on every card', async () => {
+  it('holds the ship at more than three and a half times the pilot’s height, on every card', async () => {
     const layout = await cardLayout(await ship(900, 300), 'side');
     await expect(sharp(layout).metadata()).resolves.toMatchObject(CARD_SHEET);
     for (const n of [0, 1, 2]) {
@@ -129,15 +129,22 @@ describe('the layout the pilot’s cards are painted over', () => {
       expect(craft.right - craft.left).toBeLessThan(SHIP_LONG * 1.02);
       expect(craft.right).toBeLessThan(CARD_SHEET.width);
     }
-    expect(SHIP_LONG / PILOT_TALL).toBe(3.5);
+    expect(SHIP_LONG / PILOT_TALL).toBeCloseTo(3.7, 5);
+    // One with a tall fin is hardly shorter.
+    const tall = await extent(await cardLayout(await ship(900, 440), 'side'), 0, isRed);
+    expect((tall.right - tall.left) / PILOT_TALL).toBeGreaterThan(3.5);
+    expect(tall.top).toBeGreaterThan(0);
   });
 
-  it('keeps every head below the words, and the pilot whole', async () => {
+  it('keeps every pilot whole, in the lower half and left of the words', async () => {
     const layout = await cardLayout(await ship(900, 300), 'side');
     for (const n of [0, 1, 2]) {
       const { top, bottom, left, right } = await extent(layout, n, isFigure);
-      expect(top).toBeGreaterThan(PANEL * 0.45);
+      expect(top).toBeGreaterThan(PANEL * 0.49);
       expect(bottom).toBeGreaterThan(PANEL * 0.95);
+      expect(bottom).toBeLessThan(PANEL - 10);
+      // The words begin 96 of a card's 420 units from its left edge.
+      expect(right).toBeLessThan((CARD_SHEET.width * 96) / 420);
       expect(right - left).toBeLessThan(PILOT_TALL / 2);
     }
     // Two stand, and the loser sits.
@@ -147,13 +154,18 @@ describe('the layout the pilot’s cards are painted over', () => {
     expect(tops[2]!.top).toBeGreaterThan(HEAD_TOP + 60);
   });
 
-  it('lays a ship that is painted from above down flat, whole', async () => {
+  it('shows only the place of a ship that is painted from above', async () => {
     const layout = await cardLayout(await ship(300, 900), 'above');
-    const { left, right, top, bottom } = await extent(layout, 0, isRed);
-    expect(right - left).toBeGreaterThan(SHIP_LONG * 0.9);
-    expect(bottom - top).toBeLessThan((right - left) / 2);
-    expect(left).toBeGreaterThan(0);
-    expect(top).toBeGreaterThan(0);
+    const isShape = ([r, g, b]: number[]) =>
+      Math.abs(r! - 201) < 4 && Math.abs(g! - 164) < 4 && Math.abs(b! - 92) < 4;
+    for (const n of [0, 1, 2]) {
+      expect((await extent(layout, n, isRed)).right).toBe(-1);
+      const { left, right, top, bottom } = await extent(layout, n, isShape);
+      expect((right - left) / PILOT_TALL).toBeGreaterThan(3.6);
+      expect(bottom - top).toBeLessThan((right - left) / 2);
+      expect(right).toBeLessThan(CARD_SHEET.width);
+      expect(left).toBeGreaterThan((await extent(layout, n, isFigure)).right);
+    }
   });
 
   it('parts the cards with black bars, where the cutter looks for them', async () => {
@@ -228,7 +240,32 @@ describe('cutting the painted cards apart', () => {
     })
       .png()
       .toBuffer();
-    await expect(cutCards(await cardLayout(ship, 'side'))).rejects.toThrow(/pilot was left out/);
+    for (const seen of ['side', 'above'] as const)
+      await expect(cutCards(await cardLayout(ship, seen))).rejects.toThrow(/pilot was left out/);
+  });
+
+  it('refuses a sheet on which the ship is still only a shape', async () => {
+    const layout = await cardLayout(await plain('#ff0000'), 'above');
+    const pilots = [0, 1, 2].map((n) => ({
+      left: 100,
+      top: n * (PANEL + CARD_BAR) + 340,
+      width: 300,
+      height: PANEL - 340,
+      colour: '#a04020',
+    }));
+    const painted = await sharp(layout)
+      .composite(
+        await Promise.all(
+          pilots.map(async ({ left, top, width, height, colour }) => ({
+            input: await plain(colour, width, height),
+            left,
+            top,
+          })),
+        ),
+      )
+      .png()
+      .toBuffer();
+    await expect(cutCards(painted)).rejects.toThrow(/ship was left out/);
   });
 
   it('cuts what the mock painter answers', async () => {
@@ -237,29 +274,47 @@ describe('cutting the painted cards apart', () => {
   });
 });
 
-describe('the pilot on the cover', () => {
-  it('is cut out large, whatever size the cover was painted at', async () => {
+describe('what is shown of the cover', () => {
+  it.each([
+    ['the pilot, cut out', 'side', (1792 * 0.5) / (1024 * 0.88), 1024],
+    ['all of it, for a ship painted from above', 'above', 1792 / 1024, Math.round(1024 / 0.88)],
+  ] as const)('is %s, large whatever size it was painted at', async (_, seen, shape, tall) => {
     for (const by of [1, 1.5]) {
       const cover = await plain('#446688', 1792 * by, 1024 * by);
-      const { width, height, format } = await sharp(await pilotOnCover(cover)).metadata();
+      const { width, height, format } = await sharp(await coverForCards(cover, seen)).metadata();
       expect(format).toBe('jpeg');
-      expect(height).toBe(1024);
-      expect(width! / height!).toBeCloseTo((1792 * 0.5) / (1024 * 0.88), 1);
+      expect(height).toBe(tall);
+      expect(width! / height!).toBeCloseTo(shape, 1);
     }
   });
 });
 
 describe('what the painter of the cards is told', () => {
-  it.each(worlds)('asks for one person in one style, three times ($name)', ({ world, seen }) => {
+  it.each(worlds)('asks for one person in one style, three times ($name)', (type) => {
+    const { world, from, seen } = type;
     for (const pilot of ['cover', 'cover and photo'] as const) {
-      const prompt = cardsPrompt(world, pilot, seen);
-      expect(prompt).toMatch(/TOP picture: .*\nMIDDLE picture: .*\nBOTTOM picture: /);
+      const prompt = cardsPrompt(world, pilot, from, seen);
+      // The place sets the size of a pilot more than the layout does, so each
+      // scene says how far away it is seen from.
+      expect(prompt).toMatch(
+        /TOP picture, a very wide view .*\nMIDDLE picture, a very wide .*\nBOTTOM picture, a very wide /,
+      );
+      expect(prompt.match(/the pilot a small figure in the lower left corner/g)).toHaveLength(3);
+      // What is fixed comes before the scenes that might say otherwise.
+      expect(prompt.indexOf('three and a half times')).toBeLessThan(prompt.indexOf('TOP picture'));
+      expect(prompt).toContain('the face is plainly SAD');
+      // Muse Image counts every mention, and refuses more than ten.
+      expect(prompt.match(/@Image\d/g)!.length).toBeLessThanOrEqual(10);
+      for (const n of pilot === 'cover' ? [1, 2, 3] : [1, 2, 3, 4])
+        expect(prompt).toContain(`@Image${n}`);
       expect(prompt).toContain('one and the same person in all three pictures');
       expect(prompt).toContain('like three frames of one film');
-      expect(prompt).toContain('seven times the height of the head');
+      expect(prompt).toContain('seven of them to the whole height');
       expect(prompt).toMatch(/nothing about (it|them) is enlarged, stretched, smoothed/);
       expect(prompt).toMatch(/cockpit is shut/);
-      expect(prompt).toContain(seen ? seen.view : 'their straight-from-above view');
+      expect(prompt.includes('sand-coloured shape')).toBe(from === 'above');
+      expect(prompt.includes('across its whole length')).toBe(from === 'above');
+      expect(prompt.includes('exactly as it is drawn there')).toBe(from === 'side');
       expect(prompt).not.toMatch(/undefined|\[object|\$\{|\{pilot\}/);
       // Told that words go somewhere, a painter writes some.
       expect(prompt).not.toMatch(/words go/);
@@ -276,7 +331,7 @@ describe('what the painter of the cards is told', () => {
     expect(cardsPrompt(world, 'cover')).not.toContain('bearded');
     // Beside a photo the world names clothes alone (shooter2-world.ts).
     expect(cardsPrompt({ ...world, pilot: 'a teal coat' }, 'cover and photo')).toContain(
-      'those of @Image3: a teal coat.',
+      'those of the cover: a teal coat.',
     );
   });
 
@@ -369,18 +424,18 @@ describe('painting the cards of a V2 shooter', () => {
     const sheet = asked.find(({ role }) => role === 'shooter2-cards')!;
     expect(sheet).toMatchObject(CARD_SHEET);
     await expect(sharp(sheet.image!).metadata()).resolves.toMatchObject(CARD_SHEET);
-    // The ship, the pilot from the large cover, and the photo, as it names them.
+    // The ship, the large cover, and the photo, as it names them.
     expect(sheet.references).toHaveLength(3);
     expect(sheet.references![0]).toBe(painting);
     await expect(sharp(sheet.references![1]!).metadata()).resolves.toMatchObject({
       format: 'jpeg',
-      height: 1024,
+      height: Math.round(1024 / 0.88),
     });
     await expect(sharp(sheet.references![2]!).metadata()).resolves.toMatchObject({
       width: 1024,
       height: 1024,
     });
-    expect(sheet.prompt).toContain('real person in the photo @Image4; @Image3, cut from');
+    expect(sheet.prompt).toContain('real person in the photo @Image4; @Image3, from this');
 
     const boss = asked.find(({ role }) => role === 'shooter2-card-boss')!;
     expect(boss.references).toEqual([flagship]);
@@ -423,7 +478,7 @@ describe('painting the cards of a V2 shooter', () => {
       const single = asked.find((ask) => ask.role === `shooter2-card-${role}`)!;
       expect(single).toMatchObject({ width: 1792, height: 768 });
       expect(single.references).toEqual(sheet.references!.slice(1));
-      expect(single.prompt).toContain('real person in the photo @Image3; @Image2, cut from');
+      expect(single.prompt).toContain('real person in the photo @Image3; @Image2, from this');
     }
   });
 

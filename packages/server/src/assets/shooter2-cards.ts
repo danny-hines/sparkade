@@ -30,36 +30,52 @@ const panelTop = (n: number) => n * (PANEL.height + CARD_BAR);
 
 // ------------------------------------------------------------------ the layout
 
-/** How tall the pilot stands, and where the top of the head is: below the words
- * that go across the upper 45 % of a card. */
-export const PILOT_TALL = 440;
-export const HEAD_TOP = Math.round(PANEL.height * 0.46);
+/** How a ship is seen in its own painting. */
+export type ShipView = 'above' | 'side';
+
+/** Where the top of the pilot's head is, and how tall they stand. The words of a
+ * card go across its upper part, right of the small portrait in its corner: the
+ * pilot is under that portrait, left of the words, however many there are. The
+ * soles are on the card too: of a figure cut off at the shins, the painter of a
+ * scene that says "from head to boots" made a taller one. */
+export const HEAD_TOP = Math.round(PANEL.height * 0.5);
+export const PILOT_TALL = 370;
+const SOLES = HEAD_TOP + PILOT_TALL;
 /** Seven of them make a pilot. */
 const HEAD = PILOT_TALL / 7;
-/** The ship beside them, and the most of a card it may take: one that is tall
- * for its length is shorter than this. */
-export const SHIP_LONG = 3.5 * PILOT_TALL;
-const SHIP_TALLEST = 600;
+/** The ship beside them, a little longer than the three and a half times it is to
+ * come out at, because painters shorten it; and the most of a card's height it
+ * may take, so that one that is very tall for its length is shorter. */
+export const SHIP_LONG = 3.7 * PILOT_TALL;
+const SHIP_TALLEST = 680;
+/** From the right edge of a card, and up from its lower one. */
+const SHIP_AT = { right: 30, bottom: 46 } as const;
 
 const FIGURE = [154, 154, 154] as const;
-const FIGURE_COLOUR = `rgb(${FIGURE.join(',')})`;
+/** The place of a ship that is painted from above only. */
+const SHAPE = [201, 164, 92] as const;
+const colour = (tones: readonly number[]) => `rgb(${tones.join(',')})`;
+const FIGURE_COLOUR = colour(FIGURE);
 
 type Pose = 'stand' | 'sit';
-/** Where the pilot is on each card. Only a loser sits. */
-const PLACES: Readonly<Record<PilotCard, { x: number; pose: Pose }>> = {
-  intro: { x: 420, pose: 'stand' },
-  victory: { x: 520, pose: 'stand' },
-  defeat: { x: 470, pose: 'sit' },
+/** The middle of the pilot, on every card. */
+const PILOT_X = 236;
+/** Only a loser sits. */
+const POSES: Readonly<Record<PilotCard, Pose>> = {
+  intro: 'stand',
+  victory: 'stand',
+  defeat: 'sit',
 };
 
 /** A plain grey figure whose height is `HEAD` times seven when it stands; one
  * that sits is of the same person, on something knee-high. Drawn in hundredths
  * of the standing height, up from the ground. */
-function figure({ x, pose }: { x: number; pose: Pose }): string {
+function figure(pose: Pose): string {
   const u = PILOT_TALL / 100;
+  const x = PILOT_X;
   const sits = pose === 'sit';
   // One that sits is as far down the card as one that stands.
-  const ground = HEAD_TOP + PILOT_TALL;
+  const ground = SOLES;
   const limb = (points: readonly (readonly [number, number])[], width: number) =>
     `<polyline points="${points
       .map(([px, py]) => `${(x + px * u).toFixed(1)},${(ground - py * u).toFixed(1)}`)
@@ -113,55 +129,49 @@ const svg = (width: number, height: number, body: string): Buffer =>
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${body}</svg>`,
   );
 
-/** The ship as it stands on the ground of a card. One that is painted from the
- * side stands there as it is. One that is painted from straight above is laid
- * down flat, its nose to the right and a little toward us, as somebody sees it
- * who looks down at it from a low rise. */
-async function shipOnGround(
-  picture: Buffer,
-  seen: 'above' | 'side',
-): Promise<{ input: Buffer; width: number; height: number }> {
+interface Placed {
+  input: Buffer;
+  width: number;
+  height: number;
+}
+
+/** A ship painted from the side stands on a card as it is. */
+async function shipFromSide(picture: Buffer): Promise<Placed> {
   const { width: w = 1, height: h = 1 } = await sharp(picture).metadata();
-  const turned =
-    seen === 'side'
-      ? picture
-      : await sharp(
-          await sharp(picture)
-            .rotate(106, { background: { r: 0, g: 0, b: 0, alpha: 0 } })
-            .png()
-            .toBuffer(),
-        )
-          // Without the corners that turning it adds.
-          .trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 1 })
-          .png()
-          .toBuffer();
-  const around = await sharp(turned).metadata();
-  const flat = seen === 'side' ? 1 : 0.42;
-  const long = seen === 'side' ? w : h;
-  const by = Math.min(
-    SHIP_LONG / long,
-    SHIP_TALLEST / (around.height! * flat),
-    (PANEL.width - 60) / around.width!,
-  );
-  const [width, height] = [
-    Math.round(around.width! * by),
-    Math.round(around.height! * by * flat),
-  ] as const;
-  const input = await sharp(turned)
+  const by = Math.min(SHIP_LONG / w, SHIP_TALLEST / h);
+  const [width, height] = [Math.round(w * by), Math.round(h * by)] as const;
+  const input = await sharp(picture)
     .resize(width, height, { fit: 'fill', kernel: 'lanczos3' })
     .png()
     .toBuffer();
   return { input, width, height };
 }
 
+/** Of a ship painted from straight above there is no picture of how it stands on
+ * the ground. Turned and squashed onto the card, that painting was copied as it
+ * lay: a ship on its side, its canopy on the flank and a wing in the air. So
+ * only the place it takes is shown, across its whole length: a plain low shape,
+ * pointed where the nose is to be. How it stands there, the cover shows. */
+function shipShape(): Placed {
+  const [width, height] = [Math.round(SHIP_LONG), Math.round(SHIP_LONG * 0.32)];
+  const at = (x: number, y: number) => `${(x * width).toFixed(0)} ${(y * height).toFixed(0)}`;
+  const outline = `M${at(0, 0.5)}C${at(0, 0.3)},${at(0.04, 0.2)},${at(0.14, 0.2)}L${at(0.4, 0.24)}C${at(0.48, 0)},${at(0.62, 0)},${at(0.7, 0.28)}C${at(0.84, 0.36)},${at(0.96, 0.5)},${at(1, 0.66)}C${at(0.96, 0.84)},${at(0.86, 0.9)},${at(0.74, 0.92)}L${at(0.6, 1)}L${at(0.2, 1)}C${at(0.06, 1)},${at(0, 0.8)},${at(0, 0.5)}Z`;
+  return {
+    input: svg(width, height, `<path d="${outline}" fill="${colour(SHAPE)}"/>`),
+    width,
+    height,
+  };
+}
+
 /** What the painter paints over (PNG): on each card a plain ground, the ship
- * (`shipPicture`: cut out, on nothing) and a grey figure in front of it, at the
- * places and the sizes they are to have, with a black bar between the cards. */
-export async function cardLayout(ship: Buffer, seen: 'above' | 'side'): Promise<Buffer> {
-  const craft = await shipOnGround(ship, seen);
+ * (cut out, on nothing) or, seen from above, the place it takes, and a grey figure
+ * beside it, at the places and the sizes they are to have, with a black bar
+ * between the cards. */
+export async function cardLayout(ship: Buffer, seen: ShipView): Promise<Buffer> {
+  const craft = seen === 'side' ? await shipFromSide(ship) : shipShape();
+  const floor = Math.round(PANEL.height * 0.66);
   const layers = PILOT_CARDS.flatMap((card, n): OverlayOptions[] => {
     const top = panelTop(n);
-    const floor = Math.round(PANEL.height * 0.66);
     return [
       {
         input: svg(
@@ -174,10 +184,10 @@ export async function cardLayout(ship: Buffer, seen: 'above' | 'side'): Promise<
       },
       {
         input: craft.input,
-        left: PANEL.width - craft.width - 24,
-        top: top + PANEL.height - craft.height - 56,
+        left: PANEL.width - craft.width - SHIP_AT.right,
+        top: top + PANEL.height - craft.height - SHIP_AT.bottom,
       },
-      { input: svg(PANEL.width, PANEL.height, figure(PLACES[card])), left: 0, top },
+      { input: svg(PANEL.width, PANEL.height, figure(POSES[card])), left: 0, top },
     ];
   });
   return sharp({ create: { ...CARD_SHEET, channels: 3, background: '#000000' } })
@@ -222,8 +232,8 @@ function barBelow(n: number, darkRow: readonly boolean[]): Bar | null {
 }
 
 /** The painted sheet cut into its cards, each at the size the game draws it
- * (PNG). Throws when the bars between them are not there, or a figure of the
- * layout was left as it was. */
+ * (PNG). Throws when the bars between them are not there, or a figure or a shape
+ * of the layout was left as it was. */
 export async function cutCards(painting: Buffer): Promise<Record<PilotCard, Buffer>> {
   const { width, height } = CARD_SHEET;
   const sheet = await sharp(painting)
@@ -241,7 +251,7 @@ export async function cutCards(painting: Buffer): Promise<Record<PilotCard, Buff
   const bars = PILOT_CARDS.slice(1).map((_, n) => barBelow(n, darkRow));
   if (bars.some((bar) => !bar))
     throw new UnusablePaintingError('the three pictures are not parted by dark bars');
-  await refuseGreyFigures(sheet);
+  await refuseLeftovers(sheet);
   const raw = { width, height, channels: 3 as const };
   const cards = await Promise.all(
     PILOT_CARDS.map(async (card, n) => {
@@ -257,46 +267,67 @@ export async function cutCards(painting: Buffer): Promise<Record<PilotCard, Buff
   return Object.fromEntries(cards) as Record<PilotCard, Buffer>;
 }
 
-/** A painter sometimes leaves what it was to paint over. A person never has the
- * figure's one flat grey over half of its shape. */
-async function refuseGreyFigures(sheet: Buffer): Promise<void> {
-  const { width, height } = PANEL;
-  for (const [n, card] of PILOT_CARDS.entries()) {
-    const { data: shape, info } = await sharp(svg(width, height, figure(PLACES[card])))
+/** A painter sometimes leaves what it was to paint over. Nothing painted has the
+ * one flat colour of a figure or a shape over half of it. */
+async function refuseLeftovers(sheet: Buffer): Promise<void> {
+  const craft = shipShape();
+  const whole = async (layer: OverlayOptions) =>
+    sharp({ create: { ...PANEL, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .composite([layer])
       .extractChannel('alpha')
       .raw()
-      .toBuffer({ resolveWithObject: true });
-    const from = panelTop(n) * width;
-    let of = 0;
-    let grey = 0;
-    for (let p = 0; p < width * height; p++) {
-      if (shape[p * info.channels]! < 128) continue;
-      of++;
-      const at = (from + p) * 3;
-      if (FIGURE.every((tone, c) => Math.abs(sheet[at + c]! - tone) <= 10)) grey++;
-    }
-    if (grey > of / 2) throw new UnusablePaintingError('the pilot was left out');
+      .toBuffer();
+  const ship = await whole({
+    input: craft.input,
+    left: PANEL.width - craft.width - SHIP_AT.right,
+    top: PANEL.height - craft.height - SHIP_AT.bottom,
+  });
+  for (const [n, card] of PILOT_CARDS.entries()) {
+    const pilot = await whole({ input: svg(PANEL.width, PANEL.height, figure(POSES[card])) });
+    const from = panelTop(n) * PANEL.width;
+    const left = (shape: Buffer, tones: readonly number[]) => {
+      let of = 0;
+      let same = 0;
+      for (let p = 0; p < PANEL.width * PANEL.height; p++) {
+        if (shape[p]! < 128) continue;
+        of++;
+        const at = (from + p) * 3;
+        if (tones.every((tone, c) => Math.abs(sheet[at + c]! - tone) <= 10)) same++;
+      }
+      return same > of / 2;
+    };
+    if (left(pilot, FIGURE)) throw new UnusablePaintingError('the pilot was left out');
+    if (left(ship, SHAPE)) throw new UnusablePaintingError('the ship was left out');
   }
 }
 
-// ------------------------------------------------------- the pilot on the cover
+// ------------------------------------------------------------------- the cover
 
 /** The part of a cover the pilot is in, as `coverPrompt` places them: in the
  * foreground a little left of the middle, from the knees up. */
 const PILOT_ON_COVER = { left: 0.08, top: 0.12, width: 0.5, height: 0.88 } as const;
 
-/** The pilot cut from the cover as it was painted (JPEG): in the small cover the
- * game keeps, a face is forty pixels high. */
-export async function pilotOnCover(cover: Buffer): Promise<Buffer> {
+/** What the painter of the cards is shown of the cover as it was painted (JPEG):
+ * in the small cover the game keeps, a face is forty pixels high. The pilot cut
+ * from it; all of it, at the same size, for a ship painted from above, because
+ * only the cover shows how that one stands on the ground. */
+export async function coverForCards(cover: Buffer, seen: ShipView): Promise<Buffer> {
   const { width = 1, height = 1 } = await sharp(cover).metadata();
-  return sharp(cover)
-    .extract({
-      left: Math.round(PILOT_ON_COVER.left * width),
-      top: Math.round(PILOT_ON_COVER.top * height),
-      width: Math.floor(PILOT_ON_COVER.width * width),
-      height: Math.floor(PILOT_ON_COVER.height * height),
-    })
-    .resize({ height: 1024, kernel: 'lanczos3' })
-    .jpeg({ quality: 93, chromaSubsampling: '4:4:4' })
-    .toBuffer();
+  const { left, top, ...part } = PILOT_ON_COVER;
+  const tall = 1024;
+  const shown =
+    seen === 'above'
+      ? sharp(cover).resize({
+          height: Math.round(tall / part.height),
+          kernel: 'lanczos3',
+        })
+      : sharp(cover)
+          .extract({
+            left: Math.round(left * width),
+            top: Math.round(top * height),
+            width: Math.floor(part.width * width),
+            height: Math.floor(part.height * height),
+          })
+          .resize({ height: tall, kernel: 'lanczos3' });
+  return shown.jpeg({ quality: 93, chromaSubsampling: '4:4:4' }).toBuffer();
 }

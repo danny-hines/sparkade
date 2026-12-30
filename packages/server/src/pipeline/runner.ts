@@ -139,6 +139,7 @@ import { castInto as castFighter2, type Fighter2World } from './fighter2-world';
 import { startPainted, type Painted, type PaintedJob, type PaintedWork } from './painted-job';
 import { OWN_PORTRAIT_VERSION, ownPortraits } from './own-portraits';
 import type { PaintKit } from './painting';
+import { racing2Request } from './racing2-asked';
 import { racing2Game } from './racing2-job';
 import { racing2Plan, rivalNames, seedsOf } from './racing2-paint';
 import {
@@ -146,6 +147,8 @@ import {
   racing2ImageModel,
   racing2Music,
   racing2OpensEarly,
+  racing2Planes,
+  racing2Tailored,
 } from './racing2-settings';
 import { castInto as castRacing2, worded, type Racing2World } from './racing2-world';
 import { shooter2Game } from './shooter2-job';
@@ -3265,6 +3268,11 @@ export class GenerationRunner {
               paintedJob,
               racing2Game(
                 design,
+                {
+                  request: racing2Request(job),
+                  planes: racing2Planes(config),
+                  tailored: racing2Tailored(config),
+                },
                 (race, sky) => {
                   // The waiting room lights race 1's land by it.
                   if (race === 'level1')

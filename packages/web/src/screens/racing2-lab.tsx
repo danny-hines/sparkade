@@ -1,9 +1,10 @@
 // DEV-only first look at the V2 racer: /?dev=racing2. `&seed=` picks the
-// course, `&ride=kart|moto|jetski|runner|hover` the way of moving (keys 1 to 5
-// switch), `&place=land|city|ship|clouds|space` where it runs (keys 6 to 0),
+// course, `&ride=kart|moto|jetski|runner|plane|hover` the way of moving (keys 1
+// to 6 switch), `&place=land|city|ship|clouds|space` where it runs,
 // `&race=1|2|3` how hard it is, `&auto=1` lets it drive itself, `&w=640`
 // the width the 3D is drawn at, `&cup=1` the whole game (the built-in racing
-// game's story, from `&level=` on), `&look=standin` a painted place as it was before.
+// game's story, from `&level=` on), `&look=` another look of that place: `standin` as it
+// was before it was painted, `skycity` the clouds as a city in the sky.
 // Its art is read from `public/racing2-look` (a link into the git-ignored experiments
 // folder) or `&art=<url>`; stand-ins until real paintings are made.
 // Stripped from production builds via the DEV gate in app.tsx.
@@ -34,6 +35,7 @@ const HELP: Record<(typeof RIDES)[number], string> = {
   moto: 'MOTORCYCLE: lean early, brake with S for tight bends · Q knee down · X boost',
   jetski: 'JET SKI: it only turns while you hold Z · Q digs in · jumps fill the boost · X boost',
   runner: 'RUNNER: Q jumps · hold X to sprint while your breath lasts',
+  plane: 'PLANE: up climbs, down dives (that gains speed) · rings push · Q banks hard · X boost',
   hover: 'HOVER: Q slides · X boost',
 };
 
@@ -55,8 +57,24 @@ async function loadArt(
   // unless that is water; open land also has a trail to run on.
   const surface = ride ? WAYS[ride].surface : 'road';
   const at = `${place}${look}/`;
+  const waterLook = look === '-standin' ? look : '';
+  const { things, ...info } = (await (await fetch(`${base}/${at}art.json`)).json()) as Pick<
+    SceneArt,
+    | 'haze'
+    | 'horizon'
+    | 'skyTall'
+    | 'bodies'
+    | 'wraps'
+    | 'wide'
+    | 'light'
+    | 'city'
+    | 'liquid'
+    | 'ownWater'
+  > & { things?: Omit<NonNullable<SceneArt['things']>, 'picture'> };
   const track =
-    surface === 'water' ? `water${look}.jpg` : `${at}${place === 'land' ? surface : 'road'}.jpg`;
+    surface === 'water'
+      ? `${info.ownWater ? at : ''}water${waterLook}.jpg`
+      : `${at}${place === 'land' ? surface : 'road'}.jpg`;
   // Those with wheels have a picture of where they are beside their own.
   const wheeled = !!ride && RACING2_WHEELED.includes(ride);
   const own = `${wheeled ? 'rolling' : 'ride'}-${ride}`;
@@ -72,18 +90,18 @@ async function loadArt(
       racers,
       'pad.png',
       'bits.png',
-      ...(place === 'city' && surface !== 'water' ? [`water${look}.jpg`] : []),
+      ...(place === 'city' && surface !== 'water' ? [`water${waterLook}.jpg`] : []),
     ].map(picture),
   );
   const sheet = ride
     ? ((await (await fetch(`${base}/${own}.json`)).json()) as CraftSheet)
     : HOVER_SHEET;
   const wheels = wheeled ? await picture(`${own}-wheels.webp`) : null;
-  const info = (await (await fetch(`${base}/${at}art.json`)).json()) as Pick<
-    SceneArt,
-    'haze' | 'horizon' | 'skyTall' | 'bodies' | 'wraps' | 'wide'
-  >;
+  // A place with a city of its own has more pictures: its towers and its things.
+  const towers = info.city && place === 'clouds' ? await picture(`${at}towers.jpg`) : null;
   return {
+    ...(towers ? { towers } : {}),
+    ...(things ? { things: { ...things, picture: await picture(`${at}things.png`) } } : {}),
     sky: sky!,
     road: road!,
     ground: ground!,
@@ -128,7 +146,6 @@ export function Racing2LabScreen(): ComponentChildren {
     const pick = (e: KeyboardEvent) => {
       const n = '1234567890'.indexOf(e.key);
       if (RIDES[n]) go('ride', RIDES[n]);
-      else if (n > 4) go('place', SETTING_IDS[n - 5]!);
       if (e.key === 'Enter') location.reload();
     };
     window.addEventListener('keydown', pick);
@@ -136,7 +153,7 @@ export function Racing2LabScreen(): ComponentChildren {
       query.get('art') ?? ART,
       ride === 'hover' ? null : ride,
       place,
-      query.get('look') === 'standin' ? '-standin' : '',
+      query.get('look') ? `-${query.get('look')}` : '',
     )
       .then(async (art) => {
         if (query.get('cup') === '1') {
@@ -245,13 +262,13 @@ export function Racing2LabScreen(): ComponentChildren {
           </button>
         ))}
         <span>·</span>
-        {SETTING_IDS.map((id, i) => (
+        {SETTING_IDS.map((id) => (
           <button
             key={id}
             onClick={() => go('place', id)}
             style={`font:12px monospace;padding:2px 8px;cursor:pointer;border:1px solid #ffd27a;color:${id === place ? '#000' : '#ffd27a'};background:${id === place ? '#ffd27a' : 'none'}`}
           >
-            {(i + 6) % 10} {id}
+            {id}
           </button>
         ))}
         <span>{error || `${HELP[ride]} · arrows steer · Z go · Enter starts over`}</span>

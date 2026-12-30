@@ -7,8 +7,17 @@ import type { RacingSpec } from './types';
 /** The ways of moving a race can have. Every racer in a game has the same one,
  * whatever the player dreamed up: a bathtub on wheels sits flat like a kart, a
  * dinosaur moves its body like a runner. */
-export const RACING2_RIDES = ['hover', 'kart', 'moto', 'jetski', 'runner'] as const;
+export const RACING2_RIDES = ['hover', 'kart', 'moto', 'jetski', 'runner', 'plane'] as const;
 export type Racing2Ride = (typeof RACING2_RIDES)[number];
+/** What a kiosk that can fly planes adds to the game types it can play
+ * (`CloudGenerationInput.playableArchetypes`). The first kiosks that played
+ * racing2 games know the other rides only: they get no game with planes. */
+export const RACING2_PLANES = 'racing2planes';
+/** What a kiosk that can build a game's own city, show its sheet of many things
+ * and move its liquid adds to the same list. Such a game can be raced on the
+ * others too, which show it with the plainer pictures it has as well; but it is
+ * made only for those who can show all of it. */
+export const RACING2_TAILORED = 'racing2tailored';
 /** The shapes of place it can be held in: open land, streets, the inside of
  * something, a track in the sky, and one in empty space. Any theme is one of
  * them with paintings of its own. */
@@ -89,6 +98,59 @@ export interface Racing2Sky {
   bodies?: ReadonlyArray<{ turn: number; up: number; half: number }>;
 }
 
+/** How a building of a city ends: a plain roof, one storey set back on another, a
+ * slanted or gabled roof, a needle, a dome. */
+export const RACING2_TOPS = ['flat', 'steps', 'gable', 'spire', 'dome'] as const;
+export type Racing2Top = (typeof RACING2_TOPS)[number];
+/** From least to most. */
+export const RACING2_RISES = ['low', 'middling', 'high', 'towering'] as const;
+export const RACING2_WIDTHS = ['narrow', 'ordinary', 'grand'] as const;
+export const RACING2_SIGNS = ['none', 'few', 'many', 'everywhere'] as const;
+export const RACING2_ACROSS = ['nothing', 'strings', 'bridges'] as const;
+/** What makes one city unlike the next beside its paintings: the game builds it
+ * from this, in streets on the ground (`city`) or as towers round a track high
+ * in the air (`clouds`). */
+export interface Racing2City {
+  /** One for each of the four buildings on the picture of them, left to right. */
+  buildings: ReadonlyArray<{
+    /** How often it is built against the others: 0 never, 3 most of all. */
+    share: number;
+    top: Racing2Top;
+    /** Its height against the rest of the city: 1 is as high. */
+    tall: number;
+  }>;
+  rise: (typeof RACING2_RISES)[number];
+  /** Room between the two sides. */
+  width: (typeof RACING2_WIDTHS)[number];
+  signs: (typeof RACING2_SIGNS)[number];
+  /** What leads over the track from one side to the other. */
+  across: (typeof RACING2_ACROSS)[number];
+  /** Colour of the roofs, and of the lights along edges and on strings (hex). */
+  roof: string;
+  lights: string;
+}
+
+/** One object of a game's sheet of many. */
+export interface Racing2Thing {
+  /** Which of the six on the sheet of old it can stand in for (0 to 5), or a
+   * sign, which hangs on walls. */
+  spot: number | 'sign';
+  /** Where it is on the sheet, in its own pixels. */
+  box: readonly [x: number, y: number, w: number, h: number];
+  /** Its width and height, both against the width of its spot. */
+  fill: readonly [w: number, h: number];
+}
+
+/** What is raced on where that flows: water unless it says otherwise. */
+export interface Racing2Liquid {
+  /** What it throws up, and its crests. */
+  foam: Rgb;
+  /** 0 is lit like anything else, 1 shines by itself, as lava does. */
+  glow: number;
+  /** 0 flows like water, 1 creeps like syrup. */
+  thick: number;
+}
+
 /** A stored racing2 game's art description (the `racing2Art` file). */
 export interface Racing2ArtManifest {
   version: 1;
@@ -109,6 +171,13 @@ export interface Racing2ArtManifest {
   wide: number;
   /** Each racer's colour on the little map (hex), the player's first. */
   colors: readonly string[];
+  /** Its own city, for a race through one; a game without it, or a kiosk that
+   * does not know of it yet, has the same city as every other. */
+  city?: Racing2City;
+  /** Its sheet of many objects (the `things` picture), beside the six on the
+   * `props` one. */
+  things?: { size: readonly [w: number, h: number]; list: readonly Racing2Thing[] };
+  liquid?: Racing2Liquid;
 }
 
 /** What a generation job says of a racing2 game before anything of it is painted
@@ -122,6 +191,9 @@ export interface Racing2Plan {
   standIns: Readonly<Record<string, string>>;
   /** Its music is being recorded, not only composed. */
   recorded: boolean;
+  /** As in `Racing2ArtManifest`. */
+  city?: Racing2City;
+  liquid?: Racing2Liquid;
 }
 
 /** The V2 racer: a racing game's spec, raced in real 3D on courses of its own.

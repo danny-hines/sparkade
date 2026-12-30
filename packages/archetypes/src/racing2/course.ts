@@ -244,14 +244,17 @@ function tightest(track: CompiledTrack): number {
   return most;
 }
 
-/** Closest two parts of the lap come, ignoring neighbours along the road. */
-function room(track: CompiledTrack): number {
-  const step = 24;
+/** How far apart the spots are at which `room` measures. */
+const ROOM_STEP = 24;
+/** Closest two parts of the lap come, ignoring neighbours along the road, and
+ * those `beyond` that too. */
+function room(track: CompiledTrack, beyond = 0): number {
+  const step = ROOM_STEP;
   const count = Math.floor(track.length / step);
   const at = Array.from({ length: count }, (_, i) => track.pointAt(i * step));
   let least = Infinity;
   // A shorter lap has shorter neighbourhoods.
-  const near = 260 * Math.min(1, track.length / 3000);
+  const near = 260 * Math.min(1, track.length / 3000) + beyond;
   for (let i = 0; i < count; i++)
     for (let j = i + 1; j < count; j++) {
       const along = Math.min(j - i, count - (j - i)) * step;
@@ -259,6 +262,17 @@ function room(track: CompiledTrack): number {
       least = Math.min(least, Math.hypot(at[i]!.x - at[j]!.x, at[i]!.y - at[j]!.y));
     }
   return least;
+}
+
+/** A loop that no turning of it makes a course. Turning one is a dozen times the
+ * work of looking at it, and most loops are refused: on a Pi, a title that needs
+ * twenty tries took six seconds. Where a lap starts moves the spots it is
+ * measured at, so whatever is close to a limit still gets the full look. */
+function hopeless(points: TrackPoint[], style: CourseStyle): boolean {
+  const track = compileTrack(points, style.length);
+  const bend = tightest(track);
+  if (bend > style.bend[1] * 1.05 || bend < style.bend[0] * 0.95) return true;
+  return room(track, 2 * ROOM_STEP) < (style.room ?? COURSE_ROOM) - 1.5 * ROOM_STEP;
 }
 
 /** Turns the loop so the lap starts where the road is straightest. */
@@ -331,10 +345,13 @@ export function courseProblem(track: CompiledTrack, style: CourseStyle): string 
 export function makeCourse(seed: number, style: CourseStyle, tries = 400): Course {
   const next = seeded(seed);
   for (let i = 0; i < tries; i++) {
-    const flat =
-      style.plan === 'blocks'
-        ? compileTrack(blocks(next, style), style.length)
-        : fromStraight(ring(next), style.length);
+    let flat: CompiledTrack;
+    if (style.plan === 'blocks') flat = compileTrack(blocks(next, style), style.length);
+    else {
+      const loop = ring(next);
+      if (hopeless(loop, style)) continue;
+      flat = fromStraight(loop, style.length);
+    }
     if (courseProblem(flat, style)) continue;
     const { length } = flat;
     const heightAt = hills(next, length, style.grade);

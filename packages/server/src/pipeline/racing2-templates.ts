@@ -3,9 +3,9 @@
 // for the painter (racing2-prompts.ts). `like` is how it was painted in the
 // game each kind of place was worked out with (2026-12-26): an example of how
 // much to say, and what is painted when a game's own words are missing.
-import type { Racing2Place, Racing2Ride } from '@sparkade/shared';
+import type { Racing2Ride } from '@sparkade/shared';
 import type { RacerBody } from '../assets/racing2-boards';
-import type { PlacePicture, PropCell, SkyTones, Tones } from '../assets/racing2-places';
+import type { PlacePicture, PropCell, Scenery, SkyTones, Tones } from '../assets/racing2-places';
 
 // -------------------------------------------------------------------- rides
 
@@ -13,8 +13,9 @@ export interface RideTemplate {
   /** What one is called, and what a player might dream up that is one. */
   called: string;
   suits: string;
-  /** The vehicle and driver each model has. A runner has no vehicle. */
-  bodies: Record<RacerBody, { vehicle: string; driver: string }>;
+  /** The vehicle and driver each model has. A runner has no vehicle; a `closed`
+   * vehicle shows no driver. */
+  bodies: Record<RacerBody, { vehicle: string; driver: string; closed?: true }>;
 }
 const SLIM = 'an ordinary, athletic adult, bare-headed';
 const TRIM = 'a trim adult in a full-face helmet';
@@ -36,6 +37,7 @@ export const RIDES: Record<Racing2Ride, RideTemplate> = {
         vehicle:
           'a low, wide, closed craft: side pods and two fins that carry a wide rear wing, a small dark bubble canopy, two round engines close together in the tail',
         driver: 'hidden under the canopy',
+        closed: true,
       },
       barrel: {
         vehicle:
@@ -46,6 +48,7 @@ export const RIDES: Record<Racing2Ride, RideTemplate> = {
         vehicle:
           'a high domed shell split by one seam down the middle, stub fins, a small round glass head at the front, a dark tail plate with two round engines',
         driver: 'not seen: the craft is closed',
+        closed: true,
       },
       fin: {
         vehicle:
@@ -162,6 +165,40 @@ export const RIDES: Record<Racing2Ride, RideTemplate> = {
       fin: { vehicle: 'none', driver: 'a slim sprinter in a close-fitting hood' },
     },
   },
+  plane: {
+    called: 'plane',
+    suits:
+      'anything with wings that really flies, climbing and diving high over the track: airplanes, jets, gliders, paper planes, winged spaceships, dragons and great birds that carry a rider or are machines',
+    bodies: {
+      player: {
+        vehicle:
+          'a small open plane: a rounded body, an open cockpit with a low padded rim, straight wings with coloured tips, a flat tailplane that carries two upright fins at its ends, one round engine under each wing close to the body, a dark round tail cap',
+        driver: `${SLIM}, sitting upright in the open cockpit, seen from the waist up`,
+      },
+      wing: {
+        vehicle:
+          'a low, wide flying wing: a flat smooth body that runs into swept-back wings with small upright tips, two fins on its back, a small dark bubble canopy, two round engines close together in a dark tail plate',
+        driver: 'hidden under the canopy',
+        closed: true,
+      },
+      barrel: {
+        vehicle:
+          'a fat-bellied plane: a thick round barrel of a body with two bands round it, thick stubby wings, a flat tailplane with an oval fin at each end, one big round engine under each wing, an open cockpit with a padded rim',
+        driver: `${HUGE}, squeezed into the open cockpit, seen from the chest up`,
+      },
+      shell: {
+        vehicle:
+          'a plane with a high domed shell split by one seam down the middle, short swept wings with rounded tips, two small slanted fins, a round glass nose at the front, a dark tail plate with two round engines',
+        driver: 'not seen: the plane is closed',
+        closed: true,
+      },
+      fin: {
+        vehicle:
+          'a needle-thin plane: long narrow swept-back wings, one thin tail fin, a small flat tailplane, two slim engine pods close to the body, small winglets near the nose, an open cockpit',
+        driver: `${TRIM}, seen from the waist up`,
+      },
+    },
+  },
 };
 
 // ------------------------------------------------------------------- places
@@ -179,7 +216,9 @@ export interface PlaceTemplate {
   suits: string;
   sky: { is: string; keep: string; like: string; tones: readonly [SkyTones, SkyTones, SkyTones] };
   surfaces: Partial<Record<Exclude<PlacePicture, 'props' | 'water'>, SurfaceTemplate>>;
-  objects: Partial<Record<PropCell, { is: string; like: string }>>;
+  /** They have no template: a game invents their shapes. `job` says where one
+   * is met and how large it is there; `like` is one that does it. */
+  objects: Partial<Record<PropCell, { job: string; like: string }>>;
 }
 
 export const EVEN =
@@ -189,7 +228,7 @@ const ALONG =
 const RAIL =
   'Keep every shape exactly where the template has it and as large as it is: the bands stay perfectly level and straight.';
 
-export const PLACES: Record<Racing2Place, PlaceTemplate> = {
+export const PLACES: Record<Scenery, PlaceTemplate> = {
   land: {
     suits:
       'open country under a wide sky, with banks and cliffs beside the track: deserts, forests, beaches, ice, volcanoes, candy lands, the sea bed',
@@ -231,30 +270,30 @@ export const PLACES: Record<Racing2Place, PlaceTemplate> = {
     },
     objects: {
       first: {
-        is: 'a tall, narrow needle with a few smaller points at its foot',
+        job: 'stands on the ground everywhere along the track, by the dozen: knee-high right beside it and as tall as a hill far off, so it works at any size',
         like: 'a rugged violet rock needle with natural broken faces, golden moss and clear blue crystals at its foot',
       },
       second: {
-        is: 'a wide cluster of tall pointed shapes',
+        job: 'stands on the ground as often as the first and in every size too: wider than the first, a group or a heap',
         like: 'a cluster of tall, clear, glowing blue crystals with sharp facets and paler edges, natural and uneven',
       },
       third: {
-        is: 'a thick trunk with a wide, full, round crown',
+        job: 'stands on the ground as often, in every size: what grows here, or what people of this world put up everywhere',
         like: 'a gnarled tree with a twisted brown trunk, bare forked branches and a ragged crown of hundreds of small golden and amber leaves in loose sprays',
       },
       fourth: {
-        is: 'a natural arch with an opening right through it',
+        job: 'stands on the ground as often, in every size: the odd one out, with an outline nobody expects here',
         like: 'a worn natural arch of violet rock with ledges, cracks and a little golden moss',
       },
       wide: {
-        is: 'a wide island floating in the air, flat on top with small things standing on it, narrowing to points below',
+        job: 'one very large thing that hangs in the sky far away, twice as wide as it is tall, with an underside of its own',
         like: 'a floating island of violet rock with dry golden grass hanging over its edge, rock needles, crystals and a golden tree on it, and trailing roots below',
       },
     },
   },
   city: {
     suits:
-      'streets with square corners between tall building fronts: cities, towns, markets, harbours, shopping streets, giant bookshelves',
+      'streets with square corners between tall building fronts, at street level: cities and towns of any time from ancient to far future, markets, harbours, shopping streets, giant bookshelves',
     sky: {
       is: 'a very wide panorama: open sky, and along the lower third three layers of tiny, very distant rooftops',
       keep: 'Keep the skyline at the same height as in the template all the way across, level from the left edge to the right edge. Below the rooftops the far city melts into haze, down to the bottom edge. No near buildings, no ground, no road.',
@@ -293,27 +332,27 @@ export const PLACES: Record<Racing2Place, PlaceTemplate> = {
     },
     objects: {
       first: {
-        is: 'a street lamp on a post, with a small hanging banner',
+        job: 'the light of the street: stands at the kerb every few steps on both sides, twice as tall as a door. A slim upright thing, at most a third as wide as it is tall all the way down, that gives light at its very top',
         like: 'a street lamp of dark wrought iron with a warm glowing glass lantern and a small red cloth banner',
       },
       second: {
-        is: 'a round, full crown on a slim trunk',
+        job: 'stands on the pavement by the dozen, as tall as a shop front, taller than it is wide: narrow at its foot, fuller above',
         like: 'a natural street tree with a ragged crown of hundreds of small painted leaves, sunlit yellow-green on top and deep green underneath, and a brown bark trunk',
       },
       third: {
-        is: 'a market stall with a striped awning and heaps of round goods',
+        job: 'stands on the pavement, as tall as a door and about as wide: what is sold, made or done in this street',
         like: 'a worn wooden fruit stall with a red and cream canvas awning, two small lanterns, and crates heaped with oranges, apples and pears',
       },
       fourth: {
-        is: 'a round table with two stools under a wide parasol',
+        job: 'stands on the pavement, a little lower than a door and about as wide: where people here sit, rest, play or wait',
         like: 'a wooden cafe table with two stools under a green and cream canvas parasol',
       },
       wide: {
-        is: 'a long airship seen from the side, with tail fins and a small cabin below',
+        job: 'one large thing that floats high above the roofs, seen from the side, twice as wide as it is tall',
         like: 'an airship with a stitched copper-orange cloth hull with darker ribs, red tail fins and a small dark cabin with lit windows',
       },
       last: {
-        is: 'a tall panel with a frame on a post',
+        job: 'stands on the pavement, as tall as a shop front and at most half as wide: a sign or a landmark that is known by its outline, without any writing',
         like: 'a dark metal street sign on a post with a glowing amber frame, a yellow sun disc and three turquoise bars',
       },
     },
@@ -359,34 +398,34 @@ export const PLACES: Record<Racing2Place, PlaceTemplate> = {
     },
     objects: {
       first: {
-        is: 'a stack of three square boxes, one on two',
+        job: 'stands on the floor of the halls, by the dozen, as tall as a door and about as wide: what is stored or piled up here',
         like: 'three battered cargo crates of painted metal and wood in ochre, blue and rust red, with corner fittings and straps',
       },
       second: {
-        is: 'a jointed arm with a claw, on a base',
+        job: 'stands on the floor of the halls, twice as tall as a door, taller than it is wide: a machine, a figure or a piece of furniture of this place',
         like: 'a robot arm with worn orange enamel, steel joints, cables and a claw, on a base',
       },
       third: {
-        is: 'three upright rounded bottles standing together, the middle one tallest',
+        job: 'stands on the floor of the halls, a little taller than a door and nearly as wide: what is made, kept or grown here',
         like: 'three scuffed gas bottles in green, silver and rust-red steel with brass valves and straps',
       },
       fourth: {
-        is: 'a tall, thin open lattice mast with a small light on top',
+        job: 'stands outside on the roof under the open sky, very tall and slim',
         like: 'a steel lattice radio mast with small dishes and a red lamp',
       },
       wide: {
-        is: 'a wide round body with a flat ring round it, seen far away outside',
+        job: 'one huge thing very far away outside, seen through the windows, twice as wide as it is tall',
         like: 'a planet with soft swirling storm bands in turquoise and cream and rings of many fine golden and dusty bands, falling into shadow at the lower right',
       },
       last: {
-        is: 'a round dish tilted upwards on a stand',
+        job: 'stands outside on the roof under the open sky, about as wide as it is tall',
         like: 'a dented radar dish of pale steel on a stand, with struts, panel lines and an amber lamp',
       },
     },
   },
   clouds: {
     suits:
-      'a track floating high in the open air, with something soft far below and things drifting past: cloud kingdoms, sky castles, dreams, rooftops of mist, rainbow roads',
+      'a track floating high in the open air among heaped clouds, with only clouds below and no buildings but a lone castle: cloud kingdoms, sky castles, dreams, rainbow roads. Never a city',
     sky: {
       is: 'an open sky at the top, a band of light in the middle, and heaped banks of cloud from the middle down to the bottom',
       keep: 'Keep the band of light level across the middle of the picture. No buildings, no islands, no near things.',
@@ -419,27 +458,27 @@ export const PLACES: Record<Racing2Place, PlaceTemplate> = {
     },
     objects: {
       first: {
-        is: 'a heaped cloud, wider than it is tall',
+        job: 'drifts past on both sides by the dozen, close by, wider than it is tall: soft and light, what the sky of this world is full of, clouds if nothing else',
         like: 'a natural heaped cumulus cloud with billowing, torn edges, creamy white on top and soft lavender and peach underneath',
       },
       second: {
-        is: 'another heaped cloud, of another shape',
+        job: 'drifts past as often as the first and as soft and light, but with quite another outline',
         like: 'a second heaped cumulus cloud of another shape, in the same colours',
       },
       third: {
-        is: 'a striped hot-air balloon with a basket',
+        job: 'moves through the air here: something that flies, floats or is carried by the wind',
         like: 'a hot-air balloon of patched silk in red, orange and golden yellow with ropes, a wicker basket and small pennants',
       },
       fourth: {
-        is: 'a small floating island with a tree and a little house',
+        job: 'a small place of its own that hangs in the air, where somebody of this world could live or work, with an underside',
         like: 'a small floating island with lush green turf hanging over the edge, wild flowers, a tree in pale salmon blossom, a cottage with a crooked tiled roof and a warm lit window, and crumbling brown rock below that narrows to a point',
       },
       wide: {
-        is: 'a wide floating island with a many-towered castle on it',
+        job: 'the grandest sight of this world, very large and far away, twice as wide as it is tall, hanging in the air with an underside',
         like: 'a wide floating island of green turf and brown rock with a weathered cream stone castle with coral and golden tiled roofs, tall lit windows, ivy and small flags',
       },
       last: {
-        is: 'a tall tower standing on a cloud',
+        job: 'a landmark that hangs in the air, taller than it is wide, known by its outline at once, with an underside',
         like: 'a tall cream stone tower with a golden tiled roof and lit windows, standing on a cloud',
       },
     },
@@ -479,28 +518,94 @@ export const PLACES: Record<Racing2Place, PlaceTemplate> = {
     },
     objects: {
       first: {
-        is: 'a large, round, uneven boulder',
+        job: 'drifts in long belts, by the dozen, about as wide as it is tall: rough and heavy, what this emptiness is full of',
         like: 'a rugged, irregular asteroid of ancient grey-violet stone with craters, chips, cracks and dust',
       },
       second: {
-        is: 'a large boulder with crystals growing out of it',
+        job: 'drifts in the same belts, of the same stuff, with something growing out of it or stuck in it',
         like: 'a violet asteroid with clear, glowing turquoise crystals growing out of it',
       },
       third: {
-        is: 'a small body with two flat wings and a dish',
+        job: 'a small thing somebody sent out here, drifting close to the track, wider than it is tall',
         like: 'a satellite wrapped in crinkled gold foil, with two deep blue solar wings in a fine grid, struts and a white dish',
       },
       fourth: {
-        is: 'a wide ring round a tall tower',
+        job: 'a large thing somebody built here, where many could live or work, about as wide as it is tall',
         like: 'a space station of ivory and lilac enamelled metal, a wide ring round a tall tower, with panel lines, struts, rows of warm lit windows and a red beacon',
       },
       wide: {
-        is: 'a huge round body with a flat ring round it',
+        job: 'the grandest sight out here, immense and very far away, twice as wide as it is tall',
         like: 'a planet with soft swirling storm bands in blue and white, and rings of many fine dusty rose and cream bands, falling into shadow at the lower right',
       },
       last: {
-        is: 'a huge round body',
+        job: 'another immense far thing, about as wide as it is tall, of quite another kind',
         like: 'a planet with turbulent bands and storms in amber, rust and cream, falling into shadow at the lower right',
+      },
+    },
+  },
+  skycity: {
+    suits:
+      'a track floating high among the towers of a huge city, with its lights far below: flying cities, futuristic cities flown through or raced over, skylines, rooftops, a forest of skyscrapers',
+    sky: {
+      is: 'an open sky at the top, and from the middle down a very wide, very distant city: three layers of tall narrow towers side by side, standing in mist that thickens to the bottom edge',
+      keep: 'Keep the towers where they are and as tall as they are: the skyline stays at about the same height all the way across. Towards the bottom edge the towers melt into mist. No near buildings, no ground, no road.',
+      like: 'Late golden evening. The sky goes from deep teal at the top over rose to a wide glowing apricot band behind the towers, with a few long thin streaks of cloud. The far city stands in three layers of slender glass towers, the furthest pale peach and almost dissolved in light, the nearest dusky violet-blue, with varied tops: slanted roofs, stepped crowns, needles, rings and domes. Tiny lit windows are scattered over them in uneven rows, much smaller than a tower is wide, with a few thin glowing bridges between them. Below, the towers sink into warm lilac mist with soft points of light in it.',
+      tones: [
+        { top: '#3f7fb8', glow: '#ffe3bd', low: '#a79cc4' },
+        { top: '#3a3478', glow: '#ff9f7a', low: '#7d5590' },
+        { top: '#0f1638', glow: '#5fb7d0', low: '#2b2c5e' },
+      ],
+    },
+    surfaces: {
+      road: {
+        is: 'a floating road seen from exactly above, a long strip: large dark panels in two columns with thin seams, a row of arrows down the middle, and along each side a bright line of light and an edge of short plates',
+        keep: `Every panel keeps its size, and all panels are about equally dark. ${ALONG}`,
+        like: 'The panels are smoked blue-grey glass laid over a fine metal mesh, each a little different, with faint reflections, fine scratches and softly bevelled edges. The seams are thin dark metal. The arrows are soft amber light under the glass. The line along each side is glowing turquoise. The edge plates are brushed pale steel with small bolts and worn corners.',
+        tones: { dark: '#232c44', light: '#a8c8d4' },
+      },
+      ground: {
+        is: 'a city seen from exactly above, from very high up: square blocks of flat roofs of many sizes, with straight bright avenues between them that cross in a grid',
+        keep: `Keep the grid exactly: every avenue stays where it is, perfectly straight and as wide as it is, and the blocks between them keep their size. We look straight down on roofs: no walls, no perspective, no tall towers leaning. ${EVEN}`,
+        like: 'Hundreds of small flat roofs in slate blue, dusky violet and warm grey, with tiny roof gardens, pools, air vents, stairs and landing circles on them, soft short shadows, and between the blocks straight avenues glowing warm gold with the light of tiny traffic.',
+        tones: { dark: '#2c2f52', light: '#d0b088' },
+      },
+      rock: {
+        is: 'the side of a floating road seen exactly from the front: along the top a plain band in two colours, one above the other; under it a row of rounded lamps between two mouldings; below, tall wall panels, each with an upright vent',
+        keep: `The colour change in the top band stays exactly where it is. ${RAIL}`,
+        like: 'The top band is smooth enamelled metal, warm white above and bright turquoise below. The lamps are amber glass in steel rims. The panels are pale blue-grey painted steel with bevelled edges, rivets, faint streaks of rain and a few scratches, and each vent has dark slats and a thin line of light.',
+        tones: { dark: '#38466a', light: '#dfe8ee' },
+      },
+      inner: {
+        is: 'the wall of a large glass tube seen exactly from the front: rows of wide panes in a frame, every fourth row a band with small lamps',
+        keep: `Keep every pane and every bar of the frame exactly where it is: the rows stay perfectly level and straight. All panes are about equally light. ${EVEN}`,
+        like: 'Thick pale turquoise glass panes, each slightly different, with soft reflections, faint streaks and tiny bubbles, in a frame of brushed steel with small bolts. The bands are warm white enamel with round amber lamps.',
+        tones: { dark: '#3f6a80', light: '#cfeef0' },
+      },
+    },
+    objects: {
+      first: {
+        job: 'a building of this city, floating past on both sides by the dozen, close by: taller than it is wide, with an underside',
+        like: 'three slender floating towers of teal glass and pale steel with rows of lit windows, one with a slanted roof, one with a stepped crown, one with a thin mast, on a round steel platform that narrows below to a glowing engine',
+      },
+      second: {
+        job: 'another building of this city, seen as often as the first, taller and slimmer, with quite another outline, and an underside',
+        like: 'a tall floating tower of violet glass with rounded corners, rows of warm lit windows, two pale steel balconies running round it with tiny trees on them, narrowing below to a glowing engine',
+      },
+      third: {
+        job: 'moves between the buildings here, seen from the side, wider than it is tall: something that flies, floats or is flown',
+        like: 'a rounded yellow sky bus with cream stripes, a row of lit windows, small tail fins and two glowing engines underneath',
+      },
+      fourth: {
+        job: 'a small floating place that is no building, about as wide as it is tall: where this city eats, plays, trades or rests, with an underside',
+        like: 'a floating garden: a round platform of pale steel with a low glass dome, lush trees and a small path with lamps on it, hanging plants over its edge, narrowing below to a glowing engine',
+      },
+      wide: {
+        job: 'the grandest sight of this city, a whole floating quarter or one immense thing, far away, twice as wide as it is tall, with an underside',
+        like: 'a floating district of a dozen glass and steel skyscrapers in teal, violet and rose, with slanted, stepped and needle tops, hundreds of tiny lit windows, thin bridges between them, on a wide steel platform with small trees along its edge and glowing engines below',
+      },
+      last: {
+        job: 'the landmark of this city, floating, very tall and slim, known by its outline at once, with an underside',
+        like: 'a tall white needle tower with a round glass viewing deck near its top, a red beacon, and a small round steel foot with a glowing engine below',
       },
     },
   },

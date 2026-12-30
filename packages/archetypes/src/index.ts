@@ -1,5 +1,10 @@
 // Archetype registry — layer 2 of the three-layer architecture.
-import type { ArchetypeId, RuntimeArchetypeId } from '@sparkade/shared';
+import {
+  RACING2_PLANES,
+  RACING2_TAILORED,
+  type ArchetypeId,
+  type RuntimeArchetypeId,
+} from '@sparkade/shared';
 import type { Archetype } from './types';
 import { platformer } from './platformer/index';
 import { shooter } from './shooter/index';
@@ -39,8 +44,13 @@ export const runtimeArchetypes: Record<RuntimeArchetypeId, Archetype> = {
 
 /** The game types this build can install and play, as a kiosk tells the cloud
  * with each job (`CloudGenerationInput.playableArchetypes`). Read from the
- * same registry the kiosks' bundle checks use, so the two cannot disagree. */
-export const playableArchetypeIds: readonly string[] = Object.keys(runtimeArchetypes);
+ * same registry the kiosks' bundle checks use, so the two cannot disagree.
+ * After them, what was added to a type since kiosks first played it. */
+export const playableArchetypeIds: readonly string[] = [
+  ...Object.keys(runtimeArchetypes),
+  RACING2_PLANES,
+  RACING2_TAILORED,
+];
 
 /** The game types this build can open once their first level is made, and keep
  * up to date while they are played (`CloudGenerationInput.opensEarly`): their

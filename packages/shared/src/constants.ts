@@ -813,6 +813,8 @@ export const GENERATED_GAME_ASSET_FILES = {
   racing2Inner: 'racing2-inner.webp',
   racing2Water: 'racing2-water.webp',
   racing2Props: 'racing2-props.webp',
+  racing2Towers: 'racing2-towers.webp',
+  racing2Things: 'racing2-things.webp',
   racing2Bits: 'racing2-bits.webp',
   racing2Pad: 'racing2-pad.webp',
   racing2SkyLevel1: 'racing2-sky-level-1.webp',
@@ -1072,8 +1074,10 @@ export const FIGHTER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
 /** A stored racing2 game's art description (`Racing2ArtManifest`). */
 export const RACING2_ART_ROLE = 'racing2Art' as const;
 /** What its 3D world is papered with, by what each picture covers: the racers
- * and where their wheels are, if they have any that turn, the track, the land, what stands beside the track, the other kind of place on the lap,
- * water, the things standing about, and the small pieces every race needs. */
+ * and where their wheels are, if they have any that turn, the track, the land,
+ * what stands beside the track, the other kind of place on the lap, water, the
+ * things standing about, the walls of a city's towers, a sheet of many more
+ * things, and the small pieces every race needs. */
 export const RACING2_PICTURE_ROLES = {
   racers: 'racing2Racers',
   wheels: 'racing2Wheels',
@@ -1083,6 +1087,8 @@ export const RACING2_PICTURE_ROLES = {
   inner: 'racing2Inner',
   water: 'racing2Water',
   props: 'racing2Props',
+  towers: 'racing2Towers',
+  things: 'racing2Things',
   bits: 'racing2Bits',
   pad: 'racing2Pad',
 } as const satisfies Record<string, GeneratedGameAssetRole>;
@@ -1119,6 +1125,8 @@ export function racing2AssetLabel(role: string): string | null {
     Inner: 'tunnel',
     Water: 'water',
     Props: 'scenery',
+    Towers: 'skyscrapers',
+    Things: 'sights along the track',
     Bits: 'dust and spray',
     Pad: 'boost pad',
   };

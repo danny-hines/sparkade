@@ -78,6 +78,32 @@ describe('a stored racing2 game', () => {
     );
   });
 
+  describe('with a city, things and a liquid of its own', () => {
+    const things = { size: [2048, 1024], list: [] };
+    const city = { rise: 'high' };
+    const own = (ride: string, place: string, more: object) =>
+      JSON.stringify({ ...about(ride, place), ...more });
+
+    it.each([
+      ['a street', 'kart', 'city', ['road', 'water', 'things']],
+      ['a city in the air', 'plane', 'clouds', ['road', 'things', 'towers']],
+    ])('%s loads what its list names', async (_, ride, place, track) => {
+      answer.body = own(ride, place, { things, city });
+      expect(await load()).not.toBe(runtimeArchetypes.racing2);
+      expect([...asked].sort()).toEqual(
+        [...ALWAYS, ...SKIES, ...track].map((name) => `racing2-${name}.webp`).sort(),
+      );
+    });
+
+    it('is played with the plainer pictures where these were never taken in', async () => {
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      answer.body = own('plane', 'clouds', { things, city });
+      broken = ['racing2-things.webp', 'racing2-towers.webp'];
+      expect(await load()).not.toBe(runtimeArchetypes.racing2);
+      expect(warned).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('is the type with no art of its own when its art cannot be loaded', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     broken = ['racing2-racers.webp'];

@@ -115,7 +115,7 @@ export async function executeProviderTask(
         (await mockShooter2Painting(task.request.role, image)) ??
         (await mockHShooter2Painting(task.request.role, image)) ??
         (await mockFighter2Painting(task.request.role, image)) ??
-        (await mockRacing2Painting(task.request.role, image)) ??
+        (await mockRacing2Painting(task.request.role, image, task.request.prompt)) ??
         (await mockAdventure2Painting(task.request.role, image));
       if (painting) return { kind: 'image-edit', image: painting.toString('base64'), costUsd: 0 };
       if (!image) throw new Error(`The mock painter has no picture for ${task.request.role}`);

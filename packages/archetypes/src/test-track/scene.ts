@@ -6,6 +6,7 @@
 //
 // Everything that goes to the graphics chip while the player drives goes one
 // piece a frame (`send`): on a Pi 3 each takes most of one.
+import type { Racing2Liquid } from '@sparkade/shared';
 import type { Land } from '../racing2/land';
 import type { Mesh, Place } from '../racing2/mesh';
 import type { Prop } from '../racing2/parts';
@@ -89,6 +90,7 @@ void main(){ float y = 0.0; vec2 slope = vec2(0.0);
 /** The game's own world, as much of it as is here. */
 interface NextWorld {
   land: Land;
+  liquid?: Racing2Liquid | undefined;
   tex: Partial<World['tex']>;
   props?: WebGLTexture;
   about?: Omit<SkyArt, 'sky'> & { wide?: number };
@@ -152,9 +154,13 @@ export class TrackScene extends RacingScene {
 
   /** The game's land: its track first, and later what stands around it. The
    * track may come again with that, lit by the painted sky. */
-  follow(land: Land): void {
+  follow(land: Land, liquid?: Racing2Liquid): void {
     this.next ??= { land, tex: {} };
     const { next } = this;
+    next.liquid = liquid;
+    // The lights of a city have no picture, only colours of their own.
+    if (land.solids.some(({ skin }) => skin === 'light'))
+      this.jobs.push(() => (next.tex.light ??= this.white()));
     if (land.surface === 'water' && !this.nextWater)
       this.jobs.push(
         () => (this.nextWater = this.waterPainter()),
@@ -236,10 +242,11 @@ export class TrackScene extends RacingScene {
     this.meshes.set('sky', this.meshes.get('nextSky')!);
     this.meshes.delete('nextSky');
     this.land = next.land;
-    this.art = { ...this.art, ...next.about };
+    const { liquid } = next;
+    this.art = { ...this.art, ...next.about, ...(liquid ? { liquid } : {}) };
     this.tex = { ...this.tex, ...next.tex, ...(next.props ? { props: next.props } : {}) };
     for (const name of Object.keys(old) as (keyof typeof old)[])
-      if (old[name] !== this.tex[name]) gl.deleteTexture(old[name]);
+      if (old[name] !== this.tex[name]) gl.deleteTexture(old[name] ?? null);
     this.water = this.nextWater;
     this.next = null;
     this.both = [];
@@ -302,10 +309,7 @@ export class TrackScene extends RacingScene {
         : this.land3d;
     const at = this.use(painter, hazeAt);
     side(at, front.track, 1);
-    if (water) {
-      gl.uniform1f(at.time, time);
-      gl.uniform1f(at.high, high);
-    }
+    if (water) this.flowing(at, time, high, next.liquid);
     gl.bindTexture(gl.TEXTURE_2D, own.tex.road);
     this.track(next.land, stretch);
 

@@ -111,6 +111,8 @@ const NEWS: Partial<Record<GeneratedGameAssetRole, { look: LookName | null; labe
   racing2Rock: { look: null, label: 'The trackside' },
   racing2Inner: { look: null, label: 'The tunnel' },
   racing2Water: { look: null, label: 'The water' },
+  racing2Towers: { look: null, label: 'The skyscrapers' },
+  racing2Things: { look: null, label: 'More sights' },
   racing2Props: { look: 'props', label: 'The scenery' },
   racing2SkyLevel1: { look: 'sky1', label: 'Race 1 sky' },
   racing2SkyLevel2: { look: 'sky2', label: 'Race 2 sky' },
@@ -175,6 +177,12 @@ export function createTrackFeed(options: {
   /** Racers on the water have it for a road; in a city the others see it too. */
   const afloat = () => !!plan && plan.ride !== 'hover' && WAYS[plan.ride].surface === 'water';
   const seesWater = () => plan?.place === 'city' && !afloat();
+  /** What it brings of its own. The game's list has the last word: towers that
+   * could not be painted leave its city in the air a plain one. */
+  const own = () => {
+    const { city, liquid } = manifest ?? plan ?? {};
+    return { ...(city ? { city } : {}), ...(liquid ? { liquid } : {}) };
+  };
 
   // ------------------------------------------------------ once each, with tries
 
@@ -234,7 +242,12 @@ export function createTrackFeed(options: {
   function look(): void {
     if (disposed) return;
     const world = plan;
-    const at = world && { ride: world.ride, place: world.place };
+    const kind = world && { ride: world.ride, place: world.place };
+    const at = kind && { ...kind, ...own() };
+    const more = [
+      ...(seesWater() ? (['water'] as const) : []),
+      ...(at?.city && at.place === 'clouds' ? (['towers'] as const) : []),
+    ];
     once('track', at && has(afloat() ? 'water' : 'road'), async () => {
       const laid = await maker.land({ what: 'track', ...at! });
       await handing([files.picture(url(roleOf(afloat() ? 'water' : 'road')))], ([road]) =>
@@ -246,13 +259,13 @@ export function createTrackFeed(options: {
       at &&
         light &&
         isDone('track') &&
-        has(...LAND, ...(seesWater() ? (['water'] as const) : [])) &&
+        has(...LAND, ...more) &&
         (manifest || stored.has(RACING2_SKY_ROLES.level1)),
       async () => {
         const { light: sun, bodies, haze, horizon, tall } = light!;
         const ask = { ...at!, ...(sun ? { light: sun } : {}), ...(bodies ? { bodies } : {}) };
         const laid = await maker.land({ what: 'around', ...ask });
-        const names = [...LAND, ...(seesWater() ? (['water'] as const) : [])];
+        const names = [...LAND, ...more];
         await handing(
           [
             files.picture(url(RACING2_SKY_ROLES.level1)),
@@ -260,7 +273,7 @@ export function createTrackFeed(options: {
               files.picture(url(roleOf(name)), name === 'props' ? { scale: room.sheetScale } : {}),
             ),
           ],
-          ([sky, ground, rock, inner, props, water]) =>
+          ([sky, ground, rock, inner, props, ...others]) =>
             room.layLand(ask, {
               laid,
               sky: sky!,
@@ -270,7 +283,7 @@ export function createTrackFeed(options: {
               rock: rock!,
               inner: inner!,
               props: props!,
-              ...(water ? { water } : {}),
+              ...Object.fromEntries(more.map((name, n) => [name, others[n]!])),
             }),
         );
       },
@@ -301,11 +314,11 @@ export function createTrackFeed(options: {
       { look: LookName | null },
     ][])
       if (name && name !== 'racer') once(name, stored.has(role), () => keep(role, name));
-    if (at)
+    if (kind)
       RACING2_RACES.forEach((race, level) =>
         once(`map ${level}`, levels.length, async () => {
           const map = await maker.map({
-            ...at,
+            ...kind,
             level: level as 0 | 1 | 2,
             seed: world.seeds[race],
           });
@@ -427,7 +440,11 @@ export function createTrackFeed(options: {
     if (!(role in GENERATED_GAME_ASSET_FILES)) return;
     stored.add(role);
     const news = NEWS[role];
-    if (news && !news.look) state.tell({ id: role, label: news.label }, late);
+    if (news && !news.look) {
+      // It may be lava, or slime.
+      const label = role === 'racing2Water' && plan?.liquid ? 'The river' : news.label;
+      state.tell({ id: role, label }, late);
+    }
     if (role === RACING2_MUSIC_ROLES.level1) {
       state.tell({ id: 'music', label: 'The music' }, late);
       state.finish('music');
@@ -447,6 +464,7 @@ export function createTrackFeed(options: {
               level2: races.level2.seed,
               level3: races.level3.seed,
             },
+            // What it brings of its own is read from the description itself.
             standIns: {},
             recorded: stored.has(RACING2_MUSIC_ROLES.level1),
           });

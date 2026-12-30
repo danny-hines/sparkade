@@ -7,8 +7,9 @@ export interface Place {
   z: number;
 }
 /** Which of a place's pictures something is covered with. `inner` is what its
- * other kind is made of: a subway under a city, plating outside a ship. */
-export type Skin = 'road' | 'ground' | 'rock' | 'inner' | 'water';
+ * other kind is made of: a subway under a city, plating outside a ship; `towers`
+ * the walls of a city's own towers; `light` nothing but its own colour. */
+export type Skin = 'road' | 'ground' | 'rock' | 'inner' | 'water' | 'towers' | 'light';
 /** Vertex: position (3 floats), texture (2 floats), colour (4 bytes). */
 export interface Mesh {
   data: ArrayBuffer;
@@ -107,6 +108,8 @@ type Corner = readonly [at: Place, u: number, v: number];
 type Rgb = readonly [r: number, g: number, b: number];
 /** Collects flat faces, each belonging to a place along the lap, and packs them
  * in that order so a frame can draw just the stretch in view. */
+/** The most faces, of four corners each, that one mesh can count. */
+const MOST_FACES = 16000;
 export class Faces {
   private at: number[][] = [];
   private all: Array<{ corners: readonly Corner[]; tints: readonly Rgb[] }> = [];
@@ -119,12 +122,34 @@ export class Faces {
     this.all.push({ corners, tints });
   }
   pack(skin: Skin): Solid {
-    const w = new Writer(this.all.length * 4);
-    const index = new Uint16Array(this.all.length * 6);
+    return this.packed(skin, 0, this.rings);
+  }
+  /** The same in as many parts as it takes, one after the other along the lap: a
+   * corner is counted in 16 bits, and a city can have more of them than that. */
+  packs(skin: Skin): Solid[] {
+    const parts: Solid[] = [];
+    let [first, faces] = [0, 0];
+    for (let r = 0; r < this.rings; r++) {
+      const more = this.at[r]?.length ?? 0;
+      if (faces + more > MOST_FACES) {
+        parts.push(this.packed(skin, first, r));
+        [first, faces] = [r, 0];
+      }
+      faces += more;
+    }
+    return [...parts, this.packed(skin, first, this.rings)];
+  }
+  /** What is on the rings from the first up to the last. */
+  private packed(skin: Skin, first: number, last: number): Solid {
+    let faces = 0;
+    for (let r = first; r < last; r++) faces += this.at[r]?.length ?? 0;
+    const w = new Writer(faces * 4);
+    const index = new Uint16Array(faces * 6);
     const from = new Uint32Array(this.rings + 1);
     let k = 0;
     for (let r = 0; r < this.rings; r++) {
       from[r] = k;
+      if (r < first || r >= last) continue;
       for (const i of this.at[r] ?? []) {
         const { corners, tints } = this.all[i]!;
         const a = w.n;

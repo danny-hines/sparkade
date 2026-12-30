@@ -10,7 +10,6 @@ import {
   PLAYER_INDEX,
   stepRace,
   type RaceState,
-  type RacerInput,
 } from '../racing/simulation';
 import { RACE_CIRCUITS, type RaceCircuit } from '../racing/track';
 import { COURSE_STYLES, courseFor, makeCourse, seeded, type Course } from './course';
@@ -19,7 +18,7 @@ import {
   hold,
   keepApart,
   layHurdles,
-  newBody,
+  bodyFor,
   pilot,
   placeOf,
   rivalPace,
@@ -29,11 +28,12 @@ import {
   type Hurdle,
 } from './drive';
 import { Effects } from './effects';
+import { ceilingOf, layRings, RING, type Stick } from './flight';
 import { buildLand, type Land } from './land';
 import type { Place } from './mesh';
 import { RacingScene, type CraftPose, type Post, type SceneArt, type Speck } from './scene';
 import { STRIDES } from './sheet';
-import { SETTINGS, type Setting, type SettingId } from './settings';
+import { PLAIN_WATER, SETTINGS, type Setting, type SettingId } from './settings';
 import { SWELL, swellAt } from './water';
 import { WAYS, type Way, type WayId } from './ways';
 
@@ -66,6 +66,7 @@ export type Cue =
   | 'last'
   | 'boost'
   | 'push'
+  | 'ring'
   | 'jump'
   | 'splash'
   | 'hit'
@@ -99,7 +100,10 @@ const SHADE: Record<WayId | 'hover', readonly [number, number]> = {
   moto: [0.75, 1.7],
   jetski: [1, 1.9],
   runner: [0.6, 0.55],
+  plane: [2, 1.7],
 };
+/** Those that carry nothing that goes over pads on the ground. */
+const PADLESS: readonly Racing2Ride[] = ['runner', 'plane'];
 const DUST = [1.25, 0.95, 0.95] as const;
 
 /** Writes with a dark edge on both sides: white numbers must be read over white
@@ -136,6 +140,8 @@ export class Race {
   extra: readonly Speck[] = [];
   cues: Cue[] = [];
   private colors: readonly string[];
+  /** What flows on the track, where anything does. */
+  private liquid = PLAIN_WATER;
   private wasBurst = false;
   private wasPlace = 5;
   private scraped = 0;
@@ -144,7 +150,7 @@ export class Race {
   private camera: Way['camera'];
   /** Where the eye is on its way to being where `camera` has it. */
   private seat: Pick<Way['camera'], 'back' | 'up' | 'ahead' | 'aim'>;
-  private inputs: RacerInput[];
+  private inputs: Stick[];
   private t = 0;
   private camX = 1.4;
   private camY = 0;
@@ -179,6 +185,9 @@ export class Race {
       ...SETTINGS[place],
       ...art.light,
       ...(art.ownWater ? { water: SETTINGS.land.water } : {}),
+      ...(art.city ? { city: art.city } : {}),
+      ...(art.things ? { things: art.things.list } : {}),
+      ...(art.liquid ? { liquid: art.liquid } : {}),
     };
     const again = after?.options.seed === seed && after.options.level === level;
     if (practice) {
@@ -207,14 +216,13 @@ export class Race {
     this.effects = new Effects(this.land);
     const { track } = this.course;
     const next = seeded(seed + 99);
-    const pads =
-      way?.id === 'runner'
-        ? []
-        : [0, 1, 2].map((k) => {
-            let s = 150 + (k * track.length) / 3 + next() * 120;
-            while (Math.abs(track.curvatureAt(s + 20)) > 0.004 && s < track.length - 80) s += 12;
-            return { start: s, length: 45 };
-          });
+    const pads = PADLESS.includes(ride)
+      ? []
+      : [0, 1, 2].map((k) => {
+          let s = 150 + (k * track.length) / 3 + next() * 120;
+          while (Math.abs(track.curvatureAt(s + 20)) > 0.004 && s < track.length - 80) s += 12;
+          return { start: s, length: 45 };
+        });
     const base = RACE_CIRCUITS[0]!;
     const circuit: RaceCircuit = {
       ...base,
@@ -242,8 +250,9 @@ export class Race {
       }
       this.race.racers[PLAYER_INDEX]!.boost = way.id === 'runner' ? 1 : 0.6;
     }
-    this.bodies = this.race.racers.map(newBody);
+    this.bodies = this.race.racers.map(() => bodyFor(way));
     this.equip(setting);
+    if (this.ground.sky) this.camY = this.follow(this.bodies[PLAYER_INDEX]!.y);
     this.inputs = this.race.racers.map(() => ({
       steer: 0,
       accel: false,
@@ -266,6 +275,7 @@ export class Race {
   private equip(setting: Setting): void {
     const { way, course } = this;
     const { track } = course;
+    this.liquid = setting.liquid ?? PLAIN_WATER;
     const hurdles =
       way?.id === 'runner'
         ? layHurdles(course.seed, track.length, way.half, (s) => track.curvatureAt(s))
@@ -278,6 +288,7 @@ export class Race {
       ...(this.land.surface === 'water'
         ? { water: (s: number, x: number) => this.waterAt(s, x) }
         : {}),
+      ...(way?.id === 'plane' ? { sky: this.skyOver(setting, way) } : {}),
     };
     this.posts = hurdles.map((h) => ({ ...h, kind: 'hurdle' }));
     // A river in the air has its own lit edges.
@@ -285,6 +296,17 @@ export class Race {
       for (let s = 4; s < track.length; s += 15)
         for (const side of [-1, 1])
           this.posts.push({ s, x: side * (way.half + 0.7), half: 0.5, kind: 'buoy' });
+  }
+
+  /** What is over the track for planes: a ceiling, and rings for a push. */
+  private skyOver(setting: Setting, way: Way) {
+    const { course } = this;
+    const ceiling = ceilingOf(course, setting);
+    return { ceiling, rings: layRings(course, way.half, ceiling, this.level) };
+  }
+  /** How much higher the eye is for a racer this high. */
+  private follow(y: number): number {
+    return y * (this.camera.follow?.[0] ?? 0.35);
   }
 
   /** The same drive goes on over other land laid along the same course, in the
@@ -296,11 +318,10 @@ export class Race {
       const way = ride === 'hover' ? null : WAYS[ride];
       this.way = way;
       this.camera = way?.camera ?? HOVER_CAMERA;
-      this.bodies.splice(0, this.bodies.length, ...this.race.racers.map(newBody));
+      this.bodies.splice(0, this.bodies.length, ...this.race.racers.map(() => bodyFor(way)));
       const me = this.race.racers[PLAYER_INDEX]!;
       me.boost = ride === 'runner' ? 1 : Math.max(me.boost, 0.6);
-      // Someone on foot has nothing to roll over them with.
-      if (ride === 'runner') this.race.circuit.pads = [];
+      if (PADLESS.includes(ride)) this.race.circuit.pads = [];
     }
     this.equip(setting);
   }
@@ -309,7 +330,12 @@ export class Race {
   clear(from: number, to: number): void {
     const { track } = this.course;
     const free = ({ s }: { s: number }) => track.wrap(s - from) > to - from;
-    this.ground = { ...this.ground, hurdles: this.ground.hurdles.filter(free) };
+    const { hurdles, sky } = this.ground;
+    this.ground = {
+      ...this.ground,
+      hurdles: hurdles.filter(free),
+      ...(sky ? { sky: { ...sky, rings: sky.rings.filter(free) } } : {}),
+    };
     this.posts = this.posts.filter(free);
     this.race.circuit.pads = this.race.circuit.pads.filter(({ start }) => free({ s: start }));
   }
@@ -330,6 +356,10 @@ export class Race {
   }
   get length(): number {
     return this.course.track.length;
+  }
+  /** What is over the track for a plane; nothing for any other ride. */
+  get sky(): Ground['sky'] {
+    return this.ground.sky;
   }
   /** Whether the player holds the throttle. */
   get driving(): boolean {
@@ -357,6 +387,7 @@ export class Race {
       mine.brake = held('Y');
       mine.boost = held('A') && (way?.id === 'runner' || !this.boostHeld);
       mine.drift = hard;
+      mine.climb = (held('UP') ? 1 : 0) - (held('DOWN') ? 1 : 0);
       if (this.guided && way && !mine.steer) hold(race, way, this.bodies, PLAYER_INDEX, mine);
       if (way?.id === 'runner') {
         // A jump pressed a moment early still counts.
@@ -407,7 +438,7 @@ export class Race {
     this.roll = near(this.roll, Math.max(-most, Math.min(most, tipped)), 4);
     if (this.ground.water)
       this.camY = near(this.camY, this.waterAt(me.s, me.x) * 0.8 + mine.y * 0.5, 8);
-    else this.camY = near(this.camY, mine.y * 0.35, 9);
+    else this.camY = near(this.camY, this.follow(mine.y), camera.follow ? 6 : 9);
     race.racers.forEach((r, i) => {
       const curve = this.course.track.curvatureAt(r.s) * r.speed * 0.16;
       const b = this.bodies[i]!;
@@ -420,7 +451,9 @@ export class Race {
             ? [b.lean * 0.66, b.lean * 0.17]
             : way.id === 'jetski'
               ? [b.lean * 0.34, b.lean * (r.drifting ? 0.36 : 0.22)]
-              : [across * 0.5 + curve * 0.12, across * 0.9];
+              : way.id === 'plane'
+                ? [b.lean * 0.58 + curve * 0.3, b.lean * 0.16]
+                : [across * 0.5 + curve * 0.12, across * 0.9];
       this.lean[i] = near(this.lean[i]!, lean, way ? 11 : 8);
       this.yaw[i] = near(this.yaw[i]!, yaw, 7);
       const fast = Math.abs(r.speed) / (way?.top ?? 80);
@@ -448,7 +481,8 @@ export class Race {
     const burst = me.boostT > 0;
     if (burst && !this.wasBurst) cues.push('boost');
     this.wasBurst = burst;
-    if (body.turbo > before.turbo) cues.push('push');
+    if (body.ring) cues.push('ring');
+    else if (body.turbo > before.turbo) cues.push('push');
     if (this.way?.id === 'runner' && body.y > 0.1 && before.y <= 0.1) cues.push('jump');
     if (body.landed > 0.3 && this.ground.water) cues.push('splash');
     if (body.hit) cues.push('hit');
@@ -511,6 +545,28 @@ export class Race {
     const now = this.due >= 1 / 30;
     if (now) this.due = 0;
     const me = race.racers[PLAYER_INDEX]!;
+    if (now && this.ground.water && this.liquid.glow > 0.5 && effects.specks.length < 60) {
+      const { foam } = this.liquid;
+      // Embers rise off what is molten, all over what lies ahead.
+      effects.puff(
+        me.s + 8 + Math.random() * 52,
+        (Math.random() * 2 - 1) * this.land.deck,
+        this.ground.water(me.s, 0),
+        0,
+        {
+          cell: 'spark',
+          from: [0, 0.3, 0],
+          go: [0, 3.4, 0],
+          size: 0.42,
+          life: 1.5,
+          color: foam,
+          alpha: 0.95,
+          fall: -0.6,
+          glow: true,
+          loose: 0.9,
+        },
+      );
+    }
     race.racers.forEach((r, i) => {
       const gap = r.s - me.s;
       if (gap < -4 || gap > 70) return;
@@ -521,10 +577,13 @@ export class Race {
       const down = b.y < 0.12;
       const fast = r.speed / way.top;
       if (way.id === 'jetski') {
+        const { foam, glow, thick } = this.liquid;
+        const thrown = (k: number) => [foam[0] * k, foam[1] * k, foam[2] * k] as const;
+        const shines = glow > 0.5 ? { glow: true } : {};
         effects.line(`wake${i}`, down && r.speed > 12, r.s - 1.4, r.x, 0.5, {
           cell: 'foam',
-          color: [1.1, 1.15, 1.15],
-          alpha: 0.8,
+          color: thrown(1),
+          alpha: 0.8 - thick * 0.25,
           life: 1,
           grow: 1.5,
           step: 2.6,
@@ -537,7 +596,8 @@ export class Race {
             size: 0.5 + 0.35 * fast,
             grow: 2.2,
             life: 0.3,
-            color: [1.05, 1.15, 1.2],
+            color: thrown(1),
+            ...shines,
             alpha: 0.7,
             fall: 9,
           });
@@ -550,7 +610,8 @@ export class Race {
               size: r.drifting ? 1.15 : 0.7,
               grow: 3,
               life: 0.42,
-              color: [1.1, 1.15, 1.2],
+              color: thrown(1.02),
+              ...shines,
               alpha: 0.9,
               fall: 14,
             });
@@ -564,7 +625,8 @@ export class Race {
               size: 1 + b.landed,
               grow: 4,
               life: 0.5,
-              color: [1.15, 1.2, 1.2],
+              color: thrown(1.06),
+              ...shines,
               alpha: 0.95,
               fall: 15,
               loose: 0.3,
@@ -668,6 +730,42 @@ export class Race {
             });
         return;
       }
+      if (way.id === 'plane') {
+        // Vapour off the wingtips while they work hard, and light where a ring was.
+        for (const side of [-1, 1])
+          effects.line(
+            `tip${i}${side}`,
+            fast > 0.5 && (r.drifting || r.boostT > 0 || b.turbo > 0 || Math.abs(b.vy) > 9),
+            r.s - 0.6,
+            r.x + side * 1.7 * Math.cos(this.lean[i]!),
+            0.12,
+            {
+              cell: 'foam',
+              color: [1.3, 1.3, 1.35],
+              alpha: 0.38,
+              life: 0.45,
+              grow: 0.12,
+              step: 2.4,
+            },
+            b.y + 0.55 - side * 1.7 * Math.sin(this.lean[i]!),
+          );
+        if (b.ring)
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * Math.PI * 2;
+            effects.puff(b.ring.s, b.ring.x, b.ring.y, r.speed, {
+              cell: 'spark',
+              from: [Math.cos(a) * 2, Math.sin(a) * 2, 0],
+              go: [Math.cos(a) * 7, Math.sin(a) * 7, 0.55],
+              size: 0.95,
+              life: 0.4,
+              color: [2, 1.6, 0.6],
+              alpha: 1,
+              glow: true,
+              loose: 0.3,
+            });
+          }
+        return;
+      }
       if (now && r.offroad && fast > 0.2)
         puff({
           cell: 'cloud',
@@ -704,8 +802,13 @@ export class Race {
         grade += rise * 0.8;
         roll -= (this.waterAt(r.s, r.x + 0.8) - this.waterAt(r.s, r.x - 0.8)) / 1.6;
       }
+      // Its nose shows where it is going more than the slope of its way there does.
+      if (way?.id === 'plane') {
+        grade += (b.vy / 13) * 0.42;
+        lift += Math.sin(this.t * 2.7 + i * 2) * 0.07;
+      }
       // Rough ground shakes what rolls on it.
-      if (way && way.id !== 'runner' && !this.ground.water && r.offroad)
+      if (way && way.id !== 'runner' && way.id !== 'plane' && !this.ground.water && r.offroad)
         lift += Math.abs(Math.sin(this.t * 41 + i)) * 0.1 * Math.min(1, r.speed / 30);
       const frame =
         way?.id !== 'runner'
@@ -729,7 +832,7 @@ export class Race {
         roll,
         cell: i,
         burn: r.boostT > 0 || b.turbo > 0 ? 1 : Math.min(0.5, r.speed / 170),
-        idle: !way,
+        idle: !way || way.id === 'plane',
         lift,
         hang: way?.id === 'kart' ? r.steerPos : b.lean,
         frame,
@@ -741,6 +844,33 @@ export class Race {
           i === PLAYER_INDEX
             ? 1
             : Math.max(0, Math.min(1, ((r.s - me.s + back) / back - 0.34) / 0.3)),
+      };
+    });
+  }
+
+  /** The rings ahead, as they are drawn now: the next one brightest. */
+  private rings(): Speck[] {
+    const { sky } = this.ground;
+    if (!sky) return [];
+    const { track } = this.course;
+    const me = this.race.racers[PLAYER_INDEX]!;
+    const at = track.wrap(me.s);
+    const seen = sky.rings
+      .map((ring) => {
+        const on = track.wrap(ring.s - at);
+        return { ring, gap: on > track.length / 2 ? on - track.length : on };
+      })
+      .filter(({ gap }) => gap > -this.seat.back && gap < 300)
+      .sort((a, b) => a.gap - b.gap);
+    const first = seen.find(({ gap }) => gap > 0)?.ring;
+    return seen.map(({ ring, gap }) => {
+      const near = Math.min(1, (300 - gap) / 60);
+      const beat = ring === first ? 1.18 + Math.sin(this.t * 9) * 0.18 : 0.92;
+      return {
+        ...this.land.at(ring.s, ring.x, ring.y),
+        size: RING.size,
+        cell: 'ring',
+        tint: [beat, beat, beat, near],
       };
     });
   }
@@ -778,11 +908,12 @@ export class Race {
     const me = this.race.racers[PLAYER_INDEX]!;
     const { land, camera, seat, camY } = this;
     const from = flight === undefined ? me.s - seat.back : me.s + 60 + flight * 42;
+    const aim = seat.aim + camY * (camera.follow?.[1] ?? 0.6);
     const [eye, look] =
       flight === undefined
         ? [
             land.at(from, this.camX, seat.up + camY),
-            land.at(me.s + seat.ahead, this.camX * 0.72, seat.aim + camY * 0.6),
+            land.at(me.s + seat.ahead, this.camX * 0.72, aim),
           ]
         : [
             land.at(from, Math.sin(flight * 0.4) * 1.5, camera.up + 1.3),
@@ -801,7 +932,7 @@ export class Race {
       this.race.circuit.pads,
       this.t,
       {
-        specks: this.extra.length ? [...this.effects.specks, ...this.extra] : this.effects.specks,
+        specks: [...this.effects.specks, ...this.extra, ...this.rings()],
         posts: this.standing(from),
         bands: this.effects.bands(high ? (p) => swellAt(p.x, p.z, this.t, high) : undefined),
         high,

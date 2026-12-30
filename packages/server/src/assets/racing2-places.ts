@@ -1,18 +1,27 @@
 // The pictures a racing2 place is made of: what each is painted over, and how a
-// painting becomes the picture the race wraps round its track. There are five
-// kinds of place, and any theme is one of them painted over: a candy canyon is
-// `land`, a haunted corridor is `ship`. So the template says where things are,
-// and the game's world (pipeline/racing2-world.ts) what they are and in which
-// colours.
+// painting becomes the picture the race wraps round its track. The game lays
+// five kinds of place, and any theme is one of them painted over: a candy
+// canyon is `land`, a haunted corridor is `ship`. A city in the sky is laid as
+// the clouds are, but has templates of its own (`Scenery`). So the template
+// says where things are, and the game's world (pipeline/racing2-world.ts) what
+// they are and in which colours.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp, { type Sharp } from 'sharp';
 import { SETTINGS } from '@sparkade/archetypes';
 import { packagedRacingGuides } from '@sparkade/generation';
-import type { Racing2Place, Racing2Sky } from '@sparkade/shared';
+import { RACING2_PLACES, type Racing2Place, type Racing2Sky } from '@sparkade/shared';
 import { BACKS, type Back } from './racing2-boards';
 import { cutFromBack } from './racing2-racers';
 import { UnusablePaintingError, asWebp, type Raster } from './shooter2-raster';
+
+/** The places as they are painted: the five the game lays, and a city high in
+ * the air. That one is laid as the clouds are, so every kiosk that can race
+ * through clouds can race through it. */
+export const SCENERIES = [...RACING2_PLACES, 'skycity'] as const;
+export type Scenery = (typeof SCENERIES)[number];
+export const laidAs = (scenery: Scenery): Racing2Place =>
+  scenery === 'skycity' ? 'clouds' : scenery;
 
 export const PLACE_PICTURES = [
   'road',
@@ -26,19 +35,21 @@ export const PLACE_PICTURES = [
 export type PlacePicture = (typeof PLACE_PICTURES)[number];
 /** What is painted for each place beside its skies and what is raced on. A
  * place without a ground or an inner picture of its own uses another one. */
-export const PAINTED_FOR: Record<Racing2Place, readonly PlacePicture[]> = {
+export const PAINTED_FOR: Record<Scenery, readonly PlacePicture[]> = {
   land: ['ground', 'rock', 'props'],
   city: ['ground', 'rock', 'inner', 'props'],
   ship: ['ground', 'rock', 'inner', 'props'],
   clouds: ['ground', 'rock', 'props'],
   space: ['rock', 'inner', 'props'],
+  skycity: ['ground', 'rock', 'inner', 'props'],
 };
-export const STANDS_IN: Record<Racing2Place, Partial<Record<'ground' | 'inner', PlacePicture>>> = {
+export const STANDS_IN: Record<Scenery, Partial<Record<'ground' | 'inner', PlacePicture>>> = {
   land: { inner: 'rock' },
   city: {},
   ship: {},
   clouds: { inner: 'ground' },
   space: { ground: 'inner' },
+  skycity: {},
 };
 
 interface Size {
@@ -52,9 +63,9 @@ const FADE = 256;
 const WIDE = { width: 2304, height: 576 };
 const TALL = { width: 2304, height: 1152 };
 /** Low places have a panorama; those with nothing below them a taller sky. */
-export const skySize = (place: Racing2Place): Size =>
+export const skySize = (place: Scenery): Size =>
   place === 'land' || place === 'city' ? WIDE : TALL;
-export function guideSize(place: Racing2Place, picture: PlacePicture): Size {
+export function guideSize(place: Scenery, picture: PlacePicture): Size {
   if (picture === 'road' || picture === 'trail') return { width: 1280, height: 3136 };
   if (picture === 'props' || (picture === 'rock' && place === 'city'))
     return { width: 2048, height: 1024 };
@@ -202,7 +213,7 @@ function greys(p: Pic): (c: Colour) => number {
 
 /** A template in the two colours the world chose for it (PNG). */
 export async function placeGuide(
-  place: Racing2Place,
+  place: Scenery,
   name: Exclude<PlacePicture, 'props'>,
   tones: Tones,
 ): Promise<Buffer> {
@@ -215,8 +226,66 @@ export async function placeGuide(
     .toBuffer();
 }
 
+/** Four building fronts of a game's own: only where each wall, storey and street
+ * door begins, in the colours its world gives them, so that everything between
+ * is the painter's (PNG). `air`: towers, one storey more than is kept. */
+export const WALLS = { house: 512, floor: 128, storeys: 8, shopFrom: 768 } as const;
+export const wallsSize = (air: boolean): Size => ({
+  width: 4 * WALLS.house,
+  height: air ? (WALLS.storeys + 1) * WALLS.floor : 1024,
+});
+export function wallsGuide(air: boolean, colours: readonly string[]): Promise<Buffer> {
+  const { width, height } = wallsSize(air);
+  const { house, floor, shopFrom } = WALLS;
+  const ends = air ? height : shopFrom;
+  const dim = (c: Colour, k: number) => `rgb(${c.map((v) => Math.round(v * k)).join()})`;
+  const walls = colours.slice(0, 4).map((hex, n) => {
+    const c = rgb(hex);
+    const lines = Array.from(
+      { length: Math.ceil(ends / floor) },
+      (_, k) =>
+        `<rect x="${n * house}" y="${(k + 1) * floor - 10}" width="${house}" height="10" fill="${dim(c, 0.72)}"/>`,
+    );
+    const street = air
+      ? ''
+      : `<rect x="${n * house}" y="${ends}" width="${house}" height="48" fill="${dim(c, 0.5)}"/><rect x="${n * house}" y="${ends + 48}" width="${house}" height="${height - ends - 48}" fill="${dim(c, 0.78)}"/>`;
+    return `<rect x="${n * house}" width="${house}" height="${height}" fill="${dim(c, 1)}"/>${lines.join('')}${street}<rect x="${(n + 1) * house - 5}" width="${n < 3 ? 10 : 0}" height="${height}" fill="#0c0a12"/>`;
+  });
+  return sharp(
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${walls.join('')}</svg>`,
+    ),
+  )
+    .png()
+    .toBuffer();
+}
+
+/** The two colours of a liquid in soft patches, and nothing of its shape (PNG). */
+export async function liquidGuide(tones: Tones): Promise<Buffer> {
+  const { width, height } = guideSize('land', 'water');
+  const p: Pic = { d: Buffer.alloc(width * height * 3), w: width, h: height };
+  const [dark, light] = [rgb(tones.dark), rgb(tones.light)];
+  // Patches of no order: a regular pattern is painted as one.
+  let seed = 11;
+  const drops = Array.from({ length: 70 }, () => {
+    const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+    return { x: next() * width, y: next() * height, r: 60 + next() * 190, by: next() - 0.45 };
+  });
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      let t = 0.34;
+      for (const drop of drops) {
+        const far = ((x - drop.x) ** 2 + (y - drop.y) ** 2) / drop.r ** 2;
+        if (far < 1) t += drop.by * 0.55 * (1 - far) ** 2;
+      }
+      const c = toward(dark, light, between(t));
+      for (let k = 0; k < 3; k++) p.d[(y * width + x) * 3 + k] = Math.round(c[k]!);
+    }
+  return picture(p).png({ compressionLevel: 6 }).toBuffer();
+}
+
 /** The standing things of a place, as plain grey shapes (PNG). */
-export const propsGuide = (place: Racing2Place, back: Back): Promise<Buffer> =>
+export const propsGuide = (place: Scenery, back: Back): Promise<Buffer> =>
   sharp(file(`places/${place}-props.webp`))
     .flatten({ background: BACKS[back] })
     .png({ compressionLevel: 6 })
@@ -227,10 +296,13 @@ export const propsGuide = (place: Racing2Place, back: Back): Promise<Buffer> =>
 export type SkyTurn = 'plain' | 'mirrored' | 'round';
 const HALF = 1024;
 
+/** `soft`: only its colours and how high the far things stand are left of it, so
+ * that their outlines and the clouds are the painter's own. */
 export async function skyGuide(
-  place: Racing2Place,
+  place: Scenery,
   tones: SkyTones,
   turn: SkyTurn,
+  soft = false,
 ): Promise<Buffer> {
   const { width, height } = skySize(place);
   // Its last 256 columns are its first again: one whole turn of it, 2048 wide.
@@ -256,13 +328,14 @@ export async function skyGuide(
       const from = turn === 'mirrored' ? 2047 - q : turn === 'round' ? (q + HALF) % 2048 : q;
       once.d.copy(d, (y * width + x) * 3, (y * 2048 + from) * 3, (y * 2048 + from) * 3 + 3);
     }
-  return picture({ d, w: width, h: height }).png({ compressionLevel: 6 }).toBuffer();
+  const made = picture({ d, w: width, h: height });
+  return (soft ? made.blur(34) : made).png({ compressionLevel: 6 }).toBuffer();
 }
 
 // ------------------------------------------------------------ the finished sky
 
 /** The planets a template has, in its own pixels: middle and half width. */
-const BODIES: Partial<Record<Racing2Place, readonly (readonly [number, number, number])[]>> = {
+const BODIES: Partial<Record<Scenery, readonly (readonly [number, number, number])[]>> = {
   space: [
     [620, 470, 230],
     [930, 330, 52],
@@ -297,7 +370,7 @@ function tinted(c: Colour, like: Colour, strong: number, much: number): Colour {
 
 export async function skyPicture(
   painting: Buffer,
-  place: Racing2Place,
+  place: Scenery,
   turn: SkyTurn,
 ): Promise<{ webp: Buffer; about: Racing2Sky }> {
   const { width, height } = skySize(place);
@@ -306,14 +379,15 @@ export async function skyPicture(
   const whole = joined(await raw(painting, { width, height }), 0, 2048, width - 2048, false);
   const sky: Pic = { d: whole.d.subarray(cut * 2048 * 3), w: 2048, h: height - cut };
   const horizon = ((wide ? 0.7 : 0.5) * height - cut) / sky.h;
-  const { sun, shade } = SETTINGS[place];
+  const { sun, shade } = SETTINGS[laidAs(place)];
   const high = mean(sky, 0, 2048, 0, horizon * 0.4 * sky.h);
   const glow = lightest(sky, horizon * 0.3 * sky.h, horizon * sky.h);
   const band = () => mean(sky, 0, 2048, horizon * sky.h, (horizon + 0.07) * sky.h);
-  // The far clouds stand back from the near ones, in pale mist.
-  if (place === 'clouds') {
+  // The far clouds, or towers, stand back from the near ones, in pale mist.
+  const misty = place === 'clouds' ? 0.42 : place === 'skycity' ? 0.26 : 0;
+  if (misty) {
     const mist = band().map((v) => Math.min(250, v * 1.16)) as unknown as Colour;
-    each(sky, (c, y) => toward(c, mist, 0.42 * smooth(between((y / sky.h - 0.3) / 0.12))));
+    each(sky, (c, y) => toward(c, mist, misty * smooth(between((y / sky.h - 0.3) / 0.12))));
   }
   const far = band();
   // Under an open sky it is darker at night; the others are always dark outside.
@@ -353,7 +427,7 @@ export async function skyPicture(
  * 255 (2026-12-26). A surface in full light is drawn brighter than it is painted
  * and one in a tunnel darker, so a very pale or very dark painting is brought
  * back to within reach of its place's. */
-const LIGHTNESS: Partial<Record<`${Racing2Place} ${PlacePicture}`, number>> = {
+const LIGHTNESS: Partial<Record<`${Scenery} ${PlacePicture}`, number>> = {
   'land road': 83,
   'land trail': 128,
   'land ground': 107,
@@ -372,11 +446,15 @@ const LIGHTNESS: Partial<Record<`${Racing2Place} ${PlacePicture}`, number>> = {
   'space road': 51,
   'space rock': 79,
   'space inner': 87,
+  'skycity road': 92,
+  'skycity ground': 104,
+  'skycity rock': 128,
+  'skycity inner': 140,
 };
 const DARKEST = 0.55;
 /** Above this full light turns a surface plain white, however it is painted. */
 const LIGHTEST = 178;
-function evened(p: Pic, place: Racing2Place, name: PlacePicture): Pic {
+function evened(p: Pic, place: Scenery, name: PlacePicture): Pic {
   const liked = LIGHTNESS[`${place} ${name}`];
   if (!liked) return p;
   const is = luma(mean(p));
@@ -388,7 +466,9 @@ function evened(p: Pic, place: Racing2Place, name: PlacePicture): Pic {
 
 /** Four building fronts, floors and shops each put back to their exact place. */
 const FRONT = { house: 512, floors: 6, floor: 128, ledge: 48, shop: 208 } as const;
-async function frontsPicture(p: Pic): Promise<Buffer> {
+async function frontsPicture(p: Pic, own = false): Promise<Buffer> {
+  // Over a plan that is nearly empty the painter strays further from its lines.
+  const [aside, level] = own ? [30, 46] : [14, 14];
   const { house, ledge, shop } = FRONT;
   const roof = FRONT.floors * FRONT.floor;
   const apart = (a: Colour, b: Colour) => Math.hypot(...a.map((v, k) => v - b[k]!));
@@ -405,7 +485,7 @@ async function frontsPicture(p: Pic): Promise<Buffer> {
   const xs = [
     0,
     ...[1, 2, 3].map((k) =>
-      edge(k * house, 14, (x) =>
+      edge(k * house, aside, (x) =>
         apart(mean(p, x - 9, x - 1, 20, roof - 20), mean(p, x + 1, x + 9, 20, roof - 20)),
       ),
     ),
@@ -414,11 +494,12 @@ async function frontsPicture(p: Pic): Promise<Buffer> {
   const parts = await Promise.all(
     [0, 1, 2, 3].map(async (k) => {
       const [x0, x1] = [xs[k]!, xs[k + 1]!];
-      const line = (want: number) =>
-        edge(want, 14, (y) =>
+      const line = (want: number, reach: number) =>
+        edge(want, reach, (y) =>
           apart(mean(p, x0 + 12, x1 - 12, y - 7, y - 1), mean(p, x0 + 12, x1 - 12, y + 1, y + 7)),
         );
-      const [a, b] = [line(roof), line(roof + ledge)];
+      const a = line(roof, level);
+      const b = line(own ? a + ledge : roof + ledge, 14);
       const band = async (y0: number, y1: number, top: number, height: number) => ({
         input: await picture(p)
           .extract({ left: x0, top: y0, width: x1 - x0, height: y1 - y0 })
@@ -442,11 +523,60 @@ async function frontsPicture(p: Pic): Promise<Buffer> {
   );
 }
 
+/** Four painted walls: fronts of a street, or towers whose storeys go on upwards
+ * for ever, each put back into its own quarter. */
+export async function wallsPicture(painting: Buffer, air: boolean): Promise<Buffer> {
+  const p = evened(await raw(painting, wallsSize(air)), 'city', 'rock');
+  if (!air) return frontsPicture(p, true);
+  const { floor, storeys } = WALLS;
+  // The storey that is over melts into the first, close to where they meet.
+  return quartered(joined(p, 0, storeys * floor, 40, true));
+}
+/** How far from its place on the plan a painted corner may be. */
+const STRAY = 30;
+/** Each of four walls stretched from where it is to exactly its quarter. */
+async function quartered(p: Pic): Promise<Buffer> {
+  const { house } = WALLS;
+  const apart = (a: Colour, b: Colour) => Math.hypot(...a.map((v, k) => v - b[k]!));
+  const cuts = [0, 1, 2, 3, 4].map((n) => {
+    if (n === 0 || n === 4) return n * house;
+    let [best, most] = [n * house, -1];
+    for (let x = n * house - STRAY; x <= n * house + STRAY; x++) {
+      const step = apart(mean(p, x - 9, x - 1), mean(p, x + 1, x + 9));
+      const q = step * (1 - (0.25 * Math.abs(x - n * house)) / STRAY);
+      if (q > most) [best, most] = [x, q];
+    }
+    return best;
+  });
+  const parts = await Promise.all(
+    [0, 1, 2, 3].map(async (n) => ({
+      // Less the line that parts it from its neighbours.
+      input: await picture(p)
+        .extract({
+          left: cuts[n]! + (n ? 5 : 0),
+          top: 0,
+          width: cuts[n + 1]! - cuts[n]! - (n ? 5 : 0) - (n < 3 ? 5 : 0),
+          height: p.h,
+        })
+        .resize(house, p.h, { fit: 'fill', kernel: 'lanczos3' })
+        .png({ compressionLevel: 3 })
+        .toBuffer(),
+      left: n * house,
+      top: 0,
+    })),
+  );
+  return webp(
+    sharp({
+      create: { width: p.w, height: p.h, channels: 3, background: '#000' },
+    }).composite(parts),
+  );
+}
+
 /** A painting of a surface as the race wraps it on: it meets itself wherever it
  * is repeated. */
 export async function placePicture(
   painting: Buffer,
-  place: Racing2Place,
+  place: Scenery,
   name: Exclude<PlacePicture, 'props'>,
 ): Promise<Buffer> {
   const p = evened(await raw(painting, guideSize(place, name)), place, name);
@@ -511,53 +641,33 @@ const AREAS: readonly (readonly [x: number, y: number, w: number])[] = [
 ];
 /** Which stand on the ground, their feet at the bottom of the cell; the others
  * float. */
-const STANDS: Record<Racing2Place, readonly number[]> = {
+const STANDS: Record<Scenery, readonly number[]> = {
   land: [0, 1, 2, 3],
   city: [0, 1, 2, 3, 5],
   ship: [0, 1, 2, 3, 5],
   clouds: [],
   space: [],
+  skycity: [],
 };
+/** How much of its cell's width a thing may fill where it stands close to the
+ * track, so that whatever a game invents there never reaches onto it. */
+const ROOM: Partial<Record<Scenery, Partial<Record<PropCell, number>>>> = {
+  city: { first: 0.34, second: 0.66, third: 0.9, fourth: 0.86, last: 0.5 },
+  ship: { second: 0.7, third: 0.86, fourth: 0.45 },
+};
+export const roomOf = (place: Scenery, cell: PropCell): number => ROOM[place]?.[cell] ?? 1;
+export const standing = (place: Scenery, cell: PropCell): boolean =>
+  STANDS[place].includes(PROP_CELLS.indexOf(cell));
 /** The row of a cell its feet are on. */
-const FEET: Partial<Record<Racing2Place, number>> = { city: 502 };
+const FEET: Partial<Record<Scenery, number>> = { city: 502 };
 /** Open land has five things, not six. */
-export const propCells = (place: Racing2Place): readonly PropCell[] =>
+export const propCells = (place: Scenery): readonly PropCell[] =>
   place === 'land' ? PROP_CELLS.slice(0, 5) : PROP_CELLS;
 
-/** By cell: the pixels of the whole objects that lie mostly in it, also where
- * the paint ran over into the next one. */
-function objectsOf({ data, w, h }: Raster): number[][] {
-  const cellOf = (i: number) => {
-    const x = i % w;
-    const y = (i - x) / w;
-    if (y < CELL) return Math.floor(x / CELL);
-    return x < 2 * CELL ? 4 : x < 3 * CELL ? -1 : 5;
-  };
-  const found: number[][] = AREAS.map(() => []);
-  const seen = new Uint8Array(w * h);
-  for (let start = 0; start < seen.length; start++) {
-    if (seen[start] || data[start * 4 + 3]! < 25) continue;
-    const shape = [start];
-    seen[start] = 1;
-    const votes = new Uint32Array(AREAS.length);
-    for (let k = 0; k < shape.length; k++) {
-      const i = shape[k]!;
-      const x = i % w;
-      const cell = cellOf(i);
-      if (cell >= 0) votes[cell]!++;
-      for (const t of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w])
-        if (t >= 0 && t < seen.length && !seen[t] && data[t * 4 + 3]! >= 25) {
-          seen[t] = 1;
-          shape.push(t);
-        }
-    }
-    const most = Math.max(...votes);
-    if (shape.length < 40 || !most) continue;
-    const whose = found[votes.indexOf(most)]!;
-    for (const i of shape) whose.push(i);
-  }
-  return found;
-}
+/** The least an object of the sheet can be, in pixels; less is a dab, part of an
+ * object it is near to and otherwise a slip of the brush. */
+const LEAST = CELL * 12;
+const NEAR = 24;
 const boxOf = (pixels: readonly number[], w: number) => {
   let [left, top, right, bottom] = [Infinity, Infinity, -1, -1];
   for (const i of pixels) {
@@ -570,25 +680,135 @@ const boxOf = (pixels: readonly number[], w: number) => {
   }
   return { left, top, right, bottom };
 };
+export interface Piece {
+  pixels: number[];
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+/** How far apart two are; below nothing, how far they reach into each other. */
+export const gapOf = (p: Piece, q: Piece) =>
+  Math.max(
+    Math.max(p.left, q.left) - Math.min(p.right, q.right),
+    Math.max(p.top, q.top) - Math.min(p.bottom, q.bottom),
+  );
+/** The second one becomes part of the first. */
+export function joinTo(into: Piece, { pixels, left, top, right, bottom }: Piece): void {
+  for (const i of pixels) into.pixels.push(i);
+  into.left = Math.min(into.left, left);
+  into.top = Math.min(into.top, top);
+  into.right = Math.max(into.right, right);
+  into.bottom = Math.max(into.bottom, bottom);
+}
+export function piecesOf({ data, w, h }: Raster): Piece[] {
+  const pieces: Piece[] = [];
+  const seen = new Uint8Array(w * h);
+  for (let start = 0; start < seen.length; start++) {
+    if (seen[start] || data[start * 4 + 3]! < 25) continue;
+    const pixels = [start];
+    seen[start] = 1;
+    for (let k = 0; k < pixels.length; k++) {
+      const i = pixels[k]!;
+      const x = i % w;
+      for (const t of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w])
+        if (t >= 0 && t < seen.length && !seen[t] && data[t * 4 + 3]! >= 25) {
+          seen[t] = 1;
+          pixels.push(t);
+        }
+    }
+    if (pixels.length >= 40) pieces.push({ pixels, ...boxOf(pixels, w) });
+  }
+  return pieces;
+}
+/** The objects by cell. A painter keeps the two rows and the order in them, but
+ * not the columns, so what counts is which comes after which. An object in
+ * several pieces, such as a stack of crates, is put together again: while a row
+ * has more than it should, the two that are closest are one. Where none are
+ * close, there is one too many, and the smallest is left out. */
+function objectsOf(cut: Raster, count: number): Piece[] {
+  const pieces = piecesOf(cut);
+  const large = pieces.filter(({ pixels }) => pixels.length >= LEAST);
+  const row = (upper: boolean, most: number): Piece[] => {
+    const own = large.filter(({ top, bottom }) => (top + bottom) / 2 < CELL === upper);
+    while (own.length > most) {
+      let [p, q, least] = [0, 1, Infinity];
+      for (let i = 0; i < own.length; i++)
+        for (let j = i + 1; j < own.length; j++) {
+          const gap = gapOf(own[i]!, own[j]!);
+          if (gap < least) [p, q, least] = [i, j, gap];
+        }
+      if (least <= NEAR) joinTo(own[p]!, own.splice(q, 1)[0]!);
+      else {
+        const sizes = own.map(({ pixels }) => pixels.length);
+        own.splice(sizes.indexOf(Math.min(...sizes)), 1);
+      }
+    }
+    return own.sort((p, q) => p.left + p.right - q.left - q.right);
+  };
+  const objects = [...row(true, 4), ...row(false, count - 4)];
+  if (objects.length < count)
+    throw new UnusablePaintingError(`${objects.length} of ${count} objects stand on their own`);
+  for (const dab of pieces) {
+    if (dab.pixels.length >= LEAST) continue;
+    const gaps = objects.map((object) => gapOf(object, dab));
+    const least = Math.min(...gaps);
+    if (least <= NEAR) joinTo(objects[gaps.indexOf(least)]!, dab);
+  }
+  return objects;
+}
+/** Where on an object its light is: the middle of what is light in its upper
+ * half. */
+export function lightOf({ data, w }: Raster, { pixels, top, bottom }: Piece): Spot {
+  let [sx, sy, sum] = [0, 0, 1e-6];
+  for (const i of pixels) {
+    const x = i % w;
+    const y = (i - x) / w;
+    if (y > (top + bottom) / 2) continue;
+    const by = (luma([data[i * 4]!, data[i * 4 + 1]!, data[i * 4 + 2]!]) / 255) ** 4;
+    sx += x * by;
+    sy += y * by;
+    sum += by;
+  }
+  return { x: sx / sum, y: sy / sum };
+}
 
-/** The painted things cut out, each back inside its own cell. `lamp`: the first
- * one is a light, and glows. */
+/** How far a lamp's glow reaches round its light, in a cell. */
+const GLOW = 86;
+export const GLOW_SHARE = GLOW / CELL;
+interface Spot {
+  x: number;
+  y: number;
+}
+export const glowing = (lamp: string, { x, y }: Spot, r = GLOW, w = CELL, h = CELL) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><radialGradient id="g"><stop offset="0" stop-color="${lamp}" stop-opacity=".62"/><stop offset=".45" stop-color="${lamp}" stop-opacity=".2"/><stop offset="1" stop-color="${lamp}" stop-opacity="0"/></radialGradient></defs><circle cx="${x}" cy="${y}" r="${r}" fill="url(#g)"/></svg>`;
+
+/** Nothing on it yet, for a painter who invents what is. */
+export const emptySheet = (place: Scenery, back: Back): Promise<Buffer> =>
+  sharp({
+    create: { ...paintedSize(guideSize(place, 'props')), channels: 3, background: BACKS[back] },
+  })
+    .png()
+    .toBuffer();
+
+/** Painted smaller than its room, a thing is made as large as fits, up to this. */
+const GROWN = 1.6;
+/** The painted things cut out, each as large as its room and back inside its own
+ * cell. `lamp`: the first one is a light, and its top glows. */
 export async function propsPicture(
   painting: Buffer,
-  place: Racing2Place,
+  place: Scenery,
   back: Back,
   lamp: string | null,
 ): Promise<Buffer> {
   const { width: w, height: h } = guideSize(place, 'props');
   const cut = await cutFromBack(painting, back, { width: w, height: h });
-  const objects = objectsOf(cut);
+  const cells = propCells(place);
+  const objects = objectsOf(cut, cells.length);
   const margin = 5;
   const things = await Promise.all(
-    objects.slice(0, propCells(place).length).map(async (pixels, n) => {
+    objects.map(async ({ pixels, left: l, top: t, right: r, bottom: b }, n) => {
       const [X, Y, wide] = AREAS[n]!;
-      if (pixels.length < CELL * 12)
-        throw new UnusablePaintingError(`the ${PROP_CELLS[n]} object is missing`);
-      const { left: l, top: t, right: r, bottom: b } = boxOf(pixels, w);
       const [cw, ch] = [r - l + 1, b - t + 1];
       if (cw > wide * 1.5 || ch > CELL * 1.5)
         throw new UnusablePaintingError('the background is not plain, or two objects touch');
@@ -597,7 +817,8 @@ export async function propsPicture(
         const x = i % w;
         cut.data.copy(own, (((i - x) / w - t) * cw + x - l) * 4, i * 4, i * 4 + 4);
       }
-      const fit = Math.min(1, (wide - 2 * margin) / cw, (CELL - 2 * margin) / ch);
+      const room = wide * roomOf(place, cells[n]!) - 2 * margin;
+      const fit = Math.min(GROWN, room / cw, (CELL - 2 * margin) / ch);
       const [fw, fh] = [Math.round(cw * fit), Math.round(ch * fit)];
       return {
         input: await sharp(own, { raw: { width: cw, height: ch, channels: 4 } })
@@ -607,26 +828,66 @@ export async function propsPicture(
         left: between(Math.round((l + r) / 2 - fw / 2), X + margin, X + wide - margin - fw),
         top: STANDS[place].includes(n)
           ? Y + (FEET[place] ?? CELL - 2) - fh
-          : between(t, Y + margin, Y + CELL - margin - fh),
+          : between(Math.round((t + b) / 2 - fh / 2), Y + margin, Y + CELL - margin - fh),
+        box: { l, t, fit },
       };
     }),
   );
-  const glow = lamp
-    ? [
-        {
-          input: Buffer.from(
-            `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><defs><radialGradient id="g"><stop offset="0" stop-color="${lamp}" stop-opacity=".62"/><stop offset=".45" stop-color="${lamp}" stop-opacity=".2"/><stop offset="1" stop-color="${lamp}" stop-opacity="0"/></radialGradient></defs><circle cx="256" cy="86" r="86" fill="url(#g)"/></svg>`,
-          ),
-          left: 0,
-          top: 0,
-        },
-      ]
-    : [];
+  /** The middle of the glow, which stays whole inside the lamp's own cell. */
+  const lit = (): { x: number; y: number } => {
+    const { left, top, box } = things[0]!;
+    const { x, y } = lightOf(cut, objects[0]!);
+    const inside = (v: number) => Math.round(between(v, GLOW, CELL - GLOW));
+    return { x: inside(left + (x - box.l) * box.fit), y: inside(top + (y - box.t) * box.fit) };
+  };
+  const glow = lamp ? [{ input: Buffer.from(glowing(lamp, lit())), left: 0, top: 0 }] : [];
+  return sheetOfSix([...glow, ...things.map(({ input, left, top }) => ({ input, left, top }))]);
+}
+
+/** The finished sheet, with the glow and shadow every race draws with. */
+async function sheetOfSix(things: { input: Buffer; left: number; top: number }[]): Promise<Buffer> {
+  const [w, h] = [4 * CELL, 2 * CELL];
   const data = await sharp({
     create: { width: w, height: h, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
   })
-    .composite([...glow, ...things, { input: file('shared/soft.webp'), left: 2 * CELL, top: CELL }])
+    .composite([...things, { input: file('shared/soft.webp'), left: 2 * CELL, top: CELL }])
     .raw()
     .toBuffer();
   return asWebp({ data, w, h });
+}
+
+/** Something cut out already, and how large it is in its spot: 1 is as wide as
+ * a cell. */
+export interface CutThing {
+  picture: Buffer;
+  wide: number;
+  tall: number;
+}
+/** The same sheet of things that come from a larger one, in the order of the
+ * cells; a cell may stay empty. */
+export async function propsFrom(
+  place: Scenery,
+  things: readonly (CutThing | undefined)[],
+): Promise<Buffer> {
+  const margin = 5;
+  const laid = things.map(async (thing, n) => {
+    if (!thing) return [];
+    const [X, Y, across] = AREAS[n]!;
+    const [w, h] = [thing.wide * CELL, thing.tall * CELL];
+    const fit = Math.min(1, (across - 2 * margin) / w, (CELL - 2 * margin) / h);
+    const [fw, fh] = [Math.round(w * fit), Math.round(h * fit)];
+    return [
+      {
+        input: await sharp(thing.picture)
+          .resize(fw, fh, { fit: 'fill' })
+          .png({ compressionLevel: 3 })
+          .toBuffer(),
+        left: X + Math.round((across - fw) / 2),
+        top: STANDS[place].includes(n)
+          ? Math.max(Y, Y + (FEET[place] ?? CELL - 2) - fh)
+          : Y + Math.round((CELL - fh) / 2),
+      },
+    ];
+  });
+  return sheetOfSix((await Promise.all(laid)).flat());
 }

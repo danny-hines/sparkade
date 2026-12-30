@@ -61,10 +61,17 @@ const HARD: Record<Racing2Ride, string> = {
   moto: 'LEAN FURTHER',
   jetski: 'DIG IN TO TURN',
   runner: 'JUMP',
+  plane: 'BANK HARD',
 };
 export const racing2Controls = (ride: Racing2Ride): ControlLabel[] => [
   { button: 'LEFT', label: 'STEER LEFT' },
   { button: 'RIGHT', label: 'STEER RIGHT' },
+  ...(ride === 'plane'
+    ? ([
+        { button: 'UP', label: 'CLIMB' },
+        { button: 'DOWN', label: 'DIVE' },
+      ] as const)
+    : []),
   { button: 'B', label: ride === 'runner' ? 'RUN' : 'ACCEL' },
   { button: 'Y', label: 'BRAKE' },
   { button: 'A', label: ride === 'runner' ? 'HOLD TO SPRINT' : 'BOOST' },
@@ -79,6 +86,7 @@ export const VOICES: Record<Racing2Ride, RacingEngineProfile | null> = {
   moto: { family: 'combustion', tone: 0.8, pitch: -1 },
   jetski: { family: 'combustion', tone: 0.45, pitch: 2 },
   runner: null,
+  plane: { family: 'electric', tone: 0.85, pitch: -5 },
 };
 export const SOUNDS: Record<Cue, readonly [event: string, gain: number]> = {
   count: ['uiMove', 1],
@@ -87,6 +95,7 @@ export const SOUNDS: Record<Cue, readonly [event: string, gain: number]> = {
   last: ['powerup', 1],
   boost: ['powerup', 0.6],
   push: ['powerup', 0.45],
+  ring: ['pickup', 0.8],
   jump: ['jump', 0.6],
   splash: ['hit', 0.35],
   hit: ['hurt', 0.8],

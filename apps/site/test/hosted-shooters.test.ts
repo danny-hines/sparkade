@@ -18,6 +18,8 @@ import {
   HSHOOTER2_MUSIC_ROLES,
   RACING2_ART_ROLE,
   RACING2_MUSIC_ROLES,
+  RACING2_PLANES,
+  RACING2_TAILORED,
   SHOOTER2_ART_ROLE,
   SHOOTER2_MUSIC_ROLES,
   type CloudGameBundle,
@@ -144,6 +146,21 @@ const TYPES = [
     told: ['Hero on the move is ready', 'Area 1 is ready', 'Area 1 in the other world is ready'],
   },
 ] as const;
+
+it.each([
+  ['planes', RACING2_PLANES],
+  ['tailored', RACING2_TAILORED],
+] as const)('makes a V2 racer without %s for a kiosk from before them', (what, id) => {
+  const { of, kiosks } = TYPES.find(({ type }) => type === 'racing2')!;
+  const made = (playableArchetypes: string[]) =>
+    kioskPainted({ requestedArchetype: of, playableArchetypes }, kiosks)?.config.racing2;
+  expect(NEW_KIOSK).toContain(id);
+  expect(made(NEW_KIOSK)?.[what]).toBeUndefined();
+  expect(made(NEW_KIOSK.filter((one) => one !== id))).toEqual({
+    ...made(NEW_KIOSK),
+    [what]: false,
+  });
+});
 
 describe.each(TYPES)(
   'the $type switches here',

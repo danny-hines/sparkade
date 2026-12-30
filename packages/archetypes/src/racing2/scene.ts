@@ -1,12 +1,17 @@
 // Draws a V2 course in real 3D on a WebGL canvas, which the game then lays
 // under its 2D HUD. WebGL 1 only and textures no larger than 2048, because the
 // Pi 3 cabinet's graphics chip offers no more.
-import { RACING2_LUGS_COUNTED } from '@sparkade/shared';
+import {
+  RACING2_LUGS_COUNTED,
+  type Racing2City,
+  type Racing2Liquid,
+  type Racing2Thing,
+} from '@sparkade/shared';
 import { LARGE, type SkyBody } from './drift';
 import type { Land } from './land';
 import { VERTEX_BYTES, type Mesh, type Place, type RingMesh, type Skin, type Solid } from './mesh';
 import type { Prop } from './parts';
-import type { Setting } from './settings';
+import { PLAIN_WATER, type Setting } from './settings';
 import { craftView, onCraft, type CraftSheet, type CraftView } from './sheet';
 import { SWELL_GLSL, swellAt } from './water';
 
@@ -37,6 +42,17 @@ export interface SceneArt extends SkyArt {
   water?: TexImageSource;
   /** Its water was painted for this place, and is not tinted to suit it. */
   ownWater?: boolean;
+  /** What flows here, where that is not water. */
+  liquid?: Racing2Liquid;
+  /** How its city is built, and what the walls of its towers are covered with. */
+  city?: Racing2City;
+  towers?: TexImageSource;
+  /** A sheet of many things, instead of the few on `props`. */
+  things?: {
+    picture: TexImageSource;
+    size: readonly [w: number, h: number];
+    list: readonly Racing2Thing[];
+  };
   /** 4 x 2 cells: four standing things; then a wide one two cells across, a glow
    * and a shadow in one cell, and a fifth standing thing. */
   props: TexImageSource;
@@ -99,6 +115,7 @@ export const BITS = {
   foam: bit(512, 256, 128, 256),
   mark: bit(640, 256, 128, 128),
   spark: bit(640, 384, 128, 128),
+  ring: bit(768, 256, 256, 256),
 } as const;
 type Tint = readonly [r: number, g: number, b: number, a: number];
 /** Something small in the air, always facing the eye. `glow` adds its light. */
@@ -174,20 +191,22 @@ void main(){ vec4 a = texture2D(s,u); float o = a.a*k.a;
 // layers of its picture drifting across each other.
 const WATER_VERTEX = `
 attribute vec3 p; attribute vec2 t; attribute vec4 c;
-uniform mat4 m; uniform vec2 f; uniform float time; uniform float high;
+uniform mat4 m; uniform vec2 f; uniform float time; uniform float high; uniform vec2 l;
 varying vec2 u; varying vec2 u2; varying vec4 k; varying float h;
-void main(){ float y = 0.0; vec2 slope = vec2(0.0);
+void main(){ float y = 0.0; vec2 slope = vec2(0.0); float drift = time*(1.0 - 0.72*l.y);
   ${SWELL_GLSL}
   gl_Position = m * vec4(p.x, p.y + y*high*c.a, p.z, 1.0);
-  u = t + vec2(0.013,0.03)*time; u2 = t*0.61 + vec2(-0.021,0.012)*time;
+  u = t + vec2(0.013,0.03)*drift; u2 = t*0.61 + vec2(-0.021,0.012)*drift;
   float lit = 1.0 + dot(slope, vec2(5.5,-5.6))*high*c.a;
-  k = vec4(c.rgb*2.0*clamp(lit, 0.42, 1.7), max(0.0, y-0.35)*0.55*c.a);
-  float d = max(0.0, gl_Position.w - f.x) * f.y; h = 1.0 - exp(-d*d); }`;
+  k = vec4(mix(c.rgb*2.0*clamp(lit, 0.42, 1.7), vec3(1.5 + 0.25*lit), l.x), max(0.0, y-0.35)*0.55*c.a);
+  float d = max(0.0, gl_Position.w - f.x) * f.y; h = (1.0 - exp(-d*d))*(1.0 - 0.45*l.x); }`;
+// What creeps has one skin and not two sliding over each other.
 const WATER_FRAGMENT = `
 precision mediump float;
-uniform sampler2D s; uniform vec3 z; varying vec2 u; varying vec2 u2; varying vec4 k; varying float h;
-void main(){ vec3 a = texture2D(s,u).rgb*0.42 + texture2D(s,u2).rgb*0.34;
-  gl_FragColor = vec4(mix(a*k.rgb + vec3(0.5,0.62,0.6)*a.r*k.a, z, h), 1.0); }`;
+uniform sampler2D s; uniform vec3 z; uniform vec3 foam; uniform float thick;
+varying vec2 u; varying vec2 u2; varying vec4 k; varying float h;
+void main(){ vec3 a = texture2D(s,u).rgb*(0.42 + 0.3*thick) + texture2D(s,u2).rgb*0.34*(1.0 - thick);
+  gl_FragColor = vec4(mix(a*k.rgb + foam*mix(a.r, max(max(a.r,a.g),a.b), min(1.0, thick*4.0))*k.a, z, h), 1.0); }`;
 
 /** Part of a picture: left, top, right, bottom. */
 export type Uv = readonly [number, number, number, number];
@@ -201,13 +220,17 @@ const SPRITES = 720;
 
 export interface Painter {
   program: WebGLProgram;
-  at: Record<'m' | 'f' | 'z' | 'q' | 'time' | 'high', WebGLUniformLocation | null>;
+  at: Record<
+    'm' | 'f' | 'z' | 'q' | 'time' | 'high' | 'l' | 'foam' | 'thick',
+    WebGLUniformLocation | null
+  >;
 }
 
 /** A course's land and the pictures it wears. */
 export interface World {
   land: Land;
-  tex: Record<'sky' | Skin, WebGLTexture>;
+  tex: Record<'sky' | Exclude<Skin, 'towers' | 'light'>, WebGLTexture> &
+    Partial<Record<'towers' | 'light', WebGLTexture>>;
 }
 /** The rings around the player that are drawn. */
 export interface Stretch {
@@ -223,7 +246,9 @@ export class RacingScene {
   protected land3d: Painter;
   protected water: Painter | null;
   protected wheels: (Painter & { map: WebGLTexture }) | null = null;
-  protected tex: Record<'sky' | Skin | 'props' | 'craft' | 'bits' | 'pad', WebGLTexture>;
+  protected tex: World['tex'] & Record<'props' | 'craft' | 'bits' | 'pad', WebGLTexture>;
+  /** The sheet of the game's own things, where it has one. */
+  private many: WebGLTexture | null = null;
   /** Dots of the canvas to a unit of the world one unit away. */
   private dots = 1;
   protected meshes = new Map<Mesh | 'sky' | 'nextSky', { v: WebGLBuffer; i: WebGLBuffer }>();
@@ -281,6 +306,12 @@ export class RacingScene {
       pad: this.texture(art.pad, gl.CLAMP_TO_EDGE, gl.REPEAT),
       bits: this.texture(art.bits, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE),
     };
+    if (art.city) {
+      if (art.towers) this.tex.towers = this.surface('towers', art.towers);
+      this.tex.light = this.white();
+    }
+    if (art.things)
+      this.many = this.texture(this.fitted(art.things.picture), gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE);
     if (art.wheels) this.wheels = this.turning(art.wheels);
     this.lay();
     const index = new Uint16Array(SPRITES * 6);
@@ -346,6 +377,18 @@ export class RacingScene {
     return this.texture(picture, s, t, true);
   }
 
+  /** One white dot, for what has no picture but a colour of its own. */
+  protected white(): WebGLTexture {
+    const { gl } = this;
+    const texture = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    const dot = new Uint8Array([255, 255, 255]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, dot);
+    for (const size of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
+      gl.texParameteri(gl.TEXTURE_2D, size, gl.NEAREST);
+    return texture;
+  }
+
   protected turning(picture: TexImageSource): Painter & { map: WebGLTexture } {
     const { gl } = this;
     const painter = this.painter(WHEEL_VERTEX, WHEEL_FRAGMENT);
@@ -399,6 +442,9 @@ export class RacingScene {
         q: where('q'),
         time: where('time'),
         high: where('high'),
+        l: where('l'),
+        foam: where('foam'),
+        thick: where('thick'),
       },
     };
   }
@@ -587,8 +633,8 @@ export class RacingScene {
     cell: readonly number[],
     c: readonly number[],
     flip = false,
+    right = this.right,
   ): void {
-    const { right } = this;
     const [u0, v0, u1, v1] = cell as [number, number, number, number];
     const [a, b] = flip ? [u1, u0] : [u0, u1];
     const [hx, hy, hz] = [(right.x * w) / 2, (right.y * w) / 2, (right.z * w) / 2];
@@ -785,15 +831,28 @@ export class RacingScene {
     const { gl, land, tex } = this;
     gl.bindTexture(gl.TEXTURE_2D, tex.road);
     if (this.water) {
-      const at = this.use(this.water);
-      gl.uniform1f(at.time, time);
-      gl.uniform1f(at.high, high);
+      this.flowing(this.use(this.water), time, high, this.art.liquid);
       this.track(land, stretch);
     }
     const at = this.use(this.land3d);
     if (!this.water) this.track(land, stretch);
     this.around({ land, tex }, view, stretch);
     this.farView(view, at, 'sky', tex.sky);
+  }
+
+  /** How what is raced on moves, where that is a liquid. */
+  protected flowing(
+    at: Painter['at'],
+    time: number,
+    high: number,
+    { foam, glow, thick }: Racing2Liquid = PLAIN_WATER,
+  ): void {
+    const { gl } = this;
+    gl.uniform1f(at.time, time);
+    gl.uniform1f(at.high, high);
+    gl.uniform2f(at.l, glow, thick);
+    gl.uniform3f(at.foam, foam[0] * 0.47, foam[1] * 0.54, foam[2] * 0.52);
+    gl.uniform1f(at.thick, thick);
   }
 
   /** What is raced on. */
@@ -809,8 +868,11 @@ export class RacingScene {
   /** What is laid along the track. */
   protected beside({ land, tex }: World, { first, count }: Stretch): void {
     const { gl } = this;
-    for (const skin of ['rock', 'inner', 'ground', 'road', 'water'] as const) {
-      gl.bindTexture(gl.TEXTURE_2D, tex[skin]);
+    for (const skin of ['towers', 'rock', 'inner', 'light', 'ground', 'road', 'water'] as const) {
+      const picture = tex[skin] ?? tex.rock;
+      if (skin === 'towers' || skin === 'light')
+        if (!land.solids.some((solid) => solid.skin === skin)) continue;
+      gl.bindTexture(gl.TEXTURE_2D, picture);
       for (const strip of land.strips)
         if (strip.skin === skin)
           this.rings(strip, strip.whole ? 0 : first, strip.whole ? strip.rings : count);
@@ -1044,7 +1106,9 @@ export class RacingScene {
       floats: this.land.whole,
     },
   ): void {
-    const { cell, shade: k } = prop;
+    const { cell, shade: k, thing } = prop;
+    const own = this.many && thing !== undefined ? this.art.things!.list[thing] : undefined;
+    if (own) return this.thing(prop, own, grown, time, sheet.floats);
     const { picture, wide = 0.28, floats } = sheet;
     const uv =
       cell === 4
@@ -1067,8 +1131,39 @@ export class RacingScene {
     this.run(picture);
   }
 
+  /** One of the game's own things, as large as its spot allows. */
+  private thing(
+    prop: Prop,
+    { spot, box, fill }: Racing2Thing,
+    grown: number,
+    time: number,
+    floats: boolean,
+  ): void {
+    const [W, H] = this.art.things!.size;
+    const [x, y, w, h] = box;
+    const { size, shade: k, wall } = prop;
+    const hangs = !wall && (spot === 4 || floats);
+    const [wide, tall] = [size * fill[0] * grown, size * fill[1] * grown];
+    // It hangs in the middle of its spot, and stands at the foot of it.
+    const room = spot === 4 ? size * 0.5 : size;
+    const up = hangs ? (room - size * fill[1]) / 2 + Math.sin(time * 0.5 + prop.s) * 1.2 : 0;
+    this.stand(
+      prop.x,
+      prop.y + up,
+      prop.z,
+      wide,
+      tall,
+      [(x + 0.5) / W, (y + 0.5) / H, (x + w - 0.5) / W, (y + h - 0.5) / H],
+      [k * 1.04, k, k, 1],
+      prop.flip,
+      wall ? { x: wall.x, y: 0, z: wall.z } : undefined,
+    );
+    this.run(this.many!);
+  }
+
   dispose(): void {
     const { gl } = this;
+    if (this.many) gl.deleteTexture(this.many);
     for (const texture of Object.values(this.tex)) gl.deleteTexture(texture);
     for (const mesh of [...this.meshes.values(), this.quads]) {
       gl.deleteBuffer(mesh.v);

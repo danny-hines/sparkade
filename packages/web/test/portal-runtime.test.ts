@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ENGINE_VERSION,
   GENERATED_GAME_ASSET_FILES,
+  RACING2_PLANES,
+  RACING2_TAILORED,
   SPEC_VERSION,
   type CloudGameBundle,
   type CloudGenerationSnapshot,
@@ -667,7 +669,11 @@ it('names every game type it can play with each job, the same ones its bundle ch
   const call = test.calls.find((c) => c.args.path === '/v1/jobs')!;
   const sent = JSON.parse((call.args.form as { fields: { input: string } }).fields.input);
   expect(sent.requestedArchetype).toBe('platformer');
-  expect(sent.playableArchetypes).toEqual(Object.keys(runtimeArchetypes));
+  expect(sent.playableArchetypes).toEqual([
+    ...Object.keys(runtimeArchetypes),
+    RACING2_PLANES,
+    RACING2_TAILORED,
+  ]);
   expect(sent.playableArchetypes).toContain('platformer2');
   // And which of them it can open before they are finished.
   expect(sent.opensEarly).toEqual([
@@ -684,7 +690,7 @@ it('names the game types it can play with an estimate too, in the text the nativ
   // CloudPolicy.cloudRequest (Java): photo, archetype and playable, plain commas.
   const allowed =
     /^\/v1\/estimate(?:\?(?:photo=[01]|archetype=[a-z]+|playable=[a-z][a-z0-9]{0,31}(?:,[a-z][a-z0-9]{0,31}){0,31})(?:&(?:photo=[01]|archetype=[a-z]+|playable=[a-z][a-z0-9]{0,31}(?:,[a-z][a-z0-9]{0,31}){0,31}))*)?$/;
-  const playable = `playable=${Object.keys(runtimeArchetypes).join(',')}`;
+  const playable = `playable=${[...Object.keys(runtimeArchetypes), RACING2_PLANES, RACING2_TAILORED].join(',')}`;
   for (const [asked, sent] of [
     [
       '/api/generation/estimate?photo=1&archetype=platformer',

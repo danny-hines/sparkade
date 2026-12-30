@@ -47,6 +47,9 @@ export interface Way {
     rush: number;
     /** How far the whole view tips with the racer. */
     tip: number;
+    /** How much of the racer's height the eye goes up with it, and how much of
+     * that what it looks at does. Left out: a little, for a jump. */
+    follow?: readonly [eye: number, look: number];
   };
 }
 
@@ -134,6 +137,36 @@ export const WAYS: Record<WayId, Way> = {
     body: [1.5, 1.05],
     kmh: 0.78,
     camera: { back: 5.1, up: 2.55, ahead: 11, aim: 1.35, focal: 345, rush: 285, tip: 0.5 },
+  },
+  // Banks, climbs and dives. Nothing under it to grip, so it swings wide unless
+  // it is banked hard, which costs pace; what it climbs it gets back diving.
+  plane: {
+    id: 'plane',
+    surface: 'road',
+    half: 6.6,
+    course: 1.1,
+    top: 86,
+    burst: 124,
+    accel: 34,
+    brake: 52,
+    coast: 0.2,
+    rough: 0.8,
+    side: 14,
+    push: 0.86,
+    answer: 4.2,
+    hard: { side: 19.5, push: 0.6, drag: 0.13 },
+    body: [3.6, 3.3],
+    kmh: 4.6,
+    camera: {
+      back: 8.8,
+      up: 3.3,
+      ahead: 17,
+      aim: 1.5,
+      focal: 380,
+      rush: 285,
+      tip: 2.1,
+      follow: [0.97, 0.95],
+    },
   },
 };
 export const WAY_IDS = Object.keys(WAYS) as WayId[];

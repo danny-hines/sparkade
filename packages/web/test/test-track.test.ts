@@ -180,6 +180,48 @@ describe('running the test track from events', () => {
     expect(city.done[1]).toBe('land around and water');
   });
 
+  it('builds the game its own city, and waits for the towers of one in the air', async () => {
+    const city = { rise: 'high' } as unknown as NonNullable<Racing2Plan['city']>;
+    const liquid = { foam: [1, 0.6, 0.2], glow: 1, thick: 0.85 } as const;
+    const r = rig();
+    const air = { place: 'clouds', city, liquid } as const;
+    r.feed.accept([known(air), lit(), ...stored('racing2Road', ...LAND)]);
+    await r.settle();
+    expect(r.done).toHaveLength(1);
+    r.feed.accept(stored('racing2Towers'));
+    await r.settle();
+    expect(r.done).toHaveLength(2);
+    expect(r.loads).toContain('/files/racing2-towers.webp');
+    expect(r.maker.land).toHaveBeenLastCalledWith(
+      expect.objectContaining({ what: 'around', city, liquid }),
+    );
+  });
+
+  it('does not call lava water', async () => {
+    const liquid = { foam: [1, 0.6, 0.2], glow: 1, thick: 0.85 } as const;
+    for (const [about, label] of [
+      [{ liquid }, 'The river'],
+      [{}, 'The water'],
+    ] as const) {
+      const r = rig();
+      r.feed.accept([known(about), ...stored('racing2Water')]);
+      await r.settle();
+      expect(r.state.news.map(({ label }) => label)).toContain(label);
+    }
+  });
+
+  it('lays a plain city in the air when its towers could not be painted', async () => {
+    const city = { rise: 'high' } as unknown as NonNullable<Racing2Plan['city']>;
+    const r = rig({ about: { ...manifest, place: 'clouds' } });
+    r.feed.accept([known({ place: 'clouds', city }), lit(), ...stored('racing2Road', ...LAND)]);
+    await r.settle();
+    r.feed.accept(stored('racing2Art'));
+    await r.settle();
+    expect(r.done).toContain('land around');
+    expect(r.loads).not.toContain('/files/racing2-towers.webp');
+    expect(r.maker.land).toHaveBeenLastCalledWith(expect.not.objectContaining({ city }));
+  });
+
   it('needs none of the early notes: the art description says it all', async () => {
     const r = rig();
     r.feed.accept(stored('racing2Road', ...LAND, 'racing2Racers', 'racing2Art'));

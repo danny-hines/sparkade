@@ -22,21 +22,24 @@ import {
 } from './racing2-paint';
 import { RACING2_ART_VERSION } from './racing2-prompts';
 import { RACING2_ARCHETYPE } from './racing2-settings';
+import type { Racing2Ask } from './racing2-asked';
 import {
-  RACING2_WORLD_SCHEMA,
   RACING2_WORLD_VERSION,
   racing2WorldPrompt,
+  racing2WorldSchema,
   settledWorld,
   worldFromDesign,
   type Racing2World,
 } from './racing2-world';
 
-/** `lit`: told what the painted sky of a race is like, as soon as it is stored.
+/** `asked`: what the player asked for, which the world keeps to. `lit`: told what
+ * the painted sky of a race is like, as soon as it is stored.
  * `openEarly`: the game is raced before all of it is painted
  * (`racing2.openEarly`), so the file it is read by is there as soon as race 1
  * is, and is written again with the sky of each later race. */
 export const racing2Game = (
   design: Pick<DesignDoc, 'title'>,
+  asked: Racing2Ask,
   lit?: (race: Racing2Race, sky: Racing2Sky) => void,
   openEarly = false,
 ): PaintedGame<Racing2World, Racing2Paintings> => ({
@@ -46,13 +49,13 @@ export const racing2Game = (
   hasShip: false,
   artVersion: RACING2_ART_VERSION,
   worldVersion: RACING2_WORLD_VERSION,
-  worldSchema: RACING2_WORLD_SCHEMA,
-  worldPrompt: racing2WorldPrompt,
-  settledWorld,
-  worldFromDesign,
+  worldSchema: racing2WorldSchema(asked),
+  worldPrompt: (made) => racing2WorldPrompt(made, asked),
+  settledWorld: (answer, made) => settledWorld(answer, made, asked),
+  worldFromDesign: (made) => worldFromDesign(made, asked),
   paint: paintRacing2,
   mockPainting: mockRacing2Painting,
-  store: async ({ world, racers, surfaces, props, skies }, store, has) => {
+  store: async ({ world, racers, surfaces, props, things, towers, skies }, store, has) => {
     const stored = storedAsMade(store);
     const { bits, pad } = packagedPictures();
     const others = standIns(world.place);
@@ -83,16 +86,23 @@ export const racing2Game = (
         );
       }),
       stored(props, [RACING2_PICTURE_ROLES.props], (webp) => [webp]),
+      stored(things, [RACING2_PICTURE_ROLES.things], (made) => (made ? [made.webp] : [])),
+      stored(towers, [RACING2_PICTURE_ROLES.towers], (webp) => (webp ? [webp] : [])),
       store([RACING2_PICTURE_ROLES.bits, RACING2_PICTURE_ROLES.pad], [bits, pad]),
-    ] as const).then(([{ sheet }]) => sheet);
+    ] as const).then(async ([{ sheet }]) => ({
+      sheet,
+      own: { things: await things, towers: !!(await towers) },
+    }));
     /** Writes the file it is read by, with the skies there are. */
     const list = async (): Promise<void> => {
       const { level1, ...later } = there;
+      const { sheet, own } = await shared;
       const manifest = racing2Manifest(
         world,
-        await shared,
+        sheet,
         { level1: level1!, ...later },
         seedsOf(design),
+        own,
       );
       const early = !later.level2 || !later.level3;
       await store([RACING2_ART_ROLE], [Buffer.from(JSON.stringify(manifest))], { early });

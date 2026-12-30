@@ -18,7 +18,12 @@
 // meanwhile. Without the painter's key there is no such game at all (everything
 // in it is a painting), so the request stays what it was; without the
 // music key the game gets composed music.
-import type { CloudGenerationInput, SparkadeConfig } from '@sparkade/shared';
+import {
+  RACING2_PLANES,
+  RACING2_TAILORED,
+  type CloudGenerationInput,
+  type SparkadeConfig,
+} from '@sparkade/shared';
 import { defaultConfig } from '@sparkade/server/storage/config';
 import {
   FIGHTER2_ARCHETYPE,
@@ -151,11 +156,21 @@ export const websitePainted = (
 
 /** The painted game a kiosk's job is made as, or null when it is made as the
  * type it asked for. */
-export const kioskPainted = (job: KioskJob, env: Env = process.env): PaintedHere | null =>
-  paintedHere(
+export function kioskPainted(job: KioskJob, env: Env = process.env): PaintedHere | null {
+  const can = (id: string) => !!job.playableArchetypes?.includes(id);
+  const here = paintedHere(
     job.requestedArchetype,
     'kiosk games',
-    ({ archetype, forKiosks }) => (job.playableArchetypes?.includes(archetype) ? forKiosks : null),
+    ({ archetype, forKiosks }) => (can(archetype) ? forKiosks : null),
     job.opensEarly ?? [],
     env,
   );
+  if (here?.archetype !== RACING2_ARCHETYPE) return here;
+  // A build from before these plays racing2 games all the same.
+  const without = {
+    ...(can(RACING2_PLANES) ? {} : { planes: false }),
+    ...(can(RACING2_TAILORED) ? {} : { tailored: false }),
+  };
+  const { config } = here;
+  return { ...here, config: { ...config, racing2: { ...config.racing2, ...without } } };
+}

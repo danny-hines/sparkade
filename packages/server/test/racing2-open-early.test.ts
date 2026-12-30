@@ -107,7 +107,13 @@ describe('a racing2 job as cloud passes that opens early (mock)', () => {
 
     // Race 1 whole: the racers, the place, its sky and its song.
     const { roles, art, early, meta } = seen[first]!;
-    const { road: _road, wheels: _wheels, ...pictures } = RACING2_PICTURE_ROLES;
+    const {
+      road: _road,
+      wheels: _wheels,
+      // Only a city in the air has them.
+      towers: _towers,
+      ...pictures
+    } = RACING2_PICTURE_ROLES;
     for (const role of [
       RACING2_ART_ROLE,
       ...Object.values(pictures),
@@ -118,6 +124,7 @@ describe('a racing2 job as cloud passes that opens early (mock)', () => {
     ])
       expect(roles, role).toContain(role);
     expect(roles).not.toContain('keyArt');
+    expect(art!.things!.list.length).toBeGreaterThan(4);
     expect(art!.races.level1.sky.haze).toHaveLength(3);
     expect(art!.races.level2.sky).toBeUndefined();
     expect(art!.races.level3.sky).toBeUndefined();

@@ -3,6 +3,7 @@
 // kind reads the same from outside.
 import type { RaceState, RacerInput, RacerState } from '../racing/simulation';
 import { seeded } from './course';
+import { climbTo, fly, ringAhead, TAKEOFF, THICK, type Ring, type Sky, type Stick } from './flight';
 import { EDGE } from './settings';
 import type { Way } from './ways';
 
@@ -32,6 +33,8 @@ export interface Body {
   wall: -1 | 0 | 1;
   /** 1 on touching it, then fading: how much that still slows it. */
   scrape: number;
+  /** The ring it flew through in this step. */
+  ring: Ring | null;
 }
 /** How fast a racer that keeps touching a floating track's edge is dragged down. */
 const SCRAPE = 8;
@@ -51,6 +54,8 @@ export interface Ground {
   bounce?: number;
   /** Share of top speed it is dragged towards just after touching the edge. */
   scrape?: number;
+  /** What a plane has over the track. */
+  sky?: Sky;
 }
 
 export const HURDLE_HIGH = 0.72;
@@ -80,6 +85,12 @@ export const newBody = (): Body => ({
   hit: false,
   wall: 0,
   scrape: 0,
+  ring: null,
+});
+/** A racer's body as the race starts: a plane is in the air already. */
+export const bodyFor = (way: Way | null): Body => ({
+  ...newBody(),
+  ...(way?.id === 'plane' ? { y: TAKEOFF } : {}),
 });
 
 /** Rows of hurdles on the straighter parts: some right across, some leaving a
@@ -123,12 +134,13 @@ function drive(
   ground: Ground,
   r: RacerState,
   b: Body,
-  input: RacerInput,
+  input: Stick,
   dt: number,
 ): void {
   const { track } = race.circuit;
   const curve = track.curvatureAt(r.s);
-  const flying = b.y > 0.1;
+  // Off the ground with nothing to push against, which a plane never is.
+  const flying = way.id !== 'plane' && b.y > 0.1;
   const runs = way.id === 'runner';
   b.hit = false;
   b.landed = 0;
@@ -253,7 +265,8 @@ function drive(
   // --- up and down
   const before = ground.water?.(r.s, r.x) ?? 0;
   r.s += r.speed * dt;
-  if (ground.water) {
+  if (ground.sky) fly(r, b, input.climb ?? 0, ground.sky, track.length, r.speed * dt, dt);
+  else if (ground.water) {
     // `y` is above the water, `vy` against the world: it follows the swell up,
     // and flies when the swell drops away faster than it can fall.
     const rise = (ground.water(r.s, r.x) - before) / Math.max(dt, 1e-6);
@@ -304,7 +317,7 @@ export function stepWay(
   way: Way,
   ground: Ground,
   bodies: readonly Body[],
-  inputs: readonly RacerInput[],
+  inputs: readonly Stick[],
   dt: number,
 ): void {
   if (race.over) return;
@@ -337,7 +350,8 @@ export function stepWay(
       race.finishOrder.push(i);
     }
   });
-  keepApart(race, way.body, way.half + (ground.room ?? EDGE), bodies, dt);
+  const wall = way.half + (ground.room ?? EDGE);
+  keepApart(race, way.body, wall, bodies, dt, ground.sky ? THICK : 1);
   race.over = race.racers[0]!.finished || race.t >= race.circuit.timeout;
 }
 
@@ -355,13 +369,14 @@ export function keepApart(
   wall: number,
   bodies: readonly Body[] | null,
   dt: number,
+  tall = 1,
 ): void {
   const { racers } = race;
   for (let i = 0; i < racers.length; i++)
     for (let j = i + 1; j < racers.length; j++) {
       const [a, b] = [racers[i]!, racers[j]!];
       if (a.finished || b.finished) continue;
-      if (bodies && Math.abs(bodies[i]!.y - bodies[j]!.y) > 1) continue;
+      if (bodies && Math.abs(bodies[i]!.y - bodies[j]!.y) > tall) continue;
       const along = a.s - b.s;
       const across = a.x - b.x;
       if (Math.abs(along) >= long || Math.abs(across) >= wide) continue;
@@ -427,13 +442,13 @@ export function pilot(
   ground: Ground,
   bodies: readonly Body[],
   i: number,
-  out: RacerInput,
+  out: Stick,
 ): void {
   const r = race.racers[i]!;
   const b = bodies[i]!;
   const { track } = race.circuit;
   // How long this one takes to answer, which is how early it must act.
-  const lead = way.id === 'moto' ? 0.3 : way.id === 'jetski' ? 0.34 : 0.08;
+  const lead = { kart: 0.08, moto: 0.3, jetski: 0.34, runner: 0.08, plane: 0.24 }[way.id];
   const here = track.curvatureAt(r.s + r.speed * lead);
   let sharp = 0;
   let limit = 1e3;
@@ -467,6 +482,18 @@ export function pilot(
           ? -1
           : 1);
   }
+  if (ground.sky) {
+    // For the next ring, unless another is in the way: over or under that one.
+    const ring = ringAhead(ground.sky, track.wrap(r.s), r.speed, track.length);
+    const wants = ring && (i + Math.round(ring.s)) % 4 !== 0;
+    let height = 2.4 + i * 1.25;
+    if (wants) {
+      height = ring.y - 0.75;
+      if (close > 20) line = ring.x;
+    }
+    if (close < 26) height += i % 2 ? 1.9 : -1.9;
+    out.climb = climbTo(b, height);
+  }
   let jump = false;
   if (way.id === 'runner') {
     const at = track.wrap(r.s);
@@ -494,7 +521,8 @@ export function pilot(
   const digs =
     way.id !== 'kart' && way.id !== 'runner' && r.speed > holdSpeed(way, here, false) * 0.94;
   const hard = slides || digs;
-  const want = clamp((line - (r.x + r.latV * lead)) * (way.id === 'jetski' ? 1.5 : 2.3), -7, 7);
+  const loose = way.id === 'jetski' || way.id === 'plane';
+  const want = clamp((line - (r.x + r.latV * lead)) * (loose ? 1.5 : 2.3), -7, 7);
   const force = throwAt(way, here, r.speed, hard || b.slide !== 0);
   let steer = (want + force) / Math.max(1, sideAt(way, r.speed, way.id === 'moto' ? false : hard));
   if (b.slide !== 0) steer = ((steer * b.slide - 0.54) / 0.46) * b.slide;

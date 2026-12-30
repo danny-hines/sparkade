@@ -31,6 +31,7 @@ const STEADY: Record<Racing2Ride, readonly [from: number, to: number]> = {
   moto: [0.76, 1],
   jetski: [0.72, 1],
   runner: [0, 0.5],
+  plane: [0, 1],
 };
 /** How large each view is wanted on the sheet against its painting, before all
  * are made as large as fits: the player largest, then rivals near, then far. */
@@ -40,6 +41,8 @@ function wanted(ride: Racing2Ride, body: RacerBody, near: boolean): number {
   if (ride === 'hover') return (mine ? 512 : near ? 250 : 158) / cell;
   if (ride === 'kart') return (mine ? 480 : near ? 330 : 170) / cell;
   if (ride === 'runner') return (mine ? 250 : 200) / cell;
+  // Its rows are how it climbs and dives, near or far.
+  if (ride === 'plane') return (mine ? 520 : 290) / cell;
   return ((mine ? 132 : near ? 91 : 47) * 2 * racerBoards(ride).half[0]) / cell;
 }
 

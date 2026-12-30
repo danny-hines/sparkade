@@ -23,6 +23,7 @@ import {
 } from './parts';
 import { SETTINGS, type Setting } from './settings';
 import { buildStreet } from './street';
+import { varied } from './variety';
 import type { Surface } from './ways';
 
 export const RING = 4;
@@ -209,5 +210,11 @@ export function buildLand(
       inside: buildInside,
       floating: buildFloating,
     }[kind];
-  return { ...plan, road: ringed(base, road, edges.length), ...build(base) };
+  const parts = build(base);
+  return {
+    ...plan,
+    road: ringed(base, road, edges.length),
+    ...parts,
+    props: varied(parts.props, base),
+  };
 }

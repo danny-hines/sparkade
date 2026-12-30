@@ -1,6 +1,6 @@
 // A lap for the pleasure of it, for a player who is through with a race before
 // the next one is made (`racing2.openEarly`): the course they have just raced,
-// to themselves, with gold sparks to drive through that fill the boost. It
+// to themselves, with gold sparks to go through that fill the boost. It
 // cannot be lost and gives no points, so whoever plays the finished game later
 // has missed nothing the scores count.
 import type { Racing2Ride } from '@sparkade/shared';
@@ -22,18 +22,23 @@ const PARKED = 160;
 interface Spark {
   s: number;
   x: number;
+  /** Height over the track. */
+  y: number;
   taken: boolean;
 }
+const LOW = 1.15;
 
-/** Where they are, winding from side to side so that there is steering to do. */
-export function laySparks(length: number, half: number): Spark[] {
+/** Where they are, winding from side to side so that there is steering to do;
+ * and up and down too, where the player flies under a `ceiling`. */
+export function laySparks(length: number, half: number, ceiling?: (s: number) => number): Spark[] {
   const sparks: Spark[] = [];
   const rows = Math.floor((length - ROWS.first) / ROWS.every);
   for (let row = 0; row < rows; row++)
     for (let k = 0; k < ROWS.sparks; k++) {
       const s = ROWS.first + row * ROWS.every + k * ROWS.gap;
       const x = Math.sin(row * 2.1 + k * 0.32) * half * 0.62;
-      sparks.push({ s, x, taken: false });
+      const high = ceiling ? (ceiling(s) - LOW) * (0.5 + Math.sin(row * 1.7 + k * 0.3) * 0.4) : 0;
+      sparks.push({ s, x, y: LOW + high, taken: false });
     }
   return sparks;
 }
@@ -63,7 +68,7 @@ export class BonusLap {
     me.s = course.track.wrap(was.s);
     me.x = was.x * 0.5;
     me.speed = Math.max(was.speed, (race.way?.top ?? 80) * 0.4);
-    this.sparks = laySparks(race.length, race.way?.half ?? 4);
+    this.sparks = laySparks(race.length, race.way?.half ?? 4, race.sky?.ceiling);
     this.park();
   }
 
@@ -98,11 +103,12 @@ export class BonusLap {
         continue;
       }
       if (Math.abs(gap) > long / 2 + 1 || Math.abs(spark.x - me.x) > wide / 2 + 0.9) continue;
+      if (race.sky && Math.abs(spark.y - race.bodies[PLAYER_INDEX]!.y - 0.75) > 1.9) continue;
       spark.taken = any = true;
       this.count++;
       me.boost = Math.min(1, me.boost + FILLS);
       for (let k = 0; k < 4; k++)
-        race.effects.puff(spark.s, spark.x, 1, me.speed, {
+        race.effects.puff(spark.s, spark.x, spark.y - 0.15, me.speed, {
           cell: 'spark',
           from: [0, 0, 0],
           go: [(k - 1.5) * 3, 4, 0.9],
@@ -120,11 +126,11 @@ export class BonusLap {
   /** The sparks near the player, as they are drawn now. */
   specks(): Speck[] {
     const out: Speck[] = [];
-    for (const { s, x, taken } of this.sparks) {
+    for (const { s, x, y, taken } of this.sparks) {
       const gap = this.gap(s);
       if (taken || gap < -8 || gap > SEEN) continue;
       const turn = this.t * 3 + s * 0.4;
-      const at = this.race.spot(s, x, 1.15 + Math.sin(turn) * 0.12);
+      const at = this.race.spot(s, x, y + Math.sin(turn) * 0.12);
       // They come up out of the distance and do not jump into it.
       const near = Math.min(1, (SEEN - gap) / 30);
       out.push(

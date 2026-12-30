@@ -5,13 +5,24 @@
 import type { Racing2Race, Racing2Ride } from '@sparkade/shared';
 import type { StoryArtRole } from '../assets/game-art';
 import { characterSheetPrompt, headWorn } from '../assets/character-pipelines/prompts';
-import type { Back, RacerBoard } from '../assets/racing2-boards';
-import { PROP_CELLS, propCells, type PlacePicture, type PropCell } from '../assets/racing2-places';
-import { PLACES, RIDES, WATER, type SurfaceTemplate } from './racing2-templates';
+import { racerBoard, type Back, type RacerBoard, type RacerBody } from '../assets/racing2-boards';
+import {
+  PROP_CELLS,
+  WALLS,
+  propCells,
+  roomOf,
+  standing,
+  type PlacePicture,
+  type PropCell,
+  type Scenery,
+} from '../assets/racing2-places';
+import type { Spot } from '../assets/racing2-things';
+import { laidOut, type CityWords, type Racing2Tailored } from './racing2-tailored';
+import { EVEN, PLACES, RIDES, WATER, type SurfaceTemplate } from './racing2-templates';
 import type { Racing2Person, Racing2Surface, Racing2World } from './racing2-world';
 
 /** Of the wording and the cutting: other versions' paintings are not reused. */
-export const RACING2_ART_VERSION = 'racing2-art-v3';
+export const RACING2_ART_VERSION = 'racing2-art-v6';
 
 const said = (words: string) => words.trim().replace(/[.\s]+$/, '');
 
@@ -66,6 +77,11 @@ const HANGS: Partial<Record<Racing2Ride, readonly [string, string]>> = {
   moto: ['the rider hangs the whole upper body out to the', ', that knee out'],
   jetski: ['the rider hangs the whole upper body out to the', ''],
 };
+/** Whoever is on it. */
+const riderOf = (ride: Racing2Ride) =>
+  ride === 'kart' ? 'driver' : ride === 'plane' ? 'pilot' : 'rider';
+/** Nobody is seen on it: a person in the words would be painted sitting on top. */
+const closed = (ride: Racing2Ride, body: RacerBody) => !!RIDES[ride].bodies[body].closed;
 
 /** What the views on a board are. */
 function viewsSaid(ride: Racing2Ride, board: RacerBoard): string {
@@ -75,8 +91,10 @@ function viewsSaid(ride: Racing2Ride, board: RacerBoard): string {
   const row = `in each row, from left to right, the ${it} turns step by step further to the right, from exactly behind (first) to ${how} (last), so no two views in a row are alike`;
   if (hangs.length > 1) {
     const [does, also] = HANGS[ride]!;
-    return `${row}. The ${it} is the same in all three rows and only the ${ride === 'kart' ? 'driver' : 'rider'} moves: in the top row ${does} LEFT${also}, in the middle row they sit upright, in the bottom row ${does} RIGHT${also}`;
+    return `${row}. The ${it} is the same in all three rows and only the ${riderOf(ride)} moves: in the top row ${does} LEFT${also}, in the middle row they sit upright, in the bottom row ${does} RIGHT${also}`;
   }
+  if (ride === 'plane')
+    return `${row}. The three rows are the same turns seen from three heights: in the top row from well above, as when it dives, so the whole upper side of the wings shows; in the middle row from a little above; in the bottom row from ${above.at(-1)! < 0 ? 'a little below, as when it climbs, so the underside of the wings shows' : 'almost level behind it, so the wings are narrow'}`;
   return above.length > 1
     ? `${row}. The top row is seen from a little above, the bottom row from almost level behind it, so less of its top shows`
     : row;
@@ -84,11 +102,12 @@ function viewsSaid(ride: Racing2Ride, board: RacerBoard): string {
 
 export function racerPrompt(
   ride: Racing2Ride,
-  board: RacerBoard,
+  body: RacerBody,
   racer: Racing2Person,
   back: Back,
-  player: boolean,
 ): string {
+  const player = body === 'player';
+  const board = racerBoard(ride, body);
   const { cols, rows } = board;
   const n = cols * rows;
   const colour = backWords(back);
@@ -115,17 +134,28 @@ export function racerPrompt(
     ].join('\n\n');
   const it = RIDES[ride].called;
   const water = ride === 'jetski';
-  const closed =
-    /^(not seen|hidden)/.test(racer.outfit) || /\bnot (seen|visible)\b/.test(racer.who);
+  const flies = ride === 'plane';
+  const seen = !closed(ride, body);
+  const camera = flies
+    ? 'The camera is always BEHIND it: we look at its tail, and it flies away from us.'
+    : 'The camera is always BEHIND it and only a little above it, as in the race itself: we look at its tail, and it drives away from us.';
+  const mouths =
+    'Each round mouth at the back, where the template has a pale disc, glows warmly inside, with no flame, smoke or trail coming out.';
+  const parts = {
+    jetski:
+      'The round nozzle low in the stern is an open dark ring, with no water, spray, foam or trail coming out. There is no water anywhere: the whole hull shows down to its bottom edge, as in the template.',
+    plane: `${mouths} Every wing, fin and tip keeps the template's outline, and nothing is added to it: no propeller, no wheels, no landing gear, no weapons.`,
+    other: `${mouths} Wheels stand still, with no blur.`,
+  };
   return [
-    `@Image1 is a guide sheet for an arcade racing game: ${n} views of one ${it}${closed ? '' : ` and its ${ride === 'kart' ? 'driver' : 'rider'}`}, ${COUNT[rows]} ${rows > 1 ? 'rows' : 'row'} of ${COUNT[cols]}, on a ${colour} background, as a plain smooth grey model. The camera is always BEHIND it and only a little above it, as in the race itself: we look at its tail, and it drives away from us. The views: ${viewsSaid(ride, board)}.${sheet}`,
-    `Repaint what is in every view of @Image1 as finished art. The ${it}: ${said(racer.vehicle)}. The ${ride === 'kart' ? 'driver' : 'rider'}: ${person}. It is exactly the same ${it} and the same person in all ${n} views: the same colours, parts, markings and proportions, only turned.`,
-    `Keep the template's camera, angle, size and place exactly: in every view the outline, every part of the ${it}, and the back, arms, legs and head of the person stay where they are and as large as they are, and each view keeps its own turn. The person always faces away from us, towards the front, and never looks back. Do not show more of the top than the template does, do not turn anything towards us, and do not make the views alike. ${clay} Give the person a natural adult neck, shoulders and back, in clothes with real, loose folds that cover the hips and seat completely in every view, without clinging.${head}`,
-    `${
-      water
-        ? 'The round nozzle low in the stern is an open dark ring, with no water, spray, foam or trail coming out. There is no water anywhere: the whole hull shows down to its bottom edge, as in the template.'
-        : 'Each round mouth at the back, where the template has a pale disc, glows warmly inside, with no flame, smoke or trail coming out. Wheels stand still, with no blur.'
-    } No shadow, ground, scenery, motion lines, text, numbers or logos. No ${notIn(back)} in any part of it. ${ground} and also in every gap between its parts.`,
+    `@Image1 is a guide sheet for an arcade racing game: ${n} views of one ${it}${seen ? ` and its ${riderOf(ride)}` : ''}, ${COUNT[rows]} ${rows > 1 ? 'rows' : 'row'} of ${COUNT[cols]}, on a ${colour} background, as a plain smooth grey model. ${camera} The views: ${viewsSaid(ride, board)}.${sheet}`,
+    `Repaint what is in every view of @Image1 as finished art. The ${it}: ${said(racer.vehicle)}. ${
+      seen
+        ? `The ${riderOf(ride)}: ${person}. It is exactly the same ${it} and the same person`
+        : `It is completely closed, with nobody on it or in sight: no person, head, figure or seat anywhere. It is exactly the same ${it}`
+    } in all ${n} views: the same colours, parts, markings and proportions, only turned.`,
+    `Keep the template's camera, angle, size and place exactly: in every view the outline${seen ? `, every part of the ${it}, and the back, arms, legs and head of the person stay` : ` and every part of the ${it} stay`} where they are and as large as they are, and each view keeps its own turn.${seen ? ' The person always faces away from us, towards the front, and never looks back.' : ''} Do not show more of the top than the template does, do not turn anything towards us, and do not make the views alike. ${clay}${seen ? ` Give the person a natural adult neck, shoulders and back, in clothes with real, loose folds that cover the hips and seat completely in every view, without clinging.${head}` : ''}`,
+    `${parts[water ? 'jetski' : flies ? 'plane' : 'other']} No shadow, ground, scenery, motion lines, text, numbers or logos. No ${notIn(back)} in any part of it. ${ground} and also in every gap between its parts.`,
     `Art style: ${FIGURE}. Sunlight comes from the upper left.`,
   ].join('\n\n');
 }
@@ -176,22 +206,132 @@ export function placePrompt(world: Racing2World, picture: Exclude<PlacePicture, 
 }
 
 const WHERE: Record<PropCell, string> = {
-  first: 'top row, first',
-  second: 'top row, second',
-  third: 'top row, third',
-  fourth: 'top row, fourth',
-  wide: 'bottom row, left, a wide one',
-  last: 'bottom row, right',
+  first: 'Top row, first column',
+  second: 'Top row, second column',
+  third: 'Top row, third column',
+  fourth: 'Top row, fourth column',
+  wide: 'Bottom row, across the first and second column',
+  last: 'Bottom row, fourth column',
 };
+/** The one picture without a template: every game invents these shapes. */
 export function propsPrompt(world: Racing2World, back: Back): string {
-  const { objects } = PLACES[world.place];
-  const cells = propCells(world.place);
-  const empty = cells.length < PROP_CELLS.length ? ' The lower right is empty.' : '';
+  const { place } = world;
+  const cells = propCells(place);
+  const spots = cells.map((cell) => {
+    const room = roomOf(place, cell);
+    const size =
+      cell === 'wide'
+        ? 'about twice as wide as it is tall, filling both columns'
+        : room < 0.5
+          ? 'slim, as tall as the row and at most a third as wide'
+          : room < 0.8
+            ? 'as tall as the row and narrower than its column'
+            : 'as large as its space allows';
+    return `- ${WHERE[cell]}, ${size}: ${said(world.objects[cell])}.`;
+  });
   return [
-    `@Image1 is a sheet of ${COUNT[cells.length]} separate objects for a racing game, as plain grey shapes on a ${backWords(back)} background: ${cells.map((cell) => `${WHERE[cell]}: ${objects[cell]!.is}`).join('; ')}.${empty}`,
-    `${setting(world)} Repaint each object as finished art, lit from the upper left. What each is in this game: ${cells.map((cell) => `${WHERE[cell]}: ${said(world.objects[cell])}`).join('; ')}.`,
-    `None of the grey is left. Keep every object exactly where it is, as large as it is and with about the same outline, and its foot at the same height; nothing touches another object. An opening right through an object, and the gaps in a lattice, are background too. The background stays the same flat pure ${back} everywhere, right up to every outline and in every gap: no ground, no shadow on the ground, no glow or halo, no gradient. No ${notIn(back)} in any object. Every solid object has a thin dark outline; a cloud has none.`,
-    NONE.replace('No people, creatures, vehicles', 'No people'),
+    `@Image1 is an empty sheet, ${backWords(back)} all over. Paint ${COUNT[cells.length]} separate objects for a racing game on it and keep its colour as the background. The sheet is an invisible grid of four equal columns and two equal rows, with one object in the middle of each space:\n${spots.join('\n')}\n- Every other space of the bottom row stays empty background.`,
+    `${setting(world)} All ${COUNT[cells.length]} belong to it and are painted by the same hand, lit from the upper left.`,
+    `Every object is whole and in one piece, seen straight from the side at its own height, never from above and never cut off by an edge. ${standing(place, 'first') ? 'All but the wide one stand upright on a flat foot; the wide one hangs in the air.' : 'All of them hang in the air: their undersides show, and nothing is under them.'} A broad band of plain background lies between any two objects and along all four edges: nothing touches or reaches into the space of another.`,
+    `The background is the same flat pure ${back} everywhere, right up to every outline and in every gap and opening: no ground, no shadow on the ground, no glow or halo, no smoke, no gradient, no lines or frames between the spaces. No ${notIn(back)} in any object. Every solid object has a thin dark outline; a cloud has none.`,
+    'No people, text, letters, numbers, logos or watermarks.',
+    `Art style: ${SCENERY}.`,
+  ].join('\n\n');
+}
+
+// ------------------------------------------------------- a city, liquid, sheet
+
+/** A sky over a template too soft to be copied: two games of one kind would
+ * otherwise have the same skyline under the same clouds. */
+export function ownSkyPrompt(world: Racing2World, race: Racing2Race): string {
+  const high = ['land', 'city'].includes(world.place) ? 'lower third' : 'middle';
+  return [
+    `@Image1 is a blurred colour sketch of the far view all round a race track. It shows only which colours are where, and the height at which the far things stand: their feet are in the haze below, and their tops end where the sketch turns from sky to a darker band, near the ${high} of the picture.`,
+    `${setting(world)} Paint the finished view over it, sharp and full of detail: ${said(world.skies[race].view)}.`,
+    `The outlines of the far things and the shapes of the clouds are yours to invent for this world: many different ones, in uneven groups, some high and some low, in three layers that grow paler with distance. The one great thing the words begin with stands once, complete, clear of the edges, up to three times as high as the rest and unmistakable. All of it is far away. Below them everything melts into haze, down to the bottom edge. No near things, no ground, no road. ${ROUND}`,
+    NONE,
+    `Art style: ${SCENERY}.`,
+  ].join('\n\n');
+}
+
+const ORDER = ['First', 'Second', 'Third', 'Fourth'] as const;
+/** Four walls over a template that says only where each begins. */
+export function wallsPrompt(world: Racing2World, city: CityWords, air: boolean): string {
+  const n = air ? WALLS.storeys + 1 : WALLS.shopFrom / WALLS.floor;
+  const storeys = COUNTED[n]!;
+  const kinds = city.buildings.map(({ look }, k) => `${ORDER[k]} from the left: ${said(look)}.`);
+  return [
+    `@Image1 is a plain plan of four buildings that stand wall to wall, seen exactly from the front like an architect's elevation drawing. Each fills one quarter of the width, from the left edge of its quarter to the right edge. The level lines show where each of ${air ? `their ${storeys} storeys` : `the ${storeys} upper storeys`} ends${air ? '' : '; the dark band below them is a ledge, and under it is the ground floor'}. The plan says nothing else: it has no windows, doors or decoration because those are yours to paint.`,
+    `${setting(world)} Paint the four buildings as finished art, each with its own windows, materials and things on it, as unlike each other as these words are:\n${kinds.map((kind) => `- ${kind}`).join('\n')}`,
+    air
+      ? `These are the middles of very tall towers, cut from them like a piece of wallpaper: we never see a roof, a street, a door or the sky. Every storey of a building repeats the same design at the same height with small differences, such as which windows are lit, so that the picture can be stacked on itself without end. The top edge and the bottom edge look alike.`
+      : `Every building has exactly six upper storeys here, each as high as on the plan, and repeats the same design in all of them with small differences, such as which windows are lit. The buildings go on above the picture, whose top edge cuts through their walls: whatever is said of a roof, a cap, a dome or of how many storeys there are is left out. No sky. The ground floor stands on the bottom edge of the picture: no pavement in front of it.`,
+    `The buildings keep their four equal widths, with straight vertical edges between them, and all storeys stay level. What sticks out of a wall is painted flat on it and stays inside its own building. Windows are large enough to be seen from a racing vehicle: three to six across a building.`,
+    FLAT,
+    NONE,
+    `Art style: ${SCENERY}.`,
+  ].join('\n\n');
+}
+const COUNTED: Record<number, string> = { 6: 'six', 8: 'eight', 9: 'nine' };
+
+/** What is raced on where that is no water: only its colours are given. */
+export function liquidPrompt(world: Racing2World, { liquid }: Racing2Tailored): string {
+  const { look } = world.surfaces.water;
+  const glows = {
+    none: '',
+    some: ' Parts of it glow softly by themselves.',
+    strong: ' It shines by itself: its brightest parts are pure light, its darkest nearly black.',
+  }[liquid.glow];
+  const flows = {
+    thin: 'It is thin and quick, with small ripples.',
+    creamy: 'It is creamy, with soft rounded folds and slow swirls.',
+    thick: 'It is thick and slow like syrup, with fat smooth folds and bulges.',
+  }[liquid.thick];
+  return [
+    `@Image1 only shows two colours, softly mixed. Paint over all of it the surface of a liquid seen from exactly above, filling the whole picture, mostly in those colours: ${said(look)}. ${flows}${glows} More than half of it is in the darker of the two colours, so that whoever rides on it stands out.`,
+    `${setting(world)} Whoever sees it knows at once what it is, and never takes it for water. Its patterns are irregular and of many sizes, the largest about a fifth of the picture wide and most far smaller, as nature makes them: never a row, a braid or the same shape over and over.`,
+    `No shore, no bed, no objects floating in it. ${EVEN}`,
+    FLAT,
+    NONE,
+    `Art style: ${SCENERY}.`,
+  ].join('\n\n');
+}
+
+const ROWS_SAID = ['', 'one row', 'two equal rows', 'three equal rows', 'four equal rows'];
+/** How large a thing is painted for its spot. */
+function sizeSaid(place: Scenery, spot: Spot): string {
+  if (spot === 'sign') return 'a flat sign seen exactly from the front';
+  if (spot === 4) return 'twice as wide as it is tall';
+  const room = roomOf(place, PROP_CELLS[spot]!);
+  return room < 0.5
+    ? 'slim, as tall as the row'
+    : room < 0.8
+      ? 'as tall as the row and narrower than it is tall'
+      : 'as large as its space allows';
+}
+/** The sheet of many: every one of a game's things in a single painting. */
+export function thingsPrompt(world: Racing2World, tailored: Racing2Tailored, back: Back): string {
+  const { place } = world;
+  const rows = laidOut(place, tailored);
+  const count = rows.flat().length;
+  const stands = (spot: Spot) => spot !== 'sign' && standing(place, PROP_CELLS[spot]!);
+  const listed = rows.map((row, n) => {
+    const things = row.map(({ spot, look }) => `  - ${sizeSaid(place, spot)}: ${said(look)}.`);
+    const how = row.every(({ spot }) => spot === 'sign')
+      ? ' They hang on walls: no posts, no stands.'
+      : row.every(({ spot }) => stands(spot))
+        ? ' All stand upright on the same level line, each on a foot of its own.'
+        : row.some(({ spot }) => stands(spot))
+          ? ''
+          : ' All hang in the air: their undersides show, and nothing is under them.';
+    return `ROW ${n + 1} from the top, ${row.length} object${row.length > 1 ? 's' : ''} from left to right, evenly spread over the whole width.${how}\n${things.join('\n')}`;
+  });
+  return [
+    `@Image1 is an empty sheet, ${backWords(back)} all over. Paint a large sticker sheet on it: ${count} separate objects for a racing game, in ${ROWS_SAID[rows.length]}, and keep its colour as the background. Every object is in its own row and place, none is left out and none is painted twice.\n${listed.join('\n')}`,
+    `${setting(world)} All ${count} belong to it and are painted by the same hand, lit from the upper left. Each has its own outline and its own main colour, so that no two look alike from afar.`,
+    `Every object is whole and in one piece, seen straight from the side at its own height, never from above and never cut off by an edge. It fills most of the height of its row but stays inside it. A broad band of plain background, as wide as a hand, lies between any two objects, between the rows and along all four edges: nothing touches or overlaps another.`,
+    `The background is the same flat pure ${back} everywhere, right up to every outline and in every gap and opening: no ground, no shadow on the ground, no glow or halo, no smoke, no gradient, no white sticker borders, no lines or frames between the objects. No ${notIn(back)} in any object. Every object has a thin dark outline.`,
+    'No people, text, letters, numbers, logos or watermarks: where a sign would have words it has a picture or plain bars of colour.',
     `Art style: ${SCENERY}.`,
   ].join('\n\n');
 }
@@ -205,7 +345,9 @@ const rides = ({ ride }: Racing2World) => ride !== 'runner';
 const hero = (world: Racing2World) =>
   `THE HERO is the person of the character model sheet @Image1, seen there from the front, the side and behind: exactly the same face, hair, skin tone and clothes (${said(world.player.outfit)}), and the same headwear if the sheet shows any, never taken off.${rides(world) ? ` @Image2 shows the hero from behind on their own ${RIDES[world.ride].called}: ${said(world.player.vehicle)}.` : ' @Image2 shows the hero running, seen from behind.'}`;
 function rival(world: Racing2World): string {
-  const { outfit, vehicle, who } = world.rivals[world.champion];
+  const { body, outfit, vehicle, who } = world.rivals[world.champion];
+  if (closed(world.ride, body))
+    return `THE RIVAL is ${said(who)}, wearing ${said(outfit)}. @Image3 shows only the rival's own closed ${RIDES[world.ride].called}, from behind: ${said(vehicle)}.`;
   return `THE RIVAL, seen from behind in @Image3, is ${said(who)}, wearing ${said(outfit)}.${rides(world) ? ` The rival's ${RIDES[world.ride].called}: ${said(vehicle)}.` : ''}`;
 }
 
@@ -226,12 +368,14 @@ export function cardPrompt(world: Racing2World, role: StoryArtRole): string {
 }
 
 export function coverPrompt(world: Racing2World): string {
-  const { place } = world;
+  const { place, ride, rivals, champion } = world;
+  const flies = ride === 'plane';
+  const hidden = closed(ride, rivals[champion].body);
   return [
     `Paint the cover picture of an arcade racing game. ${setting(world)} The track: ${said(world.surfaces.track.look)}. The sky: ${said(world.skies.level1.view)}.`,
     `${hero(world)}`,
     rival(world),
-    `Composition: a landscape picture full of speed. The hero races straight towards us in the middle, large and nearest, ${rides(world) ? `riding the ${RIDES[world.ride].called} seen from the front` : 'in full stride'}, with a determined, joyful face. The rival chases close behind on the right, smaller. The track curves away behind them through ${place === 'ship' ? 'the great hall' : 'the landscape'}. Both heads are whole and inside the middle 60% of the height; the outer fifth at the top and at the bottom holds only scenery.`,
+    `Composition: a landscape picture full of speed. The hero races straight towards us in the middle, large and nearest, ${rides(world) ? `${flies ? 'flying' : 'riding'} the ${RIDES[ride].called} seen from the front` : 'in full stride'}, with a determined, joyful face. The rival chases close behind on the right, smaller${hidden ? `, out of sight inside the closed ${RIDES[ride].called}` : ''}. The track curves away ${flies ? 'below and ' : ''}behind them through ${place === 'ship' ? 'the great hall' : 'the landscape'}. ${hidden ? 'The head of the hero is' : 'Both heads are'} whole and inside the middle 60% of the height; the outer fifth at the top and at the bottom holds only scenery.`,
     `Art style: ${SCENERY}. ${END}`,
   ].join('\n\n');
 }

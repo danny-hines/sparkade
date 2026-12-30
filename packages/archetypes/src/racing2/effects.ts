@@ -94,6 +94,7 @@ export class Effects {
       grow: number;
       step: number;
     },
+    up = 0.04,
   ): void {
     let line = this.lines.get(key);
     if (!on) {
@@ -106,7 +107,7 @@ export class Effects {
     }
     if (!line) this.lines.set(key, (line = { ...style, points: [], open: true }));
     line.open = true;
-    const p = this.land.at(s, x, 0.04);
+    const p = this.land.at(s, x, up);
     const last = line.points[line.points.length - 1];
     const gone = last ? Math.hypot(p.x - last.x, p.z - last.z) : 1e9;
     if (gone < style.step) return;

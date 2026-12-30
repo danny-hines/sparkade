@@ -48,6 +48,10 @@ export interface Prop extends Place {
   size: number;
   flip: boolean;
   shade: number;
+  /** Which of the game's own things it is (`Racing2Thing`), where it has any. */
+  thing?: number;
+  /** It hangs on a wall and does not turn to the eye: the way its width runs. */
+  wall?: { x: number; z: number };
 }
 export interface Ground extends Mesh {
   index: Uint16Array;

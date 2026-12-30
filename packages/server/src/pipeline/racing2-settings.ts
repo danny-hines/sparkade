@@ -9,6 +9,12 @@
 // | painter                | racing2.imageModel     | SPARKADE_RACING2_IMAGE_MODEL    | meta:muse-image-2.0 |
 // | music                  | racing2.music          | SPARKADE_RACING2_MUSIC          | generated           |
 // | open at race 1         | racing2.openEarly      | SPARKADE_RACING2_OPEN_EARLY     | off                 |
+//
+// `racing2.planes` and `racing2.tailored` are no switches: a cloud host writes
+// them into a job's own config when the kiosk that sent it is from before planes,
+// or from before cities, sheets and liquids of a game's own
+// (apps/site/lib/hosted-shooters.ts).
+import type { SparkadeConfig } from '@sparkade/shared';
 import { paintedSettings } from './painted-settings';
 
 export const RACING2_ARCHETYPE = 'racing2' as const;
@@ -29,3 +35,10 @@ export const {
  * painted, and stored as racing2. */
 export const makesRacing2 = (job: { requestedArchetype?: string }): boolean =>
   job.requestedArchetype === RACING2_ARCHETYPE;
+
+/** Whether a game made with this config may have planes in it. */
+export const racing2Planes = (config: Pick<SparkadeConfig, 'racing2'>): boolean =>
+  config.racing2?.planes ?? true;
+/** Whether it may have a city, a sheet of things and a liquid of its own. */
+export const racing2Tailored = (config: Pick<SparkadeConfig, 'racing2'>): boolean =>
+  config.racing2?.tailored ?? true;

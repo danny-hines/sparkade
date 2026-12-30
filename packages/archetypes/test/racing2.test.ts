@@ -1,3 +1,4 @@
+import type { Racing2City, Racing2Thing } from '@sparkade/shared';
 import { describe, expect, it } from 'vitest';
 import { createRaceFor } from '../src/racing/simulation';
 import { RACE_CIRCUITS } from '../src/racing/track';
@@ -9,10 +10,11 @@ import {
   makeCourse,
 } from '../src/racing2/course';
 import { LARGE, meet, together, viewsOf, type SkyBody } from '../src/racing2/drift';
-import { layHurdles, newBody, pilot, rivalPace, stepWay, type Ground } from '../src/racing2/drive';
+import { bodyFor, layHurdles, pilot, rivalPace, stepWay, type Ground } from '../src/racing2/drive';
+import { ceilingOf, HIGH, layRings, LOW, RING, type Stick } from '../src/racing2/flight';
 import { buildLand, type Land } from '../src/racing2/land';
 import { VERTEX_BYTES, type Mesh, type RingMesh } from '../src/racing2/mesh';
-import { SETTING_IDS, SETTINGS, type SettingId } from '../src/racing2/settings';
+import { SETTING_IDS, SETTINGS, type Setting, type SettingId } from '../src/racing2/settings';
 import {
   craftView,
   HOVER_SHEET,
@@ -45,6 +47,80 @@ describe('racing2 courses', () => {
     expect(shape(7)).toBe(shape(7));
     expect(shape(7)).not.toBe(shape(8));
   });
+
+  // Every game ever made is raced on the course its title gives. These are as
+  // they were first drawn; a change here moves the track of games people have.
+  it.each([
+    [
+      7,
+      'plane',
+      'clouds',
+      'race1',
+      [
+        [-52, -554],
+        [474, -40],
+        [123, 536],
+      ],
+      893,
+    ],
+    [
+      1204,
+      'kart',
+      'land',
+      'race2',
+      [
+        [-488, -240],
+        [171, -380],
+        [411, 130],
+      ],
+      535,
+    ],
+    [
+      88031,
+      'runner',
+      'space',
+      'race3',
+      [
+        [132, 294],
+        [-231, 71],
+        [-165, -380],
+      ],
+      382,
+    ],
+    [
+      7,
+      'moto',
+      'city',
+      'race3',
+      [
+        [4175, 3874],
+        [3511, 4270],
+        [3255, 3874],
+      ],
+      636,
+    ],
+    [
+      561,
+      'jetski',
+      'land',
+      'race1',
+      [
+        [-402, 73],
+        [-217, -505],
+        [334, -111],
+      ],
+      971,
+    ],
+  ] as const)(
+    'seed %s, %s, %s, %s: still the course it was',
+    (seed, id, place, race, at, start) => {
+      const style = courseFor(WAYS[id], COURSE_STYLES[race], SETTINGS[place]);
+      const { track, stretches } = makeCourse(seed, style);
+      const outline = track.outline(4).slice(1, 4);
+      expect(outline.map(({ x, y }) => [Math.round(x), Math.round(y)])).toEqual(at);
+      expect(Math.round(stretches[0]!.start)).toBe(start);
+    },
+  );
 
   it.each(styles)(
     '%s: raceable, with its set pieces clear of the start and each other',
@@ -218,8 +294,8 @@ const start = (
   delete circuit.fork;
   delete circuit.ramps;
   const race = createRaceFor(circuit, 0.01);
-  const bodies = race.racers.map(newBody);
-  const inputs = race.racers.map(() => ({
+  const bodies = race.racers.map(() => bodyFor(way));
+  const inputs: Stick[] = race.racers.map(() => ({
     steer: 0,
     accel: false,
     brake: false,
@@ -237,6 +313,14 @@ const start = (
     bounce: setting.bounce,
     scrape: setting.scrape,
     ...(way.surface === 'water' ? { water } : {}),
+    ...(id === 'plane'
+      ? {
+          sky: {
+            ceiling: ceilingOf(course, setting),
+            rings: layRings(course, way.half, ceilingOf(course, setting), 1),
+          },
+        }
+      : {}),
   };
   return { way, course, race, bodies, inputs, ground, me: race.racers[0]!, body: bodies[0]! };
 };
@@ -312,6 +396,82 @@ describe('racing2 ways of moving', () => {
     };
     expect(over(false)).toBe(true);
     expect(over(true)).toBe(false);
+  });
+
+  it('climbs and dives a plane between the track and the sky, and trades height for speed', () => {
+    const flown = (climb: number, y: number) => {
+      const r = alone('plane');
+      r.ground = { hurdles: [], sky: { ceiling: () => HIGH, rings: [] } };
+      r.body.y = y;
+      Object.assign(r.inputs[0]!, { climb });
+      run(r, 0.6);
+      return r;
+    };
+    const [up, level, down] = [flown(1, 7), flown(0, 7), flown(-1, 7)] as const;
+    expect(level.body.y).toBeCloseTo(7, 1);
+    expect(up.body.y).toBeGreaterThan(10);
+    expect(down.body.y).toBeLessThan(4);
+    expect(down.me.speed).toBeGreaterThan(level.me.speed + 1);
+    expect(up.me.speed).toBeLessThan(level.me.speed - 1);
+    // It stops short of both by itself.
+    run(up, 3);
+    run(down, 3);
+    expect(up.body.y).toBeGreaterThan(HIGH - 0.6);
+    expect(up.body.y).toBeLessThanOrEqual(HIGH + 0.01);
+    expect(down.body.y).toBeGreaterThanOrEqual(LOW);
+    expect(down.body.y).toBeLessThan(LOW + 0.5);
+  });
+
+  it('brings a plane under whatever is low in good time, stick up or not', () => {
+    for (const place of SETTING_IDS) {
+      const r = start('plane', 'race3', place);
+      for (const x of r.race.racers.slice(1)) x.finished = true;
+      const { ceiling } = r.ground.sky!;
+      let over = 0;
+      run(r, 40, () => {
+        pilot(r.race, r.way, r.ground, r.bodies, 0, r.inputs[0]!);
+        r.inputs[0]!.climb = 1;
+        over = Math.max(over, r.body.y - ceiling(r.me.s));
+      });
+      expect(over, place).toBeLessThan(0.6);
+    }
+  });
+
+  it('has rings a plane can fly through one after the other, which push it', () => {
+    for (const place of SETTING_IDS)
+      for (const level of [0, 1, 2] as const) {
+        const { course, way } = start('plane', 'race3', place);
+        const ceiling = ceilingOf(course, SETTINGS[place]);
+        const rings = layRings(course, way.half, ceiling, level);
+        expect(rings.length, place).toBeGreaterThan(9);
+        for (const { s, x, y } of rings) {
+          expect(Math.abs(x)).toBeLessThan(way.half - 1);
+          expect(y).toBeGreaterThan(LOW);
+          expect(y).toBeLessThanOrEqual(ceiling(s));
+        }
+      }
+    const r = alone('plane');
+    r.ground = {
+      hurdles: [],
+      sky: { ceiling: () => HIGH, rings: [{ s: 30, x: 0, y: r.body.y + 0.75 }] },
+    };
+    r.me.boost = 0;
+    let through = 0;
+    run(r, 0.6, () => {
+      if (r.body.ring) through++;
+    });
+    expect(through).toBe(1);
+    expect(r.me.boost).toBeGreaterThan(0.1);
+    expect(r.me.speed).toBeGreaterThan(r.way.top);
+    // Beside it is not through it.
+    const past = alone('plane');
+    past.ground = {
+      hurdles: [],
+      sky: { ceiling: () => HIGH, rings: [{ s: 30, x: RING.catches + 1, y: 3 }] },
+    };
+    past.me.boost = 0;
+    run(past, 0.6);
+    expect(past.me.boost).toBeLessThan(0.1);
   });
 
   it('throws a jet ski off the swell and banks boost for it', () => {
@@ -434,10 +594,10 @@ describe('racing2 places', () => {
     },
   );
 
-  it.each(everywhere)('%s, %s: nothing stands where anyone races', (place, id) => {
+  /** Nothing solid and nothing painted is where anyone races, or hangs low over it. */
+  const standsClear = (id: WayId, setting: Setting, seed = 7): Land => {
     const way = WAYS[id];
-    const setting = SETTINGS[place];
-    const course = makeCourse(7, courseFor(way, COURSE_STYLES.race3, setting));
+    const course = makeCourse(seed, courseFor(way, COURSE_STYLES.race3, setting));
     const land = buildLand(course, { half: way.half, surface: way.surface, setting });
     fits(land);
     const step = course.track.length / land.rings;
@@ -470,6 +630,107 @@ describe('racing2 places', () => {
       const p = beside(prop.x, prop.y, prop.z);
       if (p.over < 5 && p.over + prop.size > 0) expect(p.across).toBeGreaterThan(clear + 0.4);
     }
+    return land;
+  };
+  it.each(everywhere)('%s, %s: nothing stands where anyone races', (place, id) => {
+    standsClear(id, SETTINGS[place]);
+  });
+
+  const cityOf = (over: Partial<Racing2City> = {}): Racing2City => ({
+    buildings: [
+      { share: 3, top: 'flat', tall: 1 },
+      { share: 2, top: 'spire', tall: 1.3 },
+      { share: 2, top: 'gable', tall: 0.7 },
+      { share: 1, top: 'dome', tall: 1 },
+    ],
+    rise: 'high',
+    width: 'ordinary',
+    signs: 'many',
+    across: 'strings',
+    roof: '#4a5a8a',
+    lights: '#46e6ff',
+    ...over,
+  });
+  /** Three for every spot, and four signs. */
+  const sheet: Racing2Thing[] = [0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5].map(
+    (spot) => ({ spot, box: [0, 0, 100, 100], fill: [0.8, 0.8] }),
+  );
+  for (let k = 0; k < 4; k++) sheet.push({ spot: 'sign', box: [0, 0, 40, 100], fill: [0.4, 1] });
+  const cities: Array<[string, Racing2City]> = [
+    ['an alley hung with lights', cityOf({ width: 'narrow', rise: 'low', signs: 'everywhere' })],
+    ['towers over an alley', cityOf({ width: 'narrow', rise: 'towering', across: 'bridges' })],
+    ['a grand avenue', cityOf({ width: 'grand', rise: 'middling', across: 'nothing' })],
+    [
+      'nothing but domes',
+      cityOf({ buildings: Array(4).fill({ share: 1, top: 'dome', tall: 1.4 }) }),
+    ],
+    ['stepped towers', cityOf({ buildings: Array(4).fill({ share: 1, top: 'steps', tall: 1 }) })],
+    [
+      'a mix nobody asked for',
+      cityOf({ buildings: Array(4).fill({ share: 0, top: 'gable', tall: 9 }) }),
+    ],
+  ];
+  it.each(cities)(
+    '%s: a city of its own leaves the whole track clear, on the ground and in the air',
+    (_, city) => {
+      const own = { city, things: sheet };
+      for (const id of ['moto', 'jetski'] as const) standsClear(id, { ...SETTINGS.city, ...own });
+      for (const id of ['plane', 'kart'] as const) {
+        const land = standsClear(id, { ...SETTINGS.clouds, ...own });
+        expect(land.solids.some(({ skin }) => skin === 'towers')).toBe(true);
+      }
+    },
+    20000,
+  );
+  it('wears its paintings on its roofs and gates, and its own colour as light', () => {
+    const land = standsClear('plane', {
+      ...SETTINGS.clouds,
+      city: cityOf({ lights: '#ff9e4a', roof: '#7a6aa8' }),
+      things: sheet,
+    });
+    // Flat roofs are the city painted from above, gates the side of the track.
+    const skins = land.solids.map(({ skin }) => skin);
+    for (const skin of ['ground', 'rock', 'inner', 'light'] as const) expect(skins).toContain(skin);
+    const seen = new Set<string>();
+    for (const { skin, data, vertices } of land.solids) {
+      if (skin !== 'light') continue;
+      const bytes = new Uint8Array(data);
+      for (let v = 0; v < vertices; v++) {
+        const [r, g, b] = bytes.subarray(v * VERTEX_BYTES + 20, v * VERTEX_BYTES + 23);
+        // Orange, however bright: a colour that is cut off turns yellow.
+        if (r! > g! && g! > b!) seen.add((g! / r!).toFixed(1));
+      }
+    }
+    expect([...seen]).toEqual(['0.6']);
+  });
+  it('has signs where a city wants them, flat on a wall, and none where it does not', () => {
+    const signs = (over: Partial<Racing2City>) =>
+      standsClear('moto', { ...SETTINGS.city, city: cityOf(over), things: sheet }).props.filter(
+        ({ thing }) => thing !== undefined && sheet[thing]!.spot === 'sign',
+      );
+    expect(signs({ signs: 'none' })).toHaveLength(0);
+    const [few, all] = [signs({ signs: 'few' }), signs({ signs: 'everywhere' })];
+    expect(few.length).toBeGreaterThan(8);
+    expect(all.length).toBeGreaterThan(few.length * 2);
+    for (const { wall } of all) expect(Math.hypot(wall!.x, wall!.z)).toBeCloseTo(1, 1);
+  });
+  it.each(SETTING_IDS)('%s: a sheet of many things is less crowded and repeats less', (place) => {
+    const [before, after] = [{}, { things: sheet }].map((own) => {
+      const setting = { ...SETTINGS[place], ...own };
+      const course = makeCourse(7, courseFor(WAYS.kart, COURSE_STYLES.race3, setting));
+      return buildLand(course, { half: WAYS.kart.half, surface: 'road', setting }).props;
+    }) as [Land['props'], Land['props']];
+    expect(after.length).toBeLessThan(before.length);
+    // Nearly all there is a place for is seen on a lap; a sky has room for only a
+    // few landmarks. And what is looked at differs from what came just before it.
+    const spots = new Set(before.map(({ cell }) => cell));
+    const own = sheet.flatMap(({ spot }, n) => (spots.has(spot as number) ? [n] : []));
+    const met = own.filter((n) => after.some(({ thing }) => thing === n));
+    expect(met.length).toBeGreaterThan(own.length * 0.7);
+    const looked = after.filter(({ cell }) => cell === 2 || cell === 3);
+    let again = 0;
+    looked.forEach(({ thing }, k) => (again += Number(k > 0 && looked[k - 1]!.thing === thing)));
+    expect(again).toBe(0);
   });
 
   it.each(everywhere)('%s, %s: every rival gets round the lap', (place, id) => {

@@ -54,6 +54,8 @@ export interface RoomLand {
   inner: Picture;
   props: Picture;
   water?: Picture;
+  /** The walls of its towers, for a city in the air. */
+  towers?: Picture;
 }
 export interface RoomRacers {
   sheet: CraftSheet;
@@ -105,7 +107,7 @@ const HUD_EVERY = 3;
 const GUIDED_S = 0.9;
 /** The robot drives by itself when nobody has touched anything for this long. */
 const ALONE_S = 3;
-const DRIVING = ['LEFT', 'RIGHT', 'A', 'B', 'Y', 'L', 'R'] as const;
+const DRIVING = ['LEFT', 'RIGHT', 'UP', 'DOWN', 'A', 'B', 'Y', 'L', 'R'] as const;
 /** The door is this far ahead when it appears. */
 const DOOR_AHEAD = 330;
 /** With nobody driving, the robot waits this far in front of it. */
@@ -163,6 +165,7 @@ const WORDS: Record<Racing2Ride, { move: string; go: string; hold: string; boost
   moto: { move: 'RIDE', go: 'GO', hold: 'LEAN', boost: 'BOOST' },
   jetski: { move: 'RIDE', go: 'GO', hold: 'DIG IN', boost: 'BOOST' },
   runner: { move: 'RUN', go: 'RUN', hold: 'JUMP', boost: 'SPRINT' },
+  plane: { move: 'FLY', go: 'GO', hold: 'BANK', boost: 'BOOST' },
 };
 const lookOf = (id: string): LookName | Stop | 'tick' =>
   LOOK_OF[id] ?? (PICTURES.has(id) ? (id as LookName) : 'tick');
@@ -321,7 +324,7 @@ class TestTrackGame implements GameInstance {
     const { scene, state } = this;
     this.ask = ask;
     this.track = buildLand(this.course, roomLay(ask), laid);
-    scene.follow(this.track);
+    scene.follow(this.track, ask.liquid);
     scene.wear('road', road);
     scene.then(() => state.offer('track'));
   }
@@ -329,9 +332,9 @@ class TestTrackGame implements GameInstance {
     const { scene, state } = this;
     const { about } = land;
     const own = buildLand(this.course, roomLay(ask), land.laid);
-    scene.follow(own);
+    scene.follow(own, ask.liquid);
     scene.wear('sky', land.sky, about.wraps);
-    for (const name of ['ground', 'rock', 'inner', 'props', 'water'] as const) {
+    for (const name of ['ground', 'rock', 'inner', 'props', 'water', 'towers'] as const) {
       const picture = land[name];
       if (picture) scene.wear(name, picture);
     }
@@ -469,7 +472,7 @@ class TestTrackGame implements GameInstance {
       case 'land': {
         const { x, z } = race.land.at(this.me.s + 6, 0, 0);
         Object.assign(scene.front, { x, z });
-        race.onto(cue === 'track' ? this.track! : this.land!, roomSetting(ask!.place, ask!.light));
+        race.onto(cue === 'track' ? this.track! : this.land!, roomSetting(ask!));
         if (cue === 'land') {
           scene.spread();
           this.uncover();
@@ -481,9 +484,9 @@ class TestTrackGame implements GameInstance {
         sfx.play('uiSelect');
         break;
       case 'changed': {
-        const { ride, place, light } = ask!;
+        const { ride } = ask!;
         scene.change();
-        race.onto(race.land, roomSetting(place, light), ride);
+        race.onto(race.land, roomSetting(ask!), ride);
         this.motors.setProfile(
           VOICES[ride],
           undefined,

@@ -63,6 +63,8 @@ describe('a racing2 job on a local server (mock)', () => {
       true,
     ],
     ['a jet ski race between ice cliffs', 'jetski', 'land', false],
+    // Painted as a city in the air, raced on the track every kiosk knows.
+    ['an airplane race above the clouds through a floating city', 'plane', 'clouds', false],
   ] as const)(
     '%s: designed as a racer, painted, stored as racing2',
     async (promptText, ride, place, withPhoto) => {
@@ -102,7 +104,13 @@ describe('a racing2 job on a local server (mock)', () => {
       ) as Racing2ArtManifest;
       expect([art.ride, art.place]).toEqual([ride, place]);
       // Those on the water have it for a road; in a city the others see it too.
-      const { road, water, wheels, ...others } = RACING2_PICTURE_ROLES;
+      const { road, water, wheels, towers, ...others } = RACING2_PICTURE_ROLES;
+      // Its own sheet of things; a city of its own, which stands on towers only
+      // where it is in the air.
+      const city = place !== 'land';
+      expect(art.things!.list.length).toBeGreaterThanOrEqual(4);
+      expect(!!art.city).toBe(city);
+      expect(roles.includes(towers)).toBe(place === 'clouds');
       // And only what has wheels has a picture of them.
       const wheeled = RACING2_WHEELED.includes(ride);
       const pictures = { ...others, ...(wheeled ? { wheels } : {}) };
@@ -110,7 +118,7 @@ describe('a racing2 job on a local server (mock)', () => {
       if (!wheeled) expect(roles).not.toContain(wheels);
       for (const role of [
         ...Object.values(pictures),
-        ...(ride === 'jetski' ? [water] : [road, water]),
+        ...(ride === 'jetski' ? [water] : place === 'city' ? [road, water] : [road]),
         ...Object.values(RACING2_SKY_ROLES),
         ...Object.values(RACING2_MUSIC_ROLES),
         ...(['keyArt', 'storyIntro', 'storyBoss', 'storyVictory', 'storyDefeat'] as const),
@@ -162,6 +170,8 @@ describe('a racing2 job on a local server (mock)', () => {
         colors: art.colors,
         standIns: place === 'land' ? { inner: 'rock' } : {},
         recorded: true,
+        ...(city ? { city: art.city } : {}),
+        ...(art.liquid ? { liquid: art.liquid } : {}),
       });
       expect(noteOf('racing2')).toBeLessThan(pictureOf(ride === 'jetski' ? water : road));
       expect(told[noteOf('racing2Sky')]?.payload?.racing2Sky).toEqual(art.races.level1.sky);

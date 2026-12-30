@@ -16,7 +16,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { boardPicture, boardSize, racerBoard } from '../packages/server/src/assets/racing2-boards';
+import { boardPicture, boardSize } from '../packages/server/src/assets/racing2-boards';
 import { sharedPicture } from '../packages/server/src/assets/racing2-places';
 import { cutRacer, packRacers } from '../packages/server/src/assets/racing2-racers';
 import { racerPrompt } from '../packages/server/src/pipeline/racing2-prompts';
@@ -167,10 +167,9 @@ const free = (name: string) => {
 
 if (command === 'paint') {
   const name = what as 'robot' | keyof typeof PAINTINGS;
-  const board = racerBoard('kart', 'player');
   const said = racerPrompt(
     'kart',
-    board,
+    'player',
     {
       who: 'a small friendly robot',
       outfit:
@@ -180,7 +179,6 @@ if (command === 'paint') {
       colour: '#f2a03c',
     },
     'green',
-    true,
   );
   const robot = said
     .replace(

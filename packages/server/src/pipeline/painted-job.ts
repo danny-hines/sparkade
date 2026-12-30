@@ -67,7 +67,7 @@ export interface PaintedGame<World extends PaintedWorld, Paintings extends Paint
    * opened with, before all others (`DurablePipelineCalls.takesTurns`). */
   turn?(role: string): number;
   /** The mock provider's answer to one of its paintings, by the call's role. */
-  mockPainting(role: string, image?: Buffer): Promise<Buffer | null>;
+  mockPainting(role: string, image?: Buffer, prompt?: string): Promise<Buffer | null>;
   /** Stores each part as it is done, so the build screen can show it; the file
    * the game reads them by comes last. `has`: whether there is a file for that
    * role already, from a try or a cloud job's pass before this one.
@@ -302,7 +302,7 @@ function paintKit<World extends PaintedWorld>(
     if (mock) {
       await job.mockDelay?.(role);
       usage(ask, { costUsd: 0, failed: false });
-      const painting = await game.mockPainting(role, image);
+      const painting = await game.mockPainting(role, image, prompt);
       if (!painting) throw new Error(`The mock painter has no picture for ${role}`);
       return painting;
     }

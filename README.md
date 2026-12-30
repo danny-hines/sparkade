@@ -702,13 +702,42 @@ drives it. It is never in `ARCHETYPE_IDS`, and its settings work as shooter2's d
 | `racing2.openEarly`     | `SPARKADE_RACING2_OPEN_EARLY`     | `false`               | Marks the game ready once race 1 can be raced, and makes the rest while it is played.                                          |
 
 It is designed as a racing game, then one more text step says how they race (`hover`, `kart`,
-`moto`, `jetski` or `runner`) and where (`land`, `city`, `ship`, `clouds` or `space`), and describes
-the racers, the place and its three skies (`racing2-world.ts`). Any way of moving goes with any
-place. The player never gets the heavy body.
+`moto`, `jetski`, `runner` or `plane`) and where (`land`, `city`, `skycity`, `ship`, `clouds` or
+`space`), and describes the racers, the place and its three skies (`racing2-world.ts`). Any way of
+moving goes with any place. The player never gets the heavy body. A place the player named in so
+many words, or planes if they asked for them, is not left to that step (`racing2-asked.ts`).
+`skycity` is a city in the air: the game is stored as `clouds`, whose track it has.
 
-Everything is painted over the templates in `packages/generation/racing-guides`, recoloured to the
-game's own colours first: they hold the shapes, sizes and angles the 3D needs, so the painter only
-decides what things look like. Code then cuts the racers out and compares each with its template
+That step also makes the place the game's own (`pipeline/racing2-tailored.ts`), and the art manifest
+(`racing2Art`) carries what it said:
+
+- `city`: which kinds of building there are and how many of each, how high they stand, how wide the
+  streets are, how many signs hang on them and what crosses overhead. The 3D buildings come from it,
+  in the streets of a `city` (`racing2/city.ts`) and as skyscrapers round the track of a `skycity`
+  (`racing2/towers.ts`), wearing walls painted for them (`racing2Rock`, `racing2Towers`).
+- `things`: fourteen to eighteen things to pass, painted as one large sheet and cut apart
+  (`racing2Things`, `assets/racing2-things.ts`). `racing2/variety.ts` spaces them so that the same
+  one is not passed twice in a row.
+- `liquid`: what a river is made of (lava, slime, milk): its foam, its glow and how thick it is. Its
+  picture takes the place of the water's.
+
+A game that has them still stores every older picture, the sheet of six cut from the large one
+included, so a kiosk from before them plays it with a plainer place. Such a kiosk does not ask for
+them either, and nor does a job with `racing2.tailored: false` (`docs/releases.md`).
+
+A `plane` is the one way of moving with a height of its own (`racing2/flight.ts`): up climbs, down
+dives and gains speed, tunnels and bridges have a ceiling, and rings in the air push whoever flies
+through them. Kiosks before it say that they cannot fly one, and are never sent one
+(`docs/releases.md`).
+
+Almost everything is painted over the templates in `packages/generation/racing-guides`, recoloured to
+the game's own colours first: they hold the shapes, sizes and angles the 3D needs, so the painter only
+decides what things look like. The exceptions are the objects that stand or float beside the track,
+which a game invents, shapes and all, and the skies, whose template gives only light and colours. The
+text model is told what each spot is for (`job` in `pipeline/racing2-templates.ts`), the painter gets
+an empty sheet, and code finds the objects by their order and keeps each to the room its spot has, so
+that nothing reaches onto the road. Without the large sheet a game asks for the older one of six
+(`propsPicture`), and its template is the last resort. Code then cuts the racers out and compares each with its template
 (`assets/racing2-racers.ts`), takes the painted tread off the tyres of karts and motorcycles so that
 the game can draw one that rolls (`assets/racing2-wheels.ts`), and evens out the pictures that tile (`assets/racing2-places.ts`). The
 player is asked for up to three times and the job fails without them. Everything else is asked for

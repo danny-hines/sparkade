@@ -2,7 +2,13 @@
 // world are both laid along it, so that one can turn into the other under a
 // racer that never stops. Everything here is plain numbers: a worker lays the
 // game's land while the player drives (packages/web/src/test-track/land.ts).
-import type { Racing2Place, Racing2Ride, Racing2Sky } from '@sparkade/shared';
+import type {
+  Racing2City,
+  Racing2Liquid,
+  Racing2Place,
+  Racing2Ride,
+  Racing2Sky,
+} from '@sparkade/shared';
 import {
   COURSE_STYLES,
   courseFor,
@@ -29,11 +35,13 @@ export const roomCourse = (): Course => ({ ...makeCourse(FOUND, STYLE), seed: 21
 
 /** The settings of the game's place as it is laid here: level across, as the toy
  * track is, or the two would not meet. */
-export const roomSetting = (place: Racing2Place, light?: Racing2Sky['light']): Setting => ({
+export const roomSetting = ({ place, light, city, liquid }: Omit<LandAsk, 'what'>): Setting => ({
   ...SETTINGS[place],
   ...light,
   water: SETTINGS.land.water,
   bank: [0, 0],
+  ...(city ? { city } : {}),
+  ...(liquid ? { liquid } : {}),
 });
 
 /** What a worker is asked to lay: the track alone, which needs nothing but the
@@ -44,15 +52,19 @@ export interface LandAsk {
   place: Racing2Place;
   light?: Racing2Sky['light'];
   bodies?: Racing2Sky['bodies'];
+  /** Its own city, and what flows there, as in `Racing2ArtManifest`. */
+  city?: Racing2City;
+  liquid?: Racing2Liquid;
 }
 const NOTHING = { strips: [], solids: [], ground: null, props: [] };
 
-export function roomLay({ ride, place, light, bodies }: Omit<LandAsk, 'what'>): Lay {
+export function roomLay(ask: Omit<LandAsk, 'what'>): Lay {
+  const { ride, bodies } = ask;
   const way = ride === 'hover' ? null : WAYS[ride];
   return {
     half: way?.half ?? 4,
     surface: way?.surface ?? 'road',
-    setting: roomSetting(place, light),
+    setting: roomSetting(ask),
     ...(bodies ? { sky: bodies } : {}),
   };
 }

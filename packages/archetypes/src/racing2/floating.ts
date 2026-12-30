@@ -2,10 +2,15 @@
 // edges that bump a racer back, rings to fly through, and things drifting past
 // at every height. On water it is a river running through the air in a trough.
 import { buildDrift } from './drift';
-import { Faces, Writer, type Place } from './mesh';
+import { Faces, Writer, mix, type Place } from './mesh';
+import { litOf } from './city';
 import { buildGrid, buildTunnels, ringed, type Base, type Parts, type Prop } from './parts';
+import { buildTowers } from './towers';
 
 const GATE = 12;
+/** Where the painted trackside has its row of lamps, and its panels under it. */
+const LAMPS = [0.12, 0.41] as const;
+const PANELS = [0.46, 0.96] as const;
 const GATE_TINTS = [
   [0.5, 1.7, 2],
   [2, 1.5, 0.45],
@@ -16,6 +21,7 @@ export function buildFloating(base: Base): Parts {
   const { course, setting, deck, shore, lip, wet, rings, step, at, rough, next, light, least } =
     base;
   const { track } = course;
+  const { city } = setting;
 
   // --- the ribbon's edges, sides and underside
   const foot = wet ? -2 : 0;
@@ -53,39 +59,63 @@ export function buildFloating(base: Base): Parts {
 
   // --- rings to pass through
   const gates = new Faces(rings);
-  const SIDES = 14;
+  const glow = new Faces(rings);
+  const SIDES = 24;
   const radius = deck + 4;
+  /** The picture goes round this many times. */
+  const turns = 8;
   let count = 0;
   for (let r = 0; r < rings; r += GATE) {
     if (!course.inside('gates', r * step)) continue;
-    const tint = GATE_TINTS[count++ % GATE_TINTS.length]!;
+    // They wear the side of the track, lamps and all, each in a light of its own.
+    // A city's are lit in its colours: one, and then the other.
+    const light = city
+      ? litOf(count++ % 2 ? city.roof : city.lights)
+      : GATE_TINTS[count++ % GATE_TINTS.length]!;
+    const tint = light.map((v) => mix(1.3, v, 0.35)) as unknown as readonly [
+      number,
+      number,
+      number,
+    ];
     const spot = (k: number, wide: number, along: number): Place => {
       const a = (k / SIDES) * Math.PI * 2;
       return at(r * step + along, Math.sin(a) * radius * wide, 3 - Math.cos(a) * radius * wide);
     };
     for (let k = 0; k < SIDES; k++) {
       const dim = (by: number) => [tint[0] * by, tint[1] * by, tint[2] * by] as const;
-      const shine = k % 2 ? 1 : 0.62;
+      const [u, v] = [(k / SIDES) * turns, ((k + 1) / SIDES) * turns];
       gates.add(
         r,
         [
-          [spot(k, 1, -0.7), 0.1, 0.03],
-          [spot(k + 1, 1, -0.7), 0.4, 0.03],
-          [spot(k + 1, 0.88, -0.7), 0.4, 0.08],
-          [spot(k, 0.88, -0.7), 0.1, 0.08],
+          [spot(k, 1, -0.8), u, LAMPS[0]],
+          [spot(k + 1, 1, -0.8), v, LAMPS[0]],
+          [spot(k + 1, 0.86, -0.8), v, LAMPS[1]],
+          [spot(k, 0.86, -0.8), u, LAMPS[1]],
         ],
-        dim(shine),
+        dim(1),
       );
       gates.add(
         r,
         [
-          [spot(k, 0.88, -0.7), 0.1, 0.03],
-          [spot(k + 1, 0.88, -0.7), 0.4, 0.03],
-          [spot(k + 1, 0.88, 0.7), 0.4, 0.08],
-          [spot(k, 0.88, 0.7), 0.1, 0.08],
+          [spot(k, 0.86, -0.8), u, PANELS[0]],
+          [spot(k + 1, 0.86, -0.8), v, PANELS[0]],
+          [spot(k + 1, 0.86, 0.8), v, PANELS[1]],
+          [spot(k, 0.86, 0.8), u, PANELS[1]],
         ],
-        dim(0.45),
+        dim(0.7),
       );
+      // Two hoops of light, where the game has a picture that is only light.
+      for (const wide of city ? [1.015, 0.87] : [])
+        glow.add(
+          r,
+          [
+            [spot(k, wide, -0.86), 0, 0],
+            [spot(k + 1, wide, -0.86), 0, 0],
+            [spot(k + 1, wide - 0.022, -0.86), 0, 0],
+            [spot(k, wide - 0.022, -0.86), 0, 0],
+          ],
+          light,
+        );
     }
   }
 
@@ -104,19 +134,23 @@ export function buildFloating(base: Base): Parts {
     rim: setting.id === 'space' ? [1.1, 0.7, 2] : [1.7, 1.55, 1.75],
   });
 
-  const ground = setting.depth
-    ? buildGrid(base, {
-        drop: setting.depth,
-        skirt: 0,
-        over: 0,
-        height: (x, z) =>
-          (rough(x / 70, z / 70) - 0.5) * 34 + (rough(x / 30 + 50, z / 30) - 0.5) * 16,
-      }).ground
-    : null;
+  const towers = city && buildTowers(base, city);
+  const ground = towers
+    ? towers.ground
+    : setting.depth
+      ? buildGrid(base, {
+          drop: setting.depth,
+          skirt: 0,
+          over: 0,
+          height: (x, z) =>
+            (rough(x / 70, z / 70) - 0.5) * 34 + (rough(x / 30 + 50, z / 30) - 0.5) * 16,
+        }).ground
+      : null;
 
   // --- drifting things, thickest close by where they show how fast it all goes
-  const props: Prop[] = setting.roomy ? buildDrift(base) : [];
-  for (let s = 6; s < track.length && !setting.roomy; s += 7) {
+  const props: Prop[] = towers ? towers.props : setting.roomy ? buildDrift(base) : [];
+  const thick = !setting.roomy && !towers;
+  for (let s = 6; s < track.length && thick; s += 7) {
     if (course.inside('tunnel', s)) continue;
     for (const side of [-1, 1]) {
       const pick = next();
@@ -130,7 +164,7 @@ export function buildFloating(base: Base): Parts {
       props.push({ ...p, s, cell, size, flip: next() < 0.5, shade: 0.94 + next() * 0.16 });
     }
   }
-  for (let k = 0; k < 15 && !setting.roomy; k++) {
+  for (let k = 0; k < 15 && thick; k++) {
     const s = (k / 15) * track.length;
     const p = at(s, (next() < 0.5 ? -1 : 1) * (80 + next() * 170), -22 + next() * 80);
     if (least(p) < 60) continue;
@@ -139,7 +173,12 @@ export function buildFloating(base: Base): Parts {
   props.sort((a, b) => a.s - b.s);
   return {
     strips: [...tunnels.strips, { ...ringed(base, ribbon, cols), skin: 'rock', whole: true }],
-    solids: [gates.pack('rock'), ...tunnels.solids],
+    solids: [
+      ...(towers?.solids ?? []),
+      gates.pack('rock'),
+      ...(city ? [glow.pack('light')] : []),
+      ...tunnels.solids,
+    ],
     ground,
     props,
   };

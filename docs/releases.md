@@ -78,6 +78,13 @@ same place and by the same rule: no new file kind, but a kiosk build that names 
 For racing2 it is `SPARKADE_RACING2_KIOSKS` (with `SPARKADE_RACING2_GENERATION`), read in the same
 place and by the same rule: no new file kind, but a kiosk build that names `racing2`. It is the
 first type drawn in 3D (WebGL): check it on a real device of each kind before turning it on there.
+Planes came to racing2 later. A kiosk build that can fly them also lists `racing2planes`
+(`RACING2_PLANES`); for one that lists only `racing2` the site writes `racing2.planes: false` into
+the job's settings, and such a job never gets the `plane` ride. No switch is needed, and the site
+can be deployed before any kiosk. `racing2tailored` (`RACING2_TAILORED`) works the same way for
+cities, liquids and the large sheet of things a game makes its own (`racing2.tailored: false`):
+an older build could play such a game, but would show less than was painted for it. Anything else
+added to a type that older builds cannot play needs an entry of its own in the same way.
 
 For adventure2 it is `SPARKADE_ADVENTURE2_KIOSKS` (with `SPARKADE_ADVENTURE2_GENERATION`), read in
 the same place and by the same rule: no new file kind, but a kiosk build that names `adventure2`.

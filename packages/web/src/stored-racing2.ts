@@ -61,10 +61,19 @@ async function loadRace(
 async function loadArt(urlFor: UrlFor): Promise<{ art: Racing2Art; missing: Set<Racing2Race> }> {
   const picture = (what: Racing2Picture) =>
     loadPicture(addressOf(urlFor)(RACING2_PICTURE_ROLES[what]));
+  /** One the race can do without: a kiosk that took the game in before it knew
+   * of such pictures has the list that names it, but not the file. */
+  const extra = (what: Racing2Picture) =>
+    picture(what).catch((error: unknown) => {
+      console.warn(`this racing game has no ${what} here:`, error);
+      return null;
+    });
   const about = await loadList(urlFor);
   const race = (which: Racing2Race) => loadRace(about, which, urlFor);
   // Racers on the water have it for a road; in a city the others see it too.
   const afloat = about.ride !== 'hover' && WAYS[about.ride].surface === 'water';
+  // A city in the air stands on towers, which have a picture of their own.
+  const risen = !!about.city && about.place === 'clouds';
   const [
     road,
     water,
@@ -76,6 +85,8 @@ async function loadArt(urlFor: UrlFor): Promise<{ art: Racing2Art; missing: Set<
     craft,
     bits,
     pad,
+    towers,
+    things,
     level1,
     level2,
     level3,
@@ -90,6 +101,8 @@ async function loadArt(urlFor: UrlFor): Promise<{ art: Racing2Art; missing: Set<
     picture('racers'),
     picture('bits'),
     picture('pad'),
+    risen ? extra('towers') : null,
+    about.things ? extra('things') : null,
     race('level1'),
     race('level2'),
     race('level3'),
@@ -119,6 +132,10 @@ async function loadArt(urlFor: UrlFor): Promise<{ art: Racing2Art; missing: Set<
     craft,
     bits,
     pad,
+    ...(about.liquid ? { liquid: about.liquid } : {}),
+    ...(about.city && (towers || !risen) ? { city: about.city } : {}),
+    ...(towers ? { towers } : {}),
+    ...(about.things && things ? { things: { ...about.things, picture: things } } : {}),
   };
   return { art, missing };
 }

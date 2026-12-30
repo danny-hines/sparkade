@@ -517,7 +517,7 @@ describe('cloud generation boundary', () => {
     });
     expect(sent).toMatchObject({
       requestedArchetype: 'platformer',
-      playableArchetypes: Object.keys(runtimeArchetypes),
+      playableArchetypes: [...Object.keys(runtimeArchetypes), 'racing2planes', 'racing2tailored'],
       opensEarly: ['platformer2', 'shooter2', 'hshooter2', 'racing2', 'adventure2'],
     });
     expect(Object.keys(runtimeArchetypes)).toContain('platformer2');

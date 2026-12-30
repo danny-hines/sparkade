@@ -8,9 +8,12 @@
 //   the player's model sheet -> their portrait -> the same one, sad
 //   the track, the ground, the walls, the standing things; a sky for every race
 //
-// Every picture is painted over a packaged template, so a place that cannot be
-// painted is its recoloured template, and a rival its tinted model. Only the
-// player must be painted: without that there is no game.
+// Every picture but the objects is painted over a packaged template, so a place
+// that cannot be painted is its recoloured template, and a rival its tinted
+// model. Only the player must be painted: without that there is no game.
+//
+// A world with a city, a liquid and things of its own (racing2-tailored.ts) has
+// other pictures for them. Each that cannot be painted is what it is without.
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { WAYS } from '@sparkade/archetypes';
@@ -20,7 +23,6 @@ import {
   type DesignDoc,
   type Racing2ArtManifest,
   type Racing2Picture,
-  type Racing2Place,
   type Racing2Plan,
   type Racing2Race,
   type Racing2Ride,
@@ -29,6 +31,7 @@ import {
 } from '@sparkade/shared';
 import { normalizeKeyArt, prepareImageReference, type StoryArtRole } from '../assets/game-art';
 import {
+  BACKS,
   boardPicture,
   boardSize,
   racerBoard,
@@ -37,8 +40,12 @@ import {
 } from '../assets/racing2-boards';
 import {
   PAINTED_FOR,
+  PROP_CELLS,
   STANDS_IN,
+  emptySheet,
   guideSize,
+  laidAs,
+  liquidGuide,
   paintedSize,
   placeGuide,
   placePicture,
@@ -48,7 +55,11 @@ import {
   skyGuide,
   skyPicture,
   skySize,
+  wallsGuide,
+  wallsPicture,
+  wallsSize,
   type PlacePicture,
+  type Scenery,
   type SkyTurn,
 } from '../assets/racing2-places';
 import {
@@ -59,6 +70,7 @@ import {
   racerPortrait,
   type CutRacer,
 } from '../assets/racing2-racers';
+import { THINGS_PAINTED, thingsPicture, type ThingsSheet } from '../assets/racing2-things';
 import { mockModelSheet } from '../assets/character-pipelines/mock';
 import { bustFrom } from '../assets/sheet-avatar';
 import { bustOrNone, ownPortraits } from './own-portraits';
@@ -69,13 +81,18 @@ import {
   backFor,
   cardPrompt,
   coverPrompt,
+  liquidPrompt,
+  ownSkyPrompt,
   placePrompt,
   propsPrompt,
   racerPrompt,
   sheetPrompt,
   skyPrompt,
   surfaceOf,
+  thingsPrompt,
+  wallsPrompt,
 } from './racing2-prompts';
+import { cityOf, isWater, liquidOf, ownSky, rowsOf } from './racing2-tailored';
 import { RIVALS, type Racing2Person, type Racing2Rival, type Racing2World } from './racing2-world';
 import { started } from './shooter2-paint';
 
@@ -88,7 +105,9 @@ const CARD_DRAWN = { width: 840, height: 360 } as const;
 const COVER = { width: 1792, height: 1024 } as const;
 /** Paintings in a game when most are right at the first try, and a few more for
  * the ones that are not: the player's sheet, five racers, up to six pictures of
- * the place, three skies, the cover and four story cards make twenty. */
+ * the place, three skies, the cover and four story cards make twenty. A city or
+ * a liquid of its own is painted instead of the usual one, and so is the large
+ * sheet of things; only the towers of a city in the air are one more. */
 export const RACING2_PAINTINGS = 23;
 
 const RIVAL_LABELS: Record<Racing2Rival, string> = {
@@ -113,12 +132,12 @@ const SKY_TURNS: Record<Racing2Race, SkyTurn> = {
 };
 
 /** What is raced on; the riders of a jet ski have water for a road. */
-export function trackOf(ride: Racing2Ride, place: Racing2Place): Surface {
+export function trackOf(ride: Racing2Ride, place: Scenery): Surface {
   const surface = ride === 'hover' ? 'road' : WAYS[ride].surface;
   return surface === 'trail' && place !== 'land' ? 'road' : surface;
 }
 /** Every surface painted for a game. */
-export function surfacesOf(ride: Racing2Ride, place: Racing2Place): Surface[] {
+export function surfacesOf(ride: Racing2Ride, place: Scenery): Surface[] {
   const track = trackOf(ride, place);
   return [
     track,
@@ -150,7 +169,7 @@ async function paintPlayer(kit: Kit, sheet: Promise<Buffer>): Promise<CutRacer> 
     {
       role: `${PREFIX}player`,
       label: 'You',
-      prompt: racerPrompt(ride, board, player, back, true),
+      prompt: racerPrompt(ride, 'player', player, back),
       ...boardSize(board),
       image,
       references: [model],
@@ -170,7 +189,7 @@ async function paintRival(kit: Kit, slot: Racing2Rival): Promise<CutRacer> {
     {
       role: `${PREFIX}${slot}`,
       label: RIVAL_LABELS[slot],
-      prompt: racerPrompt(ride, board, rival, back, false),
+      prompt: racerPrompt(ride, body, rival, back),
       ...boardSize(board),
       image: await boardFor(kit, body, back),
     },
@@ -190,11 +209,30 @@ export interface RacersPicture {
 
 async function paintSurface(kit: Kit, name: Surface): Promise<Buffer> {
   const { world } = kit;
-  const { place } = world;
+  const { place, tailored } = world;
   const tones = surfaceOf(world, name);
-  const image = await kept(kit, `guide ${JSON.stringify([place, name, tones])}`, [], () =>
-    placeGuide(place, name, tones),
-  );
+  const guide = () =>
+    kept(kit, `guide ${JSON.stringify([place, name, tones])}`, [], () =>
+      placeGuide(place, name, tones),
+    );
+  const cut = (painting: Buffer) => placePicture(painting, place, name);
+  // The walls of its own city, laid out as every street's are.
+  if (name === 'rock' && place === 'city' && tailored?.city)
+    return orPlain(kit, await wallsAsk(kit, tailored.city, false), wallsCut(false), guide, cut);
+  if (name === 'water' && tailored && !isWater(tailored))
+    return orPlain(
+      kit,
+      {
+        role: `${PREFIX}liquid`,
+        label: 'What flows there',
+        prompt: liquidPrompt(world, tailored),
+        ...paintedSize(guideSize(place, name)),
+        image: await kept(kit, `liquid ${JSON.stringify(tones)}`, [], () => liquidGuide(tones)),
+      },
+      cut,
+      guide,
+    );
+  const image = await guide();
   return orPlain(
     kit,
     {
@@ -204,21 +242,82 @@ async function paintSurface(kit: Kit, name: Surface): Promise<Buffer> {
       ...paintedSize(guideSize(place, name)),
       image,
     },
-    (painting) => placePicture(painting, place, name),
+    cut,
     async () => image,
+  );
+}
+
+type OwnCity = NonNullable<NonNullable<Racing2World['tailored']>['city']>;
+/** Four buildings of its own city; `air`: towers without an end. */
+async function wallsAsk(kit: Kit, city: OwnCity, air: boolean) {
+  const colours = city.buildings.map(({ colour }) => colour);
+  return {
+    role: `${PREFIX}walls`,
+    label: 'The buildings',
+    prompt: wallsPrompt(kit.world, city, air),
+    ...paintedSize(wallsSize(air)),
+    image: await kept(kit, `walls ${JSON.stringify([air, colours])}`, [], () =>
+      wallsGuide(air, colours),
+    ),
+  };
+}
+const wallsCut = (air: boolean) => (painting: Buffer) => wallsPicture(painting, air);
+
+/** The towers a city in the air stands on; null in any other game, and where
+ * they cannot be painted: it is then the plain one, with nothing below. */
+async function paintTowers(kit: Kit): Promise<Buffer | null> {
+  const { place, tailored } = kit.world;
+  if (place !== 'skycity' || !tailored?.city) return null;
+  return painted(kit, await wallsAsk(kit, tailored.city, true), TRIES.other, wallsCut(true));
+}
+
+/** The many things of its own sheet; null in a game without one, and where it
+ * cannot be painted. */
+async function paintThings(kit: Kit): Promise<ThingsSheet | null> {
+  const { world } = kit;
+  const { place, tailored } = world;
+  if (!tailored) return null;
+  const back = backFor(...tailored.things.map(({ look }) => look));
+  const { width, height } = THINGS_PAINTED;
+  return painted(
+    kit,
+    {
+      role: `${PREFIX}things`,
+      label: LABELS.props,
+      prompt: thingsPrompt(world, tailored, back),
+      width,
+      height,
+      image: await sharp({ create: { width, height, channels: 3, background: BACKS[back] } })
+        .png()
+        .toBuffer(),
+    },
+    TRIES.other,
+    (painting) =>
+      thingsPicture(painting, place, back, rowsOf(place, tailored), streetLampOf(world)),
   );
 }
 
 /** A lamp's own light, in the lightest colour the first sky has. */
 const lampOf = ({ lamp, skies }: Racing2World) => (lamp === 'yes' ? skies.level1.glow : null);
+/** The glow is drawn round the first object of a street, the lamp itself. */
+const streetLampOf = (world: Racing2World) => (world.place === 'city' ? lampOf(world) : null);
 
+/** The one picture painted over nothing: its shapes are the game's own. */
 async function paintProps(kit: Kit): Promise<Buffer> {
-  const { world } = kit;
-  const { place } = world;
+  const { tailored } = kit.world;
+  const { place } = kit.world;
+  // The first thing of each kind, where it was to have more of them.
+  const world = {
+    ...kit.world,
+    objects: byName(
+      PROP_CELLS,
+      (cell) =>
+        tailored?.things.find(({ spot }) => spot === PROP_CELLS.indexOf(cell))?.look ??
+        kit.world.objects[cell],
+    ),
+  };
   const back = backFor(...Object.values(world.objects));
-  const image = await kept(kit, `props ${place} ${back}`, [], () => propsGuide(place, back));
-  // The glow is drawn round the first object of a street, the lamp itself.
-  const lamp = place === 'city' ? lampOf(world) : null;
+  const lamp = streetLampOf(world);
   return orPlain(
     kit,
     {
@@ -226,10 +325,10 @@ async function paintProps(kit: Kit): Promise<Buffer> {
       label: LABELS.props,
       prompt: propsPrompt(world, back),
       ...paintedSize(guideSize(place, 'props')),
-      image,
+      image: await emptySheet(place, back),
     },
     (painting) => propsPicture(painting, place, back, lamp),
-    async () => image,
+    () => propsGuide(place, back),
   );
 }
 
@@ -242,20 +341,23 @@ async function paintSky(kit: Kit, race: Racing2Race): Promise<SkyMade> {
   const { place } = world;
   const turn = SKY_TURNS[race];
   const tones = world.skies[race];
-  const image = await kept(kit, `sky ${JSON.stringify([place, tones, turn])}`, [], () =>
-    skyGuide(place, tones, turn),
-  );
+  const guide = (soft: boolean) =>
+    kept(kit, `sky ${JSON.stringify([place, tones, turn, soft])}`, [], () =>
+      skyGuide(place, tones, turn, soft),
+    );
+  // Its outlines are then the painter's own as well.
+  const own = !!world.tailored && ownSky(place);
   return orPlain(
     kit,
     {
       role: `${PREFIX}sky-${race}`,
       label: `The view of race ${race.slice(-1)}`,
-      prompt: skyPrompt(world, race),
+      prompt: own ? ownSkyPrompt(world, race) : skyPrompt(world, race),
       ...paintedSize(skySize(place)),
-      image,
+      image: await guide(own),
     },
     (painting) => skyPicture(painting, place, turn),
-    async () => image,
+    () => guide(false),
   );
 }
 
@@ -267,6 +369,9 @@ export interface Racing2Paintings {
   racers: Promise<RacersPicture>;
   surfaces: ReadonlyArray<{ picture: Racing2Picture; made: Promise<Buffer> }>;
   props: Promise<Buffer>;
+  /** Its own sheet of many things, and the towers of its city in the air. */
+  things: Promise<ThingsSheet | null>;
+  towers: Promise<Buffer | null>;
   skies: Record<Racing2Race, Promise<SkyMade>>;
   cover(): Promise<Buffer | null>;
   card(role: StoryArtRole): Promise<Buffer | null>;
@@ -300,6 +405,7 @@ export function paintRacing2(kit: Kit): Racing2Paintings {
       );
     })(),
   );
+  const things = started(paintThings(kit));
   const you = started(paintPlayer(kit, sheet));
   const rivals = byName(RIVALS, (slot) => started(paintRival(kit, slot)));
   const racers = started(
@@ -363,7 +469,9 @@ export function paintRacing2(kit: Kit): Racing2Paintings {
       picture: pictureName(name),
       made: started(paintSurface(kit, name)),
     })),
-    props: started(paintProps(kit)),
+    props: started(things.then((made) => made?.props ?? paintProps(kit))),
+    things,
+    towers: started(paintTowers(kit)),
     skies: byName(RACING2_RACES, (race) => started(paintSky(kit, race))),
     cover: () => scene('cover', 'The cover', coverPrompt(world), COVER, true, normalizeKeyArt),
     card: (role) =>
@@ -387,7 +495,7 @@ export function paintRacing2(kit: Kit): Racing2Paintings {
 }
 
 /** Pictures a place has none of its own of, and the one used for each. */
-export const standIns = (place: Racing2Place) =>
+export const standIns = (place: Scenery) =>
   Object.entries(STANDS_IN[place]) as [Racing2Picture, Racing2Picture][];
 export const packagedPictures = (): Record<'bits' | 'pad', Buffer> => ({
   bits: sharedPicture('bits'),
@@ -406,6 +514,18 @@ export function seedsOf({ title }: Pick<DesignDoc, 'title'>): Record<Racing2Race
 const mapColors = (world: Racing2World): string[] =>
   [world.player, ...RIVALS.map((slot) => world.rivals[slot])].map(({ colour }) => colour);
 
+/** What the game is told of its own city and of what flows there. `towers`:
+ * those of a city in the air are painted. */
+function ownPlace({ ride, place, tailored }: Racing2World, towers: boolean) {
+  if (!tailored) return {};
+  const { city } = tailored;
+  const flows = !isWater(tailored) && surfacesOf(ride, place).includes('water');
+  return {
+    ...(city && (towers || place !== 'skycity') ? { city: cityOf(city) } : {}),
+    ...(flows ? { liquid: liquidOf(tailored) } : {}),
+  };
+}
+
 /** What is known before anything is painted: for the building screen, whose
  * waiting room lays the game's track with it. */
 export const racing2Plan = (
@@ -414,11 +534,12 @@ export const racing2Plan = (
   recorded: boolean,
 ): Racing2Plan => ({
   ride: world.ride,
-  place: world.place,
+  place: laidAs(world.place),
   seeds,
   colors: mapColors(world),
   standIns: Object.fromEntries(standIns(world.place)),
   recorded,
+  ...ownPlace(world, true),
 });
 /** The rivals in the answer of the levels pass, whatever that is. */
 export function rivalNames(levels: unknown): string[] {
@@ -435,11 +556,13 @@ export function racing2Manifest(
   sheet: Racing2Sheet,
   skies: Readonly<Partial<Record<Racing2Race, Racing2Sky>> & { level1: Racing2Sky }>,
   seeds: Readonly<Record<Racing2Race, number>>,
+  own: { things?: ThingsSheet | null; towers?: boolean } = {},
 ): Racing2ArtManifest {
+  const { things, towers = false } = own;
   return {
     version: 1,
     ride: world.ride,
-    place: world.place,
+    place: laidAs(world.place),
     races: {
       level1: { seed: seeds.level1, sky: skies.level1 },
       level2: { seed: seeds.level2, ...(skies.level2 ? { sky: skies.level2 } : {}) },
@@ -450,6 +573,8 @@ export function racing2Manifest(
     // The wide cell is 1024 by 512, less what its neighbours could bleed into.
     wide: 0.498,
     colors: mapColors(world),
+    ...ownPlace(world, towers),
+    ...(things ? { things: { size: things.size, list: things.list } } : {}),
   };
 }
 
@@ -496,9 +621,58 @@ async function dressed(board: Buffer, colour: string): Promise<Buffer> {
     .toBuffer();
 }
 
+/** Six plain things on the empty sheet, each another shape. */
+async function mockObjects(sheet: Buffer): Promise<Buffer> {
+  const { width = 0, height = 0 } = await sharp(sheet).metadata();
+  const things =
+    '<path d="M4 1h2l1 8H3z" fill="#d8b46a"/><path d="M12 5a3 3 0 1 1 6 0l-2 1v3h-2V6z" fill="#5a8cc0"/><path d="M21 4h8v5h-8zM22 2h6l1 2h-8z" fill="#c8643c"/><circle cx="35" cy="5.5" r="3.5" fill="#e8e2d0"/><path d="M2 14h16l-4 4H6z" fill="#7a6a9a"/><path d="M34 11h2l1 8h-4z" fill="#c0c8d0"/>';
+  const drawing = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 40 20">${things}</svg>`;
+  return sharp(sheet)
+    .composite([{ input: Buffer.from(drawing) }])
+    .png()
+    .toBuffer();
+}
+
+/** As many plain things in each row of the empty sheet as its painter is asked
+ * for, each another shape and colour. */
+async function mockThings(sheet: Buffer, prompt: string): Promise<Buffer> {
+  const { width, height } = THINGS_PAINTED;
+  const rows = prompt.split(/^ROW \d+ /m).slice(1);
+  const high = height / rows.length;
+  let n = 0;
+  const things = rows.flatMap((row, y) => {
+    const said = row.split('\n').filter((line) => line.startsWith('  - '));
+    const spans = said.map((line) => (line.startsWith('  - twice as wide') ? 2 : 1));
+    const column = width / spans.reduce((sum, span) => sum + span, 0);
+    let x = 0;
+    return spans.map((span) => {
+      const [w, h] = [span * column * 0.62, high * 0.72];
+      const [left, top] = [(x + span * 0.19) * column, (y + 0.14) * high];
+      x += span;
+      const paint = `fill="hsl(${(n * 47) % 80},55%,${38 + ((n * 13) % 40)}%)"`;
+      const corner = [0, 0.5, 0.2][n++ % 3]!;
+      return `<path d="M${left + w * 0.3} ${top + h * 0.5}h${w * 0.4}v${h * 0.5}h${-w * 0.4}z" ${paint}/><rect x="${left}" y="${top}" width="${w}" height="${h * 0.6}" rx="${w * corner}" ${paint}/>`;
+    });
+  });
+  return sharp(sheet)
+    .composite([
+      {
+        input: Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${things.join('')}</svg>`,
+        ),
+      },
+    ])
+    .png()
+    .toBuffer();
+}
+
 /** The mock provider's answer to a racing2 painting, by the call's role: the
  * template itself, which is a finished if plain picture of everything. */
-export async function mockRacing2Painting(role: string, image?: Buffer): Promise<Buffer | null> {
+export async function mockRacing2Painting(
+  role: string,
+  image?: Buffer,
+  prompt = '',
+): Promise<Buffer | null> {
   if (!role.startsWith(PREFIX)) return null;
   const name = role.slice(PREFIX.length).replace(/-try\d+$/, '');
   if (name === 'sheet') return mockModelSheet(MODEL_SHEET_SIZE.width, MODEL_SHEET_SIZE.height);
@@ -506,5 +680,7 @@ export async function mockRacing2Painting(role: string, image?: Buffer): Promise
   if (name === 'cover') return plainScene(COVER);
   if (name.startsWith('card-')) return plainScene(CARD);
   if (!image) return null;
+  if (name === 'props') return mockObjects(image);
+  if (name === 'things') return mockThings(image, prompt);
   return TINTS[name] ? dressed(image, TINTS[name]) : image;
 }

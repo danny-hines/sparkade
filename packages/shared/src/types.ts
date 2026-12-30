@@ -1880,6 +1880,13 @@ export interface SparkadeConfig {
     /** Mark the game ready once race 1 can be raced, and make the rest while it
      * is played. Default false. */
     openEarly?: boolean;
+    /** Whether whoever plays its games can fly planes. Absent means yes; a
+     * cloud host writes false for the job of a kiosk that does not say so
+     * (`RACING2_PLANES`). */
+    planes?: boolean;
+    /** The same for a game with a city, a sheet of things and a liquid of its
+     * own (`RACING2_TAILORED`). */
+    tailored?: boolean;
   };
   /** Server-only adventure2 generation settings; absent means all defaults.
    * Read ONLY through packages/server/src/pipeline/adventure2-settings.ts. */

@@ -2,7 +2,13 @@
 // surrounds the track, and any theme a player dreams up is one of them with its
 // own paintings: a night market is a street, a whale is an inside, rooftops are
 // floating. Any way of moving can race in any of them.
-import { RACING2_PLACES, type Racing2Place } from '@sparkade/shared';
+import {
+  RACING2_PLACES,
+  type Racing2City,
+  type Racing2Liquid,
+  type Racing2Place,
+  type Racing2Thing,
+} from '@sparkade/shared';
 
 export type Kind = 'open' | 'street' | 'inside' | 'floating';
 export type SettingId = Racing2Place;
@@ -44,7 +50,14 @@ export interface Setting {
   /** What floats past is kept apart: a few large things, each on its own, with
    * emptiness between. Left out, it drifts by thick and fast, as clouds do. */
   roomy?: true;
+  /** What a game brings of its own, on top of its paintings: how its city is
+   * built, the many things of its sheet, and what flows there. */
+  city?: Racing2City;
+  things?: readonly Racing2Thing[];
+  liquid?: Racing2Liquid;
 }
+/** What flows unless a game says otherwise. */
+export const PLAIN_WATER: Racing2Liquid = { foam: [1.06, 1.14, 1.16], glow: 0, thick: 0 };
 
 /** Room past the edge of the track before the wall, where there is ground. */
 export const EDGE = 2.6;

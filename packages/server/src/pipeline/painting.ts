@@ -144,17 +144,19 @@ export async function needed<T>(
   return made;
 }
 
-/** The plain drawn one when the painter's cannot be used. */
+/** The plain drawn one when the painter's cannot be used; `cutPlain` where that
+ * is cut in another way. */
 export async function orPlain<T>(
   kit: PaintKit,
   ask: PaintAsk,
   cut: (painting: Buffer) => Promise<T>,
   plain: () => Promise<Buffer>,
+  cutPlain = cut,
 ): Promise<T> {
   const made = await painted(kit, ask, TRIES.other, cut);
   if (made !== null) return made;
   kit.note(`${ask.label}: drawn plainly instead`);
-  return cut(await plain());
+  return cutPlain(await plain());
 }
 
 /** `make`'s result, kept: a cloud job goes over all of it again in every pass.

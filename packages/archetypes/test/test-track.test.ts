@@ -1,6 +1,6 @@
 // The test track's rules, its floor, and the game's land laid along it.
 import { describe, expect, it } from 'vitest';
-import type { Racing2Place, Racing2Ride } from '@sparkade/shared';
+import type { Racing2City, Racing2Place, Racing2Ride } from '@sparkade/shared';
 import { buffersOf, layRoomLand, raceMap, roomCourse, roomLay } from '../src/test-track/course';
 import { floorLay } from '../src/test-track/floor';
 import { racerCut, lookCut } from '../src/test-track/looks';
@@ -184,6 +184,31 @@ describe('the game laid along it', () => {
     expect(there.props).toEqual(here.props);
     expect(there.deck).toBe(here.deck);
     expect(there.at(100, 2, 0)).toEqual(here.at(100, 2, 0));
+  });
+
+  it.each(['city', 'clouds'] as const)('is a city of its own from a worker: %s', (place) => {
+    const city: Racing2City = {
+      buildings: (['flat', 'steps', 'gable', 'spire'] as const).map((top, n) => ({
+        share: 1 + (n % 3),
+        top,
+        tall: 0.8 + n * 0.2,
+      })),
+      rise: 'towering',
+      width: 'narrow',
+      signs: 'many',
+      across: 'bridges',
+      roof: '#4a5470',
+      lights: '#ffc878',
+    };
+    const ask = { ride: 'moto' as const, place, city };
+    const around = layRoomLand({ what: 'around', ...ask });
+    const skins = new Set(around.solids.map(({ skin }) => skin));
+    expect(skins).toContain('light');
+    expect(skins.has('towers')).toBe(place === 'clouds');
+    const here = buildLand(roomCourse(), roomLay(ask));
+    expect(buildLand(roomCourse(), roomLay(ask), around).props).toEqual(here.props);
+    // No piece has more corners than one can be drawn with.
+    for (const { vertices } of here.solids) expect(vertices).toBeLessThanOrEqual(65_536);
   });
 
   it('meets the toy track: both are at the same height all the way', () => {

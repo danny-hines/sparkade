@@ -1,10 +1,13 @@
 import { mockRacingLocomotionSource } from './racing-mock';
-import { platformerPropBoardLayout } from './platformer-prop';
-import { PLATFORMER_FIXTURE_BOARD } from './platformer-fixture';
+import { PLATFORMER_BOSS_SHEET } from './platformer-boss';
+import { PLATFORMER_ENEMY_SHEET } from './platformer-enemy';
+import { platformerItemSheet, platformerPropBoardLayout } from './platformer-prop';
+import { GENERATED_PLATFORMER_FIXTURES, PLATFORMER_FIXTURE_BOARD } from './platformer-fixture';
 import sharp, { type OverlayOptions } from 'sharp';
 import { FIGHTER_POSES, type FighterPose, type GameSpec } from '@sparkade/shared';
 import { fighterArtDirectionPrompt } from './fighter-art-direction';
 import { PAINTED_PICTURE_LOOK, type SpriteStyle } from './sprite-style';
+import { STORY_CARDS, STORY_SHEET } from './story-sheet';
 import {
   ADVENTURE_ENEMY_BOARD_SIZE,
   GENERATED_ADVENTURE_ENEMIES,
@@ -40,6 +43,7 @@ import {
 
 export const KEY_ART_PROMPT_VERSION = 'key-art-v6';
 export const STORY_ART_PROMPT_VERSION = 'story-scenes-v4';
+export const STORY_SHEET_PROMPT_VERSION = 'story-sheet-v1';
 export const KEY_ART_SIZE = { width: 480, height: 270 } as const;
 export const STORY_ART_SIZE = { width: 420, height: 180 } as const;
 export const KEY_ART_ASPECT_HINT = '1792x1024';
@@ -208,7 +212,8 @@ const techniqueOf = (style: SpriteStyle) =>
   style === 'painted' ? 'painting technique' : 'pixel-art technique';
 
 /** For an image model that paints the cover's hero small unless told a size
- * (its profile's `art.spelledOut`). */
+ * (its profile's `art.spelledOut`). Not for a game with a craft, which stands
+ * beside its pilot and is larger. */
 const LARGE_COVER_HERO =
   "The player hero is the clear central focal point, large and close to the viewer: standing, running or leaping, the whole figure from hair to shoes fills about three quarters of the picture's height, with the face big enough to read at a glance. Everything else is clearly smaller or farther away.";
 
@@ -250,7 +255,7 @@ export function buildKeyArtPrompt(
     style === 'painted'
       ? `${PAINTED_PICTURE_LOOK} Expressive characters and a richly detailed, fully painted world.`
       : 'Polished 16-bit console-game illustration: deliberate pixel clusters, crisp silhouettes, expressive characters, rich environmental detail, and cohesive limited colors. It should feel like premium SNES-era box art rendered by a master pixel artist.',
-    `Landscape composition designed to survive a wide banner presentation. Keep every complete face, head, hairstyle, headwear, and essential action inside the middle 60% of the image height; reserve the outer 20% at both the top and bottom for expendable scenery only. ${spelledOut ? LARGE_COVER_HERO : 'Keep the player as the clear central focal point.'} No UI, screenshot frame, arcade cabinet, text, letters, title, logo, caption, watermark, signature, border, photorealism, blur, or 3D render.`,
+    `Landscape composition designed to survive a wide banner presentation. Keep every complete face, head, hairstyle, headwear, and essential action inside the middle 60% of the image height; reserve the outer 20% at both the top and bottom for expendable scenery only. ${spelledOut && !playerCraft ? LARGE_COVER_HERO : 'Keep the player as the clear central focal point.'} No UI, screenshot frame, arcade cabinet, text, letters, title, logo, caption, watermark, signature, border, photorealism, blur, or 3D render.`,
   ].join(' ');
 }
 
@@ -283,11 +288,51 @@ export function buildKeyArtPolicyFallbackPrompt(
     artDirectionBrief(spec),
     playerCraft ? keyArtFallbackCraftBrief(spec, playerCraft, hasPlayerPhoto) : racingCharacterBrief(spec),
     `Create polished landscape key art for a colorful ${spec.archetype} game world using this limited palette: ${spec.palette.join(', ')}.`,
-    `Use a calm, adventurous composition with the player character as the central focal point. Keep every complete face, head, hairstyle, and headwear inside the middle 60% of the image height; reserve the outer 20% at both the top and bottom for expendable scenery only.${spelledOut ? ` ${LARGE_COVER_HERO}` : ''}`,
+    `Use a calm, adventurous composition with the player character as the central focal point. Keep every complete face, head, hairstyle, and headwear inside the middle 60% of the image height; reserve the outer 20% at both the top and bottom for expendable scenery only.${spelledOut && !playerCraft ? ` ${LARGE_COVER_HERO}` : ''}`,
     style === 'painted'
       ? PAINTED_PICTURE_LOOK
       : 'Premium 16-bit console illustration with crisp pixel clusters, clear silhouettes, and rich environmental detail.',
     'No text, letters, title, logo, caption, UI, watermark, signature, border, photorealism, blur, or 3D render.',
+  ].join(' ');
+}
+
+/** What happens in a story scene, in the game's own words. */
+const storyBeat = (spec: GameSpec, role: StoryArtRole): string =>
+  role === 'intro'
+    ? `Opening scene: ${clean(spec.story.intro.join(' '))}`
+    : role === 'boss'
+      ? `Boss confrontation with ${clean(spec.boss.name)}: ${clean(spec.story.bossIntro)}`
+      : role === 'victory'
+        ? `Victory scene: ${clean(spec.story.victory.join(' '))}`
+        : `Defeat scene: ${clean(spec.story.defeat.join(' '))}`;
+
+const MOOD: Record<StoryArtRole, string> = {
+  intro: 'Establish the world and the player hero with a clear narrative focal point.',
+  boss: 'Frame the player hero and villain facing one another with immediate danger and a strong scale contrast.',
+  victory: 'Make the outcome unmistakably triumphant and emotionally warm.',
+  defeat:
+    'Show a clear but family-friendly setback. The player hero should look upset, worried, disappointed, or sad in a way that fits the defeat beat, while still recognizably themselves. No wounds, gore, death, humiliation, or cruelty.',
+};
+
+/** The four story scenes of a painted platformer in one picture, which
+ * `cutStorySheet` cuts apart. */
+export function buildStorySheetPrompt(
+  spec: GameSpec,
+  heroConcept?: string,
+  spelledOut = false,
+): string {
+  const places = ['FIRST', 'SECOND', 'THIRD', 'FOURTH'] as const;
+  return [
+    'STORY SHEET: exactly FOUR separate landscape story illustrations from one game, stacked in ONE tall picture, all of the same height. Each is as wide as the whole picture and just under a quarter of its height. Three straight solid pure black horizontal bars, running from edge to edge, part them.',
+    'The reference key art is the immutable visual bible of the game.',
+    `In all four preserve the exact same adult player hero identity—including apparent age, facial geometry, eye size and spacing, nose, mouth, jaw, skin tone, hairline, hairstyle, facial hair, glasses, headwear, and other head accessories—plus costume, villain design, palette, ${techniqueOf('painted')}, and world. Never remove a cap or invent hair hidden by it, including in rear views. The hero looks the same and is drawn by the same hand in every scene, and so is the villain wherever ${clean(spec.boss.name)} appears; only pose, expression and place change.${spelledOut ? ` ${SAME_CAST}` : ''}`,
+    wardrobeBrief(heroConcept ?? spec.meta.heroConcept),
+    ...STORY_CARDS.map(
+      (role, n) => `${places[n]} PICTURE FROM THE TOP. ${storyBeat(spec, role)} ${MOOD[role]}`,
+    ),
+    `${PAINTED_PICTURE_LOOK} Stylize the rendering, not the adult anatomy: no de-aging, oversized anime eyes, rounded childlike face, chibi proportions, or generic mascot features. In each picture the hero is large, about half its height or more, with the whole head inside it; keep faces and the main action away from its edges.`,
+    'Each picture is one complete scene that fills its own strip to both sides. Nothing reaches over a black bar into another picture. No comic panels inside a scene, no white gutters, no frame round the sheet.',
+    'No text, letters, title, logo, caption, speech bubble, UI, watermark, signature, photorealism, blur, or 3D render.',
   ].join(' ');
 }
 
@@ -301,14 +346,7 @@ export function buildStoryArtPrompt(
   spelledOut = false,
 ): string {
   const canonicalHeroConcept = heroConcept ?? spec.meta.heroConcept;
-  const beat =
-    role === 'intro'
-      ? `Opening scene: ${clean(spec.story.intro.join(' '))}`
-      : role === 'boss'
-        ? `Boss confrontation with ${clean(spec.boss.name)}: ${clean(spec.story.bossIntro)}`
-        : role === 'victory'
-          ? `Victory scene: ${clean(spec.story.victory.join(' '))}`
-          : `Defeat scene: ${clean(spec.story.defeat.join(' '))}`;
+  const beat = storyBeat(spec, role);
   return [
     gameplayHeroReference
       ? 'The TOP PANEL of the reference board is the immutable key-art world and story bible. The BOTTOM PANEL is the exact selected gameplay hero: use it as head identity, head accessories, and neck-down wardrobe truth. Create a new landscape story illustration from the same game. Preserve the same person and outfit at story-art scale; never invent or remove glasses, headwear, hair, facial hair, or another head accessory. Do not copy the panel layout or dark reference background.'
@@ -326,12 +364,12 @@ export function buildStoryArtPrompt(
         : `The hero may use the canonical ${clean(spec.combatKit.primary.name)} and ${clean(spec.combatKit.secondary.name)} appropriate to this story beat; never replace them with generic fantasy gear.`
       : '',
     role === 'boss'
-      ? 'Frame the player hero and villain facing one another with immediate danger and a strong scale contrast.'
+      ? MOOD.boss
       : role === 'victory'
-        ? 'Make the outcome unmistakably triumphant and emotionally warm.'
+        ? MOOD.victory
         : role === 'defeat'
-          ? 'Show a clear but family-friendly setback. The player hero should look upset, worried, disappointed, or sad in a way that fits the defeat beat, while still recognizably themselves. No wounds, gore, death, humiliation, or cruelty.'
-          : 'Establish the world and the player hero with a clear narrative focal point.',
+          ? MOOD.defeat
+          : MOOD.intro,
     `${style === 'painted' ? PAINTED_PICTURE_LOOK : 'Polished 16-bit console illustration with crisp deliberate pixel clusters and readable silhouettes.'} Stylize the rendering, not the adult anatomy: no de-aging, oversized anime eyes, rounded childlike face, chibi proportions, or generic mascot features. Keep faces and the main action away from the extreme edges.`,
     'No text, letters, title, logo, caption, speech bubble, UI, watermark, signature, border, photorealism, blur, or 3D render.',
   ].join(' ');
@@ -492,6 +530,68 @@ async function normalizeLandscape(image: Buffer, width: number, height: number):
     .toBuffer();
 }
 
+/** Stand-ins for the sheets of a painted platformer; null for any other prompt. */
+async function mockPlatformerSheet(prompt: string): Promise<Buffer | null> {
+  if (prompt.startsWith('STORY SHEET:')) {
+    const { width, height } = STORY_SHEET;
+    const each = Math.round(height / STORY_CARDS.length);
+    const cards = await Promise.all(
+      STORY_CARDS.map(async (role, n) => ({
+        input: await sharp(await mockGeneratedImage(`Story scene ${role}`))
+          .resize(width, each - 24, { fit: 'cover' })
+          .png()
+          .toBuffer(),
+        left: 0,
+        top: n * each,
+      })),
+    );
+    return sharp({ create: { width, height, channels: 3, background: '#000000' } })
+      .composite(cards)
+      .png()
+      .toBuffer();
+  }
+  const named = (pattern: RegExp) => [...prompt.matchAll(pattern)].map((match) => match.slice(1));
+  const sheet = prompt.startsWith('PLATFORMER ENEMY SHEET:')
+    ? { ...PLATFORMER_ENEMY_SHEET, at: named(/enemy role (\w+):/g).map(([role], n) => ({ role, n })) }
+    : prompt.startsWith('PLATFORMER BOSS SHEET:')
+      ? { ...PLATFORMER_BOSS_SHEET, at: [0, 1, 2].map((n) => ({ role: 'boss', n })) }
+      : null;
+  const items = prompt.startsWith('PLATFORMER ITEM SHEET:')
+    ? named(/ell (\d+) \(row[^)]*\), asset role (\w+):/g).map(([n, role]) => ({
+        role,
+        n: Number(n) - 1,
+      }))
+    : [];
+  const drawn =
+    sheet ??
+    (items.length
+      ? { ...platformerItemSheet(items.length - GENERATED_PLATFORMER_FIXTURES.length), at: items }
+      : null);
+  if (!drawn) return null;
+  const wide = drawn.width / drawn.columns;
+  const tall = drawn.height / drawn.rows;
+  // A little stouter than the stand-in is alone, which is barely wide enough
+  // for an enemy.
+  const across = Math.floor(Math.min(wide, tall) * 0.8);
+  const down = Math.floor(Math.min(wide, tall) * 0.65);
+  const figures = await Promise.all(
+    drawn.at.map(async ({ role, n }) => ({
+      input: await sharp(await mockGeneratedImage(`One isolated ${role} sprite on #00ff00`))
+        .resize(across, down, { fit: 'fill' })
+        .png()
+        .toBuffer(),
+      left: Math.floor(((n % drawn.columns) + 0.5) * wide - across / 2),
+      top: Math.floor((Math.floor(n / drawn.columns) + 0.5) * tall - down / 2),
+    })),
+  );
+  return sharp({
+    create: { width: drawn.width, height: drawn.height, channels: 4, background: '#00ff00' },
+  })
+    .composite(figures)
+    .png()
+    .toBuffer();
+}
+
 /** Deterministic binary fixture used only when the whole app runs with the mock
  * provider. It exercises the exact normalization/manifest/runtime path without
  * pretending that a local placeholder came from Muse Image. Racing fixtures
@@ -518,6 +618,8 @@ export async function mockGeneratedImage(prompt: string): Promise<Buffer> {
       .png()
       .toBuffer();
   }
+  const sheet = await mockPlatformerSheet(prompt);
+  if (sheet) return sheet;
   if (prompt.startsWith('PLATFORMER FIXTURE BOARD:')) {
     // Three objects of unequal width with green between them, as a painter gives.
     const { width, height } = PLATFORMER_FIXTURE_BOARD;

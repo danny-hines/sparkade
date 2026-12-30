@@ -8,6 +8,7 @@ import sharp from 'sharp';
 import {
   FighterPoseImageError,
   processGeneratedFighterPose,
+  type MaskedSpriteImage,
   type ProcessedFighterPose,
 } from './fighter-pose';
 import { PAINTED_SPRITE_LOOK } from './sprite-style';
@@ -42,7 +43,7 @@ export interface PlatformerFixturePromptOptions {
   colors: string;
 }
 
-const FIXTURE_DIRECTION: Record<GeneratedPlatformerFixture, string> = {
+export const FIXTURE_DIRECTION: Record<GeneratedPlatformerFixture, string> = {
   exitGate:
     'the way out of a level. Design one tall freestanding doorway, portal, archway or gate native to this world, about twice as tall as it is wide, seen straight from the front, standing on its own flat base. Its centre is open or softly glowing so it reads at a glance as the exit.',
   checkpoint:
@@ -74,7 +75,7 @@ export function buildPlatformerFixtureBoardPrompt(options: PlatformerFixtureProm
 
 /** Key and normalize one painted fixture onto its fixed canvas. */
 export async function processGeneratedPlatformerFixture(
-  image: Buffer,
+  image: Buffer | MaskedSpriteImage,
   role: GeneratedPlatformerFixture,
 ): Promise<ProcessedFighterPose> {
   const { width, height } = PLATFORMER_FIXTURE_PX[role];

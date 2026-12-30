@@ -46,12 +46,16 @@ export const PAINTED_PORTRAIT_SIZE = PORTRAIT_SIZE * 2;
 export const GENERATED_PORTRAIT_PROMPT_VERSION = 'generated-portrait-v6';
 export const GENERATED_DEFEAT_PORTRAIT_PROMPT_VERSION = 'generated-defeat-portrait-v6';
 
-function boardInstruction(layout: LikenessImageGenerationOptions['referenceLayout']): string {
+function boardInstruction(
+  layout: LikenessImageGenerationOptions['referenceLayout'],
+  style?: SpriteStyle,
+): string {
   if (layout === 'adventure-hero-board') {
     return 'Use the attached labeled Adventure hero board. TOP LEFT is the exact player photo and immutable neck-up likeness truth. TOP RIGHT is the canonical key-art hero and immutable portrait rendering-style and wardrobe truth. BOTTOM is the selected gameplay hero and immutable costume, palette, and body-proportion truth.';
   }
   if (layout === 'game-hero-board') {
-    return 'Use the attached labeled game hero board. LEFT is the exact player photo and immutable neck-up likeness truth. RIGHT is the canonical key art and immutable rendering-style, palette, and wardrobe truth. Render only the player portrait; do not copy the board layout, other characters, or scenery.';
+    // A painted game's board has no words on it (buildCharacterArtReference).
+    return `Use the attached ${style === 'painted' ? 'board of two pictures side by side' : 'labeled game hero board'}. LEFT is the exact player photo and immutable neck-up likeness truth. RIGHT is the canonical key art and immutable rendering-style, palette, and wardrobe truth. Render only the player portrait; do not copy the board layout, other characters, or scenery.`;
   }
   return '';
 }
@@ -135,7 +139,7 @@ export async function generatePortrait(
   options: LikenessImageGenerationOptions = {},
 ): Promise<Buffer> {
   const adventureBoard = options.referenceLayout === 'adventure-hero-board';
-  const board = boardInstruction(options.referenceLayout);
+  const board = boardInstruction(options.referenceLayout, options.style);
   const prompt = [
     board ||
       `Redraw the person in this photo as a ${options.style === 'painted' ? 'hand-painted' : '16-bit pixel-art arcade'} video-game character —`,
@@ -175,7 +179,7 @@ export async function generateDefeatPortrait(
       : 'The person is not wearing eyewear. Do not add glasses, sunglasses, goggles, lenses, or frames.'
     : 'Preserve accessories exactly as visibly shown in the reference photo. Add no accessory that is absent.';
   const adventureBoard = options.referenceLayout === 'adventure-hero-board';
-  const board = boardInstruction(options.referenceLayout);
+  const board = boardInstruction(options.referenceLayout, options.style);
   const prompt = [
     board ||
       `Redraw the exact person in this photo as a ${options.style === 'painted' ? 'hand-painted' : '16-bit pixel-art arcade'} video-game character —`,

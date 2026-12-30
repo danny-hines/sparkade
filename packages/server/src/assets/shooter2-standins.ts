@@ -4,6 +4,7 @@
 // paid call; and an effect the real painter could not paint (a mine, a blast)
 // is taken from here, so one bad picture never costs the game.
 import sharp from 'sharp';
+import { CARD_BAR, CARD_SHEET } from './shooter2-cards';
 import { SHEET_SIZES } from './shooter2-cast';
 import { LOOP_HEIGHT, STRIP_HEIGHT, STRIP_WIDTH } from './shooter2-ground';
 
@@ -278,6 +279,38 @@ async function ground(size: Size, image?: Buffer): Promise<Buffer> {
     .toBuffer();
 }
 
+const scene = (sun = '#e8b45a') =>
+  `<circle cx="1300" cy="300" r="130" fill="${sun}"/><path d="M0 600 Q900 470 1792 600 V768 H0Z" fill="#2c2438"/>${at(1100, 480, inked('<path d="M0 -110 L170 90 L0 40 L-170 90Z" fill="#e58a2c"/>'), 1.4)}`;
+
+/** Three scenes as one picture, each with a sun of its own, and black bars
+ * between them. */
+const cards = async (): Promise<Buffer> => {
+  const { width, height } = CARD_SHEET;
+  const tall = (height - 2 * CARD_BAR) / 3;
+  const scenes = await Promise.all(
+    ['#e8b45a', '#f4e3a0', '#8fa6c4'].map(async (sun) =>
+      sharp(await svg({ width: 1792, height: 768 }, '#1c2c40', scene(sun)))
+        .resize(width, tall, { fit: 'fill' })
+        .png()
+        .toBuffer(),
+    ),
+  );
+  return sharp({ create: { width, height, channels: 3, background: '#000000' } })
+    .composite(scenes.map((input, n) => ({ input, left: 0, top: n * (tall + CARD_BAR) })))
+    .png()
+    .toBuffer();
+};
+
+/** Somebody's head and shoulders on the plain ground a portrait has. */
+const portrait = () =>
+  svg(
+    { width: 1024, height: 1024 },
+    '#0d1d31',
+    inked(
+      '<path d="M150 1024 Q180 760 512 740 Q844 760 874 1024Z" fill="#2a8f8c"/><rect x="430" y="640" width="164" height="150" fill="#c98f63"/><ellipse cx="512" cy="440" rx="230" ry="290" fill="#d9a072"/><path d="M282 400 Q300 130 512 130 Q724 130 742 400 Q620 300 512 300 Q404 300 282 400Z" fill="#4a2f22"/><circle cx="425" cy="450" r="22" fill="#241820"/><circle cx="599" cy="450" r="22" fill="#241820"/><path d="M430 600 Q512 640 594 600" fill="none"/>',
+    ),
+  );
+
 /** The part of a role's name before its number of tries: `fleet-level2-1`. */
 export type StandIn =
   | 'ship'
@@ -295,7 +328,9 @@ export type StandIn =
   | 'wreck'
   | 'ground'
   | 'loop'
-  | 'card';
+  | 'card'
+  | 'cards'
+  | 'portrait';
 
 /** The stand-in for a painting; `image` is what the painter was given to paint
  * over, for those that have one. */
@@ -333,11 +368,11 @@ export async function standInPainting(name: StandIn, image?: Buffer): Promise<Bu
     case 'loop':
       return ground({ width: STRIP_WIDTH, height: LOOP_HEIGHT }, image);
     case 'card':
-      return svg(
-        { width: 1792, height: 768 },
-        '#1c2c40',
-        `<circle cx="1300" cy="300" r="130" fill="#e8b45a"/><path d="M0 600 Q900 470 1792 600 V768 H0Z" fill="#2c2438"/>${at(1100, 480, inked('<path d="M0 -110 L170 90 L0 40 L-170 90Z" fill="#e58a2c"/>'), 1.4)}`,
-      );
+      return svg({ width: 1792, height: 768 }, '#1c2c40', scene());
+    case 'cards':
+      return cards();
+    case 'portrait':
+      return portrait();
   }
 }
 

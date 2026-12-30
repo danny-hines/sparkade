@@ -8,7 +8,7 @@
 /** What level 1 is opened with, then what other pictures are painted after (the
  * boss, after the story's picture of it). */
 const TURNS = [
-  /^(level$|boss$|keyArt$|portrait$|storyIntro$|hero-repaint|platformer2-terrain-level-1$|platformerBackdropLevel1$|platformer-(enemy|prop|fixture)-)/,
+  /^(level$|boss$|keyArt$|portrait$|storyIntro$|story-sheet$|hero-repaint|platformer2-terrain-level-1$|platformerBackdropLevel1$|platformer-(enemy|prop|fixture|item)-)/,
   /^storyBoss$/,
 ];
 

@@ -17,9 +17,77 @@ export class UnusablePaintingError extends Error {
   }
 }
 
+/** How near the colour behind the figures a pixel is of it, per channel. */
+const SAME_GREEN = 26;
+/** How far from it its light reaches into a figure's edge, in pixels. */
+const GREEN_EDGE = 2;
+
+/** The one flat green a picture was painted on, read off its edges; null when
+ * they are not one green. */
+function greenBehind(data: Buffer, w: number, h: number): [number, number, number] | null {
+  const edge: number[] = [];
+  for (let x = 0; x < w; x += 4) edge.push(w + x, (h - 2) * w + x);
+  for (let y = 0; y < h; y += 4) edge.push(y * w + 1, y * w + w - 2);
+  const middle = [0, 1, 2].map(
+    (c) => edge.map((p) => data[p * 3 + c]!).sort((a, b) => a - b)[edge.length >> 1]!,
+  ) as [number, number, number];
+  const [r, g, b] = middle;
+  if (g < r + 50 || g < b + 50) return null;
+  const same = edge.filter((p) =>
+    middle.every((value, c) => Math.abs(data[p * 3 + c]! - value) <= SAME_GREEN),
+  );
+  return same.length >= edge.length * 0.7 ? middle : null;
+}
+
+/** A picture asked for on #00ff00 that was painted on a duller green (2 of 305,
+ * 2026-12-29: the cutter took most of it away and left a green rim) with that
+ * green put right. Any other picture comes back as it is. */
+export async function onPureGreen(picture: Buffer): Promise<Buffer> {
+  const { data, info } = await sharp(picture)
+    .toColourspace('srgb')
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const { width: w, height: h } = info;
+  const green = greenBehind(data, w, h);
+  if (!green) return picture;
+  const [r, g, b] = green;
+  // Well inside what the cutter takes for green.
+  if (g >= 200 && r <= 86 && b <= 60 && g - r >= 130 && g - b >= 130) return picture;
+  const behind = new Uint8Array(w * h);
+  for (let p = 0; p < behind.length; p++)
+    if (green.every((value, c) => Math.abs(data[p * 3 + c]! - value) <= SAME_GREEN)) behind[p] = 1;
+  const near = (p: number): boolean => {
+    const x = p % w;
+    const y = (p - x) / w;
+    for (let dy = -GREEN_EDGE; dy <= GREEN_EDGE; dy++)
+      for (let dx = -GREEN_EDGE; dx <= GREEN_EDGE; dx++) {
+        const [nx, ny] = [x + dx, y + dy];
+        if (nx >= 0 && ny >= 0 && nx < w && ny < h && behind[ny * w + nx]) return true;
+      }
+    return false;
+  };
+  const pure = [0, 255, 0];
+  const strength = g - Math.max(r, b);
+  for (let p = 0; p < behind.length; p++) {
+    const at = p * 3;
+    // At an edge, as much of the green is put right as shows through there.
+    const shows = behind[p] ? 1 : (data[at + 1]! - Math.max(data[at]!, data[at + 2]!)) / strength;
+    if (shows <= 0 || (!behind[p] && !near(p))) continue;
+    for (let c = 0; c < 3; c++)
+      data[at + c] = behind[p]
+        ? pure[c]!
+        : Math.max(0, Math.min(255, data[at + c]! + Math.min(1, shows) * (pure[c]! - green[c]!)));
+  }
+  return sharp(data, { raw: { width: w, height: h, channels: 3 } })
+    .png({ compressionLevel: 1 })
+    .toBuffer();
+}
+
 /** A picture on flat green, cut out. */
-export async function cutFromGreen(picture: Buffer): Promise<Raster> {
+export async function cutFromGreen(painting: Buffer): Promise<Raster> {
   try {
+    const picture = await onPureGreen(painting);
     const { data, width, height } = await maskGeneratedFighterPose(picture, {
       removeGreenSpill: true,
     });
@@ -107,12 +175,18 @@ export function boundsOf({ data, w, h }: Raster, solid: number): Box | null {
 
 /** The parts of a sheet laid out in cells, each cut out on its own: every
  * connected shape goes to the cell its middle lies in, so a wing tip that
- * strays over a cell's edge is kept. An empty cell gives null. */
+ * strays over a cell's edge is kept. An empty cell gives null. `crumbs`: a shape
+ * smaller than this part of its cell's largest is left out. */
 export function cutCells(
   sheet: Raster,
   cols: number,
   rows: number,
-  { solid, least, wholeHeight = false }: { solid: number; least: number; wholeHeight?: boolean },
+  {
+    solid,
+    least,
+    wholeHeight = false,
+    crumbs = 0,
+  }: { solid: number; least: number; wholeHeight?: boolean; crumbs?: number },
 ): (Raster | null)[] {
   const cells: number[][][] = Array.from({ length: cols * rows }, () => []);
   for (const { pixels, x, y } of shapesOf(sheet, solid, least)) {
@@ -120,8 +194,10 @@ export function cutCells(
     const row = Math.min(rows - 1, Math.floor((y / sheet.h) * rows));
     cells[row * cols + col]!.push(pixels);
   }
-  return cells.map((shapes) => {
-    if (!shapes.length) return null;
+  return cells.map((all) => {
+    if (!all.length) return null;
+    const largest = Math.max(...all.map((pixels) => pixels.length));
+    const shapes = all.filter((pixels) => pixels.length >= largest * crumbs);
     const box = { left: sheet.w, top: sheet.h, right: 0, bottom: 0 };
     for (const pixels of shapes)
       for (const p of pixels) {

@@ -218,12 +218,12 @@ export const opensEarly = (kind: (typeof KINDS)[keyof typeof KINDS]) =>
 
     it('keeps level 1 to play when what comes later stops the attempt', async () => {
       let last: PassOutput | null = null;
-      // Both the painter's card and the older picture in its place.
+      // The painter's cards, together and alone, and the older picture in their place.
       await expect(
         run(
           true,
           { hold: holdLater, onPass: (output) => (last = output) },
-          /card-victory|storyVictory/,
+          /-cards|card-victory|storyVictory/,
         ),
       ).rejects.toThrow(/job failed/);
       const { art, roles } = stored(last!);

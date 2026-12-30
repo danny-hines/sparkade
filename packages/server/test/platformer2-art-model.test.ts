@@ -167,7 +167,11 @@ describe('the wording that comes with Muse Image 2.0', () => {
   it('is in its profile alone', () => {
     expect(imageModelProfile(MUSE_2).art.spelledOut).toBe(true);
     for (const model of [null, 'meta:muse-image-1.0', 'google:gemini-nano-banana-3'])
-      expect(imageModelProfile(model).art).toEqual({ spelledOut: false, sizes: {} });
+      expect(imageModelProfile(model).art).toEqual({
+        spelledOut: false,
+        sheets: false,
+        sizes: {},
+      });
   });
 
   it('changes the named sentences and no other word', () => {
@@ -243,6 +247,7 @@ describe('a platformer job as cloud passes (mock)', () => {
     };
   };
   const isCard = (role: string) => /^story/.test(role);
+  const isSheet = (role: string) => /-sheet(-\d)?$/.test(role);
   const isPlate = (role: string) => /^platformerBackdrop/.test(role);
 
   it('asks 2.0 for every picture of a painted game, in the tested words and sizes', async () => {
@@ -252,15 +257,18 @@ describe('a platformer job as cloud passes (mock)', () => {
     expect(billed.some(({ model }) => model === 'muse-image-2.0')).toBe(true);
     expect(billed.some(({ model }) => model === 'muse-image-1.0')).toBe(false);
 
-    expect(asked.length).toBeGreaterThanOrEqual(20);
-    expect(new Set(asked.map(({ size }) => size))).toEqual(
-      new Set(['2016x1152', '4096x1024', '1600x1600', '1920x1280', '2352x1008']),
-    );
+    // Cards, enemies, boss and items come several to a picture, each picture as
+    // large as it is asked for (platformer2-sheets.test.ts).
+    const sheets = asked.filter(({ role }) => isSheet(role));
+    expect(sheets).toHaveLength(5);
+    const single = asked.filter(({ role }) => !isSheet(role));
+    for (const { size } of single) expect(['2016x1152', '4096x1024', '1600x1600']).toContain(size);
     expect(asked.find(({ role }) => role === 'keyArt')?.prompt).toContain(COVER[1]);
     const cards = asked.filter(({ role }) => isCard(role));
     const plates = asked.filter(({ role }) => isPlate(role));
-    expect([cards.length, plates.length]).toEqual([4, 4]);
-    for (const { prompt } of cards) expect(prompt).toContain(CARD[1]);
+    expect([cards.length, plates.length]).toEqual([1, 4]);
+    // The same words, after what a sheet of cards says of the hero and villain.
+    for (const { prompt } of cards) expect(prompt).toContain(CARD[1].replace(CARD[0], '').trim());
     for (const { prompt } of plates)
       for (const [from, to] of BACKDROP) {
         expect(prompt).toContain(to);

@@ -1086,6 +1086,8 @@ export async function prepareTerrainPainting(options: {
   /** Paintings asked for at once (the model's profile; its own number for a
    * level with hazards, and for the boss arena). */
   candidates: number;
+  /** The same for the round after one that held in none. */
+  retryCandidates: number;
   /** The part of the painted cells that is the level itself, when the painter
    * was shown more than the level (the boss arena's thickened walls and
    * floor): see `cropTerrainLayer`. */
@@ -1114,9 +1116,13 @@ export async function prepareTerrainPainting(options: {
     prompt,
     promptSha256: terrainIdentity(options.model, options.size, prompt, blockPicture),
     limits: terrainLimits(options.limitsOf ?? options.model),
-    // The boss arena holds about as often as a level with hazards (7 of 12
-    // paintings, 2026-12-17), so it asks for as many.
-    candidates: hazards || options.world.arena ? profile.hazardCandidates : profile.candidates,
+    candidates: hazards
+      ? profile.hazardCandidates
+      : options.world.arena
+        ? profile.arenaCandidates
+        : profile.candidates,
+    // Ground that failed once is hard to hold, whatever is in it.
+    retryCandidates: profile.hazardCandidates,
     crop: options.world.arena
       ? { col: ARENA_MARGIN, row: ARENA_HEADROOM, cols: level[0]!.length, rows: level.length }
       : null,
@@ -1260,7 +1266,8 @@ const terrainDistance = (checks: TerrainChecks): number =>
 
 /** Paints one level: up to PLATFORMER2_TERRAIN_TRIES rounds, each of
  * `candidates` calls of `edit` made at once (the model's profile says how
- * many; one unless it is cheap enough to ask several). Every answer is cut
+ * many; one unless it is cheap enough to ask several; `retryCandidates` in the
+ * second round). Every answer is cut
  * and checked, and the one that held closest to the blocks is kept. Null when
  * none held in any round (the level keeps its tiles); `onRejected` hears why
  * each round failed and is given its paintings.
@@ -1285,8 +1292,12 @@ export async function paintPlatformer2Terrain(options: {
   onCandidateError?: (error: unknown) => void;
 }): Promise<PaintedTerrainLevel | null> {
   const { cells, layout, blockPicture, prompt, promptSha256, limits } = options.prepared;
-  const candidates = Math.max(1, options.candidates ?? options.prepared.candidates);
   for (let attempt = 0; attempt < (options.tries ?? PLATFORMER2_TERRAIN_TRIES); attempt++) {
+    const { prepared } = options;
+    const candidates = Math.max(
+      1,
+      options.candidates ?? (attempt ? prepared.retryCandidates : prepared.candidates),
+    );
     const answers = await Promise.allSettled(
       Array.from({ length: candidates }, (_, candidate) =>
         options.edit({

@@ -564,7 +564,13 @@ export function platformer2ArtConfig(
   env: Env = process.env,
 ): SparkadeConfig {
   const model = platformer2ArtImageModel(config, env);
-  if (model === null || model.model === config.imageGeneration.model) return config;
+  return model === null ? config : withPictureModel(config, model);
+}
+
+/** `config` with the pictures that go through its own image model (Meta's API)
+ * made by `model`, at that model's listed price; itself when they are already. */
+export function withPictureModel(config: SparkadeConfig, model: ImageEditModel): SparkadeConfig {
+  if (model.model === config.imageGeneration.model) return config;
   return {
     ...config,
     imageGeneration: {

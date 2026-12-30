@@ -11,8 +11,8 @@ import {
   worldFromDesign as worldFromTheSide,
 } from '../src/pipeline/hshooter2-world';
 import type { PaintAsk, PaintKit } from '../src/pipeline/painting';
-import { mockShooter2Painting, paintCover } from '../src/pipeline/shooter2-paint';
-import { cardPrompt, coverPrompt } from '../src/pipeline/shooter2-prompts';
+import { mockShooter2Painting, paintCover, type Flown } from '../src/pipeline/shooter2-paint';
+import { cardPrompt, coverPrompt, type SceneWorld } from '../src/pipeline/shooter2-prompts';
 import { shooter2WorldPrompt, worldFromDesign } from '../src/pipeline/shooter2-world';
 
 const design = {
@@ -50,7 +50,7 @@ describe('the cover of a V2 shooter', () => {
 
   it.each(worlds)('keeps the ship closed in every scene too ($name)', ({ world, seen }) => {
     for (const role of ROLES) {
-      const prompt = cardPrompt(world, role, role !== 'boss', seen);
+      const prompt = cardPrompt(world, role, role === 'boss' ? null : 'cover', seen);
       expect(prompt).toMatch(/cockpit is shut/);
       expect(prompt).not.toMatch(/open canopy|undefined|\$\{|\{pilot\}/);
       expect(prompt).toContain(seen ? seen.view : 'their straight-from-above view');
@@ -73,8 +73,8 @@ describe('the cover of a V2 shooter', () => {
         .toBuffer();
     const [ship, flagship, photo] = await Promise.all(['#c22', '#22c', '#a86'].map(plain));
     const asked: PaintAsk[] = [];
-    const kit = (face?: Buffer): PaintKit => ({
-      world: null,
+    const kit = (face?: Buffer): PaintKit<SceneWorld> => ({
+      world: worldFromDesign(design),
       version: 'test',
       model: 'mock',
       paint: async (ask) => {
@@ -86,14 +86,17 @@ describe('the cover of a V2 shooter', () => {
       rethrow: () => {},
       note: () => {},
     });
-    const seen = {
-      prompt: (withPhoto: boolean) => coverPrompt(worldFromDesign(design), withPhoto),
-      ship: Promise.resolve(ship!),
+    const flown: Flown = {
+      ship: Promise.resolve({ painting: ship!, picture: ship! }),
       flagship: Promise.resolve(flagship!),
+      from: 'above',
     };
-    const cover = await paintCover(kit(photo), 'shooter2-', seen);
-    await expect(sharp(cover!).metadata()).resolves.toMatchObject({ width: 480, height: 270 });
-    await paintCover(kit(), 'shooter2-', seen);
+    const cover = await paintCover(kit(photo), 'shooter2-', flown);
+    await expect(sharp(cover!.keyArt).metadata()).resolves.toMatchObject({
+      width: 480,
+      height: 270,
+    });
+    await paintCover(kit(), 'shooter2-', flown);
     const [withPhoto, without] = asked;
     expect(withPhoto).toMatchObject({ role: 'shooter2-cover', width: 1792, height: 1024 });
     expect(withPhoto!.image).toBe(ship);

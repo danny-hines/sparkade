@@ -36,6 +36,7 @@ import {
   retryWebsiteGame,
   cancelWebsiteGame,
   stageWebsiteResult,
+  readWebsiteFile,
   readWebsiteFinal,
 } from '../lib/website-generation';
 import { reviewWebsiteInput, reviewContent } from '../lib/website-content-review';
@@ -1223,6 +1224,14 @@ describe.skipIf(!enabled)('arcade domain against real PostgreSQL', () => {
     expect(await getPublicGame(id)).toBeNull();
     expect((await readWebsiteFinal(id))?.files['key-art.png']).toMatch(/^iVBOR/);
     expect(Object.keys((await readWebsiteFinal(id))!.files)).toEqual(['key-art.png']);
+    // Each file is also stored alone, the player's photo never.
+    const kept = [...context.blobs.keys()].filter((path) => path.includes('/final/'));
+    expect(kept.filter((path) => path.endsWith('/key-art.png.json'))).toHaveLength(1);
+    expect(kept.some((path) => path.includes('photo'))).toBe(false);
+    expect((await readWebsiteFile(id, 'key-art.png'))?.bytes.toString('base64')).toBe(
+      (await readWebsiteFinal(id))!.files['key-art.png'],
+    );
+    expect(await readWebsiteFile(id, 'photo.jpg')).toBeNull();
     await reviewWebsiteGame(
       'admin',
       jobId,

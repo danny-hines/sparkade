@@ -970,7 +970,8 @@ describe('painting one level', () => {
       size: '2K',
       model: 'meta:muse-image-2.0',
     }))!;
-    // The level has hazards: five. The same level without them: three.
+    // The level has hazards: five. The same level without them: two, and five
+    // once neither held.
     expect(muse.candidates).toBe(5);
     const hazard = Object.keys(level.legend).find((ch) => level.legend[ch] === 'hazard')!;
     const plain = (await prepareTerrainPainting({
@@ -979,7 +980,7 @@ describe('painting one level', () => {
       size: '2K',
       model: 'meta:muse-image-2.0',
     }))!;
-    expect(plain.candidates).toBe(3);
+    expect([plain.candidates, plain.retryCandidates]).toEqual([2, 5]);
     expect((await prepared)!.candidates).toBe(1);
     // Grass standing 12 pixels over every top: held by Muse's limit, but
     // further from the blocks than the plain painting.
@@ -1434,14 +1435,14 @@ describe('painting the boss arena', () => {
     expect(prepared.cells[0]).toBe(`####${'.'.repeat(18)}####`);
     expect(prepared.cells.at(-1)).toBe('#'.repeat(26));
     expect(prepared.crop).toEqual({ col: 3, row: ARENA_HEADROOM, cols: 20, rows: 17 });
-    // As hard to hold as a level with hazards: as many paintings at once.
+    // Harder to hold than a plain level.
     const muse = (await prepareTerrainPainting({
       level: arena,
       world,
       size: '2K',
       model: 'meta:muse-image-2.0',
     }))!;
-    expect(muse.candidates).toBe(5);
+    expect([muse.candidates, muse.retryCandidates]).toEqual([3, 5]);
     // The wall's first pixels are plain ground (no walking surface on top of
     // a wall that runs on up out of view); the floor's are the pale band.
     expect(at(0, 2)).toEqual([0x7a, 0x7a, 0x7a]);

@@ -18,6 +18,7 @@ import {
   estimateGenerationCost,
   estimateImageCount,
   estimatePlatformer2ImageCount,
+  PLATFORMER2_SHEETS_SAVE,
   formatUsd,
 } from './cost';
 import {
@@ -32,6 +33,7 @@ import {
   platformer2TextConfig,
   platformer2TextModel,
 } from './platformer2-settings';
+import { imageModelProfile } from './image-model-profiles';
 import { FIGHTER2_CHECKS, FIGHTER2_PAINTINGS } from './fighter2-paint';
 import { fighter2ImageModel, fighter2Music } from './fighter2-settings';
 import { ADVENTURE2_PAINTINGS } from './adventure2-paint';
@@ -41,7 +43,7 @@ import { hshooter2ImageModel, hshooter2Music } from './hshooter2-settings';
 import { OWN_PORTRAITS } from './own-portraits';
 import { RACING2_PAINTINGS } from './racing2-paint';
 import { racing2ImageModel, racing2Music } from './racing2-settings';
-import { SHOOTER2_PAINTINGS } from './shooter2-paint';
+import { SHIP_GAME_PORTRAITS, SHOOTER2_PAINTINGS } from './shooter2-paint';
 import { shooter2ImageModel, shooter2Music } from './shooter2-settings';
 
 /** One estimate contract for local development and the cloud worker. */
@@ -154,9 +156,12 @@ export function platformer2GenerationEstimate(
     },
   );
   // Painted sprites add one sheet: the exit gate, checkpoint and spring.
-  const fixtureUsd = !mock && platformer2SpriteStyle(server, env) === 'painted' ? serverImage : 0;
+  const paintedSprites = !mock && platformer2SpriteStyle(server, env) === 'painted';
+  const fixtureUsd = paintedSprites ? serverImage : 0;
+  const sheets = paintedSprites && imageModelProfile(`meta:${c.imageGeneration.model}`).art.sheets;
   const imageUsd =
-    estimatePlatformer2ImageCount(hasPhoto) * serverImage +
+    (estimatePlatformer2ImageCount(hasPhoto) - (sheets ? PLATFORMER2_SHEETS_SAVE : 0)) *
+      serverImage +
     PLATFORMER2_HEAD_BOARDS * META_SAM_PRICE_PER_IMAGE_USD +
     heroUsd +
     portraitUsd +
@@ -181,9 +186,8 @@ interface PaintedCosts {
   painter: ImageEditModel;
   paintings: number;
   checks?: number;
-  /** With a photo: how many of its own paintings the player's portraits take;
-   * without it they are two pictures by the server's own image model. */
-  portraits?: number;
+  /** How many more paintings the player's portraits take, with a photo. */
+  portraits: number;
   music: boolean;
   /** Its levels and cast are not asked of a text model. */
   madeRooms?: boolean;
@@ -199,6 +203,7 @@ export const shooter2GenerationEstimate = (
     {
       painter: shooter2ImageModel(c, env),
       paintings: SHOOTER2_PAINTINGS,
+      portraits: SHIP_GAME_PORTRAITS,
       music: shooter2Music(c, env) === 'generated',
     },
     c,
@@ -217,6 +222,7 @@ export const hshooter2GenerationEstimate = (
     {
       painter: hshooter2ImageModel(c, env),
       paintings: HSHOOTER2_PAINTINGS,
+      portraits: SHIP_GAME_PORTRAITS,
       music: hshooter2Music(c, env) === 'generated',
     },
     c,
@@ -285,9 +291,8 @@ export const adventure2GenerationEstimate = (
   );
 
 /** The estimate for a painted V2 game: its type's text passes and the one
- * that describes its world, the portraits (with a photo) by the server's own
- * image model unless it makes them itself, every painting, the cover among them, by its own painter, and
- * its music.
+ * that describes its world, every painting by its own painter, the cover and
+ * (with a photo) the portraits among them, and its music.
  * Same shape as `generationEstimate`. */
 function paintedGenerationEstimate(
   { painter, paintings: count, checks, portraits, music, madeRooms }: PaintedCosts,
@@ -317,11 +322,7 @@ function paintedGenerationEstimate(
   const usd =
     textUsd === null || paintings === null
       ? null
-      : textUsd +
-        paintings * (count + (hasPhoto ? (portraits ?? 0) : 0)) +
-        (hasPhoto && portraits === undefined ? 2 : 0) *
-          Math.max(0, c.imageGeneration.pricePerImageUsd) +
-        musicUsd;
+      : textUsd + paintings * (count + (hasPhoto ? portraits : 0)) + musicUsd;
   return {
     usd,
     label: usd === null ? 'cost unavailable' : `about ${formatUsd(usd)} (estimate)`,

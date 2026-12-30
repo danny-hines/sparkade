@@ -136,13 +136,20 @@ describe('an hshooter2 job on a local server (mock)', () => {
     const paintings = db.usageForJob(jobId).filter(({ stage }) => stage.startsWith('image:'));
     const names = paintings.map(({ stage }) => stage.slice('image:'.length));
     expect(new Set(names).size).toBe(names.length);
-    // Two tries at each strip of wall: four strips a level, one for the boss.
-    expect(names.filter((name) => name.startsWith('hshooter2-walls-'))).toHaveLength(26);
-    expect(names).toContain('hshooter2-card-boss');
+    // Four strips of wall a level and one for the boss, each asked for once: a
+    // second is only painted for one that failed.
+    expect(names.filter((name) => name.startsWith('hshooter2-walls-'))).toHaveLength(13);
+    // One picture for the cards that show the pilot, one for the boss's.
+    expect(names.filter((name) => name.startsWith('hshooter2-card')).sort()).toEqual([
+      'hshooter2-card-boss',
+      'hshooter2-cards',
+    ]);
     // The cover is one of its own paintings, and the portraits fill the box of a
     // story card pixel for pixel.
-    expect(names).toContain('hshooter2-cover');
-    expect(names).not.toContain('keyArt');
+    for (const role of ['cover', 'portrait', 'sad']) expect(names).toContain(`hshooter2-${role}`);
+    for (const role of ['keyArt', 'portrait', 'generatedPortrait'])
+      expect(names).not.toContain(role);
+    expect(paintings.map(({ model }) => model)).not.toContain('muse-image-1.0');
     for (const role of ['generatedPortrait', 'generatedPortraitDefeat'])
       expect(assets.find((asset) => asset.role === role)).toMatchObject({
         width: 128,

@@ -4,7 +4,8 @@
 // the flagship and the effects are painted and cut as the vertical shooter's
 // are (shooter2-paint.ts), only seen from the side.
 //
-//   ship ------ cover -> story cards ----- boss -> wreck -> wreck
+//   ship -- cover -> the pilot's story cards -- boss -> wreck -> wreck, its card
+//           cover -> the player's portrait -> the same one, sad
 //   three fleets, pickups, shots, blast, mine, lightning, mist -> cast
 //   each cave's walls, strip by strip over its outline; what lies far behind
 //
@@ -47,6 +48,7 @@ import {
 import { packSideBoss } from '../assets/shooter2-cast';
 import { shipPicture } from '../assets/shooter2-roll';
 import { farStandIn, standInFromTheSide, type StandIn } from '../assets/shooter2-standins';
+import type { PortraitMood } from './painted-job';
 import {
   TRIES,
   kept,
@@ -57,7 +59,6 @@ import {
   type PaintKit,
   type ShowSoFar,
 } from './painting';
-import { settleAll } from './parallel';
 import {
   CARD_VIEWS,
   bossPrompt,
@@ -71,19 +72,17 @@ import {
   ENOUGH_STRIPS,
   PLACES,
   PLACE_NAMES,
-  paintCard,
   paintCast,
-  paintCover,
   paintFlagship,
   paintWrecks,
   placeSize,
   started,
+  storyPictures,
   wholeBoss,
   type BossPack,
   type Cast,
   type CastLook,
 } from './shooter2-paint';
-import { cardPrompt, coverPrompt } from './shooter2-prompts';
 import type { Shooter2Place } from './shooter2-world';
 
 type Kit = PaintKit<HShooter2World>;
@@ -91,7 +90,7 @@ type Kit = PaintKit<HShooter2World>;
 const PREFIX = 'hshooter2-';
 /** Paintings in a game when most are right at the first try, and a few more
  * for the ones that are not: what an estimate counts. */
-export const HSHOOTER2_PAINTINGS = 53;
+export const HSHOOTER2_PAINTINGS = 41;
 
 export interface Ship {
   /** As it was painted, on its green ground (PNG): what the story cards'
@@ -118,6 +117,9 @@ const paintShip = (kit: Kit): Promise<Ship> =>
       return { painting, picture, flown };
     },
   );
+
+/** The paintings a strip of wall may take, one after the other. */
+const WALL_TRIES = ['a', 'b', 'c', 'd'] as const;
 
 /** The outline of a place's cave: another for every game, and always one that
  * can be flown before anything is painted over it. */
@@ -165,10 +167,11 @@ async function paintCave(kit: Kit, place: Shooter2Place, show?: ShowSoFar<Cave>)
         1,
         (painting) => cutWalls(painting, ask),
       );
-    const made = (await settleAll([candidate('a'), candidate('b')])).filter((one) => one !== null);
-    const best =
-      made.sort((a, b) => a.cost - b.cost)[0] ?? (await candidate('c')) ?? (await candidate('d'));
-    return best?.strip ?? null;
+    // One at a time: over three real games 32 of 39 strips held at the first
+    // try (2026-12-29), so a spare ordered with each was a cent thrown away.
+    let made: Awaited<ReturnType<typeof candidate>> = null;
+    for (const which of WALL_TRIES) if ((made = await candidate(which))) break;
+    return made?.strip ?? null;
   };
   const strips = await stripByStrip(kit, count, paintStrip, {
     least: ENOUGH_STRIPS,
@@ -225,6 +228,7 @@ export interface HShooter2Paintings {
   far: Record<Shooter2Place, Promise<FarView | null>>;
   cover(): Promise<Buffer | null>;
   card(role: StoryArtRole, pilot: Buffer | null): Promise<Buffer | null>;
+  portrait(mood: PortraitMood): Promise<Buffer | null>;
 }
 
 /** `show`: for a game that is played before all of it is painted, given level
@@ -255,19 +259,7 @@ export function paintHShooter2(kit: Kit, show?: ShowSoFar<Cave>): HShooter2Paint
     wholeBoss: async () => wholeBoss(kit, await flagship, look),
     caves: everywhere((_, place) => paintCave(kit, place, place === 'level1' ? show : undefined)),
     far: everywhere(paintFar),
-    cover: () =>
-      paintCover(kit, PREFIX, {
-        prompt: (photo) => coverPrompt(world, photo, CARD_VIEWS),
-        ship: ship.then(({ painting }) => painting),
-        flagship,
-      }),
-    card: (role, pilot) =>
-      paintCard(kit, PREFIX, role, {
-        prompt: cardPrompt(world, role, role !== 'boss' && !!pilot, CARD_VIEWS),
-        ship: ship.then(({ painting }) => painting),
-        flagship,
-        pilot,
-      }),
+    ...storyPictures(kit, PREFIX, { ship, flagship, from: 'side', view: CARD_VIEWS }),
   };
 }
 
@@ -309,6 +301,7 @@ export async function mockHShooter2Painting(role: string, image?: Buffer): Promi
   const name = role.slice(PREFIX.length).replace(/-try\d+$/, '');
   if (name.startsWith('walls-')) return image ? drawnWalls(image) : null;
   if (name.startsWith('far-')) return farStandIn();
+  if (name === 'sad') return image ?? null;
   const kind = name.replace(/^(wreck|card)-.*/, '$1').replace(/^cover$/, 'card') as StandIn;
   return standInFromTheSide(kind, image);
 }

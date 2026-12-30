@@ -5,15 +5,26 @@
 //
 //   ship ----> guide board -> roll sheets -> roll
 //    |                                                    boss -> wreck -> wreck
-//    +----------- cover -> story cards --------------------+
+//    +----------- cover -> the pilot's three story cards ---+-> the boss's card
+//                 cover -> the player's portrait -> the same one, sad
 //   three fleets, pickups, shots, blast, mine, lightning, cloud -> cast
 //   each level's ground, strip by strip; the boss's, and the piece that loops it
 //
 // The ship, the first fleet and the flagship are the game: without one of them
 // there is none. Everything else has something to fall back on.
-import sharp from 'sharp';
 import type { PaintedPlace, Shooter2ArtManifest, Shooter2Ground } from '@sparkade/shared';
 import { normalizeKeyArt, prepareImageReference, type StoryArtRole } from '../assets/game-art';
+import {
+  CARD_SHEET,
+  cardLayout,
+  coverForCards,
+  cutCards,
+  drawnCard,
+  pilotOnCover,
+  plainPortrait,
+  type PilotCard,
+  type ShipView,
+} from '../assets/shooter2-cards';
 import {
   SHEET_SIZES,
   cutBlast,
@@ -66,6 +77,8 @@ import {
   type PaintKit,
   type ShowSoFar,
 } from './painting';
+import { OWN_PORTRAITS, ownPortraits } from './own-portraits';
+import type { PortraitMood } from './painted-job';
 import { settleAll } from './parallel';
 import {
   BLAST_PROMPT,
@@ -73,16 +86,20 @@ import {
   WISPS_PROMPT,
   bossPrompt,
   cardPrompt,
+  cardsPrompt,
   coverPrompt,
   fleetPrompt,
   glowsPrompt,
   loopPrompt,
   minePrompt,
   pickupsPrompt,
+  portraitPrompt,
   rollPrompt,
   shipPrompt,
   stripPrompt,
   wreckPrompt,
+  type SceneWorld,
+  type SeenFrom,
 } from './shooter2-prompts';
 import {
   SHOOTER2_LEVELS,
@@ -97,7 +114,7 @@ export type Shooter2Kit = PaintKit<Shooter2World>;
 const PREFIX = 'shooter2-';
 /** Paintings in a game when each is right at the first try, and a few more for
  * the ones that are not: what an estimate counts. */
-export const SHOOTER2_PAINTINGS = 37;
+export const SHOOTER2_PAINTINGS = 35;
 interface Ship {
   /** As it was painted, on its green ground (PNG): what the painters of the
    * roll and of the story cards look at. */
@@ -417,14 +434,19 @@ export interface Shooter2Paintings {
   /** The game's cover, or null. */
   cover(): Promise<Buffer | null>;
   /** A story card, at the size the game draws it, or null. `pilot`: the
-   * game's cover, for a game whose pilot is the player. */
+   * game's cover as it is stored, for a card that shows them; used as it is only
+   * when the game did not paint that cover itself. */
   card(role: StoryArtRole, pilot: Buffer | null): Promise<Buffer | null>;
+  /** The player's portrait beside the story, and the same one crying after a
+   * defeat; null without a photo, or when there is no cover to see them on. */
+  portrait(mood: PortraitMood): Promise<Buffer | null>;
 }
 
-/** The size a story card is painted in, and the size it is kept at: every
- * pixel of the 420 by 180 units the game gives it. */
+/** The paintings a photo adds to a game with a ship: both portraits. */
+export const SHIP_GAME_PORTRAITS = 1 + OWN_PORTRAITS;
+
+const PORTRAIT = { width: 1024, height: 1024 } as const;
 const CARD = { width: 1792, height: 768 } as const;
-const CARD_DRAWN = { width: 840, height: 360 } as const;
 const COVER = { width: 1792, height: 1024 } as const;
 
 /** Whoever asks for a picture hears why there is none; until then nobody
@@ -454,78 +476,173 @@ export function paintShooter2(kit: Shooter2Kit, show?: ShowSoFar<Ground>): Shoot
       level3: started(paintGround(kit, 'level3')),
       boss: started(paintGround(kit, 'boss')),
     },
-    cover: () =>
-      paintCover(kit, PREFIX, {
-        prompt: (photo) => coverPrompt(kit.world, photo),
-        ship: ship.then(({ painting }) => painting),
-        flagship,
-      }),
-    card: (role, pilot) =>
-      paintCard(kit, PREFIX, role, {
-        prompt: cardPrompt(kit.world, role, role !== 'boss' && !!pilot),
-        ship: ship.then(({ painting }) => painting),
-        flagship,
-        pilot,
-      }),
+    ...storyPictures(kit, PREFIX, { ship, flagship, from: 'above' }),
   };
 }
 
-/** The cover, painted while looking at the ship, the flagship and the player's
- * photo; null when it could not be. */
-export async function paintCover(
-  kit: PaintKit,
+/** What the painters of the cover and of the story cards look at. */
+export interface Flown {
+  /** As it was painted, and cut out alone. */
+  ship: Promise<{ painting: Buffer; picture: Buffer }>;
+  flagship: Promise<Buffer>;
+  /** How both are seen there. */
+  from: ShipView;
+  view?: SeenFrom;
+}
+
+/** The cover of a game with a ship, its story cards and the player's portraits:
+ * the three cards that show the pilot are painted together after the cover, the
+ * boss's alone. */
+export function storyPictures(
+  kit: PaintKit<SceneWorld>,
   prefix: string,
-  seen: { prompt(photo: boolean): string; ship: Promise<Buffer>; flagship: Promise<Buffer> },
-): Promise<Buffer | null> {
+  flown: Flown,
+): Pick<Shooter2Paintings, 'cover' | 'card' | 'portrait'> {
+  let painting: ReturnType<typeof paintCover> | undefined;
+  const cover = () => (painting ??= paintCover(kit, prefix, flown));
+  /** All three wait for one picture, whichever of them is asked for first. */
+  let together: ReturnType<typeof paintCards> | undefined;
+  /** Both portraits wait for one painting too. */
+  let bust: ReturnType<typeof paintPortrait> | undefined;
+  return {
+    cover: async () => (await cover())?.keyArt ?? null,
+    card: async (role, keyArt) => {
+      if (role === 'boss' || !keyArt) return paintCard(kit, prefix, role, flown, null);
+      const pilot = (await cover())?.pilot ?? keyArt;
+      const cards = await (together ??= paintCards(kit, prefix, flown, pilot));
+      return cards?.[role] ?? paintCard(kit, prefix, role, flown, pilot);
+    },
+    portrait: ownPortraits(kit, { role: `${prefix}sad`, lost: 'a dogfight' }, () => {
+      bust ??= cover().then((made) => made && paintPortrait(kit, prefix, flown, made.pilot));
+      return bust;
+    }),
+  };
+}
+
+/** The player's photo, as a painter is shown it. */
+const photoOf = async (kit: PaintKit): Promise<Buffer | null> => {
   const { photo } = kit;
+  return photo ? kept(kit, 'photo', [photo], () => prepareImageReference(photo)) : null;
+};
+
+/** The cover, painted while looking at the ship, the flagship and the player's
+ * photo; null when it could not be. With it what the painter of the cards is
+ * shown of it. */
+export async function paintCover(
+  kit: PaintKit<SceneWorld>,
+  prefix: string,
+  flown: Flown,
+): Promise<{ keyArt: Buffer; pilot: Buffer } | null> {
   const [ship, flagship, face] = await settleAll([
-    seen.ship,
-    seen.flagship,
-    photo ? kept(kit, 'photo', [photo], () => prepareImageReference(photo)) : Promise.resolve(null),
+    flown.ship,
+    flown.flagship,
+    photoOf(kit),
   ] as const);
   return painted(
     kit,
     {
       role: `${prefix}cover`,
       label: 'The cover',
-      prompt: seen.prompt(!!face),
+      prompt: coverPrompt(kit.world, !!face, flown.view),
       ...COVER,
-      image: ship,
+      image: ship.painting,
       references: [flagship, ...(face ? [face] : [])],
     },
     TRIES.other,
-    normalizeKeyArt,
+    async (painting) => {
+      const [keyArt, pilot] = await Promise.all([
+        normalizeKeyArt(painting),
+        coverForCards(painting, flown.from),
+      ]);
+      return { keyArt, pilot };
+    },
   );
 }
 
-/** A story card, painted while looking at what is flown; null when it could
- * not be. */
-export async function paintCard(
-  kit: PaintKit,
+/** The pilot's head and shoulders, painted while looking at them on the cover and
+ * at the player's photo; null when it could not be. `pilot`: the cover as the
+ * painter of the cards is shown it. */
+async function paintPortrait(
+  kit: PaintKit<SceneWorld>,
+  prefix: string,
+  { from }: Flown,
+  pilot: Buffer,
+): Promise<Buffer | null> {
+  const face = await photoOf(kit);
+  if (!face) return null;
+  return painted(
+    kit,
+    {
+      role: `${prefix}portrait`,
+      label: 'Your portrait',
+      prompt: portraitPrompt(kit.world),
+      ...PORTRAIT,
+      image:
+        from === 'side'
+          ? pilot
+          : await kept(kit, 'pilot on the cover', [pilot], () => pilotOnCover(pilot)),
+      references: [face],
+    },
+    TRIES.other,
+    plainPortrait,
+  );
+}
+
+/** The cards that show the pilot, painted as one picture so that they are drawn
+ * once and alike; null when it could not be used. */
+async function paintCards(
+  kit: PaintKit<SceneWorld>,
+  prefix: string,
+  { ship: made, from, view }: Flown,
+  pilot: Buffer,
+): Promise<Record<PilotCard, Buffer> | null> {
+  const [ship, face] = await settleAll([made, photoOf(kit)] as const);
+  const cards = await painted(
+    kit,
+    {
+      role: `${prefix}cards`,
+      label: 'The story scenes',
+      prompt: cardsPrompt(kit.world, face ? 'cover and photo' : 'cover', from, view),
+      ...CARD_SHEET,
+      image: await kept(kit, `card layout from ${from}`, [ship.picture], () =>
+        cardLayout(ship.picture, from),
+      ),
+      references: [ship.painting, pilot, ...(face ? [face] : [])],
+    },
+    TRIES.other,
+    cutCards,
+  );
+  if (!cards) kit.note('The story scenes: painted one at a time instead');
+  return cards;
+}
+
+/** One story card, painted while looking at what is flown, and at the pilot,
+ * when they are on it; null when it could not be. */
+async function paintCard(
+  kit: PaintKit<SceneWorld>,
   prefix: string,
   role: StoryArtRole,
-  seen: {
-    prompt: string;
-    ship: Promise<Buffer>;
-    flagship: Promise<Buffer>;
-    pilot: Buffer | null;
-  },
+  { ship: made, flagship, view }: Flown,
+  pilot: Buffer | null,
 ): Promise<Buffer | null> {
-  const [ship, enemy] = await settleAll([seen.ship, seen.flagship] as const);
-  const beside = role === 'boss' ? enemy : seen.pilot;
+  const [ship, enemy, face] = await settleAll([
+    made,
+    role === 'boss' ? flagship : null,
+    pilot && photoOf(kit),
+  ] as const);
+  const beside = [enemy, pilot, face].filter((picture) => picture !== null);
   return painted(
     kit,
     {
       role: `${prefix}card-${role}`,
       label: `The ${role} scene`,
-      prompt: seen.prompt,
+      prompt: cardPrompt(kit.world, role, pilot && (face ? 'cover and photo' : 'cover'), view),
       ...CARD,
-      image: ship,
-      ...(beside ? { references: [beside] } : {}),
+      image: ship.painting,
+      ...(beside.length ? { references: beside } : {}),
     },
     TRIES.other,
-    (card) =>
-      sharp(card).resize(CARD_DRAWN.width, CARD_DRAWN.height, { fit: 'cover' }).png().toBuffer(),
+    drawnCard,
   );
 }
 
@@ -578,7 +695,10 @@ export async function mockShooter2Painting(role: string, image?: Buffer): Promis
     [/^ground-/, 'ground'],
     [/^roll-/, 'roll'],
     [/^wreck-/, 'wreck'],
+    [/^cards$/, 'cards'],
+    [/^portrait$/, 'portrait'],
     [/^(card-|cover$)/, 'card'],
   ];
+  if (name === 'sad') return image ?? null;
   return standInPainting(kinds.find(([is]) => is.test(name))?.[1] ?? (name as StandIn), image);
 }

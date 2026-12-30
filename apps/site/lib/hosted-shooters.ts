@@ -55,6 +55,7 @@ import {
   shooter2ForKiosks,
   shooter2ReplacesShooter,
 } from '@sparkade/server/pipeline/shooter2-settings';
+import { v2ArtConfig } from '@sparkade/server/pipeline/v2-archetypes';
 import { falMusicKey } from '@sparkade/server/providers/fal-music';
 
 type Env = Record<string, string | undefined>;
@@ -136,7 +137,10 @@ function paintedHere(
       'openEarly' in settings
         ? { openEarly: settings.openEarly && opensEarly.includes(archetype) }
         : {};
-    return { archetype, config: { ...config, [archetype]: { ...settings, music, ...early } } };
+    const made = { ...config, [archetype]: { ...settings, music, ...early } };
+    // Its pictures all come from its own painter, whatever a pass or a retry of
+    // this job finds deployed later.
+    return { archetype, config: v2ArtConfig(archetype, made, {}) };
   } catch (error) {
     console.error(
       `${archetype} is off for ${who}: a setting is not valid:`,

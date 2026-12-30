@@ -1,7 +1,8 @@
 // What has been tuned for each image model: one profile a model.
 //
 // Choosing a model in a platformer2 setting (`heroImageModel`,
-// `terrainImageModel`, `artImageModel`) brings its profile with it, so the
+// `terrainImageModel`, `artImageModel`), or the painter of another V2 type
+// (`art`, for what is made the older way), brings its profile with it, so the
 // model is asked the way that worked for it and its answers are judged by
 // limits that fit how it paints. A separate setting, where there is one,
 // overrides a profile's value (`platformer2.heroStyle` over `hero.style`). A
@@ -39,6 +40,8 @@ export interface ImageModelProfile {
      * wrong (too wide, or carried on over the ground), so more paintings are
      * needed for one to hold. */
     hazardCandidates: number;
+    /** The same for the boss arena, which is short and has no hazards. */
+    arenaCandidates: number;
   };
   /** A painted game's cover, story cards, backdrops, enemies, boss and items
    * (`platformer2.artImageModel`). */
@@ -48,6 +51,11 @@ export interface ImageModelProfile {
      * the cover's animals and props, and that a backdrop is light behind the
      * characters. */
     spelledOut: boolean;
+    /** Paint several things on one picture, which is then cut apart: the four
+     * story cards, the four enemies, three stances of the boss, and all that
+     * is picked up, fired or touched. For a model that keeps to the places it
+     * is given and is paid by the picture. Painted sprites only. */
+    sheets: boolean;
     /** The size to ask for in place of the one the game asks for, for a model
      * that paints exactly the size it is given. */
     sizes: Readonly<Record<string, string>>;
@@ -56,8 +64,8 @@ export interface ImageModelProfile {
 
 export const DEFAULT_IMAGE_MODEL_PROFILE: ImageModelProfile = {
   hero: { style: 'pixel', references: true },
-  terrain: { topsHigh64ths: 16, candidates: 1, hazardCandidates: 1 },
-  art: { spelledOut: false, sizes: {} },
+  terrain: { topsHigh64ths: 16, candidates: 1, hazardCandidates: 1, arenaCandidates: 1 },
+  art: { spelledOut: false, sheets: false, sizes: {} },
 };
 
 type Tuned = {
@@ -85,14 +93,18 @@ const IMAGE_MODEL_PROFILES: Record<string, Tuned> = {
   //  - ground, how often it holds: about 1 painting in 6 still draws the
   //    ground's top face above the line or fills the air (30 of 36 held on
   //    space, desert and ice levels, 23 of 24 on greenhouse levels, with the
-  //    v4 prompt). At 1 cent and 10 s a painting, three are asked for at
-  //    once and the closest kept, so a level falls back to tiles only when
-  //    six paintings in two rounds all fail.
+  //    v4 prompt; 9 of 9 on the plain levels of two real games, 2026-12-29).
+  //    Two are asked for at once and the closest kept: about 1 level in 40
+  //    needs the second round, which asks for five.
   //  - ground with hazards (trials of 2026-12-16 and 17, prompt v5): only 2
   //    or 3 paintings in 6 hold, the rest widen the hazard's pit or paint the
   //    hazard on over the ground beside it. Six tries would leave about 1
   //    level in 15 on its tiles, so five are asked for at once (ten tries:
-  //    under 1 in 100).
+  //    under 1 in 100). Two real games held 5 of 15 on theirs (2026-12-29):
+  //    fewer at once would leave more levels waiting for a second round.
+  //  - the boss arena held in 14 of 22 paintings (7 of 12 on 2026-12-17, 7 of
+  //    10 in two real games: 2 of 5 in the one and 5 of 5 in the other), so
+  //    three are asked for, and five more when none of them held.
   //  - the rest of a painted platformer (trial of 2026-12-28: the 23 pictures
   //    `muse-image-1.0` had painted for one game, asked for again): as good
   //    or better in every group, 8 s a picture against 29. With the words
@@ -101,14 +113,19 @@ const IMAGE_MODEL_PROFILES: Record<string, Tuned> = {
   //    backdrops went dark, so a dark-clothed hero was lost in front of them
   //    (brightness 80 where characters stand; 135 once told to be light).
   //    `spelledOut` is the wording that fixed all three.
+  //  - `sheets` (trial of 2026-12-29, 13 pictures for two real games): every
+  //    sprite and card could be cut at the first try, as good as those painted
+  //    alone, for 5 pictures in place of 17. One sheet came back on a dull
+  //    green (`onPureGreen`).
   //  - sizes: 1.0 reads a size as a shape and answers with about 2.4 million
   //    pixels. These are the sizes it answered with, which the cutting and
   //    its checks were made on.
   'meta:muse-image-2.0': {
     hero: { style: 'painted', references: true },
-    terrain: { topsHigh64ths: 40, candidates: 3, hazardCandidates: 5 },
+    terrain: { topsHigh64ths: 40, candidates: 2, hazardCandidates: 5, arenaCandidates: 3 },
     art: {
       spelledOut: true,
+      sheets: true,
       sizes: {
         '1024x1024': '1600x1600',
         '1536x1024': '1920x1280',

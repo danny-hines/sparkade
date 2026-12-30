@@ -58,7 +58,6 @@ import {
   platformer2Terrain,
   platformer2TerrainImageModel,
   platformer2TerrainImageSize,
-  platformer2ArtConfig,
   platformer2TextConfig,
   platformer2TextModel,
   wantsLibraryHero,
@@ -158,6 +157,7 @@ import {
   shooter2Music,
   shooter2OpensEarly,
 } from './shooter2-settings';
+import { makesV2, v2ArtConfig } from './v2-archetypes';
 import { shooter2Flight } from './shooter2-stages';
 import type { Shooter2World } from './shooter2-world';
 import { storyOpening, withoutFaultyPlan, wornWords } from './story-plan';
@@ -288,6 +288,7 @@ import {
   buildKeyArtPrompt,
   buildKeyArtPolicyFallbackPrompt,
   buildStoryArtPrompt,
+  buildStorySheetPrompt,
   buildStoryArtPolicyFallbackPrompt,
   KEY_ART_ASPECT_HINT,
   KEY_ART_PROMPT_VERSION,
@@ -297,8 +298,18 @@ import {
   prepareImageReference,
   STORY_ART_ASPECT_HINT,
   STORY_ART_PROMPT_VERSION,
+  STORY_SHEET_PROMPT_VERSION,
   type StoryArtRole,
 } from '../assets/game-art';
+import { cutStorySheet, STORY_CARDS, STORY_SHEET } from '../assets/story-sheet';
+import {
+  BOSS_STANCES,
+  ENEMY_SHEETS,
+  paintBossSheet,
+  paintEnemySheet,
+  paintItemSheet,
+  type SheetPainter,
+} from './platformer2-sheets';
 import { fighterArtDirectionPrompt } from '../assets/fighter-art-direction';
 import {
   FIGHTER_ARENA_ASSET_ROLE,
@@ -945,15 +956,25 @@ async function completeDesignAbilityContract(
     }
     return complete;
   }
-  if (Array.isArray(candidate.abilityLoadout) && candidate.abilityLoadout.length > 0) {
-    return candidate;
+  const design = withKitMovement(candidate);
+  if (Array.isArray(design.abilityLoadout) && design.abilityLoadout.length > 0) {
+    return design;
   }
 
   const abilityLoadout = await missingDesignField(callLlm, 'abilityLoadout', {
-    prompt: buildPlatformerAbilityLoadoutPrompt(candidate),
+    prompt: buildPlatformerAbilityLoadoutPrompt(design),
     label: 'Abilities selected',
   });
-  return Array.isArray(abilityLoadout) ? { ...candidate, abilityLoadout } : candidate;
+  return Array.isArray(abilityLoadout) ? { ...design, abilityLoadout } : design;
+}
+
+/** A wall-jump kit has only one movement. Muse Wonder writes the old `feel`
+ * beside it, and does so again when told (2026-12-29: 2 of 2 designs). */
+function withKitMovement(design: Record<string, unknown>): Record<string, unknown> {
+  if (platformerMechanics(design as Partial<PlatformerSpec>).traversal !== 'wallJump')
+    return design;
+  const { feel: _unused, ...rest } = design;
+  return { ...rest, movementProfile: 'precision' };
 }
 
 /** One field of a design, asked for by itself; undefined when that fails. */
@@ -988,6 +1009,13 @@ function isOptionalGeneratedArtProviderFailure(error: unknown): boolean {
     (error.code === 'image-provider-error' || error.code === 'image-content-policy')
   );
 }
+
+const STORY_ASSET_ROLES = {
+  intro: 'storyIntro',
+  boss: 'storyBoss',
+  victory: 'storyVictory',
+  defeat: 'storyDefeat',
+} as const satisfies Record<StoryArtRole, GeneratedGameAssetRole>;
 
 function isImageContentPolicyViolation(error: unknown): boolean {
   return (
@@ -1755,16 +1783,20 @@ export class GenerationRunner {
     }
   }
 
-  /** platformer2ArtConfig, or the config as it is when a setting it reads was
-   * edited to something it does not know since this server started. */
-  private platformer2Pictures(
+  /** v2ArtConfig, or the config as it is when a setting it reads was edited to
+   * something it does not know since this server started. */
+  private v2Pictures(
+    { requestedArchetype }: { requestedArchetype?: string },
     config: SparkadeConfig,
     env?: Record<string, string | undefined>,
   ): SparkadeConfig {
     try {
-      return platformer2ArtConfig(config, env);
+      return v2ArtConfig(requestedArchetype, config, env);
     } catch (error) {
-      console.warn('platformer2 setting ignored:', error instanceof Error ? error.message : error);
+      console.warn(
+        `${requestedArchetype} setting ignored:`,
+        error instanceof Error ? error.message : error,
+      );
       return config;
     }
   }
@@ -1781,11 +1813,9 @@ export class GenerationRunner {
       .replace(/[^a-z0-9]/g, 'x')}`;
     const jobId = `j-${nanoid(12)}`;
     const seed = randomInt(0, 2147483647);
-    // A platformer2 job's pictures have their own model (artImageModel), which
-    // its price snapshot names from the start.
-    const config = wantsLibraryHero(inputs)
-      ? this.platformer2Pictures(this.configStore.get())
-      : this.configStore.get();
+    // A V2 job's pictures have their own model, which its price snapshot names
+    // from the start.
+    const config = this.v2Pictures(inputs, this.configStore.get());
     // A platformer2 job that writes with platformer2.textModel is priced with
     // that model's rows from the start, so a cloud host's ledger and spend
     // limits (which read the job's price snapshot) know the model too. A
@@ -2153,13 +2183,10 @@ export class GenerationRunner {
     const stagesConfig = usesTextModel
       ? platformer2TextConfig(this.configStore.get(), settingsEnv)
       : this.configStore.get();
-    // platformer2.artImageModel. A cloud job's host wrote the model into
-    // `imageGeneration` when it admitted the job; one admitted before there
-    // was such a setting is finished by the model it was started with.
-    const config =
-      wantsLibraryHero(job) && !this.durable
-        ? this.platformer2Pictures(stagesConfig, settingsEnv)
-        : stagesConfig;
+    // The model of a V2 job's pictures (v2ArtConfig). A cloud job's host wrote
+    // it into `imageGeneration` when it admitted the job; one admitted before
+    // hosts did is finished by the model it was started with.
+    const config = this.durable ? stagesConfig : this.v2Pictures(job, stagesConfig, settingsEnv);
     const snapshot = usesTextModel
       ? { ...PLATFORMER2_TEXT_PRICING, ...this.db.jobPriceSnapshot(jobId) }
       : this.db.jobPriceSnapshot(jobId);
@@ -2402,12 +2429,10 @@ export class GenerationRunner {
       return imageAdapter;
     };
     const imagePrice = mockImages ? 0 : imageSnapshot.perImageUsd;
-    // What was tuned for the model that makes this job's pictures. Only a
-    // platformer2 job asks for them its way; every other job's words and sizes
-    // are what they were.
-    const artProfile = imageModelProfile(
-      wantsLibraryHero(job) ? `meta:${imageSnapshot.model}` : null,
-    ).art;
+    // What was tuned for the model that makes this job's pictures. Only a V2
+    // job asks for them its way; every other job's words and sizes are what
+    // they were.
+    const artProfile = imageModelProfile(makesV2(job) ? `meta:${imageSnapshot.model}` : null).art;
     const pictureSize = (size: string | undefined) => {
       const asked = size ?? imageConfig.size;
       return asked === undefined ? undefined : (artProfile.sizes[asked] ?? asked);
@@ -5105,6 +5130,22 @@ export class GenerationRunner {
         return answer;
       };
 
+      // A painted platformer whose painter keeps to its places: its small
+      // pictures and its story cards are painted several to a picture.
+      const sharesSheets = libraryHero && artStyle === 'painted' && artProfile.sheets;
+      const sheetPainter: SheetPainter = { paint: candidateImage, refused: validationFailure };
+      /** A sheet that was refused or cannot be cut is made up for by painting
+       * what was on it alone; anything else ends the job as it always did. */
+      const throwIfSheetIsFatal = (error: unknown): void => {
+        throwIfSuspended(error);
+        if (
+          abort.signal.aborted ||
+          error instanceof GeneratedAssetStorageError ||
+          (error instanceof PipelineError && !isOptionalGeneratedArtProviderFailure(error))
+        )
+          throw error;
+      };
+
       /**
        * Repaint board roles whose every cell failed local validation: a few
        * independent full-canvas candidates per role, all in parallel, each
@@ -5958,7 +5999,10 @@ export class GenerationRunner {
       // Racing establishes this before its gameplay work; other genres share keyArtTask.
       const characterArtReferenceTask: Promise<Buffer> = visibleRacingPlayer
         ? racingPlayerReferenceTask.then((reference) => reference!)
-        : keyArtTask.then((keyArt) => buildCharacterArtReference(keyArt, photoReference));
+        : keyArtTask.then((keyArt) =>
+            // Muse Image 2.0 paints words it is shown into its picture.
+            buildCharacterArtReference(keyArt, photoReference, { labels: artStyle !== 'painted' }),
+          );
       const characterReferenceKind: CharacterReferenceKind = photoReference
         ? 'character-art'
         : 'key-art';
@@ -6967,13 +7011,60 @@ export class GenerationRunner {
           )) ?? paintStory(role, assetRole)
         );
       };
+      /** A painted platformer: the four cards of one painting, cut apart. Null
+       * when they could not be had that way: each is then painted alone. */
+      const storySheetTask: Promise<Record<StoryArtRole, Buffer> | null> = sharesSheets
+        ? keyArtTask.then(async (keyArt) => {
+            const prompt = buildStorySheetPrompt(spec, artHeroConcept, spelledOut);
+            const promptSha = imagePromptHash(prompt, keyArt);
+            const kept = STORY_CARDS.map((role) =>
+              assetWorkspace.load(STORY_ASSET_ROLES[role], STORY_SHEET_PROMPT_VERSION, promptSha),
+            );
+            if (kept.every((card) => card !== null))
+              return Object.fromEntries(STORY_CARDS.map((role, n) => [role, kept[n]!])) as Record<
+                StoryArtRole,
+                Buffer
+              >;
+            try {
+              const cut = await cutStorySheet(
+                await candidateImage({
+                  role: 'story-sheet',
+                  label: 'Story scenes',
+                  prompt,
+                  reference: keyArt,
+                  size: `${STORY_SHEET.width}x${STORY_SHEET.height}`,
+                }),
+              );
+              const cards = await settleAll(
+                STORY_CARDS.map(async (role) => {
+                  const card = await normalizeStoryArt(cut[role], artStyle);
+                  await assetWorkspace.store(
+                    STORY_ASSET_ROLES[role],
+                    card,
+                    STORY_SHEET_PROMPT_VERSION,
+                    promptSha,
+                  );
+                  return [role, card] as const;
+                }),
+              );
+              return Object.fromEntries(cards) as Record<StoryArtRole, Buffer>;
+            } catch (error) {
+              throwIfSheetIsFatal(error);
+              validationFailure('story-sheet');
+              emit('building-assets', 'Painting the story scenes one by one…');
+              return null;
+            }
+          })
+        : Promise.resolve(null);
       const storyAssetTask = (role: StoryArtRole, assetRole: GeneratedGameAssetRole) =>
-        paintedWork ? flownStoryTask(paintedWork, role, assetRole) : paintStory(role, assetRole);
+        paintedWork
+          ? flownStoryTask(paintedWork, role, assetRole)
+          : storySheetTask.then((cards) => cards?.[role] ?? paintStory(role, assetRole));
       const storyAssets = {
-        intro: storyAssetTask('intro', 'storyIntro'),
-        boss: storyAssetTask('boss', 'storyBoss'),
-        victory: storyAssetTask('victory', 'storyVictory'),
-        defeat: storyAssetTask('defeat', 'storyDefeat'),
+        intro: storyAssetTask('intro', STORY_ASSET_ROLES.intro),
+        boss: storyAssetTask('boss', STORY_ASSET_ROLES.boss),
+        victory: storyAssetTask('victory', STORY_ASSET_ROLES.victory),
+        defeat: storyAssetTask('defeat', STORY_ASSET_ROLES.defeat),
       } satisfies Record<StoryArtRole, Promise<Buffer>>;
       const storyTask = settleAll(Object.values(storyAssets)).then(() => undefined);
 
@@ -10019,60 +10110,79 @@ export class GenerationRunner {
                   png: Buffer;
                 }
                 emit('building-assets', 'Painting three signature boss candidates…');
+                const stances = sharesSheets
+                  ? await paintBossSheet(sheetPainter, storyBoss, {
+                      bossName: spec.boss.name,
+                      bossIntro: spec.story.bossIntro,
+                      colors,
+                    }).catch((error: unknown) => {
+                      throwIfSheetIsFatal(error);
+                      validationFailure('platformer-boss-sheet');
+                      return null;
+                    })
+                  : null;
+                const posed = BOSS_STANCES.flatMap((id): BossCandidate[] => {
+                  const png = stances?.[id];
+                  return png ? [{ id, png }] : [];
+                });
                 const candidates = (
                   await settleAll(
-                    [1, 2, 3].map(async (index): Promise<BossCandidate | null> => {
-                      const id = `B${index}`;
-                      let raw: Buffer;
-                      try {
-                        raw = await candidateImage({
-                          role: `platformer-boss-${id}`,
-                          label: `Boss candidate ${id}`,
-                          prompt: buildPlatformerBossCandidatePrompt({
-                            bossName: spec.boss.name,
-                            bossIntro: spec.story.bossIntro,
-                            colors,
-                            candidateId: id,
-                            style: spriteStyle,
-                          }),
-                          reference: storyBoss,
-                          size: '1024x1024',
-                        });
-                      } catch (error) {
-                        throwIfSuspended(error);
-                        if (!isOptionalGeneratedArtProviderFailure(error)) throw error;
-                        validationFailure(`platformer-boss-${id}`);
-                        emit(
-                          'building-assets',
-                          `Boss candidate ${id} was rejected; continuing the candidate pool…`,
-                        );
-                        return null;
-                      }
-                      try {
-                        let processed;
+                    (posed.length ? [] : [1, 2, 3]).map(
+                      async (index): Promise<BossCandidate | null> => {
+                        const id = `B${index}`;
+                        let raw: Buffer;
                         try {
-                          processed = await processGeneratedPlatformerBoss(raw, spriteStyle);
-                        } catch (initialError) {
-                          throwIfSuspended(initialError);
-                          const recovery = await recoverGeneratedPlatformerGreenPanel(raw);
-                          if (!recovery.recovered) throw initialError;
-                          processed = await processGeneratedPlatformerBoss(
-                            recovery.image,
-                            spriteStyle,
+                          raw = await candidateImage({
+                            role: `platformer-boss-${id}`,
+                            label: `Boss candidate ${id}`,
+                            prompt: buildPlatformerBossCandidatePrompt({
+                              bossName: spec.boss.name,
+                              bossIntro: spec.story.bossIntro,
+                              colors,
+                              candidateId: id,
+                              style: spriteStyle,
+                            }),
+                            reference: storyBoss,
+                            size: '1024x1024',
+                          });
+                        } catch (error) {
+                          throwIfSuspended(error);
+                          if (!isOptionalGeneratedArtProviderFailure(error)) throw error;
+                          validationFailure(`platformer-boss-${id}`);
+                          emit(
+                            'building-assets',
+                            `Boss candidate ${id} was rejected; continuing the candidate pool…`,
                           );
+                          return null;
                         }
-                        return { id, png: processed.png };
-                      } catch {
-                        validationFailure(`platformer-boss-${id}`);
-                        emit(
-                          'building-assets',
-                          `Boss candidate ${id} failed local sprite validation`,
-                        );
-                        return null;
-                      }
-                    }),
+                        try {
+                          let processed;
+                          try {
+                            processed = await processGeneratedPlatformerBoss(raw, spriteStyle);
+                          } catch (initialError) {
+                            throwIfSuspended(initialError);
+                            const recovery = await recoverGeneratedPlatformerGreenPanel(raw);
+                            if (!recovery.recovered) throw initialError;
+                            processed = await processGeneratedPlatformerBoss(
+                              recovery.image,
+                              spriteStyle,
+                            );
+                          }
+                          return { id, png: processed.png };
+                        } catch {
+                          validationFailure(`platformer-boss-${id}`);
+                          emit(
+                            'building-assets',
+                            `Boss candidate ${id} failed local sprite validation`,
+                          );
+                          return null;
+                        }
+                      },
+                    ),
                   )
-                ).filter((candidate): candidate is BossCandidate => candidate !== null);
+                )
+                  .filter((candidate): candidate is BossCandidate => candidate !== null)
+                  .concat(posed);
                 if (candidates.length === 0) {
                   throw new Error('no locally valid platformer boss candidate was available');
                 }
@@ -10284,11 +10394,32 @@ export class GenerationRunner {
                 const missing = GENERATED_PLATFORMER_ENEMIES.filter((role) => !generated.has(role));
                 emit(
                   'building-assets',
-                  `Painting ${missing.length * 2} enemy candidates in parallel…`,
+                  sharesSheets
+                    ? 'Painting the enemy cast twice to choose from…'
+                    : `Painting ${missing.length * 2} enemy candidates in parallel…`,
+                );
+                const casts = (sharesSheets ? ENEMY_SHEETS : []).map((version) =>
+                  paintEnemySheet(sheetPainter, keyArt, {
+                    gameTitle: spec.meta.title,
+                    tagline: spec.meta.tagline,
+                    concepts,
+                    colors,
+                    version,
+                  }).catch((error: unknown) => {
+                    throwIfSheetIsFatal(error);
+                    validationFailure(`platformer-enemy-sheet-${version}`);
+                    return {} as Partial<Record<GeneratedPlatformerEnemy, Buffer>>;
+                  }),
                 );
                 const painting = missing.flatMap((role) =>
                   [1, 2].map(async (index): Promise<EnemyCandidate | null> => {
                     const id = `${role[0]!.toUpperCase()}${index}`;
+                    if (casts.length) {
+                      const png = (await casts[index - 1]!)[role];
+                      if (png) return { id, role, concept: concepts[role], png };
+                      // On neither sheet: painted alone, once.
+                      if (index > 1 || (await casts[1]!)[role]) return null;
+                    }
                     let raw: Buffer;
                     try {
                       raw = await candidateImage({
@@ -10556,6 +10687,28 @@ export class GenerationRunner {
               reason: 'Generated platformer prop art did not complete',
             }
           : undefined;
+      /** Everything small on one painting, asked for by whichever of the two
+       * tasks below first misses something. Null when it could not be had:
+       * each task then paints its own board, as without sheets. */
+      let itemSheet: Promise<Awaited<ReturnType<typeof paintItemSheet>> | null> | null = null;
+      const itemsOf = (keyArt: Buffer, premise: string, colors: string) =>
+        (itemSheet ??= paintItemSheet(
+          sheetPainter,
+          keyArt,
+          generatedPlatformerPropRoles(spec as PlatformerSpec, spriteStyle).map((role) => ({
+            gameTitle: spec.meta.title,
+            tagline: spec.meta.tagline,
+            premise,
+            role,
+            ability: platformerPropAbility(spec as PlatformerSpec, role),
+            colors,
+            style: spriteStyle,
+          })),
+        ).catch((error: unknown) => {
+          throwIfSheetIsFatal(error);
+          validationFailure('platformer-item-sheet');
+          return null;
+        }));
       const platformerPropSetTask =
         spec.archetype === 'platformer'
           ? keyArtTask.then(async (keyArt): Promise<void> => {
@@ -10621,29 +10774,31 @@ export class GenerationRunner {
                   `Painting ${propRoles.length} gameplay props on one sheet…`,
                 );
                 try {
-                  const layout = platformerPropBoardLayout(propRoles.length);
-                  const raw = await candidateImage({
-                    role: 'platformer-prop-board',
-                    label: 'Gameplay prop sheet',
-                    prompt: buildPlatformerPropBoardPrompt(
-                      propRoles.map((role) => ({
-                        gameTitle: spec.meta.title,
-                        tagline: spec.meta.tagline,
-                        premise,
-                        role,
-                        ability: platformerPropAbility(platformerSpec, role),
-                        colors,
-                        style: spriteStyle,
-                      })),
-                    ),
-                    reference: keyArt,
-                    size: `${layout.width}x${layout.height}`,
-                  });
-                  const cells = await processGeneratedPlatformerPropBoard(
-                    raw,
-                    propRoles,
-                    spriteStyle,
-                  );
+                  const items = sharesSheets ? await itemsOf(keyArt, premise, colors) : null;
+                  const paintBoard = async () => {
+                    const layout = platformerPropBoardLayout(propRoles.length);
+                    const raw = await candidateImage({
+                      role: 'platformer-prop-board',
+                      label: 'Gameplay prop sheet',
+                      prompt: buildPlatformerPropBoardPrompt(
+                        propRoles.map((role) => ({
+                          gameTitle: spec.meta.title,
+                          tagline: spec.meta.tagline,
+                          premise,
+                          role,
+                          ability: platformerPropAbility(platformerSpec, role),
+                          colors,
+                          style: spriteStyle,
+                        })),
+                      ),
+                      reference: keyArt,
+                      size: `${layout.width}x${layout.height}`,
+                    });
+                    return processGeneratedPlatformerPropBoard(raw, propRoles, spriteStyle);
+                  };
+                  const cells = items
+                    ? propRoles.map((role) => ({ role, png: items[role] }))
+                    : await paintBoard();
                   await settleAll(
                     cells.map(async (cell) => {
                       if (!cell.png || generated.has(cell.role)) return;
@@ -10804,19 +10959,25 @@ export class GenerationRunner {
               }
               emit('building-assets', 'Painting the exit gate, checkpoint and spring…');
               try {
-                const raw = await candidateImage({
-                  role: 'platformer-fixture-board',
-                  label: 'Gate, checkpoint and spring sheet',
-                  prompt: buildPlatformerFixtureBoardPrompt({
-                    gameTitle: spec.meta.title,
-                    tagline: spec.meta.tagline,
-                    premise,
-                    colors,
-                  }),
-                  reference: keyArt,
-                  size: `${PLATFORMER_FIXTURE_BOARD.width}x${PLATFORMER_FIXTURE_BOARD.height}`,
-                });
-                const cells = await processGeneratedPlatformerFixtureBoard(raw);
+                const items = sharesSheets ? await itemsOf(keyArt, premise, colors) : null;
+                const paintBoard = async () => {
+                  const raw = await candidateImage({
+                    role: 'platformer-fixture-board',
+                    label: 'Gate, checkpoint and spring sheet',
+                    prompt: buildPlatformerFixtureBoardPrompt({
+                      gameTitle: spec.meta.title,
+                      tagline: spec.meta.tagline,
+                      premise,
+                      colors,
+                    }),
+                    reference: keyArt,
+                    size: `${PLATFORMER_FIXTURE_BOARD.width}x${PLATFORMER_FIXTURE_BOARD.height}`,
+                  });
+                  return processGeneratedPlatformerFixtureBoard(raw);
+                };
+                const cells = items
+                  ? GENERATED_PLATFORMER_FIXTURES.map((role) => ({ role, png: items[role] }))
+                  : await paintBoard();
                 await settleAll(
                   cells.map(async (cell) => {
                     if (!cell.png) {

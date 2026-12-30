@@ -1,7 +1,8 @@
 // The player's portraits in a painted V2 game: the calm one is cut from what the
 // player's figure is painted from (assets/sheet-avatar.ts), and the one after a
 // defeat is a repaint of that cut. Used by fighter2-paint.ts, racing2-paint.ts,
-// adventure2-paint.ts and, for a platformer2 hero, runner.ts.
+// adventure2-paint.ts and, for a platformer2 hero, runner.ts. A game with a ship
+// has no such sheet: shooter2-paint.ts paints the calm one, for both shooters.
 import { portraitFrom, sameBust } from '../assets/sheet-avatar';
 import { UnusablePaintingError } from '../assets/shooter2-raster';
 import type { Painted } from './painted-job';
@@ -26,7 +27,8 @@ export const sadPrompt = (lost: string): string =>
   ].join('\n\n');
 
 /** A bust as it was cut, or null when the sheet shows none that can be: the
- * portraits are then painted from the photo, as in the other games. */
+ * portraits are then painted from the photo the older way, by the same model
+ * (v2ArtConfig). */
 export const bustOrNone = (bust: Promise<Buffer>): Promise<Buffer | null> =>
   bust.catch((error: unknown) => {
     if (error instanceof UnusablePaintingError) return null;

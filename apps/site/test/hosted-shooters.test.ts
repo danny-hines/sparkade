@@ -356,6 +356,12 @@ describe.each(TYPES)('a job for a $of here', (painted) => {
       expect(job.state.job?.creationBrief?.archetype).toBe(of);
       expect(job.state.config?.[type]).toMatchObject({ generation: true, music: 'generated' });
       expect(job.state.config?.platformer2).toBeUndefined();
+      // What its own painter cannot paint is made by the same model.
+      expect(job.state.config?.imageGeneration).toMatchObject({
+        model: 'muse-image-2.0',
+        pricePerImageUsd: 0.01,
+      });
+      expect(job.state.imagePricing?.model).toBe('muse-image-2.0');
       // The building screen opens its waiting room at once, if it has one.
       expect(roomKind(job.state.events)).toBe(room);
     }

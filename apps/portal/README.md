@@ -580,6 +580,10 @@ are on. The native layer serves WAV files with their own type. The updater accep
 at most, so the built-in games cannot grow much more.
 Release v0.6.3 steadies the bot that plays `adventure2` games in the menu: it stopped for a
 tick at every tile, which started the walk over. Nothing else in it changed for a Portal.
+Release v0.6.4 flies `racing2`'s planes and shows its 3D cities, liquids and large sheets of
+things, and says so with each job (`racing2planes`, `racing2tailored`); the site needs no switch
+for them. It also has the bonus run of a `platformer2` game that opens early. The native layer
+needed no change.
 
 The app only downloads from pinned GitHub release hosts, bounds download size/time,
 checks SHA-256 and the installed app's signing certificate, and rejects debug builds,

@@ -18,8 +18,8 @@ android {
         buildConfigField 'boolean', 'STANDALONE', standalone.toString()
         minSdk 28
         targetSdk 29
-        versionCode 26
-        versionName '0.6.3'
+        versionCode 27
+        versionName '0.6.4'
     }
     buildFeatures { buildConfig true }
     signingConfigs {

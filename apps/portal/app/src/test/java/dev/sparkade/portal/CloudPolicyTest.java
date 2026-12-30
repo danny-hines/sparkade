@@ -13,6 +13,9 @@ public class CloudPolicyTest {
         assertTrue(CloudPolicy.cloudRequest("GET",
                 "/v1/estimate?photo=1&archetype=platformer&playable=platformer,shooter,platformer2"));
         assertTrue(CloudPolicy.cloudRequest("GET", "/v1/estimate?playable=platformer2"));
+        // As this build sends it (playableArchetypeIds), the parts of a type included.
+        assertTrue(CloudPolicy.cloudRequest("GET", "/v1/estimate?archetype=racing&playable=platformer,shooter,adventure,"
+                + "hshooter,fighter,racing,platformer2,shooter2,hshooter2,fighter2,racing2,adventure2,racing2planes,racing2tailored"));
         for (String query : new String[]{"playable=", "playable=Platformer", "playable=a,,b", "playable=a%2Cb",
                 "playable=a,b&redirect=https://evil.example", "playable=../secret"})
             assertFalse(query, CloudPolicy.cloudRequest("GET", "/v1/estimate?" + query));

@@ -584,6 +584,9 @@ Release v0.6.4 flies `racing2`'s planes and shows its 3D cities, liquids and lar
 things, and says so with each job (`racing2planes`, `racing2tailored`); the site needs no switch
 for them. It also has the bonus run of a `platformer2` game that opens early. The native layer
 needed no change.
+Release v0.6.5 races `racing2` on the backs of animals, on land and half under water, and says so
+with each job (`racing2creatures`); the site needs no switch for them. Runners jump with the stick
+pushed up, as land animals do. The native layer needed no change.
 
 The app only downloads from pinned GitHub release hosts, bounds download size/time,
 checks SHA-256 and the installed app's signing certificate, and rejects debug builds,

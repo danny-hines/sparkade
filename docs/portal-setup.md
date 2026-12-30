@@ -12,7 +12,7 @@ Open **Terminal** on the Mac and paste:
 
 ```sh
 curl -fL --proto '=https' --proto-redir '=https' \
-  https://github.com/danny-hines/sparkade/releases/download/portal-v0.6.4/install-portal.sh \
+  https://github.com/danny-hines/sparkade/releases/download/portal-v0.6.5/install-portal.sh \
   -o /tmp/install-sparkade-portal.sh && bash /tmp/install-sparkade-portal.sh
 ```
 
@@ -237,6 +237,9 @@ the title screen and in the library.
 Version **0.6.4** brings airplanes to painted races, real 3D cities to fly and drive
 through, and water that can be lava, slime or anything else that flows. New games get
 them; races already on the Portal stay as they are, and some of them start sooner.
+Version **0.6.5** brings races on the backs of animals: a horse, a dinosaur or a giant
+hamster on land, a dolphin, a shark or a whale half under water. Push the stick up to
+leap; in the water, hold it down to dive and let go to leap. New games get them.
 
 ## A Portal that also runs the arcade menu
 

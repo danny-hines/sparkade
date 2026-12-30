@@ -15,6 +15,7 @@ import {
   RACING2_RACES,
   RACING2_SKY_ROLES,
   RACING2_WHEELED,
+  isRacing2Creatures,
   type Racing2ArtManifest,
   type Racing2Spec,
 } from '@sparkade/shared';
@@ -65,6 +66,9 @@ describe('a racing2 job on a local server (mock)', () => {
     ['a jet ski race between ice cliffs', 'jetski', 'land', false],
     // Painted as a city in the air, raced on the track every kiosk knows.
     ['an airplane race above the clouds through a floating city', 'plane', 'clouds', false],
+    // Painted angle by angle, and half under water.
+    ['an ostrich race over the savanna', 'mount', 'land', false],
+    ['riding dolphins through a flooded city', 'swimmer', 'city', false],
   ] as const)(
     '%s: designed as a racer, painted, stored as racing2',
     async (promptText, ride, place, withPhoto) => {
@@ -104,28 +108,39 @@ describe('a racing2 job on a local server (mock)', () => {
       ) as Racing2ArtManifest;
       expect([art.ride, art.place]).toEqual([ride, place]);
       // Those on the water have it for a road; in a city the others see it too.
-      const { road, water, wheels, towers, ...others } = RACING2_PICTURE_ROLES;
+      const { road, water, wheels, depths, towers, ...others } = RACING2_PICTURE_ROLES;
       // Its own sheet of things; a city of its own, which stands on towers only
       // where it is in the air.
       const city = place !== 'land';
+      const afloat = ride === 'jetski' || ride === 'swimmer';
       expect(art.things!.list.length).toBeGreaterThanOrEqual(4);
       expect(!!art.city).toBe(city);
       expect(roles.includes(towers)).toBe(place === 'clouds');
-      // And only what has wheels has a picture of them.
+      // And only what has wheels has a picture of them, or swims one of its depths.
       const wheeled = RACING2_WHEELED.includes(ride);
-      const pictures = { ...others, ...(wheeled ? { wheels } : {}) };
+      const swims = ride === 'swimmer';
+      const pictures = {
+        ...others,
+        ...(wheeled ? { wheels } : {}),
+        ...(swims ? { depths } : {}),
+      };
       expect(art.wheels).toBe(wheeled ? true : undefined);
+      expect(art.depths).toBe(swims ? true : undefined);
       if (!wheeled) expect(roles).not.toContain(wheels);
+      if (!swims) expect(roles).not.toContain(depths);
+      expect(art.beasts?.length).toBe(isRacing2Creatures(ride) ? 5 : undefined);
+      // The one that was asked for.
+      if (art.beasts) expect(promptText).toContain(art.beasts[0]);
       for (const role of [
         ...Object.values(pictures),
-        ...(ride === 'jetski' ? [water] : place === 'city' ? [road, water] : [road]),
+        ...(afloat ? [water] : place === 'city' ? [road, water] : [road]),
         ...Object.values(RACING2_SKY_ROLES),
         ...Object.values(RACING2_MUSIC_ROLES),
         ...(['keyArt', 'storyIntro', 'storyBoss', 'storyVictory', 'storyDefeat'] as const),
         ...(withPhoto ? (['generatedPortrait', 'generatedPortraitDefeat'] as const) : []),
       ])
         expect(roles).toContain(role);
-      if (ride === 'jetski') expect(roles).not.toContain(road);
+      if (afloat) expect(roles).not.toContain(road);
       expect(roles.filter((role) => OLD_ART.test(role))).toEqual([]);
       for (const { filename } of assets)
         expect(statSync(join(dir, filename)).size).toBeGreaterThan(0);
@@ -173,7 +188,7 @@ describe('a racing2 job on a local server (mock)', () => {
         ...(city ? { city: art.city } : {}),
         ...(art.liquid ? { liquid: art.liquid } : {}),
       });
-      expect(noteOf('racing2')).toBeLessThan(pictureOf(ride === 'jetski' ? water : road));
+      expect(noteOf('racing2')).toBeLessThan(pictureOf(afloat ? water : road));
       expect(told[noteOf('racing2Sky')]?.payload?.racing2Sky).toEqual(art.races.level1.sky);
       expect(noteOf('racing2Sky')).toBeLessThan(pictureOf(RACING2_ART_ROLE));
       expect(told[noteOf('rivals')]?.payload?.rivals).toHaveLength(4);

@@ -19,6 +19,7 @@
 // in it is a painting), so the request stays what it was; without the
 // music key the game gets composed music.
 import {
+  RACING2_CREATURES,
   RACING2_PLANES,
   RACING2_TAILORED,
   type CloudGenerationInput,
@@ -174,6 +175,7 @@ export function kioskPainted(job: KioskJob, env: Env = process.env): PaintedHere
   const without = {
     ...(can(RACING2_PLANES) ? {} : { planes: false }),
     ...(can(RACING2_TAILORED) ? {} : { tailored: false }),
+    ...(can(RACING2_CREATURES) ? {} : { creatures: false }),
   };
   const { config } = here;
   return { ...here, config: { ...config, racing2: { ...config.racing2, ...without } } };

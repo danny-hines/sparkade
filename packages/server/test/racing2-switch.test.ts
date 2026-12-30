@@ -113,6 +113,7 @@ it('keeps each V2 type’s files to its own games, and names them for the build 
   for (const [role, label] of [
     ['racing2Racers', 'starting grid'],
     ['racing2Wheels', 'turning wheels'],
+    ['racing2Depths', 'waterline'],
     ['racing2SkyLevel3', 'view of race 3'],
     ['racing2MusicBoss', 'music of the last lap'],
     ['keyArt', null],

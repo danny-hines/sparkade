@@ -20,8 +20,10 @@ import { WAYS } from '@sparkade/archetypes';
 import {
   RACING2_RACES,
   RACING2_WHEELED,
+  isRacing2Creatures,
   type DesignDoc,
   type Racing2ArtManifest,
+  type Racing2Beast,
   type Racing2Picture,
   type Racing2Plan,
   type Racing2Race,
@@ -32,11 +34,17 @@ import {
 import { normalizeKeyArt, prepareImageReference, type StoryArtRole } from '../assets/game-art';
 import {
   BACKS,
+  angleLook,
+  anglePicture,
+  angleRow,
+  angleSize,
   boardPicture,
   boardSize,
   racerBoard,
+  shapeOf,
   type Back,
   type RacerBody,
+  type RacerShape,
 } from '../assets/racing2-boards';
 import {
   PAINTED_FOR,
@@ -71,12 +79,14 @@ import {
   type CutRacer,
 } from '../assets/racing2-racers';
 import { THINGS_PAINTED, thingsPicture, type ThingsSheet } from '../assets/racing2-things';
+import { UnusablePaintingError } from '../assets/shooter2-raster';
 import { mockModelSheet } from '../assets/character-pipelines/mock';
 import { bustFrom } from '../assets/sheet-avatar';
 import { bustOrNone, ownPortraits } from './own-portraits';
 import type { Painted } from './painted-job';
 import { TRIES, kept, needed, orPlain, painted, type PaintKit } from './painting';
 import { settleAll } from './parallel';
+import { BEASTS } from './racing2-beasts';
 import {
   backFor,
   cardPrompt,
@@ -107,7 +117,9 @@ const COVER = { width: 1792, height: 1024 } as const;
  * the ones that are not: the player's sheet, five racers, up to six pictures of
  * the place, three skies, the cover and four story cards make twenty. A city or
  * a liquid of its own is painted instead of the usual one, and so is the large
- * sheet of things; only the towers of a city in the air are one more. */
+ * sheet of things; only the towers of a city in the air are one more. Animals
+ * that are painted angle by angle (`byAngle`) take two more each, which only a
+ * race of ostriches has more than one or two of. */
 export const RACING2_PAINTINGS = 23;
 
 const RIVAL_LABELS: Record<Racing2Rival, string> = {
@@ -154,27 +166,88 @@ const pictureName = (name: Surface): Racing2Picture => (name === 'trail' ? 'road
 const wordsOf = ({ who, outfit, vehicle }: Racing2Person) => [who, outfit, vehicle] as const;
 
 /** A racer's board as its painter is given it. */
-const boardFor = (kit: Kit, body: RacerBody, back: Back): Promise<Buffer> =>
-  kept(kit, `board ${kit.world.ride} ${body} ${back}`, [], () =>
-    boardPicture(kit.world.ride, body, back),
+const boardFor = (kit: Kit, shape: RacerShape, back: Back): Promise<Buffer> =>
+  kept(kit, `board ${kit.world.ride} ${shape} ${back}`, [], () =>
+    boardPicture(kit.world.ride, shape, back),
   );
+/** Which board a racer of the world is painted over. */
+const shapeIn = (body: RacerBody, { beast }: Racing2Person): RacerShape => shapeOf(body, beast);
+
+/** A racer on an animal that is painted angle by angle: first from straight
+ * behind, then the turned ones in the look of that. Null when one of them cannot
+ * be painted. */
+async function paintAngles(
+  kit: Kit,
+  body: RacerBody,
+  racer: Racing2Person,
+  { role, label }: { role: string; label: string },
+  sheet: readonly Buffer[],
+  tries: number,
+): Promise<CutRacer | null> {
+  const { ride } = kit.world;
+  const back = backFor(...wordsOf(racer));
+  const shape = shapeIn(body, racer);
+  const board = racerBoard(ride, shape);
+  const models = await boardFor(kit, shape, back);
+  const paint = async (row: number, references: readonly Buffer[]) => {
+    const cut = (straight: boolean) => async (painting: Buffer) => {
+      const views = await angleRow(painting, board, back);
+      const made = await cutRacer(views, ride, shape, back, { row, straight });
+      return { ...made, look: row ? null : await angleLook(views, board) };
+    };
+    return painted(
+      kit,
+      {
+        role: row ? `${role}-angle${row + 1}` : role,
+        label,
+        prompt: racerPrompt(ride, body, racer, back, row),
+        ...angleSize(board),
+        image: await kept(kit, `angle ${row}`, [models], () =>
+          anglePicture(models, board, row, back),
+        ),
+        ...(references.length ? { references: [...references] } : {}),
+      },
+      tries,
+      cut(true),
+      cut(false),
+    );
+  };
+  const first = await paint(0, sheet);
+  if (!first) return null;
+  const others = await settleAll(
+    Array.from({ length: board.rows - 1 }, (_, n) => paint(n + 1, [first.look!])),
+  );
+  const all = [first, ...others.flatMap((row) => (row ? [row] : []))];
+  if (all.length < board.rows) return null;
+  return { views: all.flatMap(({ views }) => views), fits: all.flatMap(({ fits }) => fits) };
+}
+const byAngle = ({ beast }: Racing2Person) => !!beast && !!BEASTS[beast].byAngle;
 
 async function paintPlayer(kit: Kit, sheet: Promise<Buffer>): Promise<CutRacer> {
   const { ride, player } = kit.world;
+  const name = { role: `${PREFIX}player`, label: 'You' };
+  if (byAngle(player)) {
+    const made = await paintAngles(kit, 'player', player, name, [await sheet], TRIES.needed);
+    if (!made) throw new UnusablePaintingError(`${name.label} could not be painted`);
+    return made;
+  }
   const back = backFor(...wordsOf(player));
-  const board = racerBoard(ride, 'player');
-  const [image, model] = await Promise.all([boardFor(kit, 'player', back), sheet]);
+  const shape = shapeIn('player', player);
+  const board = racerBoard(ride, shape);
+  const [image, model] = await Promise.all([boardFor(kit, shape, back), sheet]);
+  const cut = (straight: boolean) => (painting: Buffer) =>
+    cutRacer(painting, ride, shape, back, { straight });
   return needed(
     kit,
     {
-      role: `${PREFIX}player`,
-      label: 'You',
+      ...name,
       prompt: racerPrompt(ride, 'player', player, back),
       ...boardSize(board),
       image,
       references: [model],
     },
-    (painting) => cutRacer(painting, ride, 'player', back),
+    cut(isRacing2Creatures(ride)),
+    cut(false),
   );
 }
 
@@ -182,19 +255,31 @@ async function paintRival(kit: Kit, slot: Racing2Rival): Promise<CutRacer> {
   const { ride, rivals } = kit.world;
   const rival = rivals[slot];
   const { body } = rival;
+  const name = { role: `${PREFIX}${slot}`, label: RIVAL_LABELS[slot] };
   const back = backFor(...wordsOf(rival));
-  const board = racerBoard(ride, body);
+  const shape = shapeIn(body, rival);
+  const board = racerBoard(ride, shape);
+  const cut = (straight: boolean) => (painting: Buffer) =>
+    cutRacer(painting, ride, shape, back, { straight });
+  const plain = () => boardPicture(ride, shape, back, rival.colour);
+  if (byAngle(rival)) {
+    const made = await paintAngles(kit, body, rival, name, [], TRIES.other);
+    if (made) return made;
+    kit.note(`${name.label}: drawn plainly instead`);
+    return cut(false)(await plain());
+  }
   return orPlain(
     kit,
     {
-      role: `${PREFIX}${slot}`,
-      label: RIVAL_LABELS[slot],
+      ...name,
       prompt: racerPrompt(ride, body, rival, back),
       ...boardSize(board),
-      image: await boardFor(kit, body, back),
+      image: await boardFor(kit, shape, back),
     },
-    (painting) => cutRacer(painting, ride, body, back),
-    () => boardPicture(ride, body, back, rival.colour),
+    cut(isRacing2Creatures(ride)),
+    plain,
+    cut(false),
+    cut(false),
   );
 }
 
@@ -203,6 +288,8 @@ export interface RacersPicture {
   sheet: Racing2Sheet;
   /** Where the wheels are on it, for racers whose wheels turn. */
   wheels?: Buffer;
+  /** How deep in the water each point of them is, for racers that swim. */
+  depths?: Buffer;
 }
 
 // ------------------------------------------------------------------- places
@@ -410,15 +497,18 @@ export function paintRacing2(kit: Kit): Racing2Paintings {
   const rivals = byName(RIVALS, (slot) => started(paintRival(kit, slot)));
   const racers = started(
     settleAll([you, ...RIVALS.map((slot) => rivals[slot])]).then((cut) => {
-      const bodies: RacerBody[] = ['player', ...RIVALS.map((slot) => world.rivals[slot].body)];
+      const shapes = [
+        shapeIn('player', world.player),
+        ...RIVALS.map((slot) => shapeIn(world.rivals[slot].body, world.rivals[slot])),
+      ];
       return kept(
         kit,
-        `${ride} racers, wheels apart, ${bodies.join(' ')}`,
+        `${ride} racers, wheels apart, ${shapes.join(' ')}`,
         cut.flatMap(({ views }) => views.map(({ picture }) => picture)),
         () =>
           packRacers(
             ride,
-            cut.map(({ views }, n) => ({ body: bodies[n]!, views })),
+            cut.map(({ views }, n) => ({ shape: shapes[n]!, views })),
           ),
       );
     }),
@@ -432,20 +522,20 @@ export function paintRacing2(kit: Kit): Racing2Paintings {
     withChampion: boolean,
     cut: (painting: Buffer) => Promise<T>,
   ): Promise<T | null> => {
-    const portrait = async (racer: Promise<CutRacer>, body: RacerBody) => {
+    const portrait = async (racer: Promise<CutRacer>, shape: RacerShape) => {
       const { views } = await racer;
       return kept(
         kit,
-        `portrait ${ride} ${body}`,
+        `portrait ${ride} ${shape}`,
         views.map(({ picture }) => picture),
-        () => racerPortrait(ride, body, { views }),
+        () => racerPortrait(ride, shape, { views }),
       );
     };
     const [model, hero, other] = await settleAll([
       sheet,
-      portrait(you, 'player'),
+      portrait(you, shapeIn('player', world.player)),
       withChampion
-        ? portrait(rivals[champion], world.rivals[champion].body)
+        ? portrait(rivals[champion], shapeIn(world.rivals[champion].body, world.rivals[champion]))
         : Promise.resolve(null),
     ] as const);
     return painted(
@@ -514,6 +604,14 @@ export function seedsOf({ title }: Pick<DesignDoc, 'title'>): Record<Racing2Race
 const mapColors = (world: Racing2World): string[] =>
   [world.player, ...RIVALS.map((slot) => world.rivals[slot])].map(({ colour }) => colour);
 
+/** What each racer rides, the player first, where that is an animal. */
+function beastsIn({ player, rivals }: Racing2World): { beasts?: Racing2Beast[] } {
+  const beasts = [player, ...RIVALS.map((slot) => rivals[slot])].flatMap(({ beast }) =>
+    beast ? [beast] : [],
+  );
+  return beasts.length ? { beasts } : {};
+}
+
 /** What the game is told of its own city and of what flows there. `towers`:
  * those of a city in the air are painted. */
 function ownPlace({ ride, place, tailored }: Racing2World, towers: boolean) {
@@ -570,6 +668,8 @@ export function racing2Manifest(
     },
     sheet,
     ...(RACING2_WHEELED.includes(world.ride) ? { wheels: true as const } : {}),
+    ...(world.ride === 'swimmer' ? { depths: true as const } : {}),
+    ...beastsIn(world),
     // The wide cell is 1024 by 512, less what its neighbours could bleed into.
     wide: 0.498,
     colors: mapColors(world),
@@ -674,7 +774,7 @@ export async function mockRacing2Painting(
   prompt = '',
 ): Promise<Buffer | null> {
   if (!role.startsWith(PREFIX)) return null;
-  const name = role.slice(PREFIX.length).replace(/-try\d+$/, '');
+  const name = role.slice(PREFIX.length).replace(/(-angle\d)?(-try\d+)?$/, '');
   if (name === 'sheet') return mockModelSheet(MODEL_SHEET_SIZE.width, MODEL_SHEET_SIZE.height);
   if (name === 'sad') return image ?? null;
   if (name === 'cover') return plainScene(COVER);

@@ -14,7 +14,7 @@ import {
 import { RACE_CIRCUITS, type RaceCircuit } from '../racing/track';
 import { COURSE_STYLES, courseFor, makeCourse, seeded, type Course } from './course';
 import {
-  HURDLE_HIGH,
+  LEGS,
   hold,
   keepApart,
   layHurdles,
@@ -34,6 +34,7 @@ import type { Place } from './mesh';
 import { RacingScene, type CraftPose, type Post, type SceneArt, type Speck } from './scene';
 import { STRIDES } from './sheet';
 import { PLAIN_WATER, SETTINGS, type Setting, type SettingId } from './settings';
+import { FULL, HOOP, layHoops, wouldClear } from './swim';
 import { SWELL, swellAt } from './water';
 import { WAYS, type Way, type WayId } from './ways';
 
@@ -41,7 +42,7 @@ export interface RaceOptions {
   seed: number;
   /** Which of the three it is, 0 first: each is longer, tighter and faster. */
   level: 0 | 1 | 2;
-  ride: Racing2Ride;
+  ride: Racing2Ride | WayId;
   place: SettingId;
   /** The player's racer drives itself. */
   autopilot?: boolean;
@@ -101,9 +102,20 @@ const SHADE: Record<WayId | 'hover', readonly [number, number]> = {
   jetski: [1, 1.9],
   runner: [0.6, 0.55],
   plane: [2, 1.7],
+  mount: [0.95, 1.7],
+  swimmer: [0.9, 1.9],
 };
 /** Those that carry nothing that goes over pads on the ground. */
-const PADLESS: readonly Racing2Ride[] = ['runner', 'plane'];
+const PADLESS: ReadonlyArray<Racing2Ride | WayId> = ['runner', 'plane', 'mount', 'swimmer'];
+/** Those that leave the ground, or the water, by themselves. */
+const LEAPS: readonly WayId[] = ['runner', 'mount', 'swimmer'];
+/** Where the stick leaps, or takes a swimmer down for one: the hand that steers
+ * is on it already, and L is out of reach on a cabinet. L and R do it as well. */
+export const LEAPS_ON: Partial<Record<Racing2Ride | WayId, 'UP' | 'DOWN'>> = {
+  runner: 'UP',
+  mount: 'UP',
+  swimmer: 'DOWN',
+};
 const DUST = [1.25, 0.95, 0.95] as const;
 
 /** Writes with a dark edge on both sides: white numbers must be read over white
@@ -248,7 +260,7 @@ export class Race {
         r.s = i ? -((i - 1) * way.body[0] * 1.5) : -4 * way.body[0] * 1.5 - 2;
         r.x = (i % 2 ? -1 : 1) * way.half * 0.42;
       }
-      this.race.racers[PLAYER_INDEX]!.boost = way.id === 'runner' ? 1 : 0.6;
+      this.race.racers[PLAYER_INDEX]!.boost = LEGS[way.id] ? 1 : 0.6;
     }
     this.bodies = this.race.racers.map(() => bodyFor(way));
     this.equip(setting);
@@ -277,7 +289,7 @@ export class Race {
     const { track } = course;
     this.liquid = setting.liquid ?? PLAIN_WATER;
     const hurdles =
-      way?.id === 'runner'
+      way && LEGS[way.id]
         ? layHurdles(course.seed, track.length, way.half, (s) => track.curvatureAt(s))
         : [];
     this.ground = {
@@ -289,6 +301,7 @@ export class Race {
         ? { water: (s: number, x: number) => this.waterAt(s, x) }
         : {}),
       ...(way?.id === 'plane' ? { sky: this.skyOver(setting, way) } : {}),
+      ...(way?.id === 'swimmer' ? { hoops: layHoops(course, way.half, this.level) } : {}),
     };
     this.posts = hurdles.map((h) => ({ ...h, kind: 'hurdle' }));
     // A river in the air has its own lit edges.
@@ -330,11 +343,12 @@ export class Race {
   clear(from: number, to: number): void {
     const { track } = this.course;
     const free = ({ s }: { s: number }) => track.wrap(s - from) > to - from;
-    const { hurdles, sky } = this.ground;
+    const { hurdles, sky, hoops } = this.ground;
     this.ground = {
       ...this.ground,
       hurdles: hurdles.filter(free),
       ...(sky ? { sky: { ...sky, rings: sky.rings.filter(free) } } : {}),
+      ...(hoops ? { hoops: hoops.filter(free) } : {}),
     };
     this.posts = this.posts.filter(free);
     this.race.circuit.pads = this.race.circuit.pads.filter(({ start }) => free({ s: start }));
@@ -368,6 +382,7 @@ export class Race {
 
   update(dt: number, input: InputSnapshot): void {
     const { race, way } = this;
+    const legs = way && LEGS[way.id];
     const before = {
       count: Math.ceil(race.countdown),
       lap: race.racers[PLAYER_INDEX]!.lap,
@@ -381,15 +396,16 @@ export class Race {
     });
     if (!this.autopilot) {
       const mine = this.inputs[PLAYER_INDEX]!;
-      const hard = held('L') || held('R');
+      const stick = way && LEAPS_ON[way.id];
+      const hard = held('L') || held('R') || (!!stick && held(stick));
       mine.steer = (held('RIGHT') ? 1 : 0) - (held('LEFT') ? 1 : 0);
       mine.accel = held('B');
       mine.brake = held('Y');
-      mine.boost = held('A') && (way?.id === 'runner' || !this.boostHeld);
+      mine.boost = held('A') && (!!legs || !this.boostHeld);
       mine.drift = hard;
       mine.climb = (held('UP') ? 1 : 0) - (held('DOWN') ? 1 : 0);
       if (this.guided && way && !mine.steer) hold(race, way, this.bodies, PLAYER_INDEX, mine);
-      if (way?.id === 'runner') {
+      if (legs) {
         // A jump pressed a moment early still counts.
         this.jumpFor = hard && !this.jumpHeld ? 0.13 : Math.max(0, this.jumpFor - dt);
         mine.drift = this.jumpFor > 0;
@@ -437,7 +453,11 @@ export class Race {
       : bend * me.speed * 0.045 + me.steerPos * 0.025;
     this.roll = near(this.roll, Math.max(-most, Math.min(most, tipped)), 4);
     if (this.ground.water)
-      this.camY = near(this.camY, this.waterAt(me.s, me.x) * 0.8 + mine.y * 0.5, 8);
+      this.camY = near(
+        this.camY,
+        this.waterAt(me.s, me.x) * 0.8 + mine.y * (mine.y < 0 ? 0.25 : 0.5),
+        8,
+      );
     else this.camY = near(this.camY, this.follow(mine.y), camera.follow ? 6 : 9);
     race.racers.forEach((r, i) => {
       const curve = this.course.track.curvatureAt(r.s) * r.speed * 0.16;
@@ -453,7 +473,11 @@ export class Race {
               ? [b.lean * 0.34, b.lean * (r.drifting ? 0.36 : 0.22)]
               : way.id === 'plane'
                 ? [b.lean * 0.58 + curve * 0.3, b.lean * 0.16]
-                : [across * 0.5 + curve * 0.12, across * 0.9];
+                : way.id === 'mount'
+                  ? [b.lean * 0.13 + curve * 0.14, b.lean * 0.2]
+                  : way.id === 'swimmer'
+                    ? [b.lean * 0.3, b.lean * 0.27]
+                    : [across * 0.5 + curve * 0.12, across * 0.9];
       this.lean[i] = near(this.lean[i]!, lean, way ? 11 : 8);
       this.yaw[i] = near(this.yaw[i]!, yaw, 7);
       const fast = Math.abs(r.speed) / (way?.top ?? 80);
@@ -483,7 +507,8 @@ export class Race {
     this.wasBurst = burst;
     if (body.ring) cues.push('ring');
     else if (body.turbo > before.turbo) cues.push('push');
-    if (this.way?.id === 'runner' && body.y > 0.1 && before.y <= 0.1) cues.push('jump');
+    if (this.way && LEAPS.includes(this.way.id) && body.y > 0.1 && before.y <= 0.1)
+      cues.push('jump');
     if (body.landed > 0.3 && this.ground.water) cues.push('splash');
     if (body.hit) cues.push('hit');
     this.scraped = Math.max(0, this.scraped - dt);
@@ -633,6 +658,7 @@ export class Race {
             });
         return;
       }
+      if (way.id === 'swimmer') return this.wash(i, now, dt);
       if (way.id === 'kart') {
         const slides = b.slide !== 0;
         for (const side of [-1, 1])
@@ -689,16 +715,19 @@ export class Race {
             loose: 0.8,
           });
       }
-      if (way.id === 'runner') {
+      if (LEGS[way.id]) {
+        // An animal throws up more, and from wider apart; so large a puff starts
+        // higher, or the ground would cut it off flat.
+        const [heavy, apart, up] = way.id === 'mount' ? [2.4, 2.6, 0.45] : [1, 1, 0];
         const step =
           Math.floor(b.stride * 2) !== Math.floor((b.stride - (r.speed * dt) / 16 + 1) * 2) % 2;
         if (down && step && fast > 0.4)
           puff({
             cell: 'puff',
-            from: [(b.stride < 0.5 ? -1 : 1) * 0.14, 0.1, -0.1],
-            go: [0, 0.9, 0.55],
-            size: 0.24 + (r.boostT > 0 ? 0.16 : 0),
-            grow: 1.4,
+            from: [(b.stride < 0.5 ? -1 : 1) * 0.14 * apart, 0.1 + up, -0.1 * heavy * apart],
+            go: [0, 0.9 + up * 4, 0.55],
+            size: (0.24 + (r.boostT > 0 ? 0.16 : 0)) * heavy,
+            grow: 1.4 * heavy,
             life: 0.34,
             color: DUST,
             alpha: 0.6,
@@ -707,10 +736,10 @@ export class Race {
           for (const side of [-1, 1])
             puff({
               cell: 'cloud',
-              from: [side * 0.2, 0.12, 0],
-              go: [side * 2, 0.8, 0.7],
-              size: 0.42,
-              grow: 1.8,
+              from: [side * 0.2 * apart, 0.12 + up, 0],
+              go: [side * 2 * heavy, 0.8 * heavy + up * 3, 0.7],
+              size: 0.42 * heavy,
+              grow: 1.8 * heavy,
               life: 0.34,
               color: DUST,
               alpha: 0.6,
@@ -749,21 +778,7 @@ export class Race {
             },
             b.y + 0.55 - side * 1.7 * Math.sin(this.lean[i]!),
           );
-        if (b.ring)
-          for (let k = 0; k < 8; k++) {
-            const a = (k / 8) * Math.PI * 2;
-            effects.puff(b.ring.s, b.ring.x, b.ring.y, r.speed, {
-              cell: 'spark',
-              from: [Math.cos(a) * 2, Math.sin(a) * 2, 0],
-              go: [Math.cos(a) * 7, Math.sin(a) * 7, 0.55],
-              size: 0.95,
-              life: 0.4,
-              color: [2, 1.6, 0.6],
-              alpha: 1,
-              glow: true,
-              loose: 0.3,
-            });
-          }
+        if (b.ring) this.through(b.ring, r.speed);
         return;
       }
       if (now && r.offroad && fast > 0.2)
@@ -778,6 +793,108 @@ export class Race {
           alpha: 0.6,
         });
     });
+  }
+
+  /** What a swimmer does to the water: a wake, the wave at its shoulders, a
+   * burst where it leaves and where it falls, and little to see of it under. */
+  private wash(i: number, now: boolean, dt: number): void {
+    const { effects, way } = this;
+    const r = this.race.racers[i]!;
+    const b = this.bodies[i]!;
+    const { foam, glow, thick } = this.liquid;
+    const water = this.ground.water?.(r.s, r.x) ?? 0;
+    const thrown = (k: number) => [foam[0] * k, foam[1] * k, foam[2] * k] as const;
+    const shines = glow > 0.5 ? { glow: true } : {};
+    const puff = (p: Parameters<Effects['puff']>[4]) =>
+      effects.puff(r.s, r.x, water, r.speed, { ...shines, ...p });
+    const fast = r.speed / way!.top;
+    const [out, deep] = [b.y > 0.15, b.y < -0.75];
+    const style = { cell: 'foam', color: thrown(1), life: 0.9, step: 2.6 } as const;
+    effects.line(`wake${i}`, !out && !deep && r.speed > 10, r.s - 1.9, r.x, 0.42, {
+      ...style,
+      alpha: 0.72 - thick * 0.25,
+      grow: 1.7,
+    });
+    effects.line(`under${i}`, deep && r.speed > 10, r.s - 1.2, r.x, 0.3, {
+      ...style,
+      alpha: 0.34,
+      grow: 0.7,
+    });
+    if (now && !out && !deep && fast > 0.2)
+      for (const side of [-1, 1])
+        puff({
+          cell: 'spray',
+          from: [side * 0.62, 0.02, 0.5],
+          go: [side * (2.2 + 2 * fast), 1.5 * fast, 0.62],
+          size: 0.4 + 0.42 * fast,
+          grow: 1.6,
+          life: 0.32,
+          color: thrown(1.04),
+          alpha: 0.7,
+          fall: 7,
+        });
+    // The tail comes round once a stroke.
+    if (now && !out && !deep && r.boostT > 0)
+      puff({
+        cell: 'spray',
+        from: [0, 0.1, -2.2],
+        go: [0, 4.4, 0.55],
+        size: 1,
+        grow: 3,
+        life: 0.36,
+        color: thrown(1.04),
+        alpha: 0.85,
+        fall: 13,
+      });
+    const left = b.air > 0 && b.air <= dt * 1.5;
+    if (left || b.landed) {
+      const hard = left ? Math.min(1, b.vy / 13) : b.landed;
+      for (const side of [-1, -0.5, 0, 0.5, 1])
+        puff({
+          cell: 'spray',
+          from: [side * 0.8, 0.2, left ? -0.6 : 0.6],
+          go: [side * 6 * hard, (left ? 6 : 7.5) * hard, left ? 0.5 : 0.82],
+          size: 0.9 + 1.1 * hard,
+          grow: 4.2,
+          life: 0.55,
+          color: thrown(1.06),
+          alpha: 0.95,
+          fall: 15,
+          loose: 0.3,
+        });
+    }
+    // Water runs off it in the air.
+    if (now && out)
+      puff({
+        cell: 'spray',
+        from: [(Math.random() - 0.5) * 0.9, b.y - 0.1, -1],
+        go: [0, 0.4, 0.86],
+        size: 0.42,
+        grow: 0.8,
+        life: 0.38,
+        color: thrown(1.06),
+        alpha: 0.75,
+        fall: 13,
+      });
+    if (b.ring) this.through(b.ring, r.speed);
+  }
+
+  /** Light flies off a ring that was just gone through. */
+  private through(ring: { s: number; x: number; y: number }, speed: number): void {
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      this.effects.puff(ring.s, ring.x, ring.y, speed, {
+        cell: 'spark',
+        from: [Math.cos(a) * 2, Math.sin(a) * 2, 0],
+        go: [Math.cos(a) * 7, Math.sin(a) * 7, 0.55],
+        size: 0.95,
+        life: 0.4,
+        color: [2, 1.6, 0.6],
+        alpha: 1,
+        glow: true,
+        loose: 0.3,
+      });
+    }
   }
 
   private poses(): CraftPose[] {
@@ -808,18 +925,23 @@ export class Race {
         lift += Math.sin(this.t * 2.7 + i * 2) * 0.07;
       }
       // Rough ground shakes what rolls on it.
-      if (way && way.id !== 'runner' && way.id !== 'plane' && !this.ground.water && r.offroad)
+      if (way && !LEGS[way.id] && way.id !== 'plane' && !this.ground.water && r.offroad)
         lift += Math.abs(Math.sin(this.t * 41 + i)) * 0.1 * Math.min(1, r.speed / 30);
-      const frame =
-        way?.id !== 'runner'
-          ? 0
-          : b.stumble > 0
-            ? STRIDES + 1
-            : b.y > 0.1
-              ? STRIDES
-              : r.speed < 2
-                ? 2
-                : Math.floor(b.stride * STRIDES) % STRIDES;
+      const step = Math.floor(b.stride * STRIDES) % STRIDES;
+      let frame = 0;
+      if (way && LEGS[way.id]) {
+        if (b.stumble > 0) frame = STRIDES + 1;
+        else if (b.y > 0.1) frame = STRIDES;
+        else if (r.speed < 2) frame = way.id === 'mount' ? STRIDES + 2 : 2;
+        else frame = step;
+      } else if (way?.id === 'swimmer') {
+        // Out of the water nose up, over the top, and nose down back in; a dive
+        // begins as that ends.
+        if (b.rising || (b.air > 0 && b.vy > 3.5)) frame = STRIDES;
+        else if (b.air > 0 && b.vy > -4) frame = STRIDES + 1;
+        else if (b.air > 0 || b.vy < -2.2) frame = STRIDES + 2;
+        else frame = step;
+      }
       return {
         ...p,
         fx: f.fx,
@@ -844,18 +966,29 @@ export class Race {
           i === PLAYER_INDEX
             ? 1
             : Math.max(0, Math.min(1, ((r.s - me.s + back) / back - 0.34) / 0.3)),
+        ...(way?.id === 'swimmer'
+          ? {
+              water: {
+                level: -lift,
+                tilt: Math.sin(this.lean[i]!),
+                wash: Math.min(1, (r.speed / way.top) * 1.1),
+              },
+            }
+          : {}),
       };
     });
   }
 
   /** The rings ahead, as they are drawn now: the next one brightest. */
   private rings(): Speck[] {
-    const { sky } = this.ground;
-    if (!sky) return [];
+    const { sky, hoops } = this.ground;
+    const all = sky?.rings ?? hoops;
+    if (!all) return [];
     const { track } = this.course;
     const me = this.race.racers[PLAYER_INDEX]!;
     const at = track.wrap(me.s);
-    const seen = sky.rings
+    const mine = this.bodies[PLAYER_INDEX]!;
+    const seen = all
       .map((ring) => {
         const on = track.wrap(ring.s - at);
         return { ring, gap: on > track.length / 2 ? on - track.length : on };
@@ -865,10 +998,12 @@ export class Race {
     const first = seen.find(({ gap }) => gap > 0)?.ring;
     return seen.map(({ ring, gap }) => {
       const near = Math.min(1, (300 - gap) / 60);
-      const beat = ring === first ? 1.18 + Math.sin(this.t * 9) * 0.18 : 0.92;
+      let beat = ring === first ? 1.18 + Math.sin(this.t * 9) * 0.18 : 0.92;
+      // White hot while a leap begun now would go through it.
+      if (hoops && ring === first && wouldClear(mine, ring, me.x, gap, me.speed)) beat = 1.95;
       return {
         ...this.land.at(ring.s, ring.x, ring.y),
-        size: RING.size,
+        size: hoops ? HOOP.size : RING.size,
         cell: 'ring',
         tint: [beat, beat, beat, near],
       };
@@ -895,7 +1030,7 @@ export class Race {
         out.push({
           ...this.land.at(post.s, post.x - post.half + w * (k + 0.5), 0),
           w,
-          h: HURDLE_HIGH,
+          h: (this.way && LEGS[this.way.id]?.hurdle) || 0.72,
           cell: 'hurdle',
         });
     }
@@ -1012,13 +1147,14 @@ export class Race {
       'right',
     );
     shadowed('KM/H', W - 14, H - 11, '#cfc6e8', 1, 'right');
-    if (way?.id === 'runner')
+    const legs = way && LEGS[way.id];
+    if (legs)
       bar(
         12,
         H - 20,
         88,
         me.boost,
-        me.boostT > 0 ? '#ffffff' : me.boost > 0.3 ? '#7dff9a' : '#ff8a5e',
+        me.boostT > 0 ? '#ffffff' : me.boost > 0.3 && !mine.winded ? '#7dff9a' : '#ff8a5e',
       );
     // Boost: one bar per burst banked.
     else
@@ -1032,7 +1168,9 @@ export class Race {
           me.boostT > 0 ? '#ffffff' : fill >= 1 ? '#5ef0ff' : '#7a6cc0',
         );
       }
-    shadowed(way?.id === 'runner' ? 'BREATH' : 'BOOST', 13, H - 32, '#cfc6e8', 1);
+    shadowed(legs ? 'BREATH' : 'BOOST', 13, H - 32, '#cfc6e8', 1);
+    if (way?.id === 'swimmer' && mine.charge > 0)
+      bar(W / 2 - 30, H - 16, 60, mine.charge / FULL, mine.charge < FULL ? '#5ef0ff' : '#ffb02e');
     if (mine.slide)
       bar(
         W / 2 - 30,

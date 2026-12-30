@@ -115,17 +115,20 @@ export const oneTry = <T>(
   cut: (painting: Buffer) => Promise<T>,
 ): Promise<T | null> => kit.cache.getOrCompute(askKey(kit, ask), () => tried(kit, ask, cut));
 
-/** A painting that passed its checks, as `cut` left it; null when no try did. */
+/** A painting that passed its checks, as `cut` left it; null when no try did.
+ * `atLast` cuts the last try: for checks that are worth another painting, but
+ * not worth going without. */
 export async function painted<T>(
   kit: PaintKit,
   ask: PaintAsk,
   tries: number,
   cut: (painting: Buffer) => Promise<T>,
+  atLast = cut,
 ): Promise<T | null> {
   return kit.cache.getOrCompute<T | null>(askKey(kit, ask), async () => {
     for (let n = 1; n <= tries; n++) {
       const again = n === 1 ? ask : { ...ask, role: `${ask.role}-try${n}` };
-      const made = await tried(kit, again, cut, (reason) =>
+      const made = await tried(kit, again, n === tries ? atLast : cut, (reason) =>
         kit.note(`${ask.label}: ${reason}${n < tries ? '; painting it again' : ''}`),
       );
       if (made !== null) return made;
@@ -138,22 +141,24 @@ export async function needed<T>(
   kit: PaintKit,
   ask: PaintAsk,
   cut: (painting: Buffer) => Promise<T>,
+  atLast = cut,
 ): Promise<T> {
-  const made = await painted(kit, ask, TRIES.needed, cut);
+  const made = await painted(kit, ask, TRIES.needed, cut, atLast);
   if (made === null) throw new UnusablePaintingError(`${ask.label} could not be painted`);
   return made;
 }
 
-/** The plain drawn one when the painter's cannot be used; `cutPlain` where that
- * is cut in another way. */
+/** The plain drawn one when the painter's cannot be used; `cutPlain` where that,
+ * and `atLast` where the last try, is cut in another way. */
 export async function orPlain<T>(
   kit: PaintKit,
   ask: PaintAsk,
   cut: (painting: Buffer) => Promise<T>,
   plain: () => Promise<Buffer>,
   cutPlain = cut,
+  atLast = cut,
 ): Promise<T> {
-  const made = await painted(kit, ask, TRIES.other, cut);
+  const made = await painted(kit, ask, TRIES.other, cut, atLast);
   if (made !== null) return made;
   kit.note(`${ask.label}: drawn plainly instead`);
   return cutPlain(await plain());

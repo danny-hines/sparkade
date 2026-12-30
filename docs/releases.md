@@ -83,7 +83,9 @@ Planes came to racing2 later. A kiosk build that can fly them also lists `racing
 the job's settings, and such a job never gets the `plane` ride. No switch is needed, and the site
 can be deployed before any kiosk. `racing2tailored` (`RACING2_TAILORED`) works the same way for
 cities, liquids and the large sheet of things a game makes its own (`racing2.tailored: false`):
-an older build could play such a game, but would show less than was painted for it. Anything else
+an older build could play such a game, but would show less than was painted for it.
+`racing2creatures` (`RACING2_CREATURES`) does it for races on the backs of animals
+(`racing2.creatures: false`): without it a job never gets the `mount` or `swimmer` ride. Anything else
 added to a type that older builds cannot play needs an entry of its own in the same way.
 
 For adventure2 it is `SPARKADE_ADVENTURE2_KIOSKS` (with `SPARKADE_ADVENTURE2_GENERATION`), read in

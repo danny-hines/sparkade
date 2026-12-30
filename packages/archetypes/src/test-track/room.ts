@@ -19,15 +19,18 @@ import {
   INTERNAL_HEIGHT as H,
   INTERNAL_WIDTH as W,
   type ControlLabel,
+  type LogicalButton,
+  type Racing2Beast,
   type Racing2Ride,
   type RacingSpec,
 } from '@sparkade/shared';
 import { RaceEngineAudio } from '../racing/rival-audio';
 import { PLAYER_INDEX } from '../racing/simulation';
 import type { Course } from '../racing2/course';
-import { SOUNDS, VOICES } from '../racing2/game';
+import { CreatureSound } from '../racing2/creature-sound';
+import { SOUNDS, VOICES, soundOf } from '../racing2/game';
 import { buildLand, type Land, type LaidLand } from '../racing2/land';
-import { Race } from '../racing2/race';
+import { LEAPS_ON, Race } from '../racing2/race';
 import type { SkyArt } from '../racing2/scene';
 import type { CraftSheet } from '../racing2/sheet';
 import type { TestTrackArt } from './art';
@@ -61,6 +64,9 @@ export interface RoomRacers {
   sheet: CraftSheet;
   craft: Picture;
   wheels?: Picture;
+  /** As in `Racing2ArtManifest`. */
+  depths?: Picture;
+  beasts?: readonly Racing2Beast[];
 }
 
 export interface TestTrackOptions {
@@ -166,6 +172,8 @@ const WORDS: Record<Racing2Ride, { move: string; go: string; hold: string; boost
   jetski: { move: 'RIDE', go: 'GO', hold: 'DIG IN', boost: 'BOOST' },
   runner: { move: 'RUN', go: 'RUN', hold: 'JUMP', boost: 'SPRINT' },
   plane: { move: 'FLY', go: 'GO', hold: 'BANK', boost: 'BOOST' },
+  mount: { move: 'RIDE', go: 'GO', hold: 'LEAP', boost: 'GALLOP' },
+  swimmer: { move: 'SWIM', go: 'GO', hold: 'DIVE', boost: 'BURST' },
 };
 const lookOf = (id: string): LookName | Stop | 'tick' =>
   LOOK_OF[id] ?? (PICTURES.has(id) ? (id as LookName) : 'tick');
@@ -228,6 +236,9 @@ class TestTrackGame implements GameInstance {
   readonly faces: Draw[] = [];
   private readonly course: Course;
   private readonly motors = new RaceEngineAudio();
+  /** Once the player's racer is an animal: its sound, and which it is. */
+  private creature: CreatureSound | null = null;
+  private beasts: readonly Racing2Beast[] | undefined;
   private skittles: Skittles | null;
   private boards: { board: Board; at: number }[] = [];
   private gate: Gate | null = null;
@@ -303,10 +314,14 @@ class TestTrackGame implements GameInstance {
   }
   restart(): void {}
   setPaused(paused: boolean): void {
-    if (paused) this.motors.stop();
+    if (paused) this.hush();
+  }
+  private hush(): void {
+    this.motors.stop();
+    this.creature?.stop();
   }
   dispose(): void {
-    this.motors.stop();
+    this.hush();
     this.engine.music.stopSong();
     this.scene.dispose();
   }
@@ -345,8 +360,9 @@ class TestTrackGame implements GameInstance {
       state.offer('land');
     });
   }
-  dress({ sheet, craft, wheels }: RoomRacers): void {
-    this.scene.dress(sheet, craft, wheels);
+  dress({ sheet, craft, wheels, depths, beasts }: RoomRacers): void {
+    this.beasts = beasts;
+    this.scene.dress(sheet, craft, wheels, depths);
     this.scene.then(() => this.state.offer('racers'));
   }
   record(file: ArrayBuffer): void {
@@ -371,13 +387,13 @@ class TestTrackGame implements GameInstance {
     if (scene.lost) {
       if (!this.lostSaid) {
         this.lostSaid = true;
-        this.motors.stop();
+        this.hush();
         this.options.onLost?.();
       }
       return;
     }
     if (this.options.select && input.SELECT.pressed) {
-      this.motors.stop();
+      this.hush();
       this.options.select.open();
       return;
     }
@@ -386,6 +402,7 @@ class TestTrackGame implements GameInstance {
     for (const cue of race.cues) {
       if (cue === 'lap') this.lapped();
       if (cue === 'place' && race.alone) continue;
+      if (this.creature && CreatureSound.has(cue)) continue;
       const [event, gain] = SOUNDS[cue];
       engine.sfx.play(event, { gain });
     }
@@ -501,6 +518,9 @@ class TestTrackGame implements GameInstance {
               }
             : null,
         );
+        this.creature = soundOf(ride, this.beasts);
+        this.creature?.attach(engine.audio);
+        if (this.creature) this.motors.stop();
         this.sparks();
         sfx.play('win', { gain: 0.8 });
         break;
@@ -621,7 +641,7 @@ class TestTrackGame implements GameInstance {
     const { state, engine, options } = this;
     gate.open = ease(state.doorOpen);
     if (gate.s - this.me.s > 2 || !state.leave()) return;
-    this.motors.stop();
+    this.hush();
     engine.music.stopSong();
     engine.sfx.play('uiSelect');
     options.onEnter();
@@ -665,6 +685,7 @@ class TestTrackGame implements GameInstance {
 
   private sound(): void {
     const { race } = this;
+    if (this.creature) return this.creature.update(race);
     const { racers } = race.race;
     const body = race.bodies[PLAYER_INDEX]!;
     const k = 80 / (race.way?.top ?? 80);
@@ -720,9 +741,10 @@ class TestTrackGame implements GameInstance {
       lit(ctx, `LAP ${lapTime(time)}`, W - 12, 80, '#ffffff', 2, 'right');
       if (best) lit(ctx, 'NEW BEST!', W - 12, 100, '#ffd45e', 1, 'right');
     }
-    const b = (button: 'A' | 'B' | 'L') => renderer.button(button);
+    const b = (button: LogicalButton) => renderer.button(button);
     const nobody = race.autopilot || !this.touched;
-    const { move, go, hold, boost } = WORDS[(state.changedAt !== null && this.ask?.ride) || 'kart'];
+    const ride = (state.changedAt !== null && this.ask?.ride) || 'kart';
+    const { move, go, hold, boost } = WORDS[ride];
     if (this.gate) {
       if (state.t % 1 < 0.7 || !nobody)
         plated(
@@ -736,7 +758,7 @@ class TestTrackGame implements GameInstance {
         ctx,
         [
           [`${move} WHILE YOUR GAME IS MADE`, '#ffffff'],
-          [`${b('B')} ${go}   ${b('A')} ${boost}   ${b('L')} ${hold}`, '#ffd45e'],
+          [`${b('B')} ${go}   ${b('A')} ${boost}   ${b(LEAPS_ON[ride] ?? 'L')} ${hold}`, '#ffd45e'],
         ],
         W / 2,
         H - 26,

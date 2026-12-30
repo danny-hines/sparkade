@@ -1,6 +1,7 @@
 // DEV-only first look at the V2 racer: /?dev=racing2. `&seed=` picks the
-// course, `&ride=kart|moto|jetski|runner|plane|hover` the way of moving (keys 1
-// to 6 switch), `&place=land|city|ship|clouds|space` where it runs,
+// course, `&ride=kart|moto|jetski|runner|plane|hover|mount|swimmer` the way of
+// moving (keys 1 to 8 switch), `&beast=` which animal the player rides in the last
+// two, `&place=land|city|ship|clouds|space` where it runs,
 // `&race=1|2|3` how hard it is, `&auto=1` lets it drive itself, `&w=640`
 // the width the 3D is drawn at, `&cup=1` the whole game (the built-in racing
 // game's story, from `&level=` on), `&look=` another look of that place: `standin` as it
@@ -10,9 +11,10 @@
 // Stripped from production builds via the DEV gate in app.tsx.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import { GameHost, GameLoop, InputBroker, Renderer, WorldCanvas } from '@sparkade/engine';
+import { AudioSys, GameHost, GameLoop, InputBroker, Renderer, WorldCanvas } from '@sparkade/engine';
 import type { RacingSpec } from '@sparkade/shared';
 import {
+  CreatureSound,
   HOVER_SHEET,
   Race,
   racing2Archetype,
@@ -25,18 +27,23 @@ import {
   type SettingId,
   type WayId,
 } from '@sparkade/archetypes';
-import { RACING2_WHEELED } from '@sparkade/shared';
+import { RACING2_BEASTS, RACING2_WHEELED, isRacing2Creatures } from '@sparkade/shared';
 
 const ART = '/racing2-look';
 
-const RIDES = [...WAY_IDS, 'hover'] as const;
+const RIDES = [...WAY_IDS.filter((id) => !isRacing2Creatures(id)), 'hover', 'mount', 'swimmer'] as (
+  WayId | 'hover'
+)[];
+const NAMES: Partial<Record<string, string>> = { mount: 'animal', swimmer: 'sea animal' };
 const HELP: Record<(typeof RIDES)[number], string> = {
   kart: 'KART: hold Q while turning to slide, let go for a push · X boost',
   moto: 'MOTORCYCLE: lean early, brake with S for tight bends · Q knee down · X boost',
   jetski: 'JET SKI: it only turns while you hold Z · Q digs in · jumps fill the boost · X boost',
-  runner: 'RUNNER: Q jumps · hold X to sprint while your breath lasts',
+  runner: 'RUNNER: up jumps · hold X to sprint while your breath lasts',
   plane: 'PLANE: up climbs, down dives (that gains speed) · rings push · Q banks hard · X boost',
   hover: 'HOVER: Q slides · X boost',
+  mount: 'ANIMAL: up leaps · hold X to gallop flat out, but it tires',
+  swimmer: 'SEA ANIMAL: hold down to dive, let go to leap · leap through the hoops · X burst',
 };
 
 async function loadArt(
@@ -44,6 +51,7 @@ async function loadArt(
   ride: WayId | null,
   place: SettingId,
   look: string,
+  beast: string,
 ): Promise<SceneArt> {
   const picture = async (name: string) => {
     const response = await fetch(`${base}/${name}`);
@@ -76,9 +84,10 @@ async function loadArt(
       ? `${info.ownWater ? at : ''}water${waterLook}.jpg`
       : `${at}${place === 'land' ? surface : 'road'}.jpg`;
   // Those with wheels have a picture of where they are beside their own.
+  const animal = !!ride && isRacing2Creatures(ride);
   const wheeled = !!ride && RACING2_WHEELED.includes(ride);
-  const own = `${wheeled ? 'rolling' : 'ride'}-${ride}`;
-  const racers = ride ? `${own}.${wheeled ? 'webp' : 'png'}` : 'rear.png';
+  const own = animal ? `beast-${beast}` : `${wheeled ? 'rolling' : 'ride'}-${ride}`;
+  const racers = ride ? `${own}.${wheeled || animal ? 'webp' : 'png'}` : 'rear.png';
   const [sky, road, ground, rock, inner, props, craft, pad, bits, water] = await Promise.all(
     [
       `${at}sky.jpg`,
@@ -97,6 +106,7 @@ async function loadArt(
     ? ((await (await fetch(`${base}/${own}.json`)).json()) as CraftSheet)
     : HOVER_SHEET;
   const wheels = wheeled ? await picture(`${own}-wheels.webp`) : null;
+  const depths = ride === 'swimmer' ? await picture(`${own}-map.webp`) : null;
   // A place with a city of its own has more pictures: its towers and its things.
   const towers = info.city && place === 'clouds' ? await picture(`${at}towers.jpg`) : null;
   return {
@@ -113,6 +123,7 @@ async function loadArt(
     bits: bits!,
     ...(water ? { water } : {}),
     ...(wheels ? { wheels } : {}),
+    ...(depths ? { depths } : {}),
     sheet,
     ...info,
   };
@@ -127,7 +138,10 @@ export function Racing2LabScreen(): ComponentChildren {
   const place = SETTING_IDS.includes(wanted) ? wanted : 'land';
   // Driving itself, for filming and timing, it has the whole screen.
   const bare = new URLSearchParams(location.search).get('auto') === '1';
-  const go = (what: 'ride' | 'place', to: string) => {
+  const beasts = isRacing2Creatures(ride) ? RACING2_BEASTS[ride] : [];
+  const named = new URLSearchParams(location.search).get('beast') ?? '';
+  const beast = beasts.find((id) => id === named) ?? beasts[0];
+  const go = (what: 'ride' | 'place' | 'beast', to: string) => {
     const query = new URLSearchParams(location.search);
     query.set(what, to);
     location.search = query.toString();
@@ -141,9 +155,14 @@ export function Racing2LabScreen(): ComponentChildren {
     let loop: GameLoop | null = null;
     let trial: Race | null = null;
     let host: GameHost | null = null;
+    // In a cup the game sounds by itself; a race alone only has its animal's feet.
+    const audio = new AudioSys();
+    const sound = beast && query.get('cup') !== '1' ? new CreatureSound(beast) : null;
+    sound?.attach(audio);
     const under = new WorldCanvas(canvas);
     let gone = false;
     const pick = (e: KeyboardEvent) => {
+      audio.resume();
       const n = '1234567890'.indexOf(e.key);
       if (RIDES[n]) go('ride', RIDES[n]);
       if (e.key === 'Enter') location.reload();
@@ -154,6 +173,7 @@ export function Racing2LabScreen(): ComponentChildren {
       ride === 'hover' ? null : ride,
       place,
       query.get('look') ? `-${query.get('look')}` : '',
+      beast ?? '',
     )
       .then(async (art) => {
         if (query.get('cup') === '1') {
@@ -170,6 +190,7 @@ export function Racing2LabScreen(): ComponentChildren {
               ...art,
               ride,
               place,
+              ...(beast ? { beasts: [beast] } : {}),
               races: { level1: race(seed), level2: race(seed + 1), level3: race(seed + 2) },
               startAt: Number(query.get('level') ?? 1) - 1,
             }),
@@ -209,7 +230,10 @@ export function Racing2LabScreen(): ComponentChildren {
         trial = game;
         (window as unknown as { __racer: unknown }).__racer = game;
         loop = new GameLoop({
-          update: (dt: number) => game.update(dt, input.poll()),
+          update: (dt: number) => {
+            game.update(dt, input.poll());
+            sound?.update(game);
+          },
           render,
         });
         if (query.get('stop') !== '1') {
@@ -227,6 +251,7 @@ export function Racing2LabScreen(): ComponentChildren {
       host?.dispose();
       under.show(null);
       trial?.scene.dispose();
+      sound?.stop();
     };
     window.addEventListener('pagehide', leave);
     return () => {
@@ -258,7 +283,17 @@ export function Racing2LabScreen(): ComponentChildren {
             onClick={() => go('ride', id)}
             style={`font:12px monospace;padding:2px 8px;cursor:pointer;border:1px solid #aee9f1;color:${id === ride ? '#000' : '#aee9f1'};background:${id === ride ? '#aee9f1' : 'none'}`}
           >
-            {i + 1} {id}
+            {i + 1} {NAMES[id] ?? id}
+          </button>
+        ))}
+        {beasts.length ? <span>·</span> : null}
+        {beasts.map((id) => (
+          <button
+            key={id}
+            onClick={() => go('beast', id)}
+            style={`font:12px monospace;padding:2px 8px;cursor:pointer;border:1px solid #9dff9a;color:${id === beast ? '#000' : '#9dff9a'};background:${id === beast ? '#9dff9a' : 'none'}`}
+          >
+            {id}
           </button>
         ))}
         <span>·</span>

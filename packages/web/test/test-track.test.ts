@@ -108,7 +108,10 @@ function rig(options: { fails?: (url: string) => boolean; about?: unknown } = {}
       layTrack: (ask, laid) => void done.push(`track ${ask.ride} ${ask.place} ${String(laid)}`),
       layLand: (_ask, land) =>
         void done.push(`land ${String(land.laid)}${land.water ? ' and water' : ''}`),
-      dress: ({ wheels }) => void done.push(wheels ? 'racers with wheels' : 'racers'),
+      dress: ({ wheels, depths, beasts }) =>
+        void done.push(
+          `racers${wheels ? ' with wheels' : ''}${depths ? ' in the water' : ''}${beasts ? ` on ${beasts.join()}` : ''}`,
+        ),
       then: (then) => then(),
       board: boards,
       record: () => void done.push('music'),
@@ -150,6 +153,19 @@ describe('running the test track from events', () => {
     expect(r.done.slice(2)).toEqual(['racers with wheels']);
     // Nothing decoded is left lying about.
     expect(r.open()).toBe(0);
+  });
+
+  it('hands over the depths and the animals of racers that swim', async () => {
+    const beasts = ['dolphin', 'shark', 'whale', 'turtle', 'serpent'];
+    const { wheels: _wheels, ...rest } = manifest;
+    const swims = { ...rest, ride: 'swimmer', depths: true, beasts } as Racing2ArtManifest;
+    const r = rig({ about: swims });
+    r.feed.accept([known({ ride: 'swimmer' }), lit(), ...stored('racing2Water', ...LAND)]);
+    await r.settle();
+    expect(r.done).toEqual(['track swimmer land track', 'land around']);
+    r.feed.accept(stored('racing2Art'));
+    await r.settle();
+    expect(r.done.slice(2)).toEqual([`racers in the water on ${beasts.join()}`]);
   });
 
   it('knows which picture stands in for one its place has none of', async () => {

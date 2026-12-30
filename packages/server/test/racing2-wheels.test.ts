@@ -113,7 +113,7 @@ describe('the wheels of a racing2 racer', () => {
   it('are packed where the racers are, and painted portraits keep their tread', async () => {
     const board = await boardPicture('kart', 'player', 'green');
     const cut = await cutRacer(board, 'kart', 'player', 'green');
-    const { sheet, wheels } = await packRacers('kart', [{ body: 'player', views: cut.views }]);
+    const { sheet, wheels } = await packRacers('kart', [{ shape: 'player', views: cut.views }]);
     const { data, info } = await sharp(wheels!).raw().toBuffer({ resolveWithObject: true });
     expect([info.width, info.height, info.channels]).toEqual([1024, 1024, 3]);
     const cuts = sheet.racers[0]!.blocks.flatMap((block) => [...block.cuts!]);
@@ -145,7 +145,7 @@ describe('the wheels of a racing2 racer', () => {
       ),
     ).toBe(true);
     expect(cut.views[5]!.rolling!.picture.equals(cut.views[5]!.picture)).toBe(false);
-    const { wheels: none } = await packRacers('kart', [{ body: 'player', views: plain }]);
+    const { wheels: none } = await packRacers('kart', [{ shape: 'player', views: plain }]);
     expect(none).toBeUndefined();
   }, 60_000);
 });

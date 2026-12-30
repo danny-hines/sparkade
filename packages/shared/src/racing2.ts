@@ -7,12 +7,38 @@ import type { RacingSpec } from './types';
 /** The ways of moving a race can have. Every racer in a game has the same one,
  * whatever the player dreamed up: a bathtub on wheels sits flat like a kart, a
  * dinosaur moves its body like a runner. */
-export const RACING2_RIDES = ['hover', 'kart', 'moto', 'jetski', 'runner', 'plane'] as const;
+export const RACING2_RIDES = [
+  'hover',
+  'kart',
+  'moto',
+  'jetski',
+  'runner',
+  'plane',
+  'mount',
+  'swimmer',
+] as const;
 export type Racing2Ride = (typeof RACING2_RIDES)[number];
+/** The two on an animal's back, one that runs and one that swims, and the shapes
+ * of animal each can have: what is painted on a horse's can be a unicorn. Every
+ * racer has one of their own. */
+export const RACING2_BEASTS = {
+  mount: ['horse', 'ostrich', 'hamster', 'beetle', 'dino'],
+  swimmer: ['dolphin', 'shark', 'whale', 'turtle', 'serpent'],
+} as const satisfies Partial<Record<Racing2Ride, readonly string[]>>;
+export type Racing2Creatures = keyof typeof RACING2_BEASTS;
+export type Racing2Beast = (typeof RACING2_BEASTS)[Racing2Creatures][number];
+export const isRacing2Creatures = (ride: string): ride is Racing2Creatures =>
+  Object.hasOwn(RACING2_BEASTS, ride);
+/** Those whose left and right side do the same at once: seen in a mirror, a step
+ * of theirs is the same step (`Racing2Sheet`). */
+export const RACING2_EVEN_BEASTS: readonly Racing2Beast[] = ['horse', 'dolphin', 'whale', 'turtle'];
 /** What a kiosk that can fly planes adds to the game types it can play
  * (`CloudGenerationInput.playableArchetypes`). The first kiosks that played
  * racing2 games know the other rides only: they get no game with planes. */
 export const RACING2_PLANES = 'racing2planes';
+/** What a kiosk with the rides on animals adds to it: one from before them
+ * cannot race such a game at all. */
+export const RACING2_CREATURES = 'racing2creatures';
 /** What a kiosk that can build a game's own city, show its sheet of many things
  * and move its liquid adds to the same list. Such a game can be raced on the
  * others too, which show it with the plainer pictures it has as well; but it is
@@ -34,6 +60,9 @@ export const RACING2_WHEELED: readonly Racing2Ride[] = ['kart', 'moto'];
 /** How many lugs of a tyre the picture of the wheels can count, from nothing to
  * full red: more than are ever seen of one wheel. */
 export const RACING2_LUGS_COUNTED = 12;
+/** The heights the picture of a swimmer's depths runs over, black to full red,
+ * in the units it was made in; the surface of the water is at 0. */
+export const RACING2_DEPTHS = { low: -2, high: 5 } as const;
 
 /** Pictures of a racer all seen from the same height: by how far the racer
  * leans its body, then by how far it is turned, then by the step of its
@@ -77,7 +106,13 @@ export interface Racing2Sheet {
   scale?: number;
   /** One engine's mouth and width; its twin is on the other side. */
   jet?: readonly [x: number, y: number, z: number, wide: number];
-  racers: ReadonlyArray<{ blocks: readonly Racing2SheetBlock[]; jet?: Racing2Sheet['jet'] }>;
+  racers: ReadonlyArray<{
+    blocks: readonly Racing2SheetBlock[];
+    jet?: Racing2Sheet['jet'];
+    /** Each step of its stride is the same step in a mirror: both its sides do
+     * the same at once, as in a dolphin. Else its other foot is forward there. */
+    same?: boolean;
+  }>;
 }
 
 type Rgb = readonly [r: number, g: number, b: number];
@@ -167,6 +202,12 @@ export interface Racing2ArtManifest {
   /** Whether it has a picture of where the racers' wheels are, laid out as the
    * racers are: the game draws the tread on them and rolls it. */
   wheels?: true;
+  /** Whether it has a picture of how high every point of the racers is (red, over
+   * `RACING2_DEPTHS`) and how far forward (green), laid out as they are: the game
+   * lays the water over what is below it. */
+  depths?: true;
+  /** What each racer rides, the player first, where that is an animal. */
+  beasts?: readonly Racing2Beast[];
   /** Height over width of the wide picture among the standing things. */
   wide: number;
   /** Each racer's colour on the little map (hex), the player's first. */

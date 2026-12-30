@@ -2,7 +2,13 @@
 // and asked again. No provider: the painter here is a function.
 import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
-import { RACING2_RIDES, type DesignDoc } from '@sparkade/shared';
+import {
+  RACING2_BEASTS,
+  RACING2_RIDES,
+  isRacing2Creatures,
+  type DesignDoc,
+  type Racing2Ride,
+} from '@sparkade/shared';
 import { NECK_UP } from '../src/assets/character-pipelines/prompts';
 import { RACER_BODIES, boardPicture } from '../src/assets/racing2-boards';
 import {
@@ -47,6 +53,7 @@ import {
   settledWorld,
   worded,
   worldFromDesign,
+  type Racing2Person,
   type Racing2World,
 } from '../src/pipeline/racing2-world';
 
@@ -61,6 +68,9 @@ const design = {
   ],
   musicBrief: { bpm: 120, key: 'A minor', themeMood: 'salty brass', bossMood: 'storm drums' },
 } as unknown as DesignDoc;
+/** On the first animal of a ride that has any. */
+const on = (ride: Racing2Ride, racer: Racing2Person): Racing2Person =>
+  isRacing2Creatures(ride) ? { ...racer, beast: RACING2_BEASTS[ride][0] } : racer;
 const called = (title: string, tagline = ''): DesignDoc => ({ ...design, title, tagline });
 
 describe('the world of a V2 racer', () => {
@@ -224,7 +234,7 @@ describe('the world of a V2 racer', () => {
     expect(mine).not.toMatch(/bare-headed|no hat/i);
     expect(sheetPrompt(player, false)).toContain('Bare-headed: no hat');
     for (const ride of RACING2_RIDES)
-      expect(racerPrompt(ride, 'player', player, 'green'), ride).toMatch(
+      expect(racerPrompt(ride, 'player', on(ride, player), 'green'), ride).toMatch(
         /headwear that @Image2 shows is on the head in every view.*never replaced by hair/,
       );
     // Who writes the world never sees the photo.
@@ -242,7 +252,7 @@ describe('the world of a V2 racer', () => {
     let shut = 0;
     for (const ride of RACING2_RIDES)
       for (const body of RACER_BODIES) {
-        const prompt = racerPrompt(ride, body, racer, 'green');
+        const prompt = racerPrompt(ride, body, on(ride, racer), 'green');
         if (!RIDES[ride].bodies[body].closed) {
           expect(prompt, `${ride} ${body}`).toContain('red coat');
           continue;

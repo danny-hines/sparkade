@@ -18,6 +18,7 @@ import {
   HSHOOTER2_MUSIC_ROLES,
   RACING2_ART_ROLE,
   RACING2_MUSIC_ROLES,
+  RACING2_CREATURES,
   RACING2_PLANES,
   RACING2_TAILORED,
   SHOOTER2_ART_ROLE,
@@ -150,6 +151,7 @@ const TYPES = [
 it.each([
   ['planes', RACING2_PLANES],
   ['tailored', RACING2_TAILORED],
+  ['creatures', RACING2_CREATURES],
 ] as const)('makes a V2 racer without %s for a kiosk from before them', (what, id) => {
   const { of, kiosks } = TYPES.find(({ type }) => type === 'racing2')!;
   const made = (playableArchetypes: string[]) =>

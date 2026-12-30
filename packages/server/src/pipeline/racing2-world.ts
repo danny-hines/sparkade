@@ -15,7 +15,9 @@
 import {
   RACING2_RACES,
   RACING2_RIDES,
+  isRacing2Creatures,
   type DesignDoc,
+  type Racing2Beast,
   type Racing2Race,
   type Racing2Ride,
   type RacingSpec,
@@ -32,7 +34,8 @@ import {
   type SkyTones,
   type Tones,
 } from '../assets/racing2-places';
-import { askedPlaces, placesFor, ridesFor, type Racing2Ask } from './racing2-asked';
+import { animalRide, askedPlaces, placesFor, ridesFor, type Racing2Ask } from './racing2-asked';
+import { ANIMALS_SAID, BEASTS, beastFor, beastsOf, creaturesSaid } from './racing2-beasts';
 import {
   TAILORED,
   TAILORED_SAID,
@@ -44,7 +47,7 @@ import {
 import { PLACES, RIDES, WATER } from './racing2-templates';
 import { each, object, overlay, plain, text, track } from './shooter2-world';
 
-export const RACING2_WORLD_VERSION = 'racing2-world-v6';
+export const RACING2_WORLD_VERSION = 'racing2-world-v7';
 
 export const RIVALS = ['rival1', 'rival2', 'rival3', 'rival4'] as const;
 export type Racing2Rival = (typeof RIVALS)[number];
@@ -59,6 +62,8 @@ export interface Racing2Person {
   outfit: string;
   /** What they ride; for a runner, nothing. */
   vehicle: string;
+  /** The shape of the animal they ride, where they ride one. */
+  beast?: Racing2Beast;
   /** Their main colour, for the little map (hex). */
   colour: string;
 }
@@ -97,12 +102,19 @@ const person = {
   vehicle: text(640, 'every part of it with its colour and material; "none" for a runner'),
   colour: colour('the one colour this racer is known by'),
 };
+/** Where animals can be ridden, a racer also has the shape of theirs, said before
+ * what is painted on it. */
+const personOn = (rides: readonly Racing2Ride[]) => {
+  const beasts = rides.filter(isRacing2Creatures).flatMap(beastsOf);
+  if (!beasts.length) return person;
+  const { vehicle, colour: known, ...first } = person;
+  const none = rides.every(isRacing2Creatures) ? [] : ['none'];
+  return { ...first, beast: { enum: [...beasts, ...none] }, vehicle, colour: known };
+};
 const MUSIC = ['level1', 'level2', 'level3', 'boss'] as const;
 
 const PARTS = {
   setting: text(320, 'the whole place in one sentence of at most 200 characters'),
-  player: object(person),
-  rivals: each(RIVALS, () => object({ body: { enum: [...RIVAL_BODIES] }, ...person })),
   champion: { enum: [...RIVALS] },
   skies: each(RACING2_RACES, () =>
     object({
@@ -123,11 +135,17 @@ const PARTS = {
 /** The shape of an answer; the ride and the place can only be ones that suit
  * what was asked for. */
 export function racing2WorldSchema(asked: Racing2Ask = {}): Record<string, unknown> {
-  const { objects, ...others } = PARTS;
+  const { setting, objects, ...others } = PARTS;
+  const rides = ridesFor(asked);
+  const racer = personOn(rides);
   return object({
-    ride: { enum: [...ridesFor(asked)] },
+    ride: { enum: [...rides] },
     place: { enum: [...placesFor(asked)] },
-    ...(asked.tailored ? { ...others, ...TAILORED } : { ...others, objects }),
+    setting,
+    player: object(racer),
+    rivals: each(RIVALS, () => object({ body: { enum: [...RIVAL_BODIES] }, ...racer })),
+    ...others,
+    ...(asked.tailored ? TAILORED : { objects }),
   });
 }
 
@@ -135,13 +153,22 @@ export function racing2WorldSchema(asked: Racing2Ask = {}): Record<string, unkno
 
 const lines = (entries: readonly string[]) => entries.map((entry) => `- ${entry}`).join('\n');
 
-const rideSaid = (ride: Racing2Ride): string => {
-  const { called, suits, bodies } = RIDES[ride];
+const rideSaid = (ride: Racing2Ride, animals: boolean): string => {
+  const { called, bodies } = RIDES[ride];
+  const suits = (animals && RIDES[ride].besides) || RIDES[ride].suits;
   const models = (['player', ...RIVAL_BODIES] as const).map((body) =>
     ride === 'runner'
       ? `${body}: ${bodies[body].driver}`
       : `${body}: ${bodies[body].vehicle}. On it: ${bodies[body].driver}`,
   );
+  if (isRacing2Creatures(ride))
+    return creaturesSaid(
+      ride,
+      suits,
+      lines(
+        (['player', ...RIVAL_BODIES] as const).map((body) => `${body}: ${bodies[body].driver}`),
+      ),
+    );
   return `"${ride}" (${called}). For ${suits}. Its models:\n${lines(models)}`;
 };
 
@@ -180,7 +207,7 @@ const system = (
 Every picture but one is painted over a plain grey template, whose shapes it keeps. You choose which templates and say what each shape on them BECOMES in this game. Only the ${tailored ? 'THINGS have none, and the buildings of a CITY hardly any' : 'OBJECTS have none'}: their shapes are yours to invent. Be bold with what things are made of, and strict about their shapes: "a tall narrow needle" can be a rock, an icicle, a giant pencil or a church spire, but not a cow.
 
 WAYS OF MOVING. Choose the one that feels most like what the player asked for; what is painted on it can be anything of that shape. All five racers move the same way.
-${rides.map(rideSaid).join('\n')}
+${rides.map((ride) => rideSaid(ride, rides.some(isRacing2Creatures))).join('\n')}
 
 KINDS OF PLACE. The place is the one the player asked for, or else the one the design's world describes: a world that is a city is raced through as a city, a forest as a forest. How everyone moves never changes that: whoever flies through a city flies between its buildings, not through a sky of clouds. Any way of moving can race in any place. All three races are in this one place, under three different skies.
 ${places.map((place) => placeSaid(place, tailored)).join('\n')}
@@ -192,7 +219,7 @@ RACERS: the player and four rivals, rival1 to rival4 in the order the design lis
 - Clothes are roomy sportswear or workwear with natural folds, never skin-tight. From the waist to the middle of the thigh everyone is covered by something loose: a long jacket, a coat tail, a tunic or wide trousers.
 - The player's head is painted after a photo you do not see: their "outfit" names nothing worn on the head, no hat, cap, helmet, hood or goggles, and says nothing of hair. The player is never the huge one. Follow the design's hero concept as closely as these rules allow.
 - Nothing long hangs loose or streams behind: no cape, long scarf, wings or tail.
-- The five have five clearly different main colours, and the player's stands out most from the track and the place.
+- The five have five clearly different main colours, and the player's stands out most from the track and the place.${rides.some(isRacing2Creatures) ? `\n\n${ANIMALS_SAID}` : ''}
 
 "champion" is the rival the design's story names as the great opponent; the one with the strongest character if it names none.
 
@@ -248,10 +275,16 @@ export function racing2WorldPrompt(
 
 // ---------------------------------------------------------- filling the gaps
 
-/** How the design wants everyone to move, read from its own words. */
-export function rideOf(design: DesignDoc): Racing2Ride {
+/** How the design wants everyone to move, read from its own words; on the back
+ * of an animal only where that is `among` the ways left to choose from. */
+export function rideOf(design: DesignDoc, among: readonly Racing2Ride[] = []): Racing2Ride {
   const identity = design.racingIdentity;
   const { traversal, discipline } = identity ?? {};
+  const animal = animalRide(
+    identity?.playerCraftConcept,
+    `${design.title}. ${design.tagline}. ${traversal?.label ?? ''}`,
+  );
+  if (animal && among.includes(animal)) return animal;
   if (traversal?.surface === 'water' || discipline === 'jetski') return 'jetski';
   if (traversal?.rider === 'onFoot') return 'runner';
   const words = [
@@ -304,7 +337,7 @@ function chosen(design: DesignDoc, asked: Racing2Ask): readonly [Racing2Ride, Sc
     from.includes(wanted) ? wanted : or;
   const [rides, places] = [ridesFor(asked), placesFor(asked)];
   return [
-    among(rides, rideOf(design), rides[0]!),
+    among(rides, rideOf(design, rides), rides[0]!),
     among(places, placeOf(design), askedPlaces(asked)?.[0] ?? 'land'),
   ];
 }
@@ -328,20 +361,36 @@ const PAINT = [
 /** A world put together from the design alone, in the colours each kind of
  * place was worked out with. */
 export function worldFromDesign(design: DesignDoc, asked: Racing2Ask = {}): Racing2World {
-  const world = worldIn(design, ...chosen(design, asked));
+  const world = worldIn(design, ...chosen(design, asked), asked.request);
   if (asked.tailored) world.tailored = tailoredFor(world, {});
   return world;
 }
+/** An animal as it is painted when nobody said more of it than an idea. */
+const beastWords = (beast: Racing2Beast, idea?: string): string => {
+  const { like } = BEASTS[beast];
+  return idea ? (plain(`${like}. The idea of it: ${idea}`, 3, 620) ?? like) : like;
+};
 /** What an answer says of its city, liquid and things, for the world it is of. */
 const tailoredFor = ({ place, objects, surfaces }: Racing2World, answer: unknown) =>
   settledTailored(answer, place, objects, surfaces.water.light);
-function worldIn(design: DesignDoc, ride: Racing2Ride, place: Scenery): Racing2World {
+function worldIn(design: DesignDoc, ride: Racing2Ride, place: Scenery, request = ''): Racing2World {
   const template = PLACES[place];
   const { bpm, key, themeMood, bossMood } = design.musicBrief;
   const fast = (by: number) => Math.max(90, Math.min(180, bpm + by));
   const identity = design.racingIdentity;
   const racer = (body: RivalBody | 'player', n: number, idea?: string): Racing2Person => {
     const model = RIDES[ride].bodies[body];
+    if (isRacing2Creatures(ride)) {
+      // The player's is the one that was asked for, where the design names none.
+      const beast = beastFor(ride, n ? idea : `${idea ?? ''} ${request}`, n);
+      return {
+        who: `an adult: ${model.driver}`,
+        outfit: DRESS[n]!,
+        beast,
+        vehicle: beastWords(beast, idea),
+        colour: COLOURS[n]!,
+      };
+    }
     return {
       who: model.closed ? 'an athletic adult of about forty' : `an adult: ${model.driver}`,
       outfit: DRESS[n]!,
@@ -480,6 +529,7 @@ export function settledWorld(
     design,
     one(ridesFor(asked), given.ride, ride),
     one(placesFor(asked), given.place, place),
+    asked.request,
   );
   const schema = racing2WorldSchema(asked);
   const words = unbroken(given, schema);
@@ -504,11 +554,27 @@ export function settledWorld(
     world.rivals[slot] = {
       ...world.rivals[slot],
       body,
-      ...(world.ride === 'runner'
+      // A rider's model says nothing of the animal.
+      ...(world.ride === 'runner' || isRacing2Creatures(world.ride)
         ? {}
         : { vehicle: `${model.vehicle}; all of it in ${PAINT[n + 1]}` }),
     };
   }
+  const { ride: moves } = world;
+  if (isRacing2Creatures(moves))
+    for (const [n, slot] of (['player', ...RIVALS] as const).entries()) {
+      const racer = slot === 'player' ? world.player : world.rivals[slot];
+      const { player, rivals } = (words ?? {}) as Partial<Pick<Racing2World, 'player' | 'rivals'>>;
+      const said = slot === 'player' ? player : rivals?.[slot];
+      // Only the one it chose, or both it and its words from the design, fit
+      // together.
+      const kept = said?.beast ?? (said?.vehicle ? undefined : racer.beast);
+      if (kept && beastsOf(moves).includes(kept)) continue;
+      // It named none, or one that cannot move like this: its words may still
+      // say which it is.
+      racer.beast = beastFor(moves, racer.vehicle, n);
+      if (!BEASTS[racer.beast].named.test(racer.vehicle)) racer.vehicle = beastWords(racer.beast);
+    }
   if (world.ride === 'runner')
     for (const racer of [world.player, ...Object.values(world.rivals)]) racer.vehicle = 'none';
   for (const [scene, who] of [

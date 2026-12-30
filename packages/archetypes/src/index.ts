@@ -1,5 +1,6 @@
 // Archetype registry — layer 2 of the three-layer architecture.
 import {
+  RACING2_CREATURES,
   RACING2_PLANES,
   RACING2_TAILORED,
   type ArchetypeId,
@@ -50,6 +51,7 @@ export const playableArchetypeIds: readonly string[] = [
   ...Object.keys(runtimeArchetypes),
   RACING2_PLANES,
   RACING2_TAILORED,
+  RACING2_CREATURES,
 ];
 
 /** The game types this build can open once their first level is made, and keep
@@ -206,6 +208,7 @@ export {
 } from './racing2/index';
 export { Race, type RaceOptions } from './racing2/race';
 export type { SceneArt, SkyArt } from './racing2/scene';
+export { CreatureSound } from './racing2/creature-sound';
 export { HOVER_SHEET, STRIDES, type CraftSheet } from './racing2/sheet';
 export { COURSE_STYLES, courseFor, makeCourse } from './racing2/course';
 export { SETTINGS, SETTING_IDS, type SettingId } from './racing2/settings';

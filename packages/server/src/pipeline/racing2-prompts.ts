@@ -2,10 +2,16 @@
 // (racing2-world.ts) and from what is on the template it paints over
 // (racing2-templates.ts). The wording was worked out on five rides and five
 // places (2026-12-26); what each odd sentence is there for is said beside it.
-import type { Racing2Race, Racing2Ride } from '@sparkade/shared';
+import { isRacing2Creatures, type Racing2Race, type Racing2Ride } from '@sparkade/shared';
 import type { StoryArtRole } from '../assets/game-art';
 import { characterSheetPrompt, headWorn } from '../assets/character-pipelines/prompts';
-import { racerBoard, type Back, type RacerBoard, type RacerBody } from '../assets/racing2-boards';
+import {
+  racerBoard,
+  shapeOf,
+  type Back,
+  type RacerBoard,
+  type RacerBody,
+} from '../assets/racing2-boards';
 import {
   PROP_CELLS,
   WALLS,
@@ -17,6 +23,7 @@ import {
   type Scenery,
 } from '../assets/racing2-places';
 import type { Spot } from '../assets/racing2-things';
+import { anglePrompt, beastPrompt, nameOf } from './racing2-beasts';
 import { laidOut, type CityWords, type Racing2Tailored } from './racing2-tailored';
 import { EVEN, PLACES, RIDES, WATER, type SurfaceTemplate } from './racing2-templates';
 import type { Racing2Person, Racing2Surface, Racing2World } from './racing2-world';
@@ -100,14 +107,17 @@ function viewsSaid(ride: Racing2Ride, board: RacerBoard): string {
     : row;
 }
 
+/** `angle`: only the views of that one, for an animal that is painted angle by
+ * angle. */
 export function racerPrompt(
   ride: Racing2Ride,
   body: RacerBody,
   racer: Racing2Person,
   back: Back,
+  angle?: number,
 ): string {
   const player = body === 'player';
-  const board = racerBoard(ride, body);
+  const board = racerBoard(ride, shapeOf(body, racer.beast));
   const { cols, rows } = board;
   const n = cols * rows;
   const colour = backWords(back);
@@ -123,6 +133,22 @@ export function racerPrompt(
   // The only colours are the words': a grey model came back as grey metal.
   const clay =
     "The template's smooth grey surfaces are only a model of the shapes: none of that grey is left, and every surface becomes real painted material in the colours described here, with small details inside the same outline.";
+  if (isRacing2Creatures(ride)) {
+    const ask = {
+      ride,
+      beast: racer.beast!,
+      vehicle: said(racer.vehicle),
+      person,
+      player,
+      turns: board.turns,
+      colour,
+      notIn: notIn(back),
+      head,
+      clay,
+      style: `${FIGURE}. Sunlight comes from the upper left.`,
+    };
+    return angle === undefined ? beastPrompt(ask) : anglePrompt(ask, angle);
+  }
   if (ride === 'runner')
     return [
       `@Image1 is an animation sheet for an arcade running game: ${n} poses of one runner, ${COUNT[rows]} rows of ${cols}, on a ${colour} background, as a plain smooth grey model. The camera is always BEHIND the runner, who runs away from us. In every row, columns 1 to 8 are the eight steps of one running stride, in order; column 9 is a leap in the air${player ? '; column 10 is a stumble, bent forward with the arms thrown out' : ''}. The top row is seen from exactly behind; ${player ? 'in the bottom row the same poses are turned a very little to the right' : 'in the middle row the same poses are turned a little to the right; in the bottom row they are turned further to the right'}.${sheet}`,
@@ -341,14 +367,18 @@ export function thingsPrompt(world: Racing2World, tailored: Racing2Tailored, bac
 const END =
   'One single wide picture that fills the frame from edge to edge. The attached pictures are design references only: do not copy their plain backgrounds, their layout or their neutral pose. No words, letters, numbers, logos, frames, panels or user interface. No blood, crashes or weapons.';
 const rides = ({ ride }: Racing2World) => ride !== 'runner';
+/** What a racer rides, as a scene calls it. */
+const mountOf = (ride: Racing2Ride, racer: Racing2Person) =>
+  isRacing2Creatures(ride) ? nameOf(racer) : RIDES[ride].called;
 
 const hero = (world: Racing2World) =>
-  `THE HERO is the person of the character model sheet @Image1, seen there from the front, the side and behind: exactly the same face, hair, skin tone and clothes (${said(world.player.outfit)}), and the same headwear if the sheet shows any, never taken off.${rides(world) ? ` @Image2 shows the hero from behind on their own ${RIDES[world.ride].called}: ${said(world.player.vehicle)}.` : ' @Image2 shows the hero running, seen from behind.'}`;
+  `THE HERO is the person of the character model sheet @Image1, seen there from the front, the side and behind: exactly the same face, hair, skin tone and clothes (${said(world.player.outfit)}), and the same headwear if the sheet shows any, never taken off.${rides(world) ? ` @Image2 shows the hero from behind on their own ${mountOf(world.ride, world.player)}: ${said(world.player.vehicle)}.` : ' @Image2 shows the hero running, seen from behind.'}`;
 function rival(world: Racing2World): string {
-  const { body, outfit, vehicle, who } = world.rivals[world.champion];
+  const champion = world.rivals[world.champion];
+  const { body, outfit, vehicle, who } = champion;
   if (closed(world.ride, body))
     return `THE RIVAL is ${said(who)}, wearing ${said(outfit)}. @Image3 shows only the rival's own closed ${RIDES[world.ride].called}, from behind: ${said(vehicle)}.`;
-  return `THE RIVAL, seen from behind in @Image3, is ${said(who)}, wearing ${said(outfit)}.${rides(world) ? ` The rival's ${RIDES[world.ride].called}: ${said(vehicle)}.` : ''}`;
+  return `THE RIVAL, seen from behind in @Image3, is ${said(who)}, wearing ${said(outfit)}.${rides(world) ? ` The rival's ${mountOf(world.ride, champion)}: ${said(vehicle)}.` : ''}`;
 }
 
 export function cardPrompt(world: Racing2World, role: StoryArtRole): string {
@@ -375,7 +405,7 @@ export function coverPrompt(world: Racing2World): string {
     `Paint the cover picture of an arcade racing game. ${setting(world)} The track: ${said(world.surfaces.track.look)}. The sky: ${said(world.skies.level1.view)}.`,
     `${hero(world)}`,
     rival(world),
-    `Composition: a landscape picture full of speed. The hero races straight towards us in the middle, large and nearest, ${rides(world) ? `${flies ? 'flying' : 'riding'} the ${RIDES[ride].called} seen from the front` : 'in full stride'}, with a determined, joyful face. The rival chases close behind on the right, smaller${hidden ? `, out of sight inside the closed ${RIDES[ride].called}` : ''}. The track curves away ${flies ? 'below and ' : ''}behind them through ${place === 'ship' ? 'the great hall' : 'the landscape'}. ${hidden ? 'The head of the hero is' : 'Both heads are'} whole and inside the middle 60% of the height; the outer fifth at the top and at the bottom holds only scenery.`,
+    `Composition: a landscape picture full of speed. The hero races straight towards us in the middle, large and nearest, ${rides(world) ? `${flies ? 'flying' : 'riding'} the ${mountOf(ride, world.player)} seen from the front` : 'in full stride'}, with a determined, joyful face. The rival chases close behind on the right, smaller${hidden ? `, out of sight inside the closed ${RIDES[ride].called}` : ''}. ${ride === 'swimmer' ? 'Both animals swim at the surface: the water hides the lower half of each and foams white round it. ' : ''}The track curves away ${flies ? 'below and ' : ''}behind them through ${place === 'ship' ? 'the great hall' : 'the landscape'}. ${hidden ? 'The head of the hero is' : 'Both heads are'} whole and inside the middle 60% of the height; the outer fifth at the top and at the bottom holds only scenery.`,
     `Art style: ${SCENERY}. ${END}`,
   ].join('\n\n');
 }

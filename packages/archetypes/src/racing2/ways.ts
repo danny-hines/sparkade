@@ -168,5 +168,47 @@ export const WAYS: Record<WayId, Way> = {
       follow: [0.97, 0.95],
     },
   },
+  // Has weight and a will: slower to answer than someone on foot, much faster
+  // once it runs, leaps further, and is spent for a while if ridden too hard.
+  mount: {
+    id: 'mount',
+    surface: 'trail',
+    half: 4.6,
+    course: 0.85,
+    top: 62,
+    burst: 86,
+    accel: 44,
+    brake: 74,
+    coast: 0.8,
+    rough: 0.68,
+    side: 10.8,
+    push: 0.55,
+    answer: 5.6,
+    hard: { side: 10.8, push: 0.55, drag: 0 },
+    body: [3.2, 1.8],
+    kmh: 0.98,
+    camera: { back: 7.9, up: 3.7, ahead: 13, aim: 1.7, focal: 372, rush: 296, tip: 0.8 },
+  },
+  // Lies in the water, most of it under: turns by itself, throttle or not, dives
+  // under what is ahead and comes up out of the water.
+  swimmer: {
+    id: 'swimmer',
+    surface: 'water',
+    half: 6.2,
+    course: 1,
+    top: 70,
+    burst: 104,
+    accel: 40,
+    brake: 46,
+    coast: 0.7,
+    rough: 0.6,
+    side: 12.5,
+    push: 0.86,
+    answer: 3.8,
+    hard: { side: 12.5, push: 0.86, drag: 0 },
+    body: [3.8, 1.8],
+    kmh: 1.1,
+    camera: { back: 8.4, up: 3.6, ahead: 14, aim: 1.2, focal: 380, rush: 300, tip: 1 },
+  },
 };
 export const WAY_IDS = Object.keys(WAYS) as WayId[];

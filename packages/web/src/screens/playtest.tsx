@@ -70,7 +70,7 @@ const HSHOOTER2_KEYS =
 const FIGHTER2_KEYS =
   'Painted fight · arrows walk, jump, crouch · S high punch · Z low punch · A high kick · X low kick · Q or W block';
 const RACING2_KEYS =
-  'Racer V2 · left and right steer · hold Z to go · X boost (a runner holds it to sprint) · S brake · Q drift (a runner jumps)';
+  'Racer V2 · left and right steer · hold Z to go · X boost (a runner holds it to sprint) · S brake · Q drift · up jumps (runners and land animals), hold down to dive (sea animals)';
 const ADVENTURE2_KEYS = {
   worlds:
     'Two-worlds adventure · arrows walk · Z swings · X crosses over once you can · A sets the room right · right Shift shows the map',

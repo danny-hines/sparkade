@@ -10,7 +10,15 @@ import {
   makeCourse,
 } from '../src/racing2/course';
 import { LARGE, meet, together, viewsOf, type SkyBody } from '../src/racing2/drift';
-import { bodyFor, layHurdles, pilot, rivalPace, stepWay, type Ground } from '../src/racing2/drive';
+import {
+  bodyFor,
+  layHurdles,
+  LEGS,
+  pilot,
+  rivalPace,
+  stepWay,
+  type Ground,
+} from '../src/racing2/drive';
 import { ceilingOf, HIGH, layRings, LOW, RING, type Stick } from '../src/racing2/flight';
 import { buildLand, type Land } from '../src/racing2/land';
 import { VERTEX_BYTES, type Mesh, type RingMesh } from '../src/racing2/mesh';
@@ -23,6 +31,7 @@ import {
   type CraftView,
 } from '../src/racing2/sheet';
 import { SWELL, swellAt } from '../src/racing2/water';
+import { FULL, layHoops, wouldClear } from '../src/racing2/swim';
 import { WAY_IDS, WAYS, type WayId } from '../src/racing2/ways';
 
 const styles = Object.entries(COURSE_STYLES);
@@ -307,8 +316,8 @@ const start = (
     return swellAt(p.x - t.y * x, p.y + t.x * x, race.t, SWELL);
   };
   const ground: Ground = {
-    hurdles:
-      id === 'runner' ? layHurdles(7, track.length, way.half, (s) => track.curvatureAt(s)) : [],
+    hurdles: LEGS[id] ? layHurdles(7, track.length, way.half, (s) => track.curvatureAt(s)) : [],
+    ...(id === 'swimmer' ? { hoops: layHoops(course, way.half, 1) } : {}),
     room: setting.room,
     bounce: setting.bounce,
     scrape: setting.scrape,
@@ -396,6 +405,74 @@ describe('racing2 ways of moving', () => {
     };
     expect(over(false)).toBe(true);
     expect(over(true)).toBe(false);
+  });
+
+  it('gives an animal that clears a hurdle breath back, and one ridden too hard a rest', () => {
+    const r = alone('mount');
+    r.ground = { hurdles: [{ s: 60, x: 0, half: r.way.half }] };
+    r.me.boost = 0.4;
+    run(r, 1.4, () => (r.inputs[0]!.drift = r.me.s > 45 && r.me.s < 60));
+    expect(r.body.hit || r.body.stumble > 0).toBe(false);
+    expect(r.me.boost).toBeGreaterThan(0.4 + LEGS.mount!.clears);
+    r.inputs[0]!.boost = true;
+    let spent = 0;
+    run(r, 5, () => (spent = Math.max(spent, r.body.winded)));
+    expect(spent).toBeGreaterThan(1);
+    const top = r.way.top;
+    r.body.winded = 5;
+    run(r, 3);
+    expect(r.me.speed).toBeLessThan(top * 0.9);
+  });
+
+  it('dives a swimmer while the button is held, and lets it leap the higher the longer', () => {
+    const leapt = (seconds: number) => {
+      const r = alone('swimmer');
+      r.inputs[0]!.drift = true;
+      run(r, seconds);
+      const deep = r.body.y;
+      r.inputs[0]!.drift = false;
+      let [high, down] = [0, 0];
+      run(r, 2.5, () => {
+        high = Math.max(high, r.body.y);
+        down = Math.max(down, r.body.landed);
+      });
+      expect(down).toBeGreaterThan(0);
+      // Back where it lies as it swims, most of it under.
+      expect(r.body.y).toBeLessThan(0);
+      expect(r.body.y).toBeGreaterThan(-0.4);
+      return { deep, high };
+    };
+    const [tap, long] = [leapt(0.05), leapt(1)] as const;
+    expect(long.deep).toBeLessThan(-1);
+    expect(tap.high).toBeGreaterThan(0.5);
+    expect(long.high).toBeGreaterThan(tap.high * 2.5);
+  });
+
+  it('pays a swimmer for a leap through a hoop, and shows when to begin it', () => {
+    const r = alone('swimmer');
+    const hoop = { s: 150, x: 0, y: 3 };
+    r.ground = { ...r.ground, hoops: [hoop] };
+    let [through, shown] = [false, false];
+    run(r, 4, () => {
+      const ready = wouldClear(r.body, hoop, r.me.x, hoop.s - r.me.s, r.me.speed);
+      shown ||= ready;
+      Object.assign(r.me, { x: 0, latV: 0 });
+      r.inputs[0]!.drift = r.me.s > 55 && !shown;
+      through ||= r.body.ring === hoop;
+    });
+    expect(shown).toBe(true);
+    expect(through).toBe(true);
+    expect(FULL).toBeGreaterThan(1);
+  });
+
+  it('sends rivals through most of the hoops they go for', () => {
+    const r = start('swimmer', 'race2');
+    let through = 0;
+    run(r, 60, () => {
+      r.race.racers.forEach((_, i) => pilot(r.race, r.way, r.ground, r.bodies, i, r.inputs[i]!));
+      through += r.bodies.filter((b) => b.ring).length;
+    });
+    expect(through).toBeGreaterThan(r.ground.hoops!.length * r.race.racers.length * 0.35);
   });
 
   it('climbs and dives a plane between the track and the sky, and trades height for speed', () => {

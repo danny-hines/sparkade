@@ -146,6 +146,7 @@ import {
   racing2ImageModel,
   racing2Music,
   racing2OpensEarly,
+  racing2Creatures,
   racing2Planes,
   racing2Tailored,
 } from './racing2-settings';
@@ -3297,6 +3298,7 @@ export class GenerationRunner {
                   request: racing2Request(job),
                   planes: racing2Planes(config),
                   tailored: racing2Tailored(config),
+                  creatures: racing2Creatures(config),
                 },
                 (race, sky) => {
                   // The waiting room lights race 1's land by it.

@@ -1887,6 +1887,8 @@ export interface SparkadeConfig {
     /** The same for a game with a city, a sheet of things and a liquid of its
      * own (`RACING2_TAILORED`). */
     tailored?: boolean;
+    /** The same for a game raced on the backs of animals (`RACING2_CREATURES`). */
+    creatures?: boolean;
   };
   /** Server-only adventure2 generation settings; absent means all defaults.
    * Read ONLY through packages/server/src/pipeline/adventure2-settings.ts. */

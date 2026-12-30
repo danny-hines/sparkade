@@ -3,17 +3,23 @@
 // a few pixels, and a racer whose pictures disagree jitters as it turns),
 // trimmed, and packed with all the others.
 import sharp from 'sharp';
-import type { Racing2Ride, Racing2Sheet } from '@sparkade/shared';
+import { RACING2_EVEN_BEASTS, type Racing2Ride, type Racing2Sheet } from '@sparkade/shared';
 import {
   BACKS,
+  beastOf,
+  boardDepths,
   boardModels,
   boardSize,
   boardWheels,
+  bodyOf,
+  dotsOf,
   racerBoard,
   racerBoards,
   type Back,
-  type RacerBody,
+  type RacerBoard,
+  type RacerShape,
 } from './racing2-boards';
+import { depthsOf } from './racing2-depths';
 import { MAP_MARGIN, smoothTyres } from './racing2-wheels';
 import { UnusablePaintingError, asWebp, shapesOf, type Raster } from './shooter2-raster';
 
@@ -23,8 +29,9 @@ const GAP = 6;
 const SOLID = 100;
 
 /** The part of a view that must stay put, from the top (0) to the bottom (1):
- * the wheels or the hull, which stand on the track, and for a runner the head
- * and back, which must ride steadily while the legs differ at every step. */
+ * the wheels or the hull, which stand on the track, and for a runner, or on an
+ * animal, the head and back, which must ride steadily while the legs differ at
+ * every step. */
 const STEADY: Record<Racing2Ride, readonly [from: number, to: number]> = {
   hover: [0, 1],
   kart: [0.6, 1],
@@ -32,12 +39,17 @@ const STEADY: Record<Racing2Ride, readonly [from: number, to: number]> = {
   jetski: [0.72, 1],
   runner: [0, 0.5],
   plane: [0, 1],
+  mount: [0, 0.62],
+  swimmer: [0, 1],
 };
 /** How large each view is wanted on the sheet against its painting, before all
  * are made as large as fits: the player largest, then rivals near, then far. */
-function wanted(ride: Racing2Ride, body: RacerBody, near: boolean): number {
-  const cell = racerBoard(ride, body).cell[0];
-  const mine = body === 'player';
+function wanted(ride: Racing2Ride, shape: RacerShape, near: boolean): number {
+  const board = racerBoard(ride, shape);
+  const cell = board.cell[0];
+  const mine = bodyOf(shape) === 'player';
+  const { dots } = racerBoards(ride);
+  if (dots) return dots[mine ? 0 : 1] / dotsOf(ride, board);
   if (ride === 'hover') return (mine ? 512 : near ? 250 : 158) / cell;
   if (ride === 'kart') return (mine ? 480 : near ? 330 : 170) / cell;
   if (ride === 'runner') return (mine ? 250 : 200) / cell;
@@ -178,30 +190,96 @@ export interface RacerView {
   /** The same with smooth tyres, and where those are (PNG, `MAP_MARGIN` wider on
    * every side), for a racer whose wheels turn. */
   rolling?: { picture: Buffer; map: Buffer };
+  /** How deep in the water each point of it is (PNG, as wide as that), for one
+   * that swims. */
+  depths?: Buffer;
 }
+/** How little the left of a view looks like the right, 0 to 1: the mean
+ * difference between it and its own mirror image, legs left out. `middle`: where
+ * its racer stands, in parts of the view's width. */
+function uneven({ data, w }: Raster, { x, y, w: cw, h: ch }: Cell, middle: number): number {
+  const SPOT = 6;
+  const colour = (from: number, to: number): number[] | null => {
+    const sum = [0, 0, 0];
+    let any = 0;
+    for (let j = 0; j < SPOT; j += 2)
+      for (let i = 0; i < SPOT; i += 2) {
+        if (from + i < 0 || from + i >= cw) continue;
+        const at = ((y + to + j) * w + x + from + i) * 4;
+        if (data[at + 3]! <= SOLID) continue;
+        any++;
+        for (let k = 0; k < 3; k++) sum[k]! += data[at + k]!;
+      }
+    return any ? sum.map((v) => v / any) : null;
+  };
+  let least = 1;
+  for (let axis = Math.round(cw * (middle - 0.1)); axis <= cw * (middle + 0.1); axis += 3) {
+    let apart = 0;
+    let any = 0;
+    for (let j = Math.round(ch * 0.05); j < ch * 0.68; j += SPOT)
+      for (let i = 0; i < Math.max(axis, cw - axis); i += SPOT) {
+        const [left, right] = [colour(axis - i - SPOT, j), colour(axis + i, j)];
+        if (!left && !right) continue;
+        any++;
+        apart +=
+          left && right ? Math.min(1, Math.hypot(...left.map((v, k) => v - right[k]!)) / 160) : 1;
+      }
+    if (any) least = Math.min(least, apart / any);
+  }
+  return least;
+}
+/** The most an animal seen from straight behind may be less even than its model:
+ * of 36 test paintings the four that came back turned were at 0.32 to 0.4, all
+ * others below 0.18 (2026-12-30). */
+const MOST_UNEVEN = 0.25;
+
 export interface CutRacer {
   views: RacerView[];
   /** By view: the share of the model's outline and the painting's both cover. */
   fits: number[];
 }
 
+/** How much less even than their models the views from straight behind are. */
+export function turnedBy(paint: Raster, model: Raster, board: RacerBoard): number {
+  const { frames, window } = board;
+  const [w, h] = board.cell;
+  // What is seen from straight behind stands in the middle of the race's own view.
+  const middle = window ? -window[0] / (window[2] - window[0]) : 0.5;
+  return Array.from({ length: frames }, (_, n) => {
+    const cell = { x: n * w, y: 0, w, h };
+    return uneven(paint, cell, middle) - uneven(model, cell, middle);
+  }).sort((a, b) => a - b)[frames >> 1]!;
+}
+
 /** The least a view may share with its model, and the least they may on the
  * whole: below it the painter drew something else, or left a view out. */
 export const LEAST_FIT = { view: 0.45, board: 0.6 } as const;
 
+/** `row`: the painting is that row of the board alone. `straight`: its views from
+ * straight behind must not be turned. */
 export async function cutRacer(
   painting: Buffer,
   ride: Racing2Ride,
-  body: RacerBody,
+  shape: RacerShape,
   back: Back,
+  { row, straight = false }: { row?: number; straight?: boolean } = {},
 ): Promise<CutRacer> {
-  const board = racerBoard(ride, body);
+  const whole = racerBoard(ride, shape);
+  const board = row === undefined ? whole : { ...whole, rows: 1, turns: [whole.turns[row]!] };
   const [w, h] = board.cell;
-  const [model, paint, wheels] = await Promise.all([
-    boardModels(ride, body),
+  const one = <T extends Raster>(all: T | null): T | null => {
+    if (!all || row === undefined) return all;
+    const size = all.data.length / whole.rows;
+    return { ...all, data: all.data.subarray(row * size, (row + 1) * size), h: all.h / whole.rows };
+  };
+  const [models, paint, turning, deeps] = await Promise.all([
+    boardModels(ride, shape),
     cutFromBack(painting, back, boardSize(board)),
-    boardWheels(ride, body),
+    boardWheels(ride, shape),
+    boardDepths(ride, shape),
   ]);
+  const [model, wheels, deep] = [one(models)!, one(turning), one(deeps)];
+  const [x0, y0, x1, y1] = board.window ?? [-1, -1, 1, 1];
   const list = board.above.flatMap((above) =>
     Array.from(
       { length: board.hangs.length * board.turns.length * board.frames },
@@ -237,6 +315,19 @@ export async function cutRacer(
           .toBuffer();
       };
       const picture = trimmed();
+      let depths: Promise<Buffer> | undefined;
+      if (deep) {
+        const part = {
+          x: left - MAP_MARGIN,
+          y: top - MAP_MARGIN,
+          w: pw + 2 * MAP_MARGIN,
+          h: ph + 2 * MAP_MARGIN,
+        };
+        const map = depthsOf(deep, cell, part, dx, dy, dotsOf(ride, board));
+        depths = sharp(map, { raw: { width: part.w, height: part.h, channels: 3 } })
+          .png({ compressionLevel: 6 })
+          .toBuffer();
+      }
       let rolling: Promise<Buffer[]> | undefined;
       if (wheels) {
         const map = smoothTyres(ride, paint, wheels, cell, dx, dy);
@@ -253,14 +344,15 @@ export async function cutRacer(
             .toBuffer(),
         ]);
       }
-      const across = (i: number) => ((i - dx) / w) * 2 - 1;
-      const up = (j: number) => 1 - ((j - dy) / h) * 2;
+      const across = (i: number) => x0 + ((i - dx) / w) * (x1 - x0);
+      const up = (j: number) => y1 - ((j - dy) / h) * (y1 - y0);
       return {
         near,
         picture: await picture,
         w: pw,
         h: ph,
         place: [across(left), up(bottom + 1), across(right + 1), up(top)],
+        ...(depths ? { depths: await depths } : {}),
         ...(rolling
           ? await rolling.then(([smoothed, map]) => ({
               rolling: { picture: smoothed!, map: map! },
@@ -275,6 +367,13 @@ export async function cutRacer(
     throw new UnusablePaintingError(
       `the views do not match the models (${Math.round(mean * 100)}% on the whole, view ${worst + 1} ${Math.round(fits[worst]! * 100)}%)`,
     );
+  if (straight && board.turns[0] === 0) {
+    const over = turnedBy(paint, model, board);
+    if (over > MOST_UNEVEN)
+      throw new UnusablePaintingError(
+        `the views from straight behind are turned (${Math.round(over * 100)})`,
+      );
+  }
   return { views, fits };
 }
 
@@ -309,9 +408,14 @@ function shelved(sizes: readonly { w: number; h: number }[], k: number): Spot[] 
   return spots;
 }
 
-/** The maps of the wheels laid out as the sheet of racers is, at half its size
- * (lossless WebP): the chip looks both up at the same place. */
-async function wheelSheet(maps: readonly Buffer[], spots: readonly Spot[]): Promise<Buffer> {
+/** The maps of the wheels, or of the depths, laid out as the sheet of racers is,
+ * at half its size (lossless WebP): the chip looks both up at the same place. */
+async function mapSheet(
+  maps: readonly Buffer[],
+  spots: readonly Spot[],
+  /** What can be told between two points; the way round a wheel cannot. */
+  mixed: readonly number[],
+): Promise<Buffer> {
   const side = SIDE / 2;
   const data = Buffer.alloc(side * side * 3);
   await Promise.all(
@@ -334,7 +438,7 @@ async function wheelSheet(maps: readonly Buffer[], spots: readonly Spot[]): Prom
             3;
           const to = (y * side + x) * 3;
           data[to] = map[from(0, 0)]!;
-          for (const k of [1, 2]) {
+          for (const k of mixed) {
             let sum = 0;
             for (const dy of [-0.5, 0.5])
               for (const dx of [-0.5, 0.5]) sum += map[from(dx * kx, dy * ky) + k]!;
@@ -349,14 +453,14 @@ async function wheelSheet(maps: readonly Buffer[], spots: readonly Spot[]): Prom
 }
 
 /** All five on one sheet: the player, then the rivals in the order of the grid,
- * each with the body its board had; and a second one of their wheels, when they
- * have any that turn. */
+ * each with the shape its board had; and a second one of their wheels, when they
+ * have any that turn, or of how deep they lie, when they swim. */
 export async function packRacers(
   ride: Racing2Ride,
-  racers: readonly { body: RacerBody; views: readonly RacerView[] }[],
-): Promise<{ webp: Buffer; sheet: Racing2Sheet; wheels?: Buffer }> {
-  const all = racers.flatMap(({ body, views }) =>
-    views.map((view) => ({ ...view, body, want: wanted(ride, body, view.near) })),
+  racers: readonly { shape: RacerShape; views: readonly RacerView[] }[],
+): Promise<{ webp: Buffer; sheet: Racing2Sheet; wheels?: Buffer; depths?: Buffer }> {
+  const all = racers.flatMap(({ shape, views }) =>
+    views.map((view) => ({ ...view, want: wanted(ride, shape, view.near) })),
   );
   const sizes = all.map(({ w, h, want }) => ({ w: w * want, h: h * want }));
   // Never larger than it was painted.
@@ -392,10 +496,12 @@ export async function packRacers(
     mid,
     far,
     ...(scale ? { scale } : {}),
-    racers: racers.map(({ body }) => {
-      const { above, hangs, turns, frames, jet } = racerBoard(ride, body);
+    racers: racers.map(({ shape }) => {
+      const { above, hangs, turns, frames, jet } = racerBoard(ride, shape);
+      const beast = beastOf(shape);
       return {
         ...(jet ? { jet } : {}),
+        ...(beast && RACING2_EVEN_BEASTS.includes(beast) ? { same: true } : {}),
         blocks: above.map((height) => ({
           above: height,
           turns,
@@ -415,12 +521,20 @@ export async function packRacers(
       };
     }),
   };
-  const maps = all.flatMap(({ rolling }) => (rolling ? [rolling.map] : []));
-  const [webp, wheels] = await Promise.all([
+  const laid = (maps: readonly Buffer[], mixed: readonly number[]) =>
+    maps.length === all.length ? mapSheet(maps, spots, mixed) : undefined;
+  const [webp, wheels, depths] = await Promise.all([
     asWebp({ data, w: SIDE, h: SIDE }),
-    maps.length === all.length ? wheelSheet(maps, spots) : undefined,
+    laid(
+      all.flatMap(({ rolling }) => (rolling ? [rolling.map] : [])),
+      [1, 2],
+    ),
+    laid(
+      all.flatMap((view) => (view.depths ? [view.depths] : [])),
+      [0, 1],
+    ),
   ]);
-  return { webp, sheet, ...(wheels ? { wheels } : {}) };
+  return { webp, sheet, ...(wheels ? { wheels } : {}), ...(depths ? { depths } : {}) };
 }
 
 // --------------------------------------------------------- the player's looks
@@ -463,10 +577,10 @@ export async function checkModelSheet(sheet: Buffer): Promise<void> {
  * after. */
 export async function racerPortrait(
   ride: Racing2Ride,
-  body: RacerBody,
+  shape: RacerShape,
   { views }: Pick<CutRacer, 'views'>,
 ): Promise<Buffer> {
-  const { hangs, turns, frames } = racerBoard(ride, body);
+  const { hangs, turns, frames } = racerBoard(ride, shape);
   const upright = hangs.indexOf(0) * turns.length * frames;
   const shown = [upright, upright + (turns.length - 1) * frames].map((n) => views[n]!);
   const side = 640;

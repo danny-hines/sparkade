@@ -13,14 +13,28 @@ export interface RideTemplate {
   /** What one is called, and what a player might dream up that is one. */
   called: string;
   suits: string;
-  /** The vehicle and driver each model has. A runner has no vehicle; a `closed`
-   * vehicle shows no driver. */
+  /** The same where there are animals to ride as well. */
+  besides?: string;
+  /** The vehicle and driver each model has. A runner has no vehicle, nor has
+   * whoever rides an animal (racing2-beasts.ts); a `closed` vehicle shows no
+   * driver. */
   bodies: Record<RacerBody, { vehicle: string; driver: string; closed?: true }>;
 }
 const SLIM = 'an ordinary, athletic adult, bare-headed';
 const TRIM = 'a trim adult in a full-face helmet';
 const HUGE = 'a huge, broad-shouldered adult with a bare or close-cropped head';
 const WIRY = 'a wiry adult with short hair, no helmet';
+/** On an animal the five models are the riders. */
+const riders = (how: string): RideTemplate['bodies'] => {
+  const driver = (who: string) => ({ vehicle: 'none', driver: `${who}, ${how}` });
+  return {
+    player: driver(SLIM),
+    wing: driver(TRIM),
+    barrel: driver(HUGE),
+    shell: driver(WIRY),
+    fin: driver(TRIM),
+  };
+};
 
 export const RIDES: Record<Racing2Ride, RideTemplate> = {
   hover: {
@@ -93,6 +107,8 @@ export const RIDES: Record<Racing2Ride, RideTemplate> = {
     called: 'motorcycle',
     suits:
       'anything narrow that is sat astride and leans into bends: motorcycles, speeder bikes, scooters, bicycles, mechanical horses',
+    besides:
+      'any narrow machine that is sat astride and leans into bends: motorcycles, speeder bikes, scooters, bicycles',
     bodies: {
       player: {
         vehicle:
@@ -125,6 +141,8 @@ export const RIDES: Record<Racing2Ride, RideTemplate> = {
     called: 'jet ski',
     suits:
       'anything that races on a liquid with its rider on top: jet skis, small boats, surfboards with a motor, sea creatures that are ridden',
+    besides:
+      'any machine that races on a liquid with its rider on top: jet skis, small boats, surfboards with a motor',
     bodies: {
       player: {
         vehicle:
@@ -198,6 +216,17 @@ export const RIDES: Record<Racing2Ride, RideTemplate> = {
         driver: `${TRIM}, seen from the waist up`,
       },
     },
+  },
+  mount: {
+    called: 'animal',
+    suits: 'any animal that runs on land with its rider on its back, real or from a fairy tale',
+    bodies: riders('astride, both hands on short reins'),
+  },
+  swimmer: {
+    called: 'animal',
+    suits:
+      'any animal that swims at the surface with its rider on its back, real or from a fairy tale, half under water',
+    bodies: riders('astride, holding on to a strap'),
   },
 };
 

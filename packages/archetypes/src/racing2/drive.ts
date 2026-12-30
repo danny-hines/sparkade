@@ -5,7 +5,8 @@ import type { RaceState, RacerInput, RacerState } from '../racing/simulation';
 import { seeded } from './course';
 import { climbTo, fly, ringAhead, TAKEOFF, THICK, type Ring, type Sky, type Stick } from './flight';
 import { EDGE } from './settings';
-import type { Way } from './ways';
+import { divesFor, swim } from './swim';
+import type { Way, WayId } from './ways';
 
 /** What a racer's body is doing, beside where it is on the track. */
 export interface Body {
@@ -35,6 +36,10 @@ export interface Body {
   scrape: number;
   /** The ring it flew through in this step. */
   ring: Ring | null;
+  /** A swimmer on its way up out of a dive. */
+  rising: boolean;
+  /** Seconds left of a ridden animal getting its breath back. */
+  winded: number;
 }
 /** How fast a racer that keeps touching a floating track's edge is dragged down. */
 const SCRAPE = 8;
@@ -56,13 +61,57 @@ export interface Ground {
   scrape?: number;
   /** What a plane has over the track. */
   sky?: Sky;
+  /** What a swimmer leaps through. */
+  hoops?: readonly Ring[];
 }
 
-export const HURDLE_HIGH = 0.72;
-const GRAVITY = 40;
+/** What goes on legs, its own or an animal's: how it leaps and how long it can
+ * sprint. */
+export const LEGS: Partial<
+  Record<
+    WayId,
+    {
+      jump: number;
+      gravity: number;
+      /** How high what lies across its path is. */
+      hurdle: number;
+      /** Breath a sprint costs a second, and what comes back running and not. */
+      drain: number;
+      rest: readonly [running: number, resting: number];
+      /** Length of a stride, standing still and for each unit of speed. */
+      stride: readonly [number, number];
+      /** Breath a hurdle cleared gives back. */
+      clears: number;
+      /** Seconds it is spent for when its breath runs out. */
+      winded: number;
+    }
+  >
+> = {
+  runner: {
+    jump: 11.6,
+    gravity: 40,
+    hurdle: 0.72,
+    drain: 0.3,
+    rest: [0.13, 0.24],
+    stride: [11, 0.11],
+    clears: 0,
+    winded: 0,
+  },
+  mount: {
+    jump: 13,
+    gravity: 33,
+    hurdle: 1.05,
+    drain: 0.31,
+    rest: [0.11, 0.22],
+    stride: [12, 0.2],
+    clears: 0.12,
+    winded: 1.7,
+  },
+};
+/** What a spent animal still manages, as a share of its usual pace. */
+const SPENT = 0.86;
 /** Gentler over water, so a jet ski hangs off the top of a swell. */
 const FLOAT = 24;
-const JUMP = 11.6;
 /** How hard a bend throws a racer out: V1's figure. */
 const THROW = 0.25;
 const BURST = 1.1;
@@ -86,6 +135,8 @@ export const newBody = (): Body => ({
   wall: 0,
   scrape: 0,
   ring: null,
+  rising: false,
+  winded: 0,
 });
 /** A racer's body as the race starts: a plane is in the air already. */
 export const bodyFor = (way: Way | null): Body => ({
@@ -141,7 +192,9 @@ function drive(
   const curve = track.curvatureAt(r.s);
   // Off the ground with nothing to push against, which a plane never is.
   const flying = way.id !== 'plane' && b.y > 0.1;
-  const runs = way.id === 'runner';
+  const legs = LEGS[way.id];
+  const runs = !!legs;
+  const swims = way.id === 'swimmer';
   b.hit = false;
   b.landed = 0;
   r.steerPos += clamp(input.steer - r.steerPos, -11 * dt, 11 * dt);
@@ -160,9 +213,10 @@ function drive(
     hard = b.slide !== 0;
     if (hard) b.charge = Math.min(2, b.charge + dt * (0.75 + 0.45 * input.steer * b.slide));
   }
-  if (runs) {
+  if (swims) hard = false;
+  if (legs) {
     if (input.drift && !flying && b.vy <= 0 && b.stumble <= 0) {
-      b.vy = JUMP;
+      b.vy = legs.jump;
       b.y = 0.11;
     }
     hard = false;
@@ -174,10 +228,17 @@ function drive(
   const wantsBurst = runs
     ? input.boost && input.accel && r.boost > 0.02
     : input.boost && r.boost >= BURST_COST && r.boostT <= 0;
-  if (runs) {
+  if (legs) {
     // A sprint is held, not fired: it ends when the breath does.
-    r.boostT = wantsBurst && b.stumble <= 0 && (r.boostT > 0 || r.boost > 0.16) ? 0.1 : 0;
-    r.boost = clamp(r.boost + dt * (r.boostT > 0 ? -0.3 : input.accel ? 0.13 : 0.24), 0, 1);
+    const can = b.stumble <= 0 && b.winded <= 0 && (r.boostT > 0 || r.boost > 0.16);
+    const was = r.boostT > 0;
+    r.boostT = wantsBurst && can ? 0.1 : 0;
+    if (was && r.boost <= 0.03) b.winded = legs.winded;
+    r.boost = clamp(
+      r.boost + dt * (r.boostT > 0 ? -legs.drain : legs.rest[input.accel ? 0 : 1]),
+      0,
+      1,
+    );
   } else {
     if (wantsBurst) {
       r.boost -= BURST_COST;
@@ -193,6 +254,7 @@ function drive(
   else if (b.turbo > 0) top = (way.top * 0.4 + way.burst * 0.6) * r.topScale;
   if (!flying) top *= 1 - off * (1 - way.rough);
   if (b.stumble > 0) top *= 0.45;
+  if (b.winded > 0) top *= SPENT;
   const pull = way.accel * (r.boostT > 0 || b.turbo > 0 ? 2 : 1);
   // Water and wheels only drive what touches them.
   const grip = flying ? (runs ? 0.4 : 0.15) : 1;
@@ -211,6 +273,7 @@ function drive(
   r.boostT = Math.max(0, r.boostT - dt);
   b.turbo = Math.max(0, b.turbo - dt);
   b.stumble = Math.max(0, b.stumble - dt);
+  b.winded = Math.max(0, b.winded - dt);
 
   // --- across the track
   // Loose ground takes grip as well as pace, so running wide runs wider.
@@ -233,7 +296,7 @@ function drive(
       answer = 5;
     }
     if (way.id === 'jetski') want *= 0.28 + 0.72 * b.thrust;
-    if (flying) [want, answer] = [want * 0.5, answer * 0.25];
+    if (flying) [want, answer] = swims ? [want * 0.7, answer * 0.5] : [want * 0.5, answer * 0.25];
     r.latV += (want - out - r.latV) * Math.min(1, answer * dt);
     b.lean += (r.steerPos * (hard ? 1.25 : 1) - b.lean) * Math.min(1, dt * 6);
   }
@@ -266,7 +329,10 @@ function drive(
   const before = ground.water?.(r.s, r.x) ?? 0;
   r.s += r.speed * dt;
   if (ground.sky) fly(r, b, input.climb ?? 0, ground.sky, track.length, r.speed * dt, dt);
-  else if (ground.water) {
+  else if (swims) {
+    swim(r, b, input.drift, ground.hoops ?? [], track.length, r.speed * dt, dt);
+    b.stride = (b.stride + (Math.max(9, r.speed) * dt) / (14 + r.speed * 0.36)) % 1;
+  } else if (ground.water) {
     // `y` is above the water, `vy` against the world: it follows the swell up,
     // and flies when the swell drops away faster than it can fall.
     const rise = (ground.water(r.s, r.x) - before) / Math.max(dt, 1e-6);
@@ -286,7 +352,7 @@ function drive(
       b.air += dt;
     }
   } else if (b.y > 0 || b.vy > 0) {
-    b.vy -= GRAVITY * dt;
+    b.vy -= (legs?.gravity ?? 40) * dt;
     b.y += b.vy * dt;
     b.air += dt;
     if (b.y <= 0) {
@@ -294,16 +360,16 @@ function drive(
       b.y = b.vy = b.air = 0;
     }
   }
-  if (runs) {
-    if (b.y <= 0) b.stride = (b.stride + (r.speed * dt) / (11 + r.speed * 0.11)) % 1;
+  if (legs) {
+    if (b.y <= 0)
+      b.stride = (b.stride + (r.speed * dt) / (legs.stride[0] + r.speed * legs.stride[1])) % 1;
     const at = track.wrap(r.s);
     for (const h of ground.hurdles)
-      if (
-        at >= h.s &&
-        at - r.speed * dt < h.s &&
-        Math.abs(r.x - h.x) < h.half + 0.25 &&
-        b.y < HURDLE_HIGH * 0.8
-      ) {
+      if (at >= h.s && at - r.speed * dt < h.s && Math.abs(r.x - h.x) < h.half + 0.25) {
+        if (b.y >= legs.hurdle * 0.8) {
+          r.boost = Math.min(1, r.boost + legs.clears);
+          continue;
+        }
         b.stumble = 0.55;
         b.hit = true;
         r.speed *= 0.5;
@@ -448,7 +514,17 @@ export function pilot(
   const b = bodies[i]!;
   const { track } = race.circuit;
   // How long this one takes to answer, which is how early it must act.
-  const lead = { kart: 0.08, moto: 0.3, jetski: 0.34, runner: 0.08, plane: 0.24 }[way.id];
+  const lead = {
+    kart: 0.08,
+    moto: 0.3,
+    jetski: 0.34,
+    runner: 0.08,
+    plane: 0.24,
+    mount: 0.16,
+    swimmer: 0.24,
+  }[way.id];
+  const legs = LEGS[way.id];
+  const swims = way.id === 'swimmer';
   const here = track.curvatureAt(r.s + r.speed * lead);
   let sharp = 0;
   let limit = 1e3;
@@ -456,7 +532,7 @@ export function pilot(
     const d = (k / 10) * (18 + r.speed * 1.1);
     const c = track.curvatureAt(r.s + d);
     if (Math.abs(c) > Math.abs(sharp)) sharp = c;
-    const hold = holdSpeed(way, c, way.id !== 'runner') * 0.95;
+    const hold = holdSpeed(way, c, !legs && !swims) * 0.95;
     limit = Math.min(
       limit,
       Math.sqrt(hold * hold + 2 * way.brake * 0.8 * Math.max(0, d - r.speed * 0.15)),
@@ -495,7 +571,21 @@ export function pilot(
     out.climb = climbTo(b, height);
   }
   let jump = false;
-  if (way.id === 'runner') {
+  if (swims) {
+    // For the next hoop, unless it leaves that one to the others; and now and
+    // then a small leap for its own sake.
+    const at = track.wrap(r.s);
+    let next = 1e9;
+    for (const hoop of ground.hoops ?? []) {
+      const gap = track.wrap(hoop.s - at);
+      if (gap > 6 + r.speed * 1.9 || gap > next || (i + Math.round(hoop.s)) % 4 === 0) continue;
+      next = gap;
+      if (close > 14) line = hoop.x;
+      jump = divesFor(b, hoop, gap, r.speed);
+    }
+    if (next > 1e8) jump = Math.sin(race.t * 0.9 + i * 1.7) > 0.93 && Math.abs(sharp) < 0.012;
+  }
+  if (legs) {
     const at = track.wrap(r.s);
     for (const h of ground.hurdles) {
       const gap = h.s - at;
@@ -507,7 +597,7 @@ export function pilot(
       if (
         Math.abs(r.x + r.latV * 0.2 - h.x) < h.half + 0.4 &&
         gap > 0 &&
-        gap < r.speed * (0.24 + 0.03 * i)
+        gap < r.speed * (way.id === 'runner' ? 0.24 + 0.03 * i : 0.2 + 0.035 * i)
       )
         jump = true;
     }
@@ -518,10 +608,9 @@ export function pilot(
     r.speed > 40 &&
     Math.abs(sharp) > 0.0075 &&
     Math.abs(here) > (b.slide ? 0.0045 : 0.0065);
-  const digs =
-    way.id !== 'kart' && way.id !== 'runner' && r.speed > holdSpeed(way, here, false) * 0.94;
+  const digs = way.id !== 'kart' && !legs && !swims && r.speed > holdSpeed(way, here, false) * 0.94;
   const hard = slides || digs;
-  const loose = way.id === 'jetski' || way.id === 'plane';
+  const loose = way.id === 'jetski' || way.id === 'plane' || swims;
   const want = clamp((line - (r.x + r.latV * lead)) * (loose ? 1.5 : 2.3), -7, 7);
   const force = throwAt(way, here, r.speed, hard || b.slide !== 0);
   let steer = (want + force) / Math.max(1, sideAt(way, r.speed, way.id === 'moto' ? false : hard));
@@ -530,12 +619,11 @@ export function pilot(
   out.steer = clamp(steer + Math.sin(race.t * 0.8 + i * 2.1) * 0.05, -1, 1);
   out.brake = r.speed > limit + 1 + (i % 3);
   out.accel = !out.brake;
-  out.drift = way.id === 'runner' ? jump : hard;
+  out.drift = legs || swims ? jump : hard;
   const clear = Math.abs(sharp) < 0.005 && close > 25;
-  out.boost =
-    way.id === 'runner'
-      ? r.boostT > 0
-        ? r.boost > 0.05
-        : r.boost > 0.8 && close > 6
-      : clear && r.boost >= BURST_COST && r.speed > way.top * 0.7;
+  out.boost = legs
+    ? r.boostT > 0
+      ? r.boost > (legs.winded ? 0.12 : 0.05)
+      : r.boost > 0.8 && close > 6
+    : clear && r.boost >= BURST_COST && r.speed > way.top * 0.7;
 }

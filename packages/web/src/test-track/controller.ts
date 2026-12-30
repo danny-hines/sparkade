@@ -289,13 +289,20 @@ export function createTrackFeed(options: {
       },
     );
     once('racers', manifest, async () => {
-      const { sheet, wheels } = manifest!;
+      const { sheet, wheels, depths, beasts } = manifest!;
+      const beside = wheels ? 'wheels' : depths ? 'depths' : null;
       await handing(
         [
           files.picture(url(RACING2_PICTURE_ROLES.racers), { scale: room.sheetScale }),
-          ...(wheels ? [files.picture(url(RACING2_PICTURE_ROLES.wheels), { exact: true })] : []),
+          ...(beside ? [files.picture(url(RACING2_PICTURE_ROLES[beside]), { exact: true })] : []),
         ],
-        ([craft, map]) => room.dress({ sheet, craft: craft!, ...(map ? { wheels: map } : {}) }),
+        ([craft, map]) =>
+          room.dress({
+            sheet,
+            craft: craft!,
+            ...(map && beside ? { [beside]: map } : {}),
+            ...(beasts ? { beasts } : {}),
+          }),
       );
     });
 

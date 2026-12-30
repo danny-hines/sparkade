@@ -48,7 +48,7 @@ export function craftView(
   want: { turn: number; above: number; hang?: number; frame?: number },
   last?: CraftView,
 ): CraftView {
-  const { blocks } = sheet.racers[cell]!;
+  const { blocks, same } = sheet.racers[cell]!;
   const above = nearest(
     blocks.map((b) => b.above),
     want.above,
@@ -68,7 +68,7 @@ export function craftView(
   const hang = nearest(block.hangs, want.hang ?? 0, last?.hang, HOLD.hang);
   let frame = Math.min(block.frames - 1, want.frame ?? 0);
   // Seen in a mirror the other foot is forward: half a stride away.
-  if (flip && block.frames > 1 && frame < STRIDES) frame = (frame + STRIDES / 2) % STRIDES;
+  if (flip && !same && block.frames > 1 && frame < STRIDES) frame = (frame + STRIDES / 2) % STRIDES;
   const n =
     (block.hangs.indexOf(flip && hang ? -hang : hang) * block.turns.length +
       block.turns.indexOf(Math.abs(turn))) *

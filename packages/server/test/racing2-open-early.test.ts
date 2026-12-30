@@ -110,6 +110,7 @@ describe('a racing2 job as cloud passes that opens early (mock)', () => {
     const {
       road: _road,
       wheels: _wheels,
+      depths: _depths,
       // Only a city in the air has them.
       towers: _towers,
       ...pictures

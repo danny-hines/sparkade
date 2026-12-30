@@ -2,6 +2,7 @@
 // under its 2D HUD. WebGL 1 only and textures no larger than 2048, because the
 // Pi 3 cabinet's graphics chip offers no more.
 import {
+  RACING2_DEPTHS,
   RACING2_LUGS_COUNTED,
   type Racing2City,
   type Racing2Liquid,
@@ -62,6 +63,9 @@ export interface SceneArt extends SkyArt {
   /** Where their wheels are, laid out as they are: how far round in red, the
    * tread in green, the side in blue. Left out, nothing on them turns. */
   wheels?: TexImageSource;
+  /** How high each point of a swimmer is, laid out as they are, in red, and how
+   * far forward in green: what of it the water covers. See `RACING2_DEPTHS`. */
+  depths?: TexImageSource;
   /** Puffs, spray, marks, buoys and hurdles; see `BITS`. */
   bits: TexImageSource;
   pad: TexImageSource;
@@ -102,6 +106,9 @@ export interface CraftPose extends Place {
   tread: number;
   /** 0 to 1: fades out a rival that would fill the view from right behind. */
   seen: number;
+  /** For one that lies in the water: how high that stands on it, how much higher
+   * for each unit to its right, and how hard it is parted, 0 to 1. */
+  water?: { level: number; tilt: number; wash: number };
 }
 /** Pieces of the bits picture, as left, top, right, bottom. */
 const bit = (x: number, y: number, w: number, h: number) =>
@@ -187,6 +194,34 @@ void main(){ vec4 a = texture2D(s,u); float o = a.a*k.a;
     + q.y*n.g*lug*0.045*a.a, vec3(a.a));
   gl_FragColor = vec4(mix(a.rgb*k.rgb, z*a.a, h*step(0.004,k.a)), o); }`;
 
+// Swimmers: what of them the water covers is seen dimly through it, less the
+// deeper it lies, with foam where it breaks against them. How high the water
+// stands comes in the whole part of where to look, as a wheel's turn does.
+const LEVELS = { low: -4, steps: 64 };
+const WASHES = 16;
+const SWIM_VERTEX = `
+attribute vec3 p; attribute vec2 t; attribute vec4 c;
+uniform mat4 m; uniform vec2 f; varying vec2 u; varying vec2 q; varying vec4 k; varying float h;
+void main(){ gl_Position = m * vec4(p,1.0); k = vec4(c.rgb*2.0, c.a);
+  vec2 whole = floor(t); u = t - whole;
+  q = vec2(whole.x/${LEVELS.steps}.0 + (${LEVELS.low}.0), whole.y/${WASHES}.0);
+  float d = max(0.0, gl_Position.w - f.x) * f.y; h = 1.0 - exp(-d*d); }`;
+const SWIM_FRAGMENT = `
+precision mediump float;
+uniform sampler2D s; uniform sampler2D w; uniform vec3 z; uniform vec3 foam;
+uniform float thick; uniform float time;
+varying vec2 u; varying vec2 q; varying vec4 k; varying float h;
+void main(){ vec4 a = texture2D(s,u); vec3 n = texture2D(w,u).rgb;
+  float y = n.r*${RACING2_DEPTHS.high - RACING2_DEPTHS.low}.0 + (${RACING2_DEPTHS.low}.0);
+  float d = q.x + 0.05*sin(n.g*34.0 + time) + 0.035*sin(n.g*13.0 + u.x*90.0 - time) - y;
+  float under = smoothstep(0.0,0.05,d);
+  float seen = mix(1.0, (0.68 - 0.5*thick)*exp(-0.72*max(d,0.0)), under);
+  vec3 c = mix(a.rgb, a.rgb*vec3(0.4,0.62,0.74) + foam*0.05*a.a, under);
+  float o = a.a*k.a;
+  float edge = smoothstep(-0.1,-0.02,d)*(1.0 - smoothstep(0.04,0.17,d))*(0.3 + 0.5*q.y)*o;
+  vec4 body = vec4(mix(c*k.rgb, z*a.a, h*step(0.004,k.a)), o)*seen;
+  gl_FragColor = body*(1.0 - edge) + vec4(mix(min(foam,vec3(1.0)), z, h), 1.0)*edge; }`;
+
 // Water: the same land, lifted by the swell and lit by its slope, with two
 // layers of its picture drifting across each other.
 const WATER_VERTEX = `
@@ -246,6 +281,8 @@ export class RacingScene {
   protected land3d: Painter;
   protected water: Painter | null;
   protected wheels: (Painter & { map: WebGLTexture }) | null = null;
+  /** What draws racers that lie in the water. */
+  protected swims: Painter | null = null;
   protected tex: World['tex'] & Record<'props' | 'craft' | 'bits' | 'pad', WebGLTexture>;
   /** The sheet of the game's own things, where it has one. */
   private many: WebGLTexture | null = null;
@@ -313,6 +350,7 @@ export class RacingScene {
     if (art.things)
       this.many = this.texture(this.fitted(art.things.picture), gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE);
     if (art.wheels) this.wheels = this.turning(art.wheels);
+    if (art.depths) this.swims = this.swimming(art.depths);
     this.lay();
     const index = new Uint16Array(SPRITES * 6);
     for (let q = 0; q < SPRITES; q++)
@@ -389,13 +427,18 @@ export class RacingScene {
     return texture;
   }
 
-  protected turning(picture: TexImageSource): Painter & { map: WebGLTexture } {
+  protected turning(
+    picture: TexImageSource,
+    vertex = WHEEL_VERTEX,
+    fragment = WHEEL_FRAGMENT,
+  ): Painter & { map: WebGLTexture } {
     const { gl } = this;
-    const painter = this.painter(WHEEL_VERTEX, WHEEL_FRAGMENT);
+    const painter = this.painter(vertex, fragment);
     gl.useProgram(painter.program);
     gl.uniform1i(gl.getUniformLocation(painter.program, 'w'), 1);
     return { ...painter, map: this.wheelMap(picture) };
   }
+  protected swimming = (depths: TexImageSource) => this.turning(depths, SWIM_VERTEX, SWIM_FRAGMENT);
   protected wheelMap(picture: TexImageSource): WebGLTexture {
     const { gl } = this;
     // Numbers, not a picture: no smaller copies of it, which would blur them.
@@ -700,7 +743,8 @@ export class RacingScene {
     // The tail is really nearer the eye than the middle is, but the picture is
     // flat: bring all of it that much nearer, and smaller to match, so the road
     // does not cut its foot off.
-    const near = Math.max(0.3, 1 - pose.shade[1] / Math.hypot(away, dy));
+    // What of a swimmer is under water would be behind the water, too.
+    const near = Math.max(0.3, 1 - (pose.water ? 3.4 : pose.shade[1]) / Math.hypot(away, dy));
     // Middle and half size, in units of the racer.
     const piece = (
       mx: number,
@@ -708,6 +752,7 @@ export class RacingScene {
       half: readonly [number, number],
       uv: readonly number[],
       tint: readonly number[],
+      level?: (x: number) => number,
     ) => {
       for (const [i, j, u, v] of [
         [-1, -1, uv[0]!, uv[3]!],
@@ -722,7 +767,7 @@ export class RacingScene {
           eye.x + (dx + right.x * x + up.x * y) * near,
           eye.y + (-dy + right.y * x + up.y * y) * near,
           eye.z + (dz + right.z * x + up.z * y) * near,
-          u,
+          u + (level?.(px) ?? 0),
           v,
           tint,
         );
@@ -734,15 +779,26 @@ export class RacingScene {
     const lug = (LUG * scale * this.dots) / Math.max(1, Math.hypot(away, dy));
     const clear = pose.tread * Math.max(0, Math.min(1, (lug - 2.5) / 2.5));
     const spin = Math.floor((pose.spin / 2 - Math.floor(pose.spin / 2)) * SPIN_STEPS);
+    const wet = this.swims ? pose.water : undefined;
+    const wash = Math.round((wet?.wash ?? 0) * WASHES);
     const uv = this.wheels
       ? view.uv.map((v, k) => v + (k % 2 ? Math.round(clear * TREAD_STEPS) : spin))
-      : view.uv;
+      : wet
+        ? view.uv.map((v, k) => v + (k % 2 ? wash : 0))
+        : view.uv;
+    const level = wet
+      ? (x: number) => {
+          const high = (wet.level + x * wet.tilt) / scale - LEVELS.low;
+          return Math.round(Math.max(0, Math.min(12, high)) * LEVELS.steps);
+        }
+      : undefined;
     piece(
       ((l + r) / 2) * wide,
       ((b + t) / 2) * tall,
       [((r - l) / 2) * wide, ((t - b) / 2) * tall],
       uv,
       [seen, seen, seen, seen],
+      level,
     );
     this.run(this.tex.craft);
     // Exhaust: light added over the picture (alpha 0 adds), one on each nozzle.
@@ -800,13 +856,20 @@ export class RacingScene {
 
     gl.enable(gl.BLEND);
     gl.depthMask(false);
-    if (this.wheels && this.runs.some(({ texture }) => texture === this.tex.craft))
-      this.use(this.wheels);
+    const own = this.swims ?? this.wheels;
+    if (own && this.runs.some(({ texture }) => texture === this.tex.craft)) {
+      const at = this.use(own);
+      if (this.swims) {
+        const { foam, thick } = this.art.liquid ?? PLAIN_WATER;
+        gl.uniform3f(at.foam, foam[0], foam[1], foam[2]);
+        gl.uniform1f(at.thick, thick);
+        // Round and round, so that it stays a small number.
+        gl.uniform1f(at.time, (time * 9) % (Math.PI * 2));
+      }
+    }
     this.bind(this.quads);
     for (const run of this.runs) {
-      gl.useProgram(
-        (this.wheels && run.texture === this.tex.craft ? this.wheels : this.land3d).program,
-      );
+      gl.useProgram((own && run.texture === this.tex.craft ? own : this.land3d).program);
       gl.bindTexture(gl.TEXTURE_2D, run.texture);
       this.draw(((run.to - run.from) / 4) * 6, (run.from / 4) * 6);
     }
@@ -977,6 +1040,8 @@ export class RacingScene {
     for (const c of crafts) {
       const d = depth(c);
       if (d < 1 || d > 420) continue;
+      // In the water it casts none on it.
+      if (c.water && c.lift < 0.35) continue;
       // Fainter and smaller the higher the racer is above it.
       const high = 1 / (1 + Math.max(0, c.lift - 0.8) * 0.5);
       const [wide, long] = [c.shade[0] * high, c.shade[1] * high];

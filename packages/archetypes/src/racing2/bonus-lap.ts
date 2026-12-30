@@ -62,7 +62,7 @@ export class BonusLap {
     race.alone = true;
     race.guided = true;
     // Nothing to trip over.
-    if (options.ride === 'runner') race.clear(0, race.length);
+    if (options.ride === 'runner' || options.ride === 'mount') race.clear(0, race.length);
     const was = after.race.racers[PLAYER_INDEX]!;
     const { me } = this;
     me.s = course.track.wrap(was.s);

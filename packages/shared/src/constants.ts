@@ -807,6 +807,7 @@ export const GENERATED_GAME_ASSET_FILES = {
   racing2Art: 'racing2-art.json',
   racing2Racers: 'racing2-racers.webp',
   racing2Wheels: 'racing2-wheels.webp',
+  racing2Depths: 'racing2-depths.webp',
   racing2Road: 'racing2-road.webp',
   racing2Ground: 'racing2-ground.webp',
   racing2Rock: 'racing2-rock.webp',
@@ -1074,13 +1075,15 @@ export const FIGHTER2_ONLY_ROLES: readonly GeneratedGameAssetRole[] = [
 /** A stored racing2 game's art description (`Racing2ArtManifest`). */
 export const RACING2_ART_ROLE = 'racing2Art' as const;
 /** What its 3D world is papered with, by what each picture covers: the racers
- * and where their wheels are, if they have any that turn, the track, the land,
+ * and where their wheels are, if they have any that turn, or how deep each point
+ * of them lies, if they swim, the track, the land,
  * what stands beside the track, the other kind of place on the lap, water, the
  * things standing about, the walls of a city's towers, a sheet of many more
  * things, and the small pieces every race needs. */
 export const RACING2_PICTURE_ROLES = {
   racers: 'racing2Racers',
   wheels: 'racing2Wheels',
+  depths: 'racing2Depths',
   road: 'racing2Road',
   ground: 'racing2Ground',
   rock: 'racing2Rock',
@@ -1119,6 +1122,7 @@ export function racing2AssetLabel(role: string): string | null {
   const labels: Record<string, string> = {
     Racers: 'starting grid',
     Wheels: 'turning wheels',
+    Depths: 'waterline',
     Road: 'track',
     Ground: 'ground',
     Rock: 'trackside',

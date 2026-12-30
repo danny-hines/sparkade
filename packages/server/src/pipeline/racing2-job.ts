@@ -59,6 +59,8 @@ export const racing2Game = (
     const stored = storedAsMade(store);
     const { bits, pad } = packagedPictures();
     const others = standIns(world.place);
+    /** What lies over the picture of the racers, if any. */
+    const beside = world.ride === 'swimmer' ? 'depths' : 'wheels';
     const there: Partial<Record<Racing2Race, Racing2Sky>> = {};
     const views = RACING2_RACES.map((race) =>
       stored(skies[race], [RACING2_SKY_ROLES[race]], ({ webp }) => [webp]).then(({ about }) => {
@@ -70,8 +72,8 @@ export const racing2Game = (
     const shared = settleAll([
       stored(
         racers,
-        [RACING2_PICTURE_ROLES.racers, RACING2_PICTURE_ROLES.wheels],
-        ({ webp, wheels }) => (wheels ? [webp, wheels] : [webp]),
+        [RACING2_PICTURE_ROLES.racers, RACING2_PICTURE_ROLES[beside]],
+        ({ webp, [beside]: map }) => (map ? [webp, map] : [webp]),
       ),
       ...surfaces.map(({ picture, made }) => {
         // Stored again under each name it stands in for.

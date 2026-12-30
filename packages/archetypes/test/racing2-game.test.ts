@@ -33,7 +33,7 @@ vi.mock('../src/racing2/scene', async (real) => ({
     }
   },
 }));
-const { racing2Archetype, rivalScales, toRacing2Spec, cupSeconds } =
+const { racing2Archetype, racing2Controls, rivalScales, toRacing2Spec, cupSeconds } =
   await import('../src/racing2/index');
 const { racing } = await import('../src/racing/index');
 const { Racing2Game } = await import('../src/racing2/game');
@@ -126,6 +126,47 @@ describe('racing2 cup', () => {
     game.dispose();
     expect(chip.gone).toBe(1);
   }, 60_000);
+
+  it.each([
+    ['runner', 'UP', 'DOWN'],
+    ['mount', 'UP', 'DOWN'],
+    ['swimmer', 'DOWN', 'UP'],
+  ] as const)('leaps on a %s with the stick (%s), steering or not', (ride, leaps, other) => {
+    const { engine } = engineFor();
+    const game = new Racing2Game(engine, spec, art({ ride }));
+    game.start();
+    const inside = game as unknown as {
+      race: { race: { countdown: number; racers: { s: number }[] }; bodies: { y: number }[] };
+    };
+    for (let k = 0; k < 20; k++) game.update(1 / 60, input());
+    game.update(1 / 60, input('A'));
+    /** How low and how high it was in so many seconds with these held. */
+    const over = (seconds: number, ...held: string[]) => {
+      let [low, high] = [0, 0];
+      for (let k = 0; k < seconds * 60; k++) {
+        game.update(1 / 60, input('B', ...held));
+        const { y } = inside.race.bodies[0]!;
+        [low, high] = [Math.min(low, y), Math.max(high, y)];
+      }
+      return { low, high };
+    };
+    while (inside.race.race.countdown > 0) over(0.1);
+    // The other way does nothing, and going straight on neither.
+    const calm = over(1);
+    const wrong = over(1, other);
+    expect(Math.max(calm.high, wrong.high)).toBeLessThan(0.6);
+    for (const steer of [[], ['LEFT']]) {
+      const down = over(ride === 'swimmer' ? 0.8 : 0.1, leaps, ...steer);
+      if (ride === 'swimmer') expect(down.low).toBeLessThan(-0.7);
+      const up = over(1.6, ...steer);
+      expect(Math.max(down.high, up.high)).toBeGreaterThan(1);
+    }
+    // Held on, it is one leap and not a string of them.
+    if (ride !== 'swimmer') {
+      over(1.6, leaps);
+      expect(over(1, leaps).high).toBeLessThan(0.6);
+    }
+  });
 
   it('runs a race again without counting it twice', () => {
     const { engine } = engineFor();
@@ -336,7 +377,18 @@ describe('racing2 archetype', () => {
     expect(racing2Archetype().lint(spec)).toEqual(racing.lint(golden as never));
     const runner = racing2Archetype(art({ ride: 'runner' }));
     expect(runner).toMatchObject({ id: 'racing2', painted: true, ownCanvas: true });
-    expect(runner.controlHelp.find((c) => c.button === 'L')!.label).toBe('JUMP');
+    // What leaps does it with the stick, which the steering hand is on.
+    for (const [ride, button, label] of [
+      ['runner', 'UP', 'JUMP'],
+      ['mount', 'UP', 'LEAP'],
+      ['swimmer', 'DOWN', 'HOLD TO DIVE, LET GO TO LEAP'],
+      ['kart', 'L', 'SLIDE, LET GO FOR A PUSH'],
+    ] as const) {
+      const help = racing2Controls(ride);
+      expect(help.find((c) => c.button === button)!.label).toBe(label);
+      expect(help.some((c) => c.button === 'L')).toBe(button === 'L');
+    }
+    expect(runner.controlHelp).toEqual(racing2Controls('runner'));
     for (const ride of ['hover', 'kart', 'moto', 'jetski', 'runner'] as const) {
       expect(cupSeconds(ride)).toBeGreaterThan(200);
       expect(cupSeconds(ride)).toBeLessThan(560);

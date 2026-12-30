@@ -46,7 +46,8 @@ const KEYS: Record<RoomKind, string> = {
   hangar: 'Arrows fly · hold S to fire · tap left or right twice to roll · X launches',
   'side-hangar': 'Arrows fly · hold S to fire · X launches',
   gym: 'Arrows walk, jump, crouch · S high punch · Z low punch · A high kick · X low kick · Q or W block · right through the gate',
-  'test-track': 'Arrows steer · hold Z to drive · X boosts · Q slides · S brakes',
+  'test-track':
+    'Arrows steer · hold Z to drive · X boosts · Q slides · up leaps or down dives on an animal · S brakes',
   'test-dungeon': 'Arrows walk · Z strikes · X uses the tool · S sets the room right',
 };
 

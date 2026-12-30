@@ -15,8 +15,11 @@ import {
 import {
   INTERNAL_HEIGHT as H,
   INTERNAL_WIDTH as W,
+  RACING2_BEASTS,
   RACING2_RACES,
+  isRacing2Creatures,
   type ControlLabel,
+  type Racing2Beast,
   type Racing2Race,
   type Racing2Ride,
   type Racing2Spec,
@@ -36,7 +39,8 @@ import {
   type ClassifiedEntry,
 } from '../racing/simulation';
 import { BonusLap } from './bonus-lap';
-import { COLORS, Race, RIVAL_SCALES, type Cue } from './race';
+import { CreatureSound } from './creature-sound';
+import { COLORS, LEAPS_ON, Race, RIVAL_SCALES, type Cue } from './race';
 import type { SceneArt, SkyArt } from './scene';
 import type { SettingId } from './settings';
 
@@ -49,6 +53,8 @@ export interface Racing2Art extends Omit<SceneArt, keyof SkyArt> {
   races: Record<Racing2Race, SkyArt & { seed: number }>;
   /** Each racer's colour on the little map, the player's first. */
   colors?: readonly string[];
+  /** What each racer rides, the player first, where that is an animal. */
+  beasts?: readonly Racing2Beast[];
   /** Opens at a later race, for trying it out: 0 is the first. */
   startAt?: number;
   /** The size of the 3D picture; left out, the screen's. */
@@ -62,6 +68,14 @@ const HARD: Record<Racing2Ride, string> = {
   jetski: 'DIG IN TO TURN',
   runner: 'JUMP',
   plane: 'BANK HARD',
+  mount: 'LEAP',
+  swimmer: 'HOLD TO DIVE, LET GO TO LEAP',
+};
+/** What the buttons for speed do, where nothing is driven. */
+const GOING: Partial<Record<Racing2Ride, readonly [go: string, boost: string]>> = {
+  runner: ['RUN', 'HOLD TO SPRINT'],
+  mount: ['RIDE', 'HOLD TO GALLOP'],
+  swimmer: ['SWIM', 'BURST'],
 };
 export const racing2Controls = (ride: Racing2Ride): ControlLabel[] => [
   { button: 'LEFT', label: 'STEER LEFT' },
@@ -72,14 +86,15 @@ export const racing2Controls = (ride: Racing2Ride): ControlLabel[] => [
         { button: 'DOWN', label: 'DIVE' },
       ] as const)
     : []),
-  { button: 'B', label: ride === 'runner' ? 'RUN' : 'ACCEL' },
+  { button: 'B', label: GOING[ride]?.[0] ?? 'ACCEL' },
   { button: 'Y', label: 'BRAKE' },
-  { button: 'A', label: ride === 'runner' ? 'HOLD TO SPRINT' : 'BOOST' },
-  { button: 'L', label: HARD[ride] },
+  { button: 'A', label: GOING[ride]?.[1] ?? 'BOOST' },
+  { button: LEAPS_ON[ride] ?? 'L', label: HARD[ride] },
 ];
 
 /** What each ride sounds like, where the design has no say: V1's engine voices,
- * and the noise of moving for what has no engine. */
+ * and the noise of moving for what has no engine. An animal has a sound of its
+ * own instead (`soundOf`). */
 export const VOICES: Record<Racing2Ride, RacingEngineProfile | null> = {
   hover: null,
   kart: { family: 'combustion', tone: 0.6, pitch: 5 },
@@ -87,7 +102,15 @@ export const VOICES: Record<Racing2Ride, RacingEngineProfile | null> = {
   jetski: { family: 'combustion', tone: 0.45, pitch: 2 },
   runner: null,
   plane: { family: 'electric', tone: 0.85, pitch: -5 },
+  mount: null,
+  swimmer: null,
 };
+/** The sound of the animal the player rides; null for whoever rides none. */
+export const soundOf = (
+  ride: Racing2Ride,
+  beasts?: readonly Racing2Beast[],
+): CreatureSound | null =>
+  isRacing2Creatures(ride) ? new CreatureSound(beasts?.[0] ?? RACING2_BEASTS[ride][0]) : null;
 export const SOUNDS: Record<Cue, readonly [event: string, gain: number]> = {
   count: ['uiMove', 1],
   go: ['uiSelect', 1.2],
@@ -146,6 +169,7 @@ export class Racing2Game implements GameInstance {
   /** `elapsed` when this race began: running it again goes back to it. */
   private from = 0;
   private motors = new RaceEngineAudio();
+  private creature: CreatureSound | null;
   private last = false;
   private paused = false;
   /** Frames the numbers over the race still stand for, and whether they are
@@ -174,6 +198,8 @@ export class Racing2Game implements GameInstance {
         : null,
     );
     this.motors.attach(engine.audio);
+    this.creature = soundOf(art.ride, art.beasts);
+    this.creature?.attach(engine.audio);
   }
 
   /** The graphics chip was taken away: the game cannot be shown any more. */
@@ -243,10 +269,15 @@ export class Racing2Game implements GameInstance {
     else music.playSong(song, RACING2_RACES[this.level] as RecordedTrackName);
   }
 
+  /** Nothing moves. */
+  private hush(): void {
+    this.motors.stop();
+    this.creature?.stop();
+  }
   private enter(phase: Phase): void {
     this.phase = phase;
     this.t = 0;
-    if (phase !== 'race' && phase !== 'lap') this.motors.stop();
+    if (phase !== 'race' && phase !== 'lap') this.hush();
     if (phase !== 'lap') this.bonus = null;
   }
 
@@ -271,7 +302,7 @@ export class Racing2Game implements GameInstance {
     race.update(dt, input);
     for (const cue of race.cues) {
       const [event, gain] = SOUNDS[cue];
-      engine.sfx.play(event, { gain });
+      if (!this.creature || !CreatureSound.has(cue)) engine.sfx.play(event, { gain });
       if (cue === 'last' && this.level === 2) {
         this.last = true;
         this.play();
@@ -284,6 +315,7 @@ export class Racing2Game implements GameInstance {
 
   private sound(): void {
     const { race } = this;
+    if (this.creature) return this.creature.update(race);
     const me = race.race.racers[PLAYER_INDEX]!;
     // The engine voices know V1's hover racers: tell them how fast this is of
     // what its own ride can do.
@@ -393,7 +425,7 @@ export class Racing2Game implements GameInstance {
     for (const cue of race.cues) {
       if (cue === 'place' || cue === 'last' || cue === 'go') continue;
       const [event, gain] = SOUNDS[cue];
-      engine.sfx.play(event, { gain });
+      if (!this.creature || !CreatureSound.has(cue)) engine.sfx.play(event, { gain });
     }
     if (bonus.step(dt)) engine.sfx.play('pickup', { gain: 0.6 });
     this.sound();
@@ -401,7 +433,7 @@ export class Racing2Game implements GameInstance {
   }
 
   restart(): void {
-    this.motors.stop();
+    this.hush();
     this.wait = null;
     if (this.phase === 'standings' || this.phase === 'over') {
       restartCup(this.cup);
@@ -423,7 +455,7 @@ export class Racing2Game implements GameInstance {
 
   setPaused(paused: boolean): void {
     this.paused = paused;
-    if (paused) this.motors.stop();
+    if (paused) this.hush();
   }
 
   render(): void {
@@ -607,7 +639,7 @@ export class Racing2Game implements GameInstance {
   }
 
   dispose(): void {
-    this.motors.stop();
+    this.hush();
     this.engine.music.stopSong();
     this.race.scene.dispose();
   }

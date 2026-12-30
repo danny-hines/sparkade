@@ -65,10 +65,14 @@ describe('a stored racing2 game', () => {
     ['jetski', 'city', ['water']],
     // Made with a picture of its wheels, it loads that too.
     ['moto', 'city', ['road', 'water', 'wheels']],
+    // On the back of an animal; one that swims with how deep it lies.
+    ['mount', 'land', ['road']],
+    ['swimmer', 'city', ['water', 'depths']],
   ])('%s in %s loads what it is raced on, and the rest', async (ride, place, track) => {
     answer.body = JSON.stringify({
       ...about(ride, place),
       ...(track.includes('wheels') ? { wheels: true } : {}),
+      ...(track.includes('depths') ? { depths: true } : {}),
     });
     const archetype = await load();
     expect(archetype.id).toBe('racing2');

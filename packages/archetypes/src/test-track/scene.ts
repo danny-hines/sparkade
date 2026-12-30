@@ -100,6 +100,8 @@ interface Racers {
   sheet: CraftSheet;
   craft: WebGLTexture;
   map?: WebGLTexture;
+  /** For those that swim. */
+  swims?: Painter & { map: WebGLTexture };
 }
 /** Something of the room's own that stands beside or across the track. */
 export interface Thing {
@@ -204,17 +206,23 @@ export class TrackScene extends RacingScene {
     });
   }
   /** Its racers. */
-  dress(sheet: CraftSheet, craft: TexImageSource, wheels?: TexImageSource): void {
+  dress(
+    sheet: CraftSheet,
+    craft: TexImageSource,
+    wheels?: TexImageSource,
+    depths?: TexImageSource,
+  ): void {
     this.jobs.push(() => {
       const { gl } = this;
       const on = this.texture(this.fitted(craft), gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE);
       this.racers = { sheet, craft: on };
     });
-    if (wheels)
+    if (wheels || depths)
       this.jobs.push(() => {
         const { gl } = this;
         if (!this.racers) return;
-        this.racers.map = this.wheelMap(wheels);
+        if (wheels) this.racers.map = this.wheelMap(wheels);
+        if (depths) this.racers.swims = this.swimming(depths);
         // The robot's is the one that is looked at until it goes.
         if (!this.wheels) return;
         gl.activeTexture(gl.TEXTURE1);
@@ -262,10 +270,11 @@ export class TrackScene extends RacingScene {
     if (this.wheels) {
       gl.deleteTexture(this.wheels.map);
       this.wheels = racers.map ? { ...this.wheels, map: racers.map } : null;
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, racers.map ?? null);
-      gl.activeTexture(gl.TEXTURE0);
     }
+    this.swims = racers.swims ?? null;
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, racers.map ?? racers.swims?.map ?? null);
+    gl.activeTexture(gl.TEXTURE0);
     this.racers = null;
   }
 

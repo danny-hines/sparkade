@@ -209,6 +209,24 @@ export function cardPrompt(
   ].join('\n\n');
 }
 
+/** The player's portrait beside the words of the story cards, painted while
+ * looking at the pilot on the cover (`pilotOnCover`, @Image1) and at the player's
+ * photo (@Image2). These games have no model sheet to cut one from, as the other
+ * painted types do (own-portraits.ts); the one after a defeat is a repaint of
+ * this one, as theirs is.
+ *
+ * Two pictures and no board of both with their names written on it: Muse Image
+ * 2.0 paints such words into its picture (2026-12-27). */
+export const portraitPrompt = (world: SceneWorld): string =>
+  [
+    'Paint ONE portrait for an arcade flying game: the head and shoulders of its pilot, one person alone, for a small square picture beside the words of the story.',
+    `THE PILOT is ${pilotSeen('cover and photo', '@Image1', '@Image2')}.`,
+    `Below the neck they wear what they wear in the first picture: ${said(world.pilot)}. Only its collar and shoulders are seen here.`,
+    'Composition: a square picture, straight from the front at the height of the eyes. They look at us, calm and sure of themselves, with the mouth closed. The head, with all that is worn on it, is whole and in the middle, and fills about two thirds of the height, with a little free ground above it. The shoulders run off the lower edge. No hands are seen, and nothing is held.',
+    'Behind them is nothing at all: one plain, very dark blue ground (#0d1d31), a little lighter (#1f4a63) around the head, the same in every corner. No scenery, no craft, no second person, no frame, no border.',
+    'Style: the finished painted look of the first picture: a thin dark outline, clean smooth shading, clear light on the whole face, rich colour. Not pixel art, not a photograph. No words, letters, numbers or logos.',
+  ].join('\n\n');
+
 const PANELS: Readonly<Record<PilotCard, string>> = {
   intro: 'TOP',
   victory: 'MIDDLE',

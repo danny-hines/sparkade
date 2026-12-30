@@ -86,7 +86,8 @@ Edit with \`sparkade config edit\` (or any editor; restart the service after).
 - pricing: token models use USD per million tokens; speech models use USD per processed audio hour.
   Jobs snapshot these rows; editing prices never rewrites history.
   A model missing from this table shows "cost unavailable" (never $0.00).
-- imageGeneration: Muse Image configuration used by every generated game. The default is
+- imageGeneration: Muse Image configuration used by every generated game but the V2 types below,
+  whose pictures all come from their own painter (muse-image-2.0 unless set). The default is
   muse-image-1.0 through Meta's Model API at $0.01 per returned image. It authors library key art,
   intro/boss/victory/defeat scenes, and—when a photo is supplied—the neutral and defeat-expression
   portraits plus player sprites.

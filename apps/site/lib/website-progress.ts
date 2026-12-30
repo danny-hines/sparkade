@@ -5,7 +5,7 @@ import { isFriend } from './creation-budget';
 import { getSql } from './db';
 import { readPrivate } from './generation/storage';
 import { readCheckpointFile } from './generation/checkpoints';
-import { readWebsiteFinal } from './website-generation';
+import { readWebsiteFile } from './website-generation';
 import { reconcileWebsiteJob } from './website-recovery';
 import { rejectionMessage } from './content-policy';
 import { websiteFailure } from './website-failure';
@@ -128,11 +128,7 @@ export async function websiteAssetPreview(userId: string, id: string, filename: 
     )
   )
     return null;
-  if (row.status === 'done') {
-    const final = await readWebsiteFinal(id);
-    const file = final?.files[filename];
-    return file ? Buffer.from(file, 'base64') : null;
-  }
+  if (row.status === 'done') return (await readWebsiteFile(id, filename))?.bytes ?? null;
   if (!row.checkpoint) return null;
   const checkpoint = await readPrivate<PassCheckpoint>(row.checkpoint);
   const data =

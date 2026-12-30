@@ -12,7 +12,9 @@
 //
 // There is no way to make one without its painter: whoever is in it is a
 // painting. So the switch counts as off while the painter's
-// key is missing (`ready`), and the request stays what it was.
+// key is missing (`ready`), and the request stays what it was. The painter makes
+// every picture of one, a backup the older way included (v2ArtConfig in
+// v2-archetypes.ts).
 import type { SparkadeConfig } from '@sparkade/shared';
 import {
   imageEditKeySet,

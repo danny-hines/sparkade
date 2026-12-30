@@ -95,6 +95,10 @@ describe('shooter2 settings', () => {
     expect(v2.usd!).toBeGreaterThan(v1.usd!);
     // Four tracks at two tries each and some thirty paintings: under a dollar.
     expect(v2.usd!).toBeLessThan(1);
+    // A photo adds two paintings, the portrait and the same one crying.
+    const withPhoto = shooter2GenerationEstimate(defaultConfig(), true, false, ON);
+    expect(withPhoto.usd! - v2.usd!).toBeCloseTo(0.02, 5);
+    expect(withPhoto.imageModel).toBe('muse-image-2.0');
   });
 });
 

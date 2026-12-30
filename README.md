@@ -100,7 +100,7 @@ atomically to the stable procedural stage if it cannot be normalized.
 
 To hit the real models, copy `.env.example` to `.env`, set `META_API_KEY`, and use `npm run dev`.
 The same key is used for Muse Wonder 1.0, Muse Spark 1.3 Contributor, Muse Voice Transcribe 1.0,
-and Muse Image 1.0.
+and Muse Image 1.0 and 2.0.
 
 ## Releasing changes
 
@@ -417,8 +417,9 @@ times out, or returns a 5xx serving error. Image-bearing
 calls use 1.1 as their compatibility fallback because 1.2 Contributor rejects that modality;
 chat-audio can use it as a final fallback. Authentication failures, invalid requests, ordinary
 404s, and shared rate limits never switch models. Muse Image is configured separately at
-`imageGeneration` and defaults to `muse-image-1.0` at $0.01 per returned image (the painted game
-types name their own painter, below). Meta wire formats
+`imageGeneration` and defaults to `muse-image-1.0` at $0.01 per returned image. The V2 game types
+name their own painter, below, and every picture of theirs comes from it, also one that is made the
+older way because its painting could not be used (`v2ArtConfig` in `pipeline/v2-archetypes.ts`). Meta wire formats
 live in `packages/server/src/providers/meta.ts` (text/audio) and
 `packages/server/src/providers/meta-image.ts` (generation/edits), both with configurable base URLs.
 
@@ -472,7 +473,7 @@ used (missing, facing backwards, re-posed or cut off), a frame still missing sho
 neighbour's figure, and no new retries start after 150 s. With a photo, the player's avatar is cut
 from that model sheet too, before the hero is finished, and its sad version is a repaint of the cut by
 the hero's painter (`own-portraits.ts`); when the sheet does not show three figures, both are painted
-from the photo by the server's image model, as in a platformer. A levels answer whose
+from the photo by `artImageModel`, as in a platformer. A levels answer whose
 encounter routes fail only because neighbouring sections share a pattern is repaired without a
 model call (`platformer2-level-repair.ts`). The hero is stored as the game's own sheets, how it
 was made is recorded in `meta.json` (`platformer2Hero`), and a game a local server made is never
@@ -569,6 +570,10 @@ there is one. A ship painted from straight above has no side view to put into th
 painter sees the whole cover, which shows how it stands on the ground. If the sheet is refused twice,
 or no bars are found, each card is painted alone from the same pictures. The flagship's card shows no
 pilot and is always painted alone.
+
+With a photo, the player's portrait beside the story is painted from the pilot on the cover and the
+photo, on a plain dark ground, and the one after a defeat is a repaint of it, as in the other V2
+types (`pipeline/own-portraits.ts`).
 
 The game is stored as `shooter2` with its pictures as WebP and `shooter2-art.json`, which says
 what is where in them; `packages/web/src/stored-shooter2.ts` loads it, and plays the game with a

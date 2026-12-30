@@ -91,7 +91,7 @@ export interface Painted {
    * game's cover, for a game whose pilot is the player. */
   card(role: StoryArtRole, pilot: Buffer | null): Promise<Buffer | null>;
   /** The player's portrait as the cards show it, and after a defeat (PNG), or
-   * null: for a game that has them of its own and not from the usual painter. */
+   * null: both are then painted from the photo the older way. */
   portrait?(mood: PortraitMood): Promise<Buffer | null>;
 }
 export type PortraitMood = 'calm' | 'sad';

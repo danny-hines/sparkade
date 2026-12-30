@@ -6,6 +6,7 @@
 //   ship ----> guide board -> roll sheets -> roll
 //    |                                                    boss -> wreck -> wreck
 //    +----------- cover -> the pilot's three story cards ---+-> the boss's card
+//                 cover -> the player's portrait -> the same one, sad
 //   three fleets, pickups, shots, blast, mine, lightning, cloud -> cast
 //   each level's ground, strip by strip; the boss's, and the piece that loops it
 //
@@ -19,6 +20,8 @@ import {
   coverForCards,
   cutCards,
   drawnCard,
+  pilotOnCover,
+  plainPortrait,
   type PilotCard,
   type ShipView,
 } from '../assets/shooter2-cards';
@@ -74,6 +77,8 @@ import {
   type PaintKit,
   type ShowSoFar,
 } from './painting';
+import { OWN_PORTRAITS, ownPortraits } from './own-portraits';
+import type { PortraitMood } from './painted-job';
 import { settleAll } from './parallel';
 import {
   BLAST_PROMPT,
@@ -88,6 +93,7 @@ import {
   loopPrompt,
   minePrompt,
   pickupsPrompt,
+  portraitPrompt,
   rollPrompt,
   shipPrompt,
   stripPrompt,
@@ -431,8 +437,15 @@ export interface Shooter2Paintings {
    * game's cover as it is stored, for a card that shows them; used as it is only
    * when the game did not paint that cover itself. */
   card(role: StoryArtRole, pilot: Buffer | null): Promise<Buffer | null>;
+  /** The player's portrait beside the story, and the same one crying after a
+   * defeat; null without a photo, or when there is no cover to see them on. */
+  portrait(mood: PortraitMood): Promise<Buffer | null>;
 }
 
+/** The paintings a photo adds to a game with a ship: both portraits. */
+export const SHIP_GAME_PORTRAITS = 1 + OWN_PORTRAITS;
+
+const PORTRAIT = { width: 1024, height: 1024 } as const;
 const CARD = { width: 1792, height: 768 } as const;
 const COVER = { width: 1792, height: 1024 } as const;
 
@@ -477,17 +490,20 @@ export interface Flown {
   view?: SeenFrom;
 }
 
-/** The cover of a game with a ship, and its story cards: the three that show
- * the pilot are painted together after the cover, the boss's alone. */
+/** The cover of a game with a ship, its story cards and the player's portraits:
+ * the three cards that show the pilot are painted together after the cover, the
+ * boss's alone. */
 export function storyPictures(
   kit: PaintKit<SceneWorld>,
   prefix: string,
   flown: Flown,
-): Pick<Shooter2Paintings, 'cover' | 'card'> {
+): Pick<Shooter2Paintings, 'cover' | 'card' | 'portrait'> {
   let painting: ReturnType<typeof paintCover> | undefined;
   const cover = () => (painting ??= paintCover(kit, prefix, flown));
   /** All three wait for one picture, whichever of them is asked for first. */
   let together: ReturnType<typeof paintCards> | undefined;
+  /** Both portraits wait for one painting too. */
+  let bust: ReturnType<typeof paintPortrait> | undefined;
   return {
     cover: async () => (await cover())?.keyArt ?? null,
     card: async (role, keyArt) => {
@@ -496,6 +512,10 @@ export function storyPictures(
       const cards = await (together ??= paintCards(kit, prefix, flown, pilot));
       return cards?.[role] ?? paintCard(kit, prefix, role, flown, pilot);
     },
+    portrait: ownPortraits(kit, { role: `${prefix}sad`, lost: 'a dogfight' }, () => {
+      bust ??= cover().then((made) => made && paintPortrait(kit, prefix, flown, made.pilot));
+      return bust;
+    }),
   };
 }
 
@@ -536,6 +556,35 @@ export async function paintCover(
       ]);
       return { keyArt, pilot };
     },
+  );
+}
+
+/** The pilot's head and shoulders, painted while looking at them on the cover and
+ * at the player's photo; null when it could not be. `pilot`: the cover as the
+ * painter of the cards is shown it. */
+async function paintPortrait(
+  kit: PaintKit<SceneWorld>,
+  prefix: string,
+  { from }: Flown,
+  pilot: Buffer,
+): Promise<Buffer | null> {
+  const face = await photoOf(kit);
+  if (!face) return null;
+  return painted(
+    kit,
+    {
+      role: `${prefix}portrait`,
+      label: 'Your portrait',
+      prompt: portraitPrompt(kit.world),
+      ...PORTRAIT,
+      image:
+        from === 'side'
+          ? pilot
+          : await kept(kit, 'pilot on the cover', [pilot], () => pilotOnCover(pilot)),
+      references: [face],
+    },
+    TRIES.other,
+    plainPortrait,
   );
 }
 
@@ -647,7 +696,9 @@ export async function mockShooter2Painting(role: string, image?: Buffer): Promis
     [/^roll-/, 'roll'],
     [/^wreck-/, 'wreck'],
     [/^cards$/, 'cards'],
+    [/^portrait$/, 'portrait'],
     [/^(card-|cover$)/, 'card'],
   ];
+  if (name === 'sad') return image ?? null;
   return standInPainting(kinds.find(([is]) => is.test(name))?.[1] ?? (name as StandIn), image);
 }

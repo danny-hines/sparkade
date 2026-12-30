@@ -1,8 +1,14 @@
 import sharp from 'sharp';
 
 /** Shared by gameplay foundations and portraits. Photo owns likeness; key art
- * owns the game-world wardrobe and rendering style. No new generation call. */
-export async function buildCharacterArtReference(keyArt: Buffer, photo?: Buffer): Promise<Buffer> {
+ * owns the game-world wardrobe and rendering style. No new generation call.
+ * `labels`: what each half is, written above it; left out for a painter that
+ * copies such words. */
+export async function buildCharacterArtReference(
+  keyArt: Buffer,
+  photo?: Buffer,
+  { labels: labelled = true }: { labels?: boolean } = {},
+): Promise<Buffer> {
   if (!photo) return keyArt;
   const background = '#10131f';
   const panel = (image: Buffer) =>
@@ -15,7 +21,7 @@ export async function buildCharacterArtReference(keyArt: Buffer, photo?: Buffer)
     .composite([
       { input: identity, left: 16, top: 80 },
       { input: style, left: 528, top: 80 },
-      { input: labels, left: 0, top: 0 },
+      ...(labelled ? [{ input: labels, left: 0, top: 0 }] : []),
     ])
     .png()
     .toBuffer();

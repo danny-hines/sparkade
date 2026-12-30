@@ -301,6 +301,16 @@ const cards = async (): Promise<Buffer> => {
     .toBuffer();
 };
 
+/** Somebody's head and shoulders on the plain ground a portrait has. */
+const portrait = () =>
+  svg(
+    { width: 1024, height: 1024 },
+    '#0d1d31',
+    inked(
+      '<path d="M150 1024 Q180 760 512 740 Q844 760 874 1024Z" fill="#2a8f8c"/><rect x="430" y="640" width="164" height="150" fill="#c98f63"/><ellipse cx="512" cy="440" rx="230" ry="290" fill="#d9a072"/><path d="M282 400 Q300 130 512 130 Q724 130 742 400 Q620 300 512 300 Q404 300 282 400Z" fill="#4a2f22"/><circle cx="425" cy="450" r="22" fill="#241820"/><circle cx="599" cy="450" r="22" fill="#241820"/><path d="M430 600 Q512 640 594 600" fill="none"/>',
+    ),
+  );
+
 /** The part of a role's name before its number of tries: `fleet-level2-1`. */
 export type StandIn =
   | 'ship'
@@ -319,7 +329,8 @@ export type StandIn =
   | 'ground'
   | 'loop'
   | 'card'
-  | 'cards';
+  | 'cards'
+  | 'portrait';
 
 /** The stand-in for a painting; `image` is what the painter was given to paint
  * over, for those that have one. */
@@ -360,6 +371,8 @@ export async function standInPainting(name: StandIn, image?: Buffer): Promise<Bu
       return svg({ width: 1792, height: 768 }, '#1c2c40', scene());
     case 'cards':
       return cards();
+    case 'portrait':
+      return portrait();
   }
 }
 

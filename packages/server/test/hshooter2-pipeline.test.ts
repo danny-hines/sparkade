@@ -146,8 +146,10 @@ describe('an hshooter2 job on a local server (mock)', () => {
     ]);
     // The cover is one of its own paintings, and the portraits fill the box of a
     // story card pixel for pixel.
-    expect(names).toContain('hshooter2-cover');
-    expect(names).not.toContain('keyArt');
+    for (const role of ['cover', 'portrait', 'sad']) expect(names).toContain(`hshooter2-${role}`);
+    for (const role of ['keyArt', 'portrait', 'generatedPortrait'])
+      expect(names).not.toContain(role);
+    expect(paintings.map(({ model }) => model)).not.toContain('muse-image-1.0');
     for (const role of ['generatedPortrait', 'generatedPortraitDefeat'])
       expect(assets.find((asset) => asset.role === role)).toMatchObject({
         width: 128,

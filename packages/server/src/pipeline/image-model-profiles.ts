@@ -1,7 +1,8 @@
 // What has been tuned for each image model: one profile a model.
 //
 // Choosing a model in a platformer2 setting (`heroImageModel`,
-// `terrainImageModel`, `artImageModel`) brings its profile with it, so the
+// `terrainImageModel`, `artImageModel`), or the painter of another V2 type
+// (`art`, for what is made the older way), brings its profile with it, so the
 // model is asked the way that worked for it and its answers are judged by
 // limits that fit how it paints. A separate setting, where there is one,
 // overrides a profile's value (`platformer2.heroStyle` over `hero.style`). A

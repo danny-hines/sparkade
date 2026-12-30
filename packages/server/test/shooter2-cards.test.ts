@@ -15,6 +15,8 @@ import {
   cardLayout,
   coverForCards,
   cutCards,
+  pilotOnCover,
+  plainPortrait,
 } from '../src/assets/shooter2-cards';
 import { UnusablePaintingError } from '../src/assets/shooter2-raster';
 import { standInPainting } from '../src/assets/shooter2-standins';
@@ -22,7 +24,12 @@ import { CARD_VIEWS } from '../src/pipeline/hshooter2-prompts';
 import { worldFromDesign as worldFromTheSide } from '../src/pipeline/hshooter2-world';
 import type { PaintAsk, PaintKit } from '../src/pipeline/painting';
 import { mockShooter2Painting, storyPictures, type Flown } from '../src/pipeline/shooter2-paint';
-import { cardPrompt, cardsPrompt, type SceneWorld } from '../src/pipeline/shooter2-prompts';
+import {
+  cardPrompt,
+  cardsPrompt,
+  portraitPrompt,
+  type SceneWorld,
+} from '../src/pipeline/shooter2-prompts';
 import { worldFromDesign } from '../src/pipeline/shooter2-world';
 
 const design = {
@@ -286,6 +293,66 @@ describe('what is shown of the cover', () => {
       expect(height).toBe(tall);
       expect(width! / height!).toBeCloseTo(shape, 1);
     }
+  });
+});
+
+describe('the pilot’s portrait', () => {
+  const bust = async (
+    background: string,
+    rects: readonly Rect[] = [{ left: 300, top: 200, width: 424, height: 824, colour: '#c98f63' }],
+  ) =>
+    sharp({ create: { width: 1024, height: 1024, channels: 3, background } })
+      .composite(
+        await Promise.all(
+          rects.map(async ({ left, top, width, height, colour }) => ({
+            input: await plain(colour, width, height),
+            left,
+            top,
+          })),
+        ),
+      )
+      .png()
+      .toBuffer();
+
+  it('is taken as it is painted when somebody is on a plain dark ground', async () => {
+    for (const painting of [
+      await bust('#0d1d31'),
+      await bust('#1f4a63'),
+      await standInPainting('portrait'),
+    ])
+      expect(await plainPortrait(painting)).toBe(painting);
+  });
+
+  it.each([
+    ['the cover’s bright sky', () => bust('#8fc4ee'), /plain ground/],
+    [
+      'something in a corner',
+      () => bust('#0d1d31', [{ left: 900, top: 0, width: 60, height: 200, colour: '#d0d0d0' }]),
+      /plain ground/,
+    ],
+    ['nobody', () => bust('#0d1d31', []), /nobody/],
+  ])('is asked for again when it shows %s', async (_, painting, why) => {
+    await expect(plainPortrait(await painting())).rejects.toThrow(why);
+    await expect(plainPortrait(await painting())).rejects.toBeInstanceOf(UnusablePaintingError);
+  });
+
+  it('is painted from the pilot on the cover and the photo, two pictures without words', () => {
+    for (const { world } of worlds) {
+      const prompt = portraitPrompt(world);
+      expect(prompt).toContain(NECK_UP);
+      for (const n of [1, 2]) expect(prompt).toContain(`@Image${n}`);
+      expect(prompt).not.toContain('@Image3');
+      expect(prompt.match(/@Image\d/g)!.length).toBeLessThanOrEqual(10);
+      expect(prompt).not.toMatch(/undefined|\[object|\$\{|label/);
+    }
+  });
+
+  it('shows the painter the pilot alone, from a whole cover too', async () => {
+    const cover = await plain('#446688', 1792, 1024);
+    const alone = await sharp(await pilotOnCover(cover)).metadata();
+    const shown = await sharp(await pilotOnCover(await coverForCards(cover, 'above'))).metadata();
+    expect(shown.height).toBe(alone.height);
+    expect(Math.abs(shown.width! - alone.width!)).toBeLessThan(4);
   });
 });
 

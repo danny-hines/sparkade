@@ -212,7 +212,8 @@ const techniqueOf = (style: SpriteStyle) =>
   style === 'painted' ? 'painting technique' : 'pixel-art technique';
 
 /** For an image model that paints the cover's hero small unless told a size
- * (its profile's `art.spelledOut`). */
+ * (its profile's `art.spelledOut`). Not for a game with a craft, which stands
+ * beside its pilot and is larger. */
 const LARGE_COVER_HERO =
   "The player hero is the clear central focal point, large and close to the viewer: standing, running or leaping, the whole figure from hair to shoes fills about three quarters of the picture's height, with the face big enough to read at a glance. Everything else is clearly smaller or farther away.";
 
@@ -254,7 +255,7 @@ export function buildKeyArtPrompt(
     style === 'painted'
       ? `${PAINTED_PICTURE_LOOK} Expressive characters and a richly detailed, fully painted world.`
       : 'Polished 16-bit console-game illustration: deliberate pixel clusters, crisp silhouettes, expressive characters, rich environmental detail, and cohesive limited colors. It should feel like premium SNES-era box art rendered by a master pixel artist.',
-    `Landscape composition designed to survive a wide banner presentation. Keep every complete face, head, hairstyle, headwear, and essential action inside the middle 60% of the image height; reserve the outer 20% at both the top and bottom for expendable scenery only. ${spelledOut ? LARGE_COVER_HERO : 'Keep the player as the clear central focal point.'} No UI, screenshot frame, arcade cabinet, text, letters, title, logo, caption, watermark, signature, border, photorealism, blur, or 3D render.`,
+    `Landscape composition designed to survive a wide banner presentation. Keep every complete face, head, hairstyle, headwear, and essential action inside the middle 60% of the image height; reserve the outer 20% at both the top and bottom for expendable scenery only. ${spelledOut && !playerCraft ? LARGE_COVER_HERO : 'Keep the player as the clear central focal point.'} No UI, screenshot frame, arcade cabinet, text, letters, title, logo, caption, watermark, signature, border, photorealism, blur, or 3D render.`,
   ].join(' ');
 }
 
@@ -287,7 +288,7 @@ export function buildKeyArtPolicyFallbackPrompt(
     artDirectionBrief(spec),
     playerCraft ? keyArtFallbackCraftBrief(spec, playerCraft, hasPlayerPhoto) : racingCharacterBrief(spec),
     `Create polished landscape key art for a colorful ${spec.archetype} game world using this limited palette: ${spec.palette.join(', ')}.`,
-    `Use a calm, adventurous composition with the player character as the central focal point. Keep every complete face, head, hairstyle, and headwear inside the middle 60% of the image height; reserve the outer 20% at both the top and bottom for expendable scenery only.${spelledOut ? ` ${LARGE_COVER_HERO}` : ''}`,
+    `Use a calm, adventurous composition with the player character as the central focal point. Keep every complete face, head, hairstyle, and headwear inside the middle 60% of the image height; reserve the outer 20% at both the top and bottom for expendable scenery only.${spelledOut && !playerCraft ? ` ${LARGE_COVER_HERO}` : ''}`,
     style === 'painted'
       ? PAINTED_PICTURE_LOOK
       : 'Premium 16-bit console illustration with crisp pixel clusters, clear silhouettes, and rich environmental detail.',

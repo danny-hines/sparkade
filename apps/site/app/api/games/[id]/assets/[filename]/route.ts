@@ -1,7 +1,7 @@
 import { getSql } from '@/lib/db';
 import { ensureArcadeSchema, env } from '@/lib/arcade';
 import { getAdminIdentity } from '@/lib/admin-auth';
-import { readWebsiteFinal } from '@/lib/website-generation';
+import { readWebsiteFile } from '@/lib/website-generation';
 export const runtime = 'nodejs';
 export async function GET(
   _request: Request,
@@ -16,12 +16,14 @@ export async function GET(
   if (game.moderation !== 'approved') {
     if (!(await getAdminIdentity())) return new Response(null, { status: 404 });
   }
-  const final = await readWebsiteFinal(id),
-    asset = final?.bundle.manifest.assets.find((a) => a.filename === filename);
-  if (!asset || !final?.files[filename]) return new Response(null, { status: 404 });
-  return new Response(Buffer.from(final.files[filename], 'base64'), {
+  const file = await readWebsiteFile(id, filename);
+  if (!file) return new Response(null, { status: 404 });
+  // As a stream: Vercel refuses a whole answer over 4.5 MB, and a painted level
+  // or a recorded song can come near that.
+  return new Response(new Blob([new Uint8Array(file.bytes)]).stream(), {
     headers: {
-      'content-type': asset.mimeType,
+      'content-type': file.mimeType,
+      'content-length': String(file.bytes.length),
       'cache-control': 'private, no-store',
       'x-content-type-options': 'nosniff',
     },

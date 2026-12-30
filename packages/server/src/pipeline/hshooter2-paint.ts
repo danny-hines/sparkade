@@ -5,6 +5,7 @@
 // are (shooter2-paint.ts), only seen from the side.
 //
 //   ship -- cover -> the pilot's story cards -- boss -> wreck -> wreck, its card
+//           cover -> the player's portrait -> the same one, sad
 //   three fleets, pickups, shots, blast, mine, lightning, mist -> cast
 //   each cave's walls, strip by strip over its outline; what lies far behind
 //
@@ -47,6 +48,7 @@ import {
 import { packSideBoss } from '../assets/shooter2-cast';
 import { shipPicture } from '../assets/shooter2-roll';
 import { farStandIn, standInFromTheSide, type StandIn } from '../assets/shooter2-standins';
+import type { PortraitMood } from './painted-job';
 import {
   TRIES,
   kept,
@@ -226,6 +228,7 @@ export interface HShooter2Paintings {
   far: Record<Shooter2Place, Promise<FarView | null>>;
   cover(): Promise<Buffer | null>;
   card(role: StoryArtRole, pilot: Buffer | null): Promise<Buffer | null>;
+  portrait(mood: PortraitMood): Promise<Buffer | null>;
 }
 
 /** `show`: for a game that is played before all of it is painted, given level
@@ -298,6 +301,7 @@ export async function mockHShooter2Painting(role: string, image?: Buffer): Promi
   const name = role.slice(PREFIX.length).replace(/-try\d+$/, '');
   if (name.startsWith('walls-')) return image ? drawnWalls(image) : null;
   if (name.startsWith('far-')) return farStandIn();
+  if (name === 'sad') return image ?? null;
   const kind = name.replace(/^(wreck|card)-.*/, '$1').replace(/^cover$/, 'card') as StandIn;
   return standInFromTheSide(kind, image);
 }

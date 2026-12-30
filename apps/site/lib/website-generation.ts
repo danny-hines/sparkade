@@ -26,7 +26,7 @@ import { creationProblem } from './creation-access';
 import { linkAllowsGame, overallSpend } from './creation-budget';
 import { scope, prefix, getJob, type GenerationRow } from './generation/store';
 import { generationLimits } from './generation/limits';
-import { readPrivate, writePrivate } from './generation/storage';
+import { readOptionalPrivate, readPrivate, writePrivate } from './generation/storage';
 import { normalizeWebsitePhoto } from './website-photo';
 import { MAX_ACTIVE_WEBSITE_GAMES } from './website-creation-policy';
 import { CONTENT_POLICY } from './content-policy';
@@ -312,6 +312,31 @@ export interface PrivateWebsiteGame {
   bundle: CloudGameBundle;
   files: Record<string, string>;
 }
+/** One file of a finished game, stored on its own beside the whole of it: a
+ * painted game is some 20 MB in 60 files, and a page or the player asks for one
+ * at a time. `sha256` is of `data`, which is base64. */
+interface PrivateWebsiteFile {
+  mimeType: string;
+  sha256: string;
+  data: string;
+}
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+/** Where a file of the game stored at `bundle` (…/final/<version>.json) is. */
+const filePath = (bundle: string, filename: string) =>
+  `${bundle.replace(/\.json$/, '')}/${filename}.json`;
+
+/** Eight at a time; writing one again changes nothing. */
+async function writeWebsiteFiles(path: string, { bundle, files }: PrivateWebsiteGame) {
+  const { assets } = bundle.manifest;
+  for (let at = 0; at < assets.length; at += 8)
+    await Promise.all(
+      assets.slice(at, at + 8).map(({ filename, mimeType }) => {
+        const data = files[filename]!;
+        const file: PrivateWebsiteFile = { mimeType, sha256: sha256(data), data };
+        return writePrivate(filePath(path, filename), file);
+      }),
+    );
+}
 export async function stageWebsiteResult(
   row: GenerationRow,
   checkpoint: PassCheckpoint,
@@ -330,8 +355,11 @@ export async function stageWebsiteResult(
     assets[asset.filename] = `/api/games/${web.game_id}/assets/${asset.filename}`;
   }
   const final = { bundle, files };
-  const hash = createHash('sha256').update(JSON.stringify(final)).digest('hex');
-  const url = await writePrivate(`${prefix(row.id)}final/${hash}.json`, final);
+  const hash = sha256(JSON.stringify(final));
+  const path = `${prefix(row.id)}final/${hash}.json`;
+  // Its files first, so that no game is ever offered without them.
+  await writeWebsiteFiles(path, final);
+  const url = await writePrivate(path, final);
   if (
     web.review_policy === CONTENT_POLICY &&
     !(await reviewWebsiteOutput(row, hash, bundle, files))
@@ -434,9 +462,34 @@ export async function readWebsiteFinal(gameId: string) {
     await getSql()`SELECT private_bundle,version_hash FROM public_games WHERE id=${gameId} AND environment=${env()}`;
   if (!row?.private_bundle) return null;
   const final = await readPrivate<PrivateWebsiteGame>(row.private_bundle);
-  if (createHash('sha256').update(JSON.stringify(final)).digest('hex') !== row.version_hash)
+  if (sha256(JSON.stringify(final)) !== row.version_hash)
     throw new Error('Game version integrity check failed');
   return final;
+}
+
+/** One file of a finished game, read alone. Null when the game has no such file.
+ * A game finished before files were stored on their own is read whole. Who may
+ * see it is the caller's to check. */
+export async function readWebsiteFile(
+  gameId: string,
+  filename: string,
+): Promise<{ mimeType: string; bytes: Buffer } | null> {
+  if (!/^[a-zA-Z0-9_.-]+$/.test(filename)) return null;
+  await ensureArcadeSchema();
+  const [row] =
+    await getSql()`SELECT private_bundle,assets_json FROM public_games WHERE id=${gameId} AND environment=${env()}`;
+  if (!row?.private_bundle || !Object.hasOwn(row.assets_json ?? {}, filename)) return null;
+  const file = await readOptionalPrivate<PrivateWebsiteFile>(
+    filePath(String(row.private_bundle), filename),
+  );
+  if (file) {
+    if (sha256(file.data) !== file.sha256) throw new Error('Game file integrity check failed');
+    return { mimeType: file.mimeType, bytes: Buffer.from(file.data, 'base64') };
+  }
+  const final = await readWebsiteFinal(gameId);
+  const asset = final?.bundle.manifest.assets.find((a) => a.filename === filename);
+  const data = final?.files[filename];
+  return asset && data ? { mimeType: asset.mimeType, bytes: Buffer.from(data, 'base64') } : null;
 }
 
 /** One retry per game, within the same cap on what the game may cost in all. */

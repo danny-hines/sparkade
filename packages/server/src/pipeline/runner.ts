@@ -58,7 +58,6 @@ import {
   platformer2Terrain,
   platformer2TerrainImageModel,
   platformer2TerrainImageSize,
-  platformer2ArtConfig,
   platformer2TextConfig,
   platformer2TextModel,
   wantsLibraryHero,
@@ -155,6 +154,7 @@ import {
   shooter2Music,
   shooter2OpensEarly,
 } from './shooter2-settings';
+import { makesV2, v2ArtConfig } from './v2-archetypes';
 import { shooter2Flight } from './shooter2-stages';
 import type { Shooter2World } from './shooter2-world';
 import { storyOpening, withoutFaultyPlan, wornWords } from './story-plan';
@@ -1780,16 +1780,20 @@ export class GenerationRunner {
     }
   }
 
-  /** platformer2ArtConfig, or the config as it is when a setting it reads was
-   * edited to something it does not know since this server started. */
-  private platformer2Pictures(
+  /** v2ArtConfig, or the config as it is when a setting it reads was edited to
+   * something it does not know since this server started. */
+  private v2Pictures(
+    { requestedArchetype }: { requestedArchetype?: string },
     config: SparkadeConfig,
     env?: Record<string, string | undefined>,
   ): SparkadeConfig {
     try {
-      return platformer2ArtConfig(config, env);
+      return v2ArtConfig(requestedArchetype, config, env);
     } catch (error) {
-      console.warn('platformer2 setting ignored:', error instanceof Error ? error.message : error);
+      console.warn(
+        `${requestedArchetype} setting ignored:`,
+        error instanceof Error ? error.message : error,
+      );
       return config;
     }
   }
@@ -1806,11 +1810,9 @@ export class GenerationRunner {
       .replace(/[^a-z0-9]/g, 'x')}`;
     const jobId = `j-${nanoid(12)}`;
     const seed = randomInt(0, 2147483647);
-    // A platformer2 job's pictures have their own model (artImageModel), which
-    // its price snapshot names from the start.
-    const config = wantsLibraryHero(inputs)
-      ? this.platformer2Pictures(this.configStore.get())
-      : this.configStore.get();
+    // A V2 job's pictures have their own model, which its price snapshot names
+    // from the start.
+    const config = this.v2Pictures(inputs, this.configStore.get());
     // A platformer2 job that writes with platformer2.textModel is priced with
     // that model's rows from the start, so a cloud host's ledger and spend
     // limits (which read the job's price snapshot) know the model too. A
@@ -2178,13 +2180,10 @@ export class GenerationRunner {
     const stagesConfig = usesTextModel
       ? platformer2TextConfig(this.configStore.get(), settingsEnv)
       : this.configStore.get();
-    // platformer2.artImageModel. A cloud job's host wrote the model into
-    // `imageGeneration` when it admitted the job; one admitted before there
-    // was such a setting is finished by the model it was started with.
-    const config =
-      wantsLibraryHero(job) && !this.durable
-        ? this.platformer2Pictures(stagesConfig, settingsEnv)
-        : stagesConfig;
+    // The model of a V2 job's pictures (v2ArtConfig). A cloud job's host wrote
+    // it into `imageGeneration` when it admitted the job; one admitted before
+    // hosts did is finished by the model it was started with.
+    const config = this.durable ? stagesConfig : this.v2Pictures(job, stagesConfig, settingsEnv);
     const snapshot = usesTextModel
       ? { ...PLATFORMER2_TEXT_PRICING, ...this.db.jobPriceSnapshot(jobId) }
       : this.db.jobPriceSnapshot(jobId);
@@ -2427,12 +2426,10 @@ export class GenerationRunner {
       return imageAdapter;
     };
     const imagePrice = mockImages ? 0 : imageSnapshot.perImageUsd;
-    // What was tuned for the model that makes this job's pictures. Only a
-    // platformer2 job asks for them its way; every other job's words and sizes
-    // are what they were.
-    const artProfile = imageModelProfile(
-      wantsLibraryHero(job) ? `meta:${imageSnapshot.model}` : null,
-    ).art;
+    // What was tuned for the model that makes this job's pictures. Only a V2
+    // job asks for them its way; every other job's words and sizes are what
+    // they were.
+    const artProfile = imageModelProfile(makesV2(job) ? `meta:${imageSnapshot.model}` : null).art;
     const pictureSize = (size: string | undefined) => {
       const asked = size ?? imageConfig.size;
       return asked === undefined ? undefined : (artProfile.sizes[asked] ?? asked);
@@ -5994,7 +5991,10 @@ export class GenerationRunner {
       // Racing establishes this before its gameplay work; other genres share keyArtTask.
       const characterArtReferenceTask: Promise<Buffer> = visibleRacingPlayer
         ? racingPlayerReferenceTask.then((reference) => reference!)
-        : keyArtTask.then((keyArt) => buildCharacterArtReference(keyArt, photoReference));
+        : keyArtTask.then((keyArt) =>
+            // Muse Image 2.0 paints words it is shown into its picture.
+            buildCharacterArtReference(keyArt, photoReference, { labels: artStyle !== 'painted' }),
+          );
       const characterReferenceKind: CharacterReferenceKind = photoReference
         ? 'character-art'
         : 'key-art';

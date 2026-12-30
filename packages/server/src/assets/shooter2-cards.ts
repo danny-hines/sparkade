@@ -4,7 +4,7 @@
 // once. The painter is given a rough layout to paint over, because words alone
 // do not hold sizes: a pilot came out as large as the ship, with a big head on
 // a short body.
-import sharp, { type OverlayOptions } from 'sharp';
+import sharp, { type OverlayOptions, type Sharp } from 'sharp';
 import type { StoryArtRole } from './game-art';
 import { UnusablePaintingError } from './shooter2-raster';
 
@@ -312,22 +312,77 @@ const PILOT_ON_COVER = { left: 0.08, top: 0.12, width: 0.5, height: 0.88 } as co
  * from it; all of it, at the same size, for a ship painted from above, because
  * only the cover shows how that one stands on the ground. */
 export async function coverForCards(cover: Buffer, seen: ShipView): Promise<Buffer> {
+  if (seen === 'side') return pilotOnCover(cover);
+  return jpeg(
+    sharp(cover).resize({
+      height: Math.round(PILOT_SHOWN / PILOT_ON_COVER.height),
+      kernel: 'lanczos3',
+    }),
+  );
+}
+
+/** How high the pilot's part of the cover is shown to a painter. */
+const PILOT_SHOWN = 1024;
+const jpeg = (picture: Sharp) =>
+  picture.jpeg({ quality: 93, chromaSubsampling: '4:4:4' }).toBuffer();
+
+/** The pilot cut from a whole cover (JPEG). */
+export async function pilotOnCover(cover: Buffer): Promise<Buffer> {
   const { width = 1, height = 1 } = await sharp(cover).metadata();
   const { left, top, ...part } = PILOT_ON_COVER;
-  const tall = 1024;
-  const shown =
-    seen === 'above'
-      ? sharp(cover).resize({
-          height: Math.round(tall / part.height),
-          kernel: 'lanczos3',
-        })
-      : sharp(cover)
-          .extract({
-            left: Math.round(left * width),
-            top: Math.round(top * height),
-            width: Math.floor(part.width * width),
-            height: Math.floor(part.height * height),
-          })
-          .resize({ height: tall, kernel: 'lanczos3' });
-  return shown.jpeg({ quality: 93, chromaSubsampling: '4:4:4' }).toBuffer();
+  return jpeg(
+    sharp(cover)
+      .extract({
+        left: Math.round(left * width),
+        top: Math.round(top * height),
+        width: Math.floor(part.width * width),
+        height: Math.floor(part.height * height),
+      })
+      .resize({ height: PILOT_SHOWN, kernel: 'lanczos3' }),
+  );
+}
+
+// ---------------------------------------------------------------- the portrait
+
+/** The painted portrait is looked at this small. */
+const PORTRAIT_SEEN = 40;
+/** A corner's side, and how bright and how uneven the ground in the two upper
+ * ones may be, in steps of 255. */
+const CORNER = 6;
+const GROUND = { brightest: 105, uneven: 16 } as const;
+/** How far the middle is from the ground when somebody is there. */
+const SOMEBODY = 24;
+
+/** The painted portrait, once it is one: somebody in the middle, and nothing but
+ * a plain dark ground behind them. A painter who brought the cover's sky, a frame
+ * or a second person along is asked again. */
+export async function plainPortrait(painting: Buffer): Promise<Buffer> {
+  const small = await sharp(painting)
+    .resize(PORTRAIT_SEEN, PORTRAIT_SEEN, { fit: 'fill' })
+    .removeAlpha()
+    .toColourspace('srgb')
+    .raw()
+    .toBuffer();
+  const tones = (left: number, top: number, side: number) =>
+    Array.from({ length: side * side }, (_, n) => {
+      const at = ((top + Math.floor(n / side)) * PORTRAIT_SEEN + left + (n % side)) * 3;
+      return [small[at]!, small[at + 1]!, small[at + 2]!] as const;
+    });
+  const mean = (values: readonly number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+  const colour = (part: ReturnType<typeof tones>) =>
+    [0, 1, 2].map((channel) => mean(part.map((tone) => tone[channel]!)));
+  const corners = [0, PORTRAIT_SEEN - CORNER].map((left) => tones(left, 0, CORNER));
+  for (const corner of corners) {
+    const ground = colour(corner);
+    const uneven = mean(
+      corner.map((tone) => mean(tone.map((value, c) => Math.abs(value - ground[c]!)))),
+    );
+    if (Math.max(...ground) > GROUND.brightest || uneven > GROUND.uneven)
+      throw new UnusablePaintingError('there is more than a plain ground behind the pilot');
+  }
+  const ground = colour(corners.flat());
+  const middle = colour(tones(PORTRAIT_SEEN / 2 - 6, PORTRAIT_SEEN / 2 - 6, 12));
+  if (mean(middle.map((value, c) => Math.abs(value - ground[c]!))) < SOMEBODY)
+    throw new UnusablePaintingError('nobody is in the portrait');
+  return painting;
 }

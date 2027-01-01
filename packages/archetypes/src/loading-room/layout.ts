@@ -46,6 +46,8 @@ export const MACHINE = { x: 44, y: 52, w: 128, h: FLOOR_Y - 52 } as const;
 export const SCREEN = { x: 58, y: 78, w: 84, h: 38 } as const;
 /** The row of lamps over it. */
 export const LAMPS = { x: 57, y: 62.2, gap: 16, count: 7 } as const;
+/** How many teeth the painted cog has. */
+export const COG_TEETH = 8;
 /** The three round wells the cogs turn in: middle, and the cog's size. */
 export const COGS = [
   { x: 72, y: 146, size: 30, speed: 0.9 },

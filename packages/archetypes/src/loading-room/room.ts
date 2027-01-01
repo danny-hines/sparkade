@@ -7,12 +7,15 @@
 // The shell makes one `LoadingRoom`, boots a GameHost with its `spec` and
 // `archetype`, and calls `state` as pieces of the game arrive. Walking through
 // the open door calls `onEnter`: the shell then starts the real game.
-import type {
-  ArchetypeRuntime,
-  EngineContext,
-  GameInstance,
-  InputSnapshot,
-  LikenessAssets,
+import {
+  drawGear,
+  makeGear,
+  type ArchetypeRuntime,
+  type EngineContext,
+  type GameInstance,
+  type Gear,
+  type InputSnapshot,
+  type LikenessAssets,
 } from '@sparkade/engine';
 import {
   INTERNAL_HEIGHT,
@@ -42,6 +45,7 @@ import {
   BELT_Y,
   BUTTON,
   COGS,
+  COG_TEETH,
   CRATES,
   DOOR,
   FLOOR_Y,
@@ -174,6 +178,7 @@ class LoadingRoomGame implements GameInstance {
   private frames = 0;
   private openT = 0;
   private readonly art: RoomArt;
+  private cog: Gear | null = null;
 
   constructor(
     private readonly engine: EngineContext,
@@ -537,13 +542,9 @@ class LoadingRoomGame implements GameInstance {
   private drawMachine(ctx: CanvasRenderingContext2D): void {
     const { t, status, lastLabel, sinceSpit, door } = this.state;
     const busy = sinceSpit < 0.5;
-    for (const { x, y, size, speed } of COGS) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(t * speed);
-      this.drawProp(ctx, 'cog', -size / 2, -size / 2, size, size);
-      ctx.restore();
-    }
+    const { image, width, height } = this.art.props.cog;
+    this.cog ??= makeGear(image, { x: 0, y: 0, w: width, h: height }, COG_TEETH, width);
+    for (const { x, y, size, speed } of COGS) drawGear(ctx, this.cog, x, y, size, t * speed);
     // The crates stand in front of the last cog.
     const { x, y, w, h } = CRATES;
     const k = ROOM_ART_SCALE;

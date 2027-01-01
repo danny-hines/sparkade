@@ -172,6 +172,7 @@ export {
   type ArchetypeRuntime,
   type GameHostCallbacks,
 } from './gamehost';
+export { drawGear, makeGear, type Gear } from './gear';
 export { LIBRARY, missingLibraryIds } from './library/index';
 export {
   PLATFORMER_HD_TILE_DENSITY,

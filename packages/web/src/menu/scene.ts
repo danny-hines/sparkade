@@ -4,6 +4,7 @@
 //
 // A Pi 3 is slow at many drawing calls, not at large ones: words are drawn
 // once into pictures of their own, and nothing here draws letter by letter.
+import { drawGear, makeGear, type Gear } from '@sparkade/engine';
 import { LIKENESS_OVAL } from '@sparkade/shared';
 import { PARTS, TYPE_ORDER, type MenuArt, type PartName } from './art';
 import { quoted, wrapWords } from './lines';
@@ -97,6 +98,7 @@ interface Written {
 
 const COLORS = ['#ffd75e', '#ff9a2a', '#ffffff', '#35e0ff'];
 const FACE = 118;
+const COG_TEETH = 8;
 /** As many lines as the plate holds. */
 const HEARD_LINES = 6;
 
@@ -105,6 +107,7 @@ export class Scene {
   private readonly glow: HTMLCanvasElement;
   private readonly bars: HTMLCanvasElement;
   private readonly faceFrame: HTMLCanvasElement;
+  private readonly cog: Gear;
   /** The last second of the player's voice, for the wave. */
   private readonly voice: number[] = [];
   private ctx: CanvasRenderingContext2D;
@@ -130,6 +133,8 @@ export class Scene {
       b.fillRect(0, 99 - (i + 1) * 9 + 1, 8, 7);
     }
     this.faceFrame = frame(art.plate, FACE + 18, FACE + 18);
+    // Larger than it is shown: it is turned a second time as it is drawn.
+    this.cog = makeGear(art.parts, PARTS.cog, COG_TEETH, PARTS.cog.w * 1.5);
   }
 
   // ---- small pieces
@@ -218,12 +223,14 @@ export class Scene {
   private blueprint(t: number, busy: boolean, cog = true) {
     this.part('blueprint', SCREEN.x, SCREEN.y);
     if (!cog) return;
-    const { ctx } = this;
-    ctx.save();
-    ctx.translate(SCREEN.x + SCREEN.w / 2, SCREEN.y + SCREEN.h / 2);
-    ctx.rotate(busy ? t * 5 : t * 0.4);
-    this.part('cog', -46, -46);
-    ctx.restore();
+    drawGear(
+      this.ctx,
+      this.cog,
+      SCREEN.x + SCREEN.w / 2,
+      SCREEN.y + SCREEN.h / 2,
+      PARTS.cog.w,
+      busy ? t * 5 : t * 0.4,
+    );
   }
 
   private shutters(open: number) {

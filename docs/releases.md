@@ -154,6 +154,12 @@ exists. Check this selection before claiming a push is available: an eligible ol
 tag can keep a kiosk on older source. Portal version/channel tags must remain excluded
 from **both** paths. Account for other platforms' tag namespaces if adding one.
 
+The build is written to `dist-next` folders and put in place only when all of it is
+done ([publish-build.mjs](../scripts/publish-build.mjs)), so a build that fails or is
+cut off leaves the old one running and the update is offered again. Never make a build
+step empty or write into a `dist` folder directly: on 2026-12-31 a Pi that went down in
+the middle of its build came back with no server to start.
+
 Updating requires an operator/device action; a source push alone does not rebuild a
 running Pi. Verify the installed commit, service restart, and the changed game or UI.
 The updater refreshes the kiosk launcher, but a new launcher may need a reboot; OS

@@ -4,6 +4,7 @@ node_modules/
 # build output
 dist/
 packages/*/dist/
+packages/*/dist-next/
 
 # runtime data (dev-mode data dir; prod default is ~/.sparkade)
 data/

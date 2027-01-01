@@ -6,6 +6,7 @@ export default tseslint.config(
     ignores: [
       '**/node_modules/**',
       '**/dist/**',
+      '**/dist-next/**',
       'apps/portal/**/build/**',
       '**/dist-worker/**',
       '**/.well-known/workflow/**',

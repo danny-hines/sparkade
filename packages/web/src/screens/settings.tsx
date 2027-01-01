@@ -402,6 +402,8 @@ export function SettingsScreen(props: {
   useEffect(() => {
     if (upState !== 'installing') return;
     const interval = window.setInterval(() => {
+      // Stay on this screen: the attract mode's games take the memory a Pi builds with.
+      shellInput.pokeActivity();
       void api
         .updateStatus()
         .then(applyUpdateStatus)

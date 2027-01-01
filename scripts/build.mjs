@@ -4,28 +4,38 @@
 //   3. cli           → packages/cli/dist          (single Node ESM bundle)
 // Engine/archetypes/shared/generation are bundled into their consumers; prompts, golden and
 // built-in games are read from the repo at runtime (the Pi runs from /opt/sparkade).
+// All three are built beside the running ones and put in place together at the end
+// (publish-build.mjs), so a build that fails or is cut off leaves a working cabinet.
 import { chmodSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
 import { run } from './proc.mjs';
+import { NEXT_DIR, publishBuild } from './publish-build.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const packageDir = (name) => join(root, 'packages', name);
+const build = (name) =>
+  run('npx', ['vite', 'build', '--outDir', NEXT_DIR, '--emptyOutDir'], { cwd: packageDir(name) });
 
 console.log('build 1/3: web shell');
-await run('npx', ['vite', 'build'], { cwd: join(root, 'packages', 'web') });
+await build('web');
 
 console.log('build 2/3: server');
-await run('npx', ['vite', 'build'], { cwd: join(root, 'packages', 'server') });
+await build('server');
 
 console.log('build 3/3: cli');
-await run('npx', ['vite', 'build'], { cwd: join(root, 'packages', 'cli') });
+await build('cli');
 // The CLI is symlinked to /usr/local/bin/sparkade and run directly, so it must
 // stay executable across rebuilds — vite writes it 0644 (the shebang is in the
 // vite banner). No-op on Windows; that's fine.
 try {
-  chmodSync(join(root, 'packages', 'cli', 'dist', 'index.js'), 0o755);
+  chmodSync(join(packageDir('cli'), NEXT_DIR, 'index.js'), 0o755);
 } catch {
   /* non-fatal (e.g. dist missing on a partial build) */
 }
+
+publishBuild(packageDir('web'), 'index.html');
+publishBuild(packageDir('server'), 'index.js');
+publishBuild(packageDir('cli'), 'index.js');
 
 console.log('build: done');

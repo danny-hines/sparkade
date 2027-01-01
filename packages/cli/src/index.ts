@@ -15,6 +15,7 @@ import {
 import { homedir, userInfo } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { DEFAULT_DESIGN_MODEL, DEFAULT_MODEL } from '@sparkade/shared';
+import { installedLock, recordInstalledLock } from './installed-lock';
 
 const REPO = process.env.SPARKADE_REPO_DIR ?? '/opt/sparkade';
 const ENV_FILE = process.platform === 'linux' ? '/etc/sparkade/env' : join(repoDir(), '.env');
@@ -220,7 +221,8 @@ function cmdUpdate(): void {
       return '';
     }
   };
-  const lockBefore = lockId();
+  // Noted before the pull, so that an update cut off after it still installs next time.
+  if (installedLock(dir) === null) recordInstalledLock(dir, lockId());
   sh('git', ['-C', dir, 'fetch', '--tags', '--force'], {});
   let target = '';
   try {
@@ -251,7 +253,7 @@ function cmdUpdate(): void {
   // every run (slow SD-card I/O on a Pi). Reinstall when the lockfile changed
   // or a prior production-only install omitted the required build tool.
   // (The installer still uses `npm ci` for a clean first install.)
-  const depsChanged = lockId() !== lockBefore;
+  const depsChanged = lockId() !== installedLock(dir);
   const buildToolMissing = !existsSync(join(dir, 'node_modules', 'vite', 'package.json'));
   if (depsChanged || !existsSync(join(dir, 'node_modules')) || buildToolMissing) {
     console.log(
@@ -259,11 +261,13 @@ function cmdUpdate(): void {
         ? 'dependencies changed — installing …'
         : 'build dependencies missing — installing …',
     );
+    recordInstalledLock(dir, 'unfinished');
     try {
       // The in-app updater inherits NODE_ENV=production from systemd. Vite is a
       // development dependency but is required to build the production bundle,
       // so explicitly include build dependencies instead of letting npm omit it.
       sh('npm', ['install', '--include=dev', '--no-audit', '--no-fund'], { cwd: dir });
+      recordInstalledLock(dir, lockId());
     } finally {
       // Keep the working tree clean even when npm fails or is interrupted, so
       // the next `git pull --ff-only` is not wedged by generated lockfile drift.

@@ -47,3 +47,16 @@ test('update check distinguishes a failed check, a successful retry, and an avai
   expect(checks).toBe(3);
   expect(errors).toEqual([]);
 });
+
+test('the attract mode does not start over a running update', async ({ page }) => {
+  await page.clock.install();
+  await page.route('**/api/system/update/status', (route) =>
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ state: 'running' }) }),
+  );
+  await toSettings(page);
+  await tap(page, 'ArrowDown', 5);
+  await expect(page.getByText(/^Updating/).first()).toBeVisible();
+  // Past the five idle minutes that end every other menu, without drawing each frame of them.
+  for (let passed = 0; passed < 6 * 60; passed += 10) await page.clock.fastForward(10_000);
+  await expect(page.locator('.settings-tab')).toHaveCount(7);
+});

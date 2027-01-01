@@ -25,9 +25,12 @@ export interface UpdateCheck {
   error?: string;
 }
 
-/** Compare the local checkout against the latest remote tag (or origin/main).
+/** Compare the running build against the latest remote tag (or origin/main).
+ *  The checkout cannot stand in for it: an update pulls before it builds, so after
+ *  a build that failed the checkout is already new while the old build still runs,
+ *  and the update must be offered again. It is the fallback for a build without a stamp.
  *  Read-only: `git fetch` updates remote refs but never touches the work tree. */
-export function checkForUpdate(current: string): UpdateCheck {
+export function checkForUpdate(current: string, buildCommit?: string | null): UpdateCheck {
   const dir = repoRoot();
   const git = (args: string[]) =>
     spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 30_000 });
@@ -55,7 +58,7 @@ export function checkForUpdate(current: string): UpdateCheck {
           .slice(0, 200),
       };
     }
-    const localHead = revision('HEAD');
+    const localHead = buildCommit || revision('HEAD');
     const mainHead = revision('origin/main');
     // Android APK/channel tags must never pin the Pi to a Portal release commit.
     const tagResult = git([

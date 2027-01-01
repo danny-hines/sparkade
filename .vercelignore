@@ -19,6 +19,7 @@ packages/server/test/
 packages/server/dist/
 packages/server/dist-worker/
 packages/web/dist/
+packages/*/dist-next/
 packages/web/node_modules/
 packages/web/test/
 playwright-report/

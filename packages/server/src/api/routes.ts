@@ -782,7 +782,7 @@ export function registerRoutes(app: FastifyInstance, ctx: ApiContext): void {
     });
 
     // ---- self-update (cabinet only) --------------------------------------------
-    app.get('/api/system/update/check', async () => checkForUpdate(ctx.version));
+    app.get('/api/system/update/check', async () => checkForUpdate(ctx.version, ctx.buildCommit));
     app.get('/api/system/update/status', async () => getUpdateStatus());
     app.post('/api/system/update', async (_req, reply) => {
       const res = startUpdate(join(files.dir, 'update.log'));

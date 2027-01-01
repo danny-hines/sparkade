@@ -31,6 +31,21 @@ describe('software update checks', () => {
     expect(checkForUpdate(current)).toEqual({ current, latest, available });
   });
 
+  it.each([
+    { running: installed, available: true, latest: 'main' },
+    { running: newer, available: false, latest: current },
+  ])(
+    'goes by the running build, not a checkout that is already new (available=$available)',
+    ({ running, available, latest }) => {
+      git.mockImplementation((_command: string, args: string[]) => {
+        if (args[2] === 'fetch') return ok();
+        if (args[2] === 'describe') return failed('fatal: No names found');
+        return ok(newer); // HEAD and origin/main: pulled, but the build after it failed.
+      });
+      expect(checkForUpdate(current, running)).toEqual({ current, latest, available });
+    },
+  );
+
   it('compares a release tag when one exists', () => {
     git
       .mockReturnValueOnce(ok())

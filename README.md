@@ -625,10 +625,13 @@ It is never in `ARCHETYPE_IDS`, and its settings work as shooter2's do
 
 It is designed as an hshooter and made as a shooter2 game is (`painted-job.ts` runs both). What
 differs is the caves. Code draws each one's outline first and checks that it can be flown
-(`packages/archetypes/src/hshooter2/cave.ts`); the painter then paints rock over that outline,
-strip after strip (`assets/hshooter2-walls.ts`). The game collides with the rock as it was painted,
-stored in `hshooter2-art.json`. A strip that strays from its outline is painted again, up to four
-times in all, and then drawn plainly from it; a missing far view leaves the dark, and the ship,
+(`packages/archetypes/src/hshooter2/cave.ts`), in one of four forms (`hshooter2/wall-forms.ts`) that
+the world step names for each level from what its walls are made of: `rock`, `built` (flat runs and
+square steps), `jagged` (slanted facets) or `grown` (round bulges). The painter then paints that
+material over the outline, strip after strip (`assets/hshooter2-walls.ts`). The game collides with the rock as it was painted,
+stored in `hshooter2-art.json`. A strip whose walls came back too thick is slid back to its outline;
+one that still strays from it is painted again, up to four times in all, and then drawn plainly from
+it; a missing far view leaves the dark, and the ship,
 the first fleet and the flagship are asked for up to three times and the job fails without them.
 The tile walls the hshooter design comes with are neither checked nor kept: each level gets a plain
 corridor (`hshooter2/plain-walls.ts`), seen only when the paintings cannot be loaded.

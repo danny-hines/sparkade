@@ -53,7 +53,7 @@ const smooth = (t: number) => {
   return part * part * (3 - 2 * part);
 };
 
-/** Where a strip's walls really end, in units from the screen's edges. */
+/** How much deeper a strip's walls end than they were drawn, in units. */
 export interface WallEnd {
   roof: number;
   floor: number;
@@ -61,17 +61,21 @@ export interface WallEnd {
 
 /** The strip of `shape` that starts at `from`, as its painter sees it. The one
  * that carries on from another starts where that one's paint came to lie, and
- * eases back to its own outline. */
+ * eases back to its own outline; a straight wall keeps level instead, and is
+ * right again from its next step. */
 async function outline(shape: CaveShape, from: number, end: WallEnd | null): Promise<Buffer> {
   const joined = from + WALL_OVERLAP;
-  const eased = (wall: Float32Array, was: number | undefined) => {
+  const eased = (wall: Float32Array, off = 0) => {
     const read = (x: number) => {
       const at = Math.max(0, Math.min(wall.length - 1.001, x));
       const n = Math.floor(at);
       return mix(wall[n]!, wall[n + 1]!, at - n);
     };
-    const off = was === undefined ? 0 : was - read(joined);
-    return (x: number) => read(x) + off * (1 - smooth((x - joined) / 370));
+    if (shape.form !== 'built')
+      return (x: number) => read(x) + off * (1 - smooth((x - joined) / 370));
+    let step = joined + 4;
+    while (step < wall.length && Math.abs(read(step + 2) - read(step)) < 1.5) step++;
+    return (x: number) => read(x) + (x <= step ? off : 0);
   };
   const roof = eased(shape.ceil, end?.roof);
   const floor = eased(shape.floor, end?.floor);
@@ -117,6 +121,8 @@ export interface WallAsk {
   wanted: Buffer;
   /** Whether the input's left part is painted already. */
   carriesOn: boolean;
+  /** Whether the walls are straight and square, and would show a bend. */
+  straight: boolean;
 }
 
 /** What the painter of a cave's strip `n` is given. The painted part ends in
@@ -127,7 +133,8 @@ export async function wallAsk(
   last: WallStrip | null,
 ): Promise<WallAsk> {
   const wanted = await outline(shape, n * (WALL_STRIP - WALL_OVERLAP), last?.end ?? null);
-  if (!last) return { input: wanted, wanted, carriesOn: false };
+  const straight = shape.form === 'built';
+  if (!last) return { input: wanted, wanted, carriesOn: false, straight };
   const tail = await sharp(last.tail).ensureAlpha().raw().toBuffer();
   for (let y = 0; y < H; y++)
     for (let x = Math.floor(OVERLAP_PX - 1 - 190 * ragged(y)); x < OVERLAP_PX; x++)
@@ -139,7 +146,7 @@ export async function wallAsk(
     .removeAlpha()
     .png()
     .toBuffer();
-  return { input, wanted, carriesOn: true };
+  return { input, wanted, carriesOn: true, straight };
 }
 
 // ------------------------------------------------------------ the painting
@@ -325,6 +332,112 @@ function meantCells(ask: WallAsk): Promise<Uint8Array> {
   return made;
 }
 
+/** Further than any try at a wall is from its own paint at a soft edge. */
+const SOFT_EDGE = 3;
+/** Painted pixels to either side that are looked at for how much too thick a
+ * wall is: wider than its points, blocks and boulders, which stay as they are. */
+const THICK_REACH = 200;
+/** How much a wall's depth changes at once, in painted pixels, where it steps. */
+const SHEER_STEP = 18;
+
+/** A painting whose walls are right but for their thickness, with roof and floor
+ * slid back to where they were drawn; null where they meet. Painters like to
+ * thicken a wall: the one that comes back follows its outline, well inside the
+ * way. What is slid out is deep rock past the edge of the picture. Nothing
+ * before `from` moves: there it carries on from the strip before it. A wall is
+ * slid by more here and less there, and bends a little with it; a `straight` one
+ * goes all in one piece. */
+function slidBack(rgb: Buffer, wanted: Buffer, from: number, straight: boolean): Buffer | null {
+  const [AIR, ROOF, FLOOR, ADRIFT] = [0, 1, 2, 3];
+  const solid = (of: Buffer, p: number) => purpleOf(of, p * 3) < 130;
+  const owner = new Uint8Array(W * H);
+  for (let p = 0; p < owner.length; p++) owner[p] = solid(rgb, p) ? ADRIFT : AIR;
+  // What hangs together with the top edge is roof, with the bottom one floor.
+  for (const [wall, row] of [
+    [ROOF, 0],
+    [FLOOR, H - 1],
+  ] as const) {
+    const found: number[] = [];
+    const visit = (p: number) => {
+      if (owner[p] !== ADRIFT) return;
+      owner[p] = wall;
+      found.push(p);
+    };
+    for (let x = 0; x < W; x++) visit(row * W + x);
+    while (found.length) {
+      const p = found.pop()!;
+      const x = p % W;
+      if (x > 0) visit(p - 1);
+      if (x < W - 1) visit(p + 1);
+      if (p >= W) visit(p - W);
+      if (p < W * (H - 1)) visit(p + W);
+    }
+  }
+  for (let x = 0; x < W; x++) if (owner[(H - 1) * W + x] === ROOF) return null;
+
+  /** How far each column of a wall is slid, from how much thicker it is than it
+   * was drawn. */
+  const slides = (wall: number): Int32Array => {
+    const row = (n: number) => (wall === ROOF ? n : H - 1 - n);
+    const STEP = 8;
+    const painted = Array.from({ length: W / STEP }, (_, n) => {
+      let deep = 0;
+      for (let y = 0; y < H; y++) if (owner[y * W + n * STEP] === wall) deep++;
+      return deep;
+    });
+    const thicker = painted.map((deep, n) => {
+      let drawn = 0;
+      while (drawn < H && solid(wanted, row(drawn) * W + n * STEP)) drawn++;
+      return deep - drawn;
+    });
+    if (straight) {
+      // One that carries on is slid from its first step: a break hardly shows there.
+      const start = from
+        ? painted.findIndex(
+            (deep, n) => n * STEP > from && Math.abs(deep - painted[n - 1]!) > SHEER_STEP,
+          )
+        : 0;
+      const rest = start < 0 ? [] : thicker.slice(start).sort((a, b) => a - b);
+      const far = Math.max(0, rest[rest.length >> 1] ?? 0);
+      return Int32Array.from({ length: W }, (_, x) => (x < start * STEP ? 0 : far));
+    }
+    const around = (of: readonly number[], n: number) =>
+      of.slice(Math.max(0, n - THICK_REACH / STEP), n + THICK_REACH / STEP + 1);
+    const usual = thicker.map((_, n) => {
+      const near = around(thicker, n).sort((a, b) => a - b);
+      return Math.max(0, near[near.length >> 1]!);
+    });
+    const even = usual.map((_, n) => {
+      const near = around(usual, n);
+      return near.reduce((sum, v) => sum + v, 0) / near.length;
+    });
+    return Int32Array.from({ length: W }, (_, x) => {
+      const n = Math.min(even.length - 1.001, x / STEP);
+      const far = mix(even[Math.floor(n)]!, even[Math.floor(n) + 1]!, n % 1);
+      return Math.round(far * (from ? smooth((x - from) / (2 * THICK_REACH)) : 1));
+    });
+  };
+  const roof = slides(ROOF);
+  const floor = slides(FLOOR);
+
+  // The soft edge of each goes with it.
+  for (let n = 0; n < SOFT_EDGE; n++) {
+    const was = owner.slice();
+    for (let p = W; p < owner.length - W; p++)
+      if (!was[p]) owner[p] = was[p - 1]! || was[p + 1]! || was[p - W]! || was[p + W]!;
+  }
+  const out = Buffer.alloc(rgb.length);
+  for (let i = 0; i < out.length; i += 3) out[i] = out[i + 2] = 255;
+  for (let p = 0; p < owner.length; p++) {
+    const wall = owner[p]!;
+    if (wall === AIR) continue;
+    const x = p % W;
+    const to = wall === ROOF ? p - roof[x]! * W : wall === FLOOR ? p + floor[x]! * W : p;
+    if (to >= 0 && to < owner.length) rgb.copy(out, to * 3, p * 3, p * 3 + 3);
+  }
+  return out;
+}
+
 /** A painted strip, cut out and checked, and how far it is from what was asked
  * for: of two that can be used, the lower one is better. */
 export async function cutWalls(
@@ -338,7 +451,7 @@ export async function cutWalls(
   };
   const sized = await sharp(painting).metadata();
   if (sized.width !== W || sized.height !== H) refuse('the walls are painted at another size');
-  const rgb = await pixels(painting);
+  let rgb: Buffer = await pixels(painting);
   const from = ask.carriesOn ? OVERLAP_PX : 0;
   let grey = 0;
   let seen = 0;
@@ -351,27 +464,51 @@ export async function cutWalls(
   const stray = ask.carriesOn ? await strayed(await pixels(ask.input), rgb) : 0;
   if (stray > MOST_STRAY) refuse('the walls do not carry on from what was painted before');
 
-  const picture = await keptPicture(rgb);
-  const [cells, meant] = await Promise.all([cellsOf(picture, KEPT.w, COLUMNS), meantCells(ask)]);
+  const meant = await meantCells(ask);
   const first = Math.floor((from / W) * COLUMNS);
-  let off = 0;
-  for (let y = 0; y < CAVE_H; y++)
-    for (let x = first; x < COLUMNS; x++)
-      if (cells[y * COLUMNS + x] !== meant[y * COLUMNS + x]) off++;
-  const wrong = off / ((COLUMNS - first) * CAVE_H);
-  if (wrong > MOST_OFF) refuse('the walls are not where they were drawn');
-  const walls = new CaveWalls(packRock(cells, COLUMNS, CAVE_H, CELL));
-  let least: number = CAVE_H;
-  for (let x = first * CELL; x < WALL_STRIP; x += CELL)
-    least = Math.min(least, Math.max(0, ...walls.gapsAt(x).map((gap) => gap.bottom - gap.top)));
-  if (least < LEAST_GAP) refuse('the way through the cave is too narrow');
-  const problem = caveProblem(walls, CAVE_PACE);
-  if (problem) refuse(`the cave cannot be flown: ${problem}`);
+  /** A painting as the game would have it, and what is wrong with its walls. */
+  const seenAs = async (rgb: Buffer) => {
+    const picture = await keptPicture(rgb);
+    const cells = await cellsOf(picture, KEPT.w, COLUMNS);
+    let off = 0;
+    for (let y = 0; y < CAVE_H; y++)
+      for (let x = first; x < COLUMNS; x++)
+        if (cells[y * COLUMNS + x] !== meant[y * COLUMNS + x]) off++;
+    const wrong = off / ((COLUMNS - first) * CAVE_H);
+    const walls = new CaveWalls(packRock(cells, COLUMNS, CAVE_H, CELL));
+    const problem = (): string | null => {
+      if (wrong > MOST_OFF) return 'the walls are not where they were drawn';
+      let least: number = CAVE_H;
+      for (let x = first * CELL; x < WALL_STRIP; x += CELL)
+        least = Math.min(least, Math.max(0, ...walls.gapsAt(x).map((gap) => gap.bottom - gap.top)));
+      if (least < LEAST_GAP) return 'the way through the cave is too narrow';
+      const stuck = caveProblem(walls, CAVE_PACE);
+      return stuck && `the cave cannot be flown: ${stuck}`;
+    };
+    return { picture, walls, wrong, problem: problem() };
+  };
+  let made = await seenAs(rgb);
+  if (made.problem && checked) {
+    const back = slidBack(rgb, await pixels(ask.wanted), from, ask.straight);
+    const again = back && (await seenAs(back));
+    if (!again || again.problem) refuse(made.problem);
+    else [rgb, made] = [back, again];
+  }
+  const { picture, walls, wrong } = made;
 
-  // Past the tips of plants, which are not the wall.
+  // Each column against the same one as it was drawn: where a wall steps up just
+  // before the end, its height a little further back says nothing. And past the
+  // tips of plants, which are not the wall.
   const usual = (depths: number[]) =>
-    depths.sort((a, b) => a - b)[Math.floor(depths.length * 0.3)] ?? 0;
-  const ends = Array.from({ length: 10 }, (_, n) => walls.gapsAt(WALL_STRIP - 1 - n * CELL));
+    depths.sort((a, b) => a - b)[Math.floor(depths.length * 0.3)]!;
+  const drawn = new CaveWalls(packRock(meant, COLUMNS, CAVE_H, CELL));
+  const ends = Array.from({ length: 10 }, (_, n) => {
+    const [is, was] = [walls, drawn].map((rock) => {
+      const gaps = rock.gapsAt(WALL_STRIP - 1 - n * CELL);
+      return { roof: gaps[0]?.top ?? 0, floor: CAVE_H - (gaps.at(-1)?.bottom ?? CAVE_H) };
+    }) as [WallEnd, WallEnd];
+    return { roof: is.roof - was.roof, floor: is.floor - was.floor };
+  });
   const tail = await sharp(rgb, { raw: { width: W, height: H, channels: 3 } })
     .extract({ left: W - OVERLAP_PX, top: 0, width: OVERLAP_PX, height: H })
     .webp({ lossless: true, effort: 1 })
@@ -383,8 +520,8 @@ export async function cutWalls(
         .toBuffer(),
       tail,
       end: {
-        roof: usual(ends.map((gaps) => gaps[0]?.top ?? 0)),
-        floor: usual(ends.map((gaps) => CAVE_H - (gaps[gaps.length - 1]?.bottom ?? CAVE_H))),
+        roof: usual(ends.map(({ roof }) => roof)),
+        floor: usual(ends.map(({ floor }) => floor)),
       },
     },
     cost: wrong * 100 + stray * 0.5,

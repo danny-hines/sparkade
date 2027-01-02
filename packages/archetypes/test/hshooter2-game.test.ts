@@ -5,6 +5,7 @@ import type { CardContent } from '@sparkade/engine';
 import { hshooter2Archetype } from '../src/hshooter2/index';
 import { shipOutline } from '../src/hshooter2/ship';
 import { drawStrip } from '../src/hshooter2/strip';
+import { WALL_FORMS, type WallForm } from '../src/hshooter2/wall-forms';
 import { DT, canvas, input, shooterEngine, sideArt, sideSpec } from './shooter-fixtures';
 
 beforeEach(() => void vi.stubGlobal('document', { createElement: () => canvas() }));
@@ -23,16 +24,16 @@ interface Inside {
   invulnT: number;
   result: { outcome?: string; victory?: boolean } | null;
 }
-function start(at = 0) {
+function start(at = 0, form?: WallForm) {
   const { engine } = shooterEngine();
-  const game = hshooter2Archetype(sideArt(at)).create(engine, sideSpec());
+  const game = hshooter2Archetype(sideArt(at, form)).create(engine, sideSpec());
   game.start();
   return { game, inside: game as unknown as Inside };
 }
 
 describe('a painted horizontal shooter', () => {
-  it('is won by one who flies level and fires, and never leaves the ship in rock', () => {
-    const { game, inside } = start();
+  it.each(WALL_FORMS)('is won by one who flies level and fires, never left in rock: %s', (form) => {
+    const { game, inside } = start(0, form);
     const levels = new Set<number>();
     for (let step = 0; step < 60 * 240 && !game.result; step++) {
       // Nothing hurts this pilot, who only follows what is ahead.

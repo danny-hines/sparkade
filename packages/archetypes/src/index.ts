@@ -152,6 +152,7 @@ export {
   type CaveStyle,
 } from './hshooter2/cave';
 export { plainWalls } from './hshooter2/plain-walls';
+export { WALL_FORMS, type WallForm } from './hshooter2/wall-forms';
 export { STRIP_BLEED, STRIP_SCALE, type SideStrip } from './hshooter2/strip';
 export { type SideShip } from './hshooter2/ship';
 export { lintHShooter, estimateHShooterDurationS } from './hshooter/lint';

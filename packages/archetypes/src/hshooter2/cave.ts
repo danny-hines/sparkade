@@ -4,22 +4,24 @@
 // lie is what the ship runs into (`CaveRock`, read from the painting's own
 // alpha). So there are three steps, each with its own part of this file:
 //
-// - `caveShape`: the outline handed to the painter;
+// - `caveShape`: the outline handed to the painter, as rock or in another form
+//   (`wall-forms.ts`);
 // - `packRock` and `CaveWalls`: the painted rock, stored and asked about;
 // - `caveProblem`: whether the painted cave can still be flown.
 //
 // Everything is in world units, y down from the top of the screen.
 import { INTERNAL_HEIGHT, INTERNAL_WIDTH, type CaveRock } from '@sparkade/shared';
+import { FORMS, TILE, depths, type Passage, type WallForm } from './wall-forms';
 
 export const CAVE_H = INTERNAL_HEIGHT;
-/** World units to a tile of the trial caves the shapes below were tuned in. */
-const TILE = 16;
 
 // ------------------------------------------------------------------- shape
 
 export type CavePoint = readonly [x: number, y: number];
 export interface CaveShape {
   width: number;
+  /** What kind of outline it is. */
+  form: WallForm;
   /** How far the rock comes down from the top, and up from the bottom, at each
    * unit of the cave's length. */
   ceil: Float32Array;
@@ -75,7 +77,12 @@ function ripples(next: () => number): (x: number) => number {
 
 /** A cave `width` units long: open at first, then one stretch after another,
  * none like the two before it. The same seed always gives the same cave. */
-export function caveShape(seed: number, width: number, style: CaveStyle): CaveShape {
+export function caveShape(
+  seed: number,
+  width: number,
+  style: CaveStyle,
+  form: WallForm = 'rock',
+): CaveShape {
   const next = random(seed);
   const kinds = Object.keys(STRETCHES) as Stretch[];
   const stretches: { kind: Stretch; from: number; to: number }[] = [];
@@ -90,7 +97,27 @@ export function caveShape(seed: number, width: number, style: CaveStyle): CaveSh
     recent = [...recent, kind].slice(-3);
     at = to;
   }
+  const tools = form === 'rock' ? null : FORMS[form](next);
+  const formed = (side: 0 | 1): Float32Array => {
+    const passages = stretches.map(({ kind, from, to }): Passage => {
+      const deep = kind === 'open' ? 1 : style.deep;
+      const depth = STRETCHES[kind][side] * deep;
+      // What is left over of the height is shared between roof and floor.
+      const spare = (CAVE_H - style.gap) / TILE - (STRETCHES[kind][0] + STRETCHES[kind][1]) * deep;
+      const spikes = [0, 1].map((n) => from + (to - from) * (0.2 + n * 0.4 + side * 0.2));
+      return {
+        from,
+        to,
+        depth: depth + (next() - 0.5) * 0.7,
+        most: depth + spare / 2,
+        // Two down and two up, by turns.
+        spikes: kind === 'teeth' ? spikes : [],
+      };
+    });
+    return depths(tools!.wall(passages, width), width);
+  };
   const wall = (side: 0 | 1): Float32Array => {
+    if (tools) return formed(side);
     const keys: [x: number, depth: number][] = [];
     for (const { kind, from, to } of stretches) {
       const depth = STRETCHES[kind][side] * (kind === 'open' ? 1 : style.deep);
@@ -132,6 +159,7 @@ export function caveShape(seed: number, width: number, style: CaveStyle): CaveSh
       const cy = CAVE_H * (0.47 + next() * 0.08);
       const rx = (to - from) * 0.3;
       const ry = TILE * 1.5;
+      if (tools) return tools.island(cx, cy, rx, ry) as CavePoint[];
       const turn = next() * 7;
       return Array.from({ length: 48 }, (_, n): CavePoint => {
         const angle = (n / 48) * Math.PI * 2;
@@ -144,14 +172,28 @@ export function caveShape(seed: number, width: number, style: CaveStyle): CaveSh
         ];
       });
     });
-  return { width, ceil, floor, islands };
+  return { width, form, ceil, floor, islands };
 }
 
 /** The boss's chamber: thin walls all along, since the fight fills the screen.
  * It is painted once and then runs on as its own mirror image, so its walls
  * lie level where they meet themselves. */
-export function chamberShape(seed: number, width: number): CaveShape {
+export function chamberShape(seed: number, width: number, form: WallForm = 'rock'): CaveShape {
   const next = random(seed);
+  if (form !== 'rock') {
+    const tools = FORMS[form](next);
+    const formed = () => {
+      const line = tools.wall([{ from: 0, to: width, depth: 2.3, most: 3.5, spikes: [] }], width);
+      // Its ends are laid level: what is built comes to them in one step.
+      const level = TILE * (form === 'built' ? 2.5 : 2.3);
+      return depths(line, width).map((depth, x) => {
+        const inside = (Math.min(x, width - 1 - x) - 8) / (TILE * 2);
+        const own = form === 'built' ? Number(inside >= 0.25) : ease(clamp(inside, 0, 1));
+        return level + (depth - level) * own;
+      });
+    };
+    return { width, form, ceil: formed(), floor: formed(), islands: [] };
+  }
   const wall = () => {
     const ripple = ripples(next);
     const from = next() * 7;
@@ -161,7 +203,7 @@ export function chamberShape(seed: number, width: number): CaveShape {
       return (2.1 + inside * (swell + ripple(x))) * TILE;
     });
   };
-  return { width, ceil: wall(), floor: wall(), islands: [] };
+  return { width, form, ceil: wall(), floor: wall(), islands: [] };
 }
 
 // -------------------------------------------------------------------- rock

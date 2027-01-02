@@ -7,6 +7,7 @@
 // It works as the vertical shooter's does (shooter2-world.ts), whose fields it
 // shares: whatever the answer lacks is filled from the design itself, so this
 // step can make a game plainer but never stop one.
+import { WALL_FORMS, type WallForm } from '@sparkade/archetypes';
 import { WEATHER_KINDS, type DesignDoc } from '@sparkade/shared';
 import {
   SIZES,
@@ -25,7 +26,7 @@ import {
   type Shooter2World,
 } from './shooter2-world';
 
-export const HSHOOTER2_WORLD_VERSION = 'hshooter2-world-v3';
+export const HSHOOTER2_WORLD_VERSION = 'hshooter2-world-v4';
 
 /** How many strips each place's walls are painted in. */
 export const CAVE_STRIPS: Readonly<Record<Shooter2Place, number>> = {
@@ -38,6 +39,8 @@ export const CAVE_STRIPS: Readonly<Record<Shooter2Place, number>> = {
 export interface HShooter2Cave {
   /** What its roof and floor are made of, all along. */
   walls: string;
+  /** What kind of outline that makes: the one they are painted over. */
+  form: WallForm;
   /** What is new in them in each stretch, from its start to its end. */
   strips: string[];
   /** What is seen far behind it, through the opening. */
@@ -106,6 +109,7 @@ export const HSHOOTER2_WORLD_SCHEMA: Record<string, unknown> = object({
   caves: each(PLACES, (name) =>
     object({
       walls: text(260, 'what roof and floor are made of'),
+      form: { enum: [...WALL_FORMS] },
       strips: {
         type: 'array',
         minItems: CAVE_STRIPS[name],
@@ -137,7 +141,7 @@ const systemFor = (
   photo: boolean,
 ) => `You are the art director of a painted horizontal arcade shooter. The game is already designed; you write what every picture shows and how the music sounds. Painters who know nothing of the game work from each of your descriptions ALONE, so every one is concrete and complete: shapes, materials, colours. Never write "the same as", "see above", a level's name or a plot point where a look belongs.
 
-Everything in play is seen EXACTLY FROM THE SIDE. The player's ship flies to the right through a long winding passage with a roof and a floor; the enemies come from the right and face left.
+Everything in play is seen EXACTLY FROM THE SIDE. The player's ship flies to the right through a long passage with a roof and a floor; the enemies come from the right and face left.
 
 COLOURS decide whether the game can be played. Work them out first:
 - The player's ship owns two or three bright colours. No enemy, enemy shot or mine uses them.
@@ -152,7 +156,7 @@ SHIP: seen in profile, nose to the right: about three times as long as it is tal
 
 FLAGSHIP: seen in profile, facing left: a giant about one and a half times as long as it is tall, filling most of the height of the screen, with one large round glowing core low in the front half of its hull, in open view.
 
-CAVES: each place is a passage between solid masses: rock, roots, ruins, ice, machinery, wreckage, coral, city undersides, even walls of thick storm cloud - whatever the level's own place is made of. "walls" says what both roof and floor are made of from start to end. "strips" is the journey, one entry a stretch, each naming four or five concrete things set INTO that same material, with their colours, and each with something new to see; the last leads up to what comes next. Never describe anything that floats, hangs down on a chain or crosses the passage: the way through stays open. "far" is what is seen a long way behind, layer after layer, hazy and calm; nothing near. The boss is fought in one chamber, more dangerous than all before, that can repeat without end.
+CAVES: each place is a passage between solid masses: rock, roots, ruins, ice, machinery, wreckage, coral, city undersides, even walls of thick storm cloud - whatever the level's own place is made of. "walls" says what both roof and floor are made of from start to end: the material and its colours, never how its edge runs. "form" says how the edge runs, and follows from what most of the wall is made of: "built" for what hands or machines made, with flat runs, square steps and pillars (steel, machinery, brick, cut stone, houses, a ship's hull); "jagged" for what breaks into flat faces and sharp points (crystal, ice, glass, slate, torn wreckage); "grown" for what swells into round bulges (coral, cloud, fungus, sweets, flesh); "rock" for what is rough and uneven (boulders, earth, sand, bark, roots, heaps of things). "strips" is the journey, one entry a stretch, each naming four or five concrete things set INTO that same material, with their colours, and each with something new to see; the last leads up to what comes next, and the way runs on through it: no end wall, and no gate, door, hatch or arch that would stand across it. Never describe anything that floats, hangs down on a chain or crosses the passage: the way through stays open. "far" is what is seen a long way behind, layer after layer, hazy and calm; nothing near. The boss is fought in one chamber, more dangerous than all before, that can repeat without end.
 
 SKY: weather and thin drifting mist (0 none, 0.2 a little, 0.5 a lot) that suit each place; "none" indoors, under water or in space. lightning: the one later level, if any, where strikes burst between roof and floor.
 
@@ -263,6 +267,7 @@ export function worldFromDesign(design: DesignDoc): HShooter2World {
       place === 'boss'
         ? `dark scarred rock and iron of this place: ${grounds.boss.place.slice(0, 180)}`
         : `rugged rock of this place: ${grounds[place].place.slice(0, 200)}`,
+    form: 'rock',
     strips: JOURNEYS.slice(0, CAVE_STRIPS[place]).map(String),
     far: grounds[place].place.slice(0, 360),
     colour: COLOURS[place],

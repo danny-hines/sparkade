@@ -121,14 +121,16 @@ const paintShip = (kit: Kit): Promise<Ship> =>
 /** The paintings a strip of wall may take, one after the other. */
 const WALL_TRIES = ['a', 'b', 'c', 'd'] as const;
 
-/** The outline of a place's cave: another for every game, and always one that
- * can be flown before anything is painted over it. */
+/** The outline of a place's cave: another for every game, of the kind its walls
+ * are made of, and always one that can be flown before anything is painted over
+ * it. */
 function shapeOf(world: HShooter2World, place: Shooter2Place): CaveShape {
   const width = Math.ceil(caveLength(CAVE_STRIPS[place]));
+  const { form } = world.caves[place];
   const first = parseInt(sha256(`${world.ship.name}|${world.place}|${place}`).slice(0, 7), 16);
-  if (place === 'boss') return chamberShape(first, width);
+  if (place === 'boss') return chamberShape(first, width, form);
   for (let seed = first; seed < first + 12; seed++) {
-    const shape = caveShape(seed, width, CAVE_STYLES[place]);
+    const shape = caveShape(seed, width, CAVE_STYLES[place], form);
     if (!caveProblem(new CaveWalls(shapeRock(shape, 2)), CAVE_PACE)) return shape;
   }
   throw new Error(`no cave for ${place} can be flown`);
@@ -142,7 +144,7 @@ async function paintCave(kit: Kit, place: Shooter2Place, show?: ShowSoFar<Cave>)
   const { world } = kit;
   const boss = place === 'boss';
   const label = boss ? "The boss's chamber" : `The walls of level ${place.slice(-1)}`;
-  const drawn = JSON.stringify([world.ship.name, world.place, place]);
+  const drawn = JSON.stringify([world.ship.name, world.place, place, world.caves[place].form]);
   const shape = await kept(kit, `cave shape ${drawn}`, [], async () => shapeOf(world, place));
   const askFor = (n: number, last: WallStrip | null) =>
     kept(

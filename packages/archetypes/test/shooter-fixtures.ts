@@ -13,6 +13,7 @@ import {
 } from '@sparkade/shared';
 import { toHShooter2Spec, type HShooter2Art } from '../src/hshooter2/index';
 import { CAVE_H, CAVE_STYLES, caveShape, chamberShape, shapeRock } from '../src/hshooter2/cave';
+import type { WallForm } from '../src/hshooter2/wall-forms';
 import { toShooter2Spec, type Shooter2Art } from '../src/shooter2/index';
 import { CAST_LATER, CAST_THINGS } from '../src/shooter/cast';
 import golden from '../../generation/golden/golden-hshooter.json';
@@ -56,11 +57,11 @@ export const canvas = (width = 60, height = 30) => {
 };
 export const WIDTH = 2000;
 export const strip = (width: number) => ({ width, height: CAVE_H, pieces: [] });
-export const cave = (seed: number, style: keyof typeof CAVE_STYLES) => ({
+export const cave = (seed: number, style: keyof typeof CAVE_STYLES, form?: WallForm) => ({
   ...strip(WIDTH),
-  rock: shapeRock(caveShape(seed, WIDTH, CAVE_STYLES[style]), 2),
+  rock: shapeRock(caveShape(seed, WIDTH, CAVE_STYLES[style], form), 2),
 });
-export const sideArt = (startAt = 0): HShooter2Art => ({
+export const sideArt = (startAt = 0, form?: WallForm): HShooter2Art => ({
   ship: { image: canvas(), width: 220, height: 80 },
   cast: {
     atlas: canvas(512, 512),
@@ -71,10 +72,10 @@ export const sideArt = (startAt = 0): HShooter2Art => ({
     boss: { stages: [canvas()], w: 420, h: 260, core: { x: 60, y: 130 } },
   },
   caves: {
-    level1: cave(1, 'level1'),
-    level2: cave(2, 'level2'),
-    level3: cave(3, 'level3'),
-    boss: { ...strip(1376), rock: shapeRock(chamberShape(4, 1376), 2) },
+    level1: cave(1, 'level1', form),
+    level2: cave(2, 'level2', form),
+    level3: cave(3, 'level3', form),
+    boss: { ...strip(1376), rock: shapeRock(chamberShape(4, 1376, form), 2) },
   },
   backdrops: {},
   startAt,

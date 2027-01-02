@@ -10,9 +10,15 @@ import {
   shapeRock,
   type CaveShape,
 } from '../src/hshooter2/cave';
+import { WALL_FORMS } from '../src/hshooter2/wall-forms';
 
 const CELL = 2;
 const SHIP = { w: 44, h: 18 };
+
+/** Every form at every level. */
+const KINDS = WALL_FORMS.flatMap((form) =>
+  Object.entries(CAVE_STYLES).map(([level, style]) => ({ form, level, style })),
+);
 
 const rockOf = (shape: CaveShape) => shapeRock(shape, CELL);
 
@@ -35,11 +41,11 @@ describe('the shape of a cave', () => {
     expect(a!.ceil).not.toEqual(c!.ceil);
   });
 
-  it.each(Object.entries(CAVE_STYLES))(
-    '%s can always be flown, at more than its own pace',
-    (_level, style) => {
+  it.each(KINDS)(
+    'can always be flown, at more than its own pace: $form, $level',
+    ({ form, style }) => {
       for (let seed = 1; seed <= 12; seed++) {
-        const shape = caveShape(seed, 4860, style);
+        const shape = caveShape(seed, 4860, style, form);
         for (let x = 0; x < shape.width; x += 5)
           expect(CAVE_H - shape.ceil[x]! - shape.floor[x]!).toBeGreaterThan(style.gap - 1);
         const problem = caveProblem(new CaveWalls(rockOf(shape)), {
@@ -52,9 +58,30 @@ describe('the shape of a cave', () => {
     },
   );
 
-  it('leaves the boss an open chamber whose ends meet their own mirror image', () => {
+  it.each(KINDS)('has ground for its guns: $form, $level', ({ form, style }) => {
     for (let seed = 1; seed <= 12; seed++) {
-      const { ceil, floor, width } = chamberShape(seed, 1376);
+      const walls = new CaveWalls(rockOf(caveShape(seed, 4860, style, form)));
+      let found = 0;
+      let asked = 0;
+      for (let x = 600; x < 4600; x += 50, asked++)
+        if ((['floor', 'roof'] as const).some((side) => walls.standing(x, side, 28, 96, 24)))
+          found++;
+      expect([seed, found / asked > 0.85]).toEqual([seed, true]);
+    }
+  });
+
+  it('is level between sheer steps when it is built, and never when it is rock', () => {
+    const level = (form: 'built' | 'rock') => {
+      const { ceil } = caveShape(4, 4860, CAVE_STYLES.level2, form);
+      return ceil.filter((depth, x) => x > 0 && depth === ceil[x - 1]).length / ceil.length;
+    };
+    expect(level('built')).toBeGreaterThan(0.9);
+    expect(level('rock')).toBeLessThan(0.1);
+  });
+
+  it.each(WALL_FORMS)('leaves the boss an open chamber that meets its mirror image: %s', (form) => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const { ceil, floor, width } = chamberShape(seed, 1376, form);
       for (let x = 0; x < width; x++) {
         expect(ceil[x]! + floor[x]!).toBeLessThan(CAVE_H * 0.4);
         expect(Math.min(ceil[x]!, floor[x]!)).toBeGreaterThan(8);
